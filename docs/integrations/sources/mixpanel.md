@@ -87,6 +87,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :--- | :--- | :--- | :--- |
+| 4.0.6 | 2026-12-17 | [86955](https://github.com/airbytehq/airbyte/pull/86955) | Preserve Export property values when property names collide case-insensitively. |
 | 4.0.5 | 2026-12-16 | [94501](https://github.com/airbytehq/airbyte/pull/94501) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 4.0.4 | 2026-12-08 | [94324](https://github.com/airbytehq/airbyte/pull/94324) | Upgrade to Python CDK 7.50.5 and fix setup and sync failures when Start Date or End Date uses the `YYYY-MM-DD` format |
 | 4.0.3 | 2026-11-03 | [90931](https://github.com/airbytehq/airbyte/pull/90931) | Raise the minimum supported Python version to 3.11 |
