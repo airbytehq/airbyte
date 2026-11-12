@@ -191,7 +191,14 @@ jobs:
       with-semver-suffix: preview
       pr: ${{ format('{0}', inputs.pr) }}
       dry-run: ${{ inputs.dry-run }}
-    secrets: inherit
+    secrets:
+      CLOUDREPO_PASSWORD: ${{ secrets.CLOUDREPO_PASSWORD }}
+      CLOUDREPO_USER: ${{ secrets.CLOUDREPO_USER }}
+      METADATA_SERVICE_DEV_GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_DEV_GCS_CREDENTIALS }}
+      METADATA_SERVICE_PROD_GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
+      SLACK_AIRBYTE_TEAM_READ_USERS: ${{ secrets.SLACK_AIRBYTE_TEAM_READ_USERS }}
+      SLACK_WEBHOOK_PUBLISH_FAILURES: ${{ secrets.SLACK_WEBHOOK_PUBLISH_FAILURES }}
+      SLACK_WEBHOOK_PUBLISH_UPDATES: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }}
 
   post-completion:
     name: Post Completion Status
