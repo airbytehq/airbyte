@@ -101,7 +101,6 @@ jobs:
       comment-id: "${{ github.event_name == 'workflow_dispatch' && inputs['comment-id'] || '' }}"
       pr: ${{ needs.init-workflow.outputs.pr-number }}
       connector: ${{ matrix.connector }}
-    secrets: inherit
 
   post-end-comment:
     name: "Post Completion Comment"

@@ -2,6 +2,10 @@ name: Connector Tests
 
 on:
   workflow_call:
+    # The secrets this workflow reads. Callers pass them by name.
+    secrets:
+      GCP_PROJECT_ID:
+        required: false
     inputs:
       connector:
         type: string
