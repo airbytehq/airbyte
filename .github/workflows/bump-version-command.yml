@@ -92,6 +92,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           repository: ${{ steps.job-vars.outputs.repo }}
           ref: ${{ steps.job-vars.outputs.branch }}
           fetch-depth: 1
@@ -205,8 +206,9 @@ jobs:
         env:
           STEP_JOB_VARS_BRANCH: ${{ steps.job-vars.outputs.branch }}
           STEP_JOB_VARS_REPO: ${{ steps.job-vars.outputs.repo }}
+          GH_PAT: ${{ secrets.GH_PAT_APPROVINGTON_OCTAVIA }}
         run: |
-          git remote add contributor "https://github.com/${STEP_JOB_VARS_REPO}.git"
+          git remote add contributor "https://x-access-token:${GH_PAT}@github.com/${STEP_JOB_VARS_REPO}.git"
           git push contributor HEAD:"${STEP_JOB_VARS_BRANCH}"
 
       - name: Append success comment

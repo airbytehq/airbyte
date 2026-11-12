@@ -73,6 +73,7 @@ jobs:
       - name: Repo Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           repository: ${{ steps.pr-head.outputs.repo || inputs.repo || github.repository }}
           ref: ${{ steps.pr-head.outputs.sha || '' }}
           # Use fetch-depth: 0 to ensure we can access the full commit history

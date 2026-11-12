@@ -147,6 +147,7 @@ jobs:
         if: matrix.connector && steps.net-new.outputs.is-net-new != 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           repository: ${{ needs.generate-matrix.outputs.checkout-repository }}
           ref: ${{ needs.generate-matrix.outputs.checkout-ref }}
           submodules: true # Needed for airbyte-enterprise connectors (no-op otherwise)
