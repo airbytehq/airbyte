@@ -21,6 +21,8 @@ on:
 
 jobs:
   prune-temp-images:
+    permissions:
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Prune temporary GHCR images

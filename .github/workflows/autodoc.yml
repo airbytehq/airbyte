@@ -23,6 +23,8 @@ on:
 
 jobs:
   update-connector-documentation:
+    permissions:
+      contents: read
     name: Update connector documentation with AI
     runs-on: ubuntu-latest
     # Only run for human authors, exclude bot accounts
