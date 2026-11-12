@@ -29,6 +29,8 @@ jobs:
           filter_mode: added # Only check newly added content
 
   vale:
+    permissions:
+      contents: read
     name: Docs / Vale
     runs-on: ubuntu-latest
     steps:

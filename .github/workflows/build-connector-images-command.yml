@@ -24,6 +24,10 @@ on:
 
 jobs:
   init-workflow:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     name: "Initialize Workflow"
     runs-on: ubuntu-24.04
     steps:
@@ -88,6 +92,12 @@ jobs:
       head-sha: ${{ steps.pr-head.outputs.sha }}
 
   call-connector-ci-build:
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+      checks: write
+      packages: write
     name: "Call Connector CI Build"
     uses: ./.github/workflows/connector-image-build.yml
     needs: [init-workflow]
@@ -103,6 +113,9 @@ jobs:
       connector: ${{ matrix.connector }}
 
   post-end-comment:
+    permissions:
+      issues: write
+      pull-requests: write
     name: "Post Completion Comment"
     needs: [init-workflow, call-connector-ci-build]
     runs-on: ubuntu-24.04
