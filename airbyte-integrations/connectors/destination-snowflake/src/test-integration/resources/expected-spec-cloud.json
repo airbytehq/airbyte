@@ -164,6 +164,14 @@
         "order" : 9,
         "default" : true
       },
+      "preserve_empty_strings" : {
+        "type" : "boolean",
+        "description" : "Whether empty strings should be loaded as empty strings rather than NULL. Enable this option if empty strings and NULLs in string fields should be kept distinct. Also stops the string \\N from being loaded as NULL.",
+        "title" : "Preserve Empty Strings",
+        "group" : "advanced",
+        "order" : 13,
+        "default" : false
+      },
       "jdbc_url_params" : {
         "type" : "string",
         "description" : "Enter the additional properties to pass to the JDBC URL string when connecting to the database (formatted as key=value pairs separated by the symbol &). Example: key1=value1&key2=value2&key3=value3",

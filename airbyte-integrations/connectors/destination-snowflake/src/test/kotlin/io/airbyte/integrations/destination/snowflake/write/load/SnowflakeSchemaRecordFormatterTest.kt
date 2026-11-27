@@ -96,6 +96,38 @@ internal class SnowflakeSchemaRecordFormatterTest {
         assertEquals(expectedValue, formattedValue)
     }
 
+    @Test
+    fun testFormattingEmptyStrings() {
+        val formattedValue =
+            SnowflakeSchemaRecordFormatter().format(emptyStringRecord, emptyStringColumnSchema)
+        assertEquals(listOf(null, null, null, null), formattedValue.drop(4))
+    }
+
+    @Test
+    fun testFormattingEmptyStringsWhenPreserved() {
+        val formattedValue =
+            SnowflakeSchemaRecordFormatter(preserveEmptyStrings = true)
+                .format(emptyStringRecord, emptyStringColumnSchema)
+        assertEquals(listOf("", null, null, null), formattedValue.drop(4))
+    }
+
+    private val emptyStringColumnSchema =
+        ColumnSchema(
+            inputToFinalColumnNames = emptyMap(),
+            finalSchema =
+                linkedMapOf(
+                    "STRING" to ColumnType("VARCHAR", true),
+                    "STRINGNULL" to ColumnType("VARCHAR", true),
+                    "NUMBER" to ColumnType("NUMBER", true),
+                    "VARIANT" to ColumnType("VARIANT", true),
+                ),
+            inputSchema = emptyMap(),
+        )
+
+    private val emptyStringRecord =
+        createRecord("string", "") +
+            mapOf("NUMBER" to StringValue(""), "VARIANT" to StringValue(""))
+
     private fun createRecord(columnName: String, columnValue: String) = buildMap {
         put(columnName.toSnowflakeCompatibleName(), AirbyteValue.from(columnValue))
         put(COLUMN_NAME_AB_EXTRACTED_AT, IntegerValue(System.currentTimeMillis()))
@@ -109,15 +141,15 @@ internal class SnowflakeSchemaRecordFormatterTest {
         record: Map<String, AirbyteValue>,
         columnSchema: ColumnSchema,
         filterMissing: Boolean = true,
-    ): List<Any> {
+    ): List<String?> {
         val columns = columnSchema.finalSchema.keys.toList()
-        val result = mutableListOf<Any>()
+        val result = mutableListOf<String?>()
 
         // Add meta columns first in the expected order
-        result.add(record[COLUMN_NAME_AB_RAW_ID]?.toCsvValue() ?: "")
-        result.add(record[COLUMN_NAME_AB_EXTRACTED_AT]?.toCsvValue() ?: "")
-        result.add(record[COLUMN_NAME_AB_META]?.toCsvValue() ?: "")
-        result.add(record[COLUMN_NAME_AB_GENERATION_ID]?.toCsvValue() ?: "")
+        result.add(record[COLUMN_NAME_AB_RAW_ID]?.toCsvValue()?.toString())
+        result.add(record[COLUMN_NAME_AB_EXTRACTED_AT]?.toCsvValue()?.toString())
+        result.add(record[COLUMN_NAME_AB_META]?.toCsvValue()?.toString())
+        result.add(record[COLUMN_NAME_AB_GENERATION_ID]?.toCsvValue()?.toString())
 
         // Add user columns
         val userColumns = columns.filterNot { col ->
@@ -133,7 +165,7 @@ internal class SnowflakeSchemaRecordFormatterTest {
         userColumns.forEach { columnName ->
             val value = record[columnName] ?: if (!filterMissing) NullValue else null
             if (value != null || !filterMissing) {
-                result.add(value?.toCsvValue() ?: "")
+                result.add(value?.takeUnless { it is NullValue }?.toCsvValue()?.toString())
             }
         }
 

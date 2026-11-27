@@ -65,7 +65,8 @@ class SnowflakeInsertBuffer(
             .fieldSeparator(CSV_FIELD_SEPARATOR)
             .quoteCharacter(CSV_QUOTE_CHARACTER)
             .lineDelimiter(CSV_LINE_DELIMITER)
-            .quoteStrategy(QuoteStrategies.REQUIRED)
+            // Quote "" but not null, so that COPY loads them as '' and NULL respectively
+            .quoteStrategy(QuoteStrategies.EMPTY)
 
     fun accumulate(recordFields: Map<String, AirbyteValue>) {
         if (csvFilePath == null) {
@@ -149,9 +150,7 @@ class SnowflakeInsertBuffer(
 
     private fun writeToCsvFile(record: Map<String, AirbyteValue>) {
         csvWriter?.let {
-            it.writeRecord(
-                snowflakeRecordFormatter.format(record, columnSchema).map { col -> col.toString() },
-            )
+            it.writeRecord(snowflakeRecordFormatter.format(record, columnSchema))
             recordCount++
             if ((recordCount % flushLimit) == 0) {
                 it.flush()
