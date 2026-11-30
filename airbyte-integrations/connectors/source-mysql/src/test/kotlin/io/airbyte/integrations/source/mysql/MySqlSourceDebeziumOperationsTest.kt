@@ -66,13 +66,13 @@ class MySqlSourceDebeziumOperationsTest {
         assertTrue(MySqlSourceDebeziumOperations.usesBinlogFallback("   "))
         assertTrue(
             MySqlSourceDebeziumOperations.usesBinlogFallback(
-                parseSavedGtids("""{"file":"binlog.000001","pos":4,"gtids":null}""")
-            )
+                parseSavedGtids("""{"file":"binlog.000001","pos":4,"gtids":null}"""),
+            ),
         )
         assertTrue(
             MySqlSourceDebeziumOperations.usesBinlogFallback(
-                parseSavedGtids("""{"file":"binlog.000001","pos":4,"gtids":"null"}""")
-            )
+                parseSavedGtids("""{"file":"binlog.000001","pos":4,"gtids":"null"}"""),
+            ),
         )
         assertFalse(MySqlSourceDebeziumOperations.usesBinlogFallback("uuid:1-10"))
     }
@@ -122,16 +122,16 @@ class MySqlSourceDebeziumOperationsTest {
             MySqlSourceDebeziumOperations.savedBinlogIsPresent(
                 "binlog.000001",
                 listOf("binlog.000002", "binlog.000003"),
-            )
+            ),
         )
         assertTrue(
             MySqlSourceDebeziumOperations.savedBinlogIsPresent(
                 "binlog.000001",
                 listOf("binlog.000001", "binlog.000002"),
-            )
+            ),
         )
         assertFalse(
-            MySqlSourceDebeziumOperations.savedBinlogIsPresent("binlog.000001", emptyList())
+            MySqlSourceDebeziumOperations.savedBinlogIsPresent("binlog.000001", emptyList()),
         )
     }
 
@@ -144,7 +144,7 @@ class MySqlSourceDebeziumOperationsTest {
         // and abort on gtid_purged overlap. Skip GTID checks when saved GTIDs are
         // absent; keep aborting when a real saved set is behind purged GTIDs.
         assertFalse(
-            MySqlSourceDebeziumOperations.purgedGtidsAbortWarmStart(null, available, purged)
+            MySqlSourceDebeziumOperations.purgedGtidsAbortWarmStart(null, available, purged),
         )
         assertFalse(MySqlSourceDebeziumOperations.purgedGtidsAbortWarmStart("", available, purged))
         assertTrue(
@@ -152,14 +152,14 @@ class MySqlSourceDebeziumOperationsTest {
                 "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:1-10",
                 available,
                 purged,
-            )
+            ),
         )
         assertFalse(
             MySqlSourceDebeziumOperations.purgedGtidsAbortWarmStart(
                 "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa:1-100",
                 available,
                 purged,
-            )
+            ),
         )
     }
 
@@ -176,7 +176,7 @@ class MySqlSourceDebeziumOperationsTest {
     }
 
     private fun offsetState(
-        offsetJson: String
+        offsetJson: String,
     ): MySqlSourceDebeziumOperations.Companion.UnvalidatedDeserializedState {
         val key = Jsons.objectNode().put("server", "test")
         val value = Jsons.readTree(offsetJson)
