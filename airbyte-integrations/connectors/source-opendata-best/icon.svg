@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0B3D91"/>
+      <stop offset="1" stop-color="#1273E6"/>
+    </linearGradient>
+    <linearGradient id="arc" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7DD3FC"/>
+      <stop offset="1" stop-color="#BAE6FD"/>
+    </linearGradient>
+  </defs>
+  <!-- rounded square badge -->
+  <rect x="16" y="16" width="480" height="480" rx="104" fill="url(#bg)"/>
+  <!-- globe meridian arcs: data flowing around the world -->
+  <g fill="none" stroke="url(#arc)" stroke-width="14" stroke-linecap="round" opacity="0.95">
+    <path d="M 96 196 A 168 168 0 0 1 416 196"/>
+    <path d="M 96 316 A 168 168 0 0 0 416 316"/>
+  </g>
+  <!-- horizontal data rows: structured rows of data -->
+  <g fill="#FFFFFF">
+    <rect x="150" y="218" width="212" height="18" rx="9"/>
+    <rect x="150" y="248" width="150" height="18" rx="9" opacity="0.85"/>
+    <rect x="150" y="278" width="186" height="18" rx="9" opacity="0.7"/>
+  </g>
+  <!-- node dots: network / collection points -->
+  <g fill="#FBBF24">
+    <circle cx="118" cy="200" r="13"/>
+    <circle cx="394" cy="200" r="13"/>
+    <circle cx="118" cy="312" r="13"/>
+    <circle cx="394" cy="312" r="13"/>
+  </g>
+  <!-- monogram -->
+  <text x="256" y="420" text-anchor="middle" font-family="Helvetica, Arial, sans-serif" font-size="64" font-weight="700" fill="#FFFFFF" letter-spacing="2">OD</text>
+</svg>
