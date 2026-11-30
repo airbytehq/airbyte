@@ -17,7 +17,7 @@ The below IP addresses will be used when running sync jobs in each respective re
 | `EU`             | AWS            | `eu-west-3` (Paris) | `13.37.142.60`           |
 | `EU`             | AWS            | `eu-west-3` (Paris) | `35.181.124.238`         |
 
-## Control plane IP addresses
+## Control Plane Source IPs
 
 These addresses apply to all workspace regions.
 
