@@ -4,22 +4,19 @@ from urllib.parse import parse_qs, urlparse
 
 import jsonschema
 import pytest
-import requests_cache
-from source_asana.source import SourceAsana
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import discover, read
+from unit_tests.conftest import get_source
 
 
 BASE = "https://app.asana.com/api/1.0"
 
 
 @pytest.fixture(autouse=True)
-def clear_cache(monkeypatch, mocker):
-    monkeypatch.delenv("REQUEST_CACHE_PATH", raising=False)
-    requests_cache.SQLiteCache("file::memory:?cache=shared").clear()
-    mocker.patch("time.sleep")
+def skip_retry_delays(monkeypatch):
+    monkeypatch.setattr("time.sleep", lambda seconds: None)
 
 
 @pytest.fixture(params=["pat", "oauth"])
@@ -31,13 +28,9 @@ def goal_config(request, requests_mock):
     return {"credentials": credentials, "enable_goal_streams": True}
 
 
-def source(config):
-    return SourceAsana(config=config, catalog=None, state=None)
-
-
 def read_goal_stream(config, stream="goals", expecting_exception=False):
     return read(
-        source(config), config, CatalogBuilder().with_stream(stream, SyncMode.full_refresh).build(), expecting_exception=expecting_exception
+        get_source(config), config, CatalogBuilder().with_stream(stream, SyncMode.full_refresh).build(), expecting_exception=expecting_exception
     )
 
 
@@ -71,8 +64,8 @@ def goal(gid="g1"):
 
 def test_discovery_preserves_old_catalog(goal_config):
     old_config = {"credentials": goal_config["credentials"]}
-    old = discover(source(old_config), old_config).catalog.catalog.streams
-    expanded = discover(source(goal_config), goal_config).catalog.catalog.streams
+    old = discover(get_source(old_config), old_config).catalog.catalog.streams
+    expanded = discover(get_source(goal_config), goal_config).catalog.catalog.streams
     assert len(old) == 20
     assert {s.name for s in expanded} == {s.name for s in old} | {"goals", "time_periods"}
     old_streams = {s.name: s for s in old}
@@ -98,7 +91,7 @@ def test_explicit_fields_preserve_metrics(goal_config, requests_mock):
     assert endpoint.last_request.qs["workspace"] == ["w1"]
     assert endpoint.last_request.headers["Authorization"] == "Bearer token"
     assert endpoint.call_count == 1  # No detail request per goal.
-    schema = next(s for s in source(goal_config).streams(goal_config) if s.name == "goals").get_json_schema()
+    schema = next(s for s in get_source(goal_config).streams(goal_config) if s.name == "goals").get_json_schema()
     assert set(data) <= set(schema["properties"])
     jsonschema.validate(data, schema, format_checker=jsonschema.FormatChecker())
 
@@ -200,7 +193,7 @@ def test_both_streams_share_workspace_enumeration_and_reset_tokens(goal_config, 
             ],
         )
     catalog = CatalogBuilder().with_stream("goals", SyncMode.full_refresh).with_stream("time_periods", SyncMode.full_refresh).build()
-    output = read(source(goal_config), goal_config, catalog)
+    output = read(get_source(goal_config), goal_config, catalog)
     assert len(output.records) == 4
     assert workspaces.call_count <= 2  # Concurrent reads may race before the cache is populated.
     for stream in ["goals", "time_periods"]:

@@ -4,14 +4,23 @@ For general guidance on contributing to Airbyte connectors, see the [Connector D
 
 ## Incremental Stream Considerations
 
-The opt-in `goals` and `time_periods` streams are declarative Full Refresh streams. They use a standard `HttpRequester` with explicit `opt_fields` because `AsanaHttpRequester` reduces nested objects to `field.gid`, which would omit goal metric values. Workspace enumeration and both new streams use `goal_error_handler` so entitlement and permission errors fail actionably instead of inheriting the shared requester's ignored 402/403 responses. Their offset pagination handles null `next_page` values independently for each workspace. Business date fields are not incremental cursors.
+The Asana API supports `modified_since` filtering on tasks and other endpoints. PR airbytehq/airbyte#76838 (in flight) adds incremental sync for the `tasks` stream.
 
-The Asana API supports `modified_since` filtering on tasks and other endpoints. The connector is a Python CDK connector. PR airbytehq/airbyte#76838 (in flight) adds incremental sync for the `tasks` stream and performs inert-flag cleanup.
+The opt-in `goals` and `time_periods` streams are declarative Full Refresh streams. They request nested metric and fiscal-period fields explicitly. Their workspace enumeration and list requests use `goal_error_handler` to report entitlement and permission errors. Each workspace has its own offset cursor, and a null `next_page` ends pagination. Business date fields are preserved as dates.
 
-**Connector type:** Python CDK
+**Connector type:** Manifest-only (declarative CDK), defined in the root `manifest.yaml`.
 
-**Analysis status:** Pure Python CDK connector. PR airbytehq/airbyte#76838 is in flight for `tasks` stream incremental. Full stream-by-stream analysis requires Python code review.
+**Analysis status:** All streams currently use full refresh.
 
 ### Future incremental stream candidates
 
-- **All streams deferred for Python code review:** This connector defines its streams in Python code rather than declarative manifest YAML. A full stream-by-stream incremental analysis table (per the standard CONTRIBUTING.md schema) should be added by a future agent after reviewing the Python stream definitions, their `cursor_field` properties, and the API endpoints they call.
+- Incremental support is deferred until after the manifest-only migration.
+
+## Request fields
+
+Each stream sets `retriever.requester.request_parameters.opt_fields`. Preserve schema property order:
+scalars and scalar arrays use the property name; objects and arrays of objects use `property.gid`.
+For tasks, use bare `custom_fields`, `hearts.user.gid`, `likes.user.gid`, and
+`memberships.(project|section).gid`. For users, use bare `photo`.
+Requester references merge shallowly, so every stream's requester override must include its complete request parameter map.
+When changing schemas, update the stream's `opt_fields` and `unit_tests/opt_fields_1.7.2.json`; `test_opt_fields_match_schema` fails until both match the schema.

@@ -1,17 +1,14 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
 import jsonschema
-import requests_cache
-from source_asana.source import SourceAsana
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
+from unit_tests.conftest import get_source
 
 
-def test_dates_and_parent_relationship(requests_mock, monkeypatch):
-    monkeypatch.delenv("REQUEST_CACHE_PATH", raising=False)
-    requests_cache.SQLiteCache("file::memory:?cache=shared").clear()
+def test_dates_and_parent_relationship(requests_mock):
     config = {"credentials": {"option_title": "PAT Credentials", "personal_access_token": "token"}, "enable_goal_streams": True}
     requests_mock.get("https://app.asana.com/api/1.0/workspaces", json={"data": [{"gid": "w1"}]})
     endpoint = requests_mock.get(
@@ -32,7 +29,7 @@ def test_dates_and_parent_relationship(requests_mock, monkeypatch):
             "next_page": None,
         },
     )
-    source = SourceAsana(config=config, catalog=None, state=None)
+    source = get_source(config)
     output = read(source, config, CatalogBuilder().with_stream("time_periods", SyncMode.full_refresh).build())
     assert len(output.records) == 2
     schema = next(s for s in source.streams(config) if s.name == "time_periods").get_json_schema()
