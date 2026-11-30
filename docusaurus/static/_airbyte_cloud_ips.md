@@ -2,7 +2,9 @@ Allow the control plane IP addresses and the data plane IP addresses for each re
 
 If you use [Private Links](/platform/operating-airbyte/privatelink), you don't need to allow these public IP addresses for traffic that uses a Private Link.
 
-## Data plane IP addresses by workspace region
+## Data Plane Source IPs
+
+The below IP addresses will be used when running sync jobs in each respective region.
 
 | Workspace region | Cloud provider | Cloud region        | IP address or CIDR range |
 | ---------------- | -------------- | ------------------- | ------------------------ |
