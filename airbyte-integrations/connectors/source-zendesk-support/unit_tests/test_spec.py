@@ -2,7 +2,7 @@
 
 """
 The spec hides the `API Token` and `OAuth2.0 (Legacy)` authentication options from the setup form in every edition,
-so a new source can only pick `OAuth2.0 with Refresh Token` there. Both options stay in the schema and nothing is
+so a new source can only pick `OAuth2.0 with Refresh Token` or `OAuth2.0 Client Credentials` there. Both options stay in the schema and nothing is
 rejected at runtime: a source that already uses a hidden option keeps passing check, discover and read.
 """
 
@@ -54,6 +54,13 @@ _OAUTH_REFRESH_CONFIG = (
     )
     .build()
 )
+_OAUTH_CLIENT_CREDENTIALS_CONFIG = (
+    ConfigBuilder()
+    .with_subdomain("d3v-airbyte")
+    .with_start_date(_START_DATE)
+    .with_oauth_client_credentials(client_id="client-id", client_secret="client-secret")
+    .build()
+)
 _CONFIGS_ON_HIDDEN_OPTIONS = [
     pytest.param(_API_TOKEN_CONFIG, ApiTokenAuthenticator("user@example.com", "password"), id="api_token"),
     pytest.param(_LEGACY_OAUTH_CONFIG, OAuthBearerAuthenticator("legacy-token"), id="oauth2.0"),
@@ -81,15 +88,15 @@ def _option_name(option: Mapping[str, Any]) -> str:
 
 
 @pytest.mark.parametrize("edition", _EDITIONS)
-def test_setup_form_offers_only_refresh_token_oauth(monkeypatch, edition):
+def test_setup_form_offers_only_the_oauth_options(monkeypatch, edition):
     _set_edition(monkeypatch, edition)
 
     options = _auth_options(_connection_specification())
 
-    # The setup form preselects the first option, so the visible one has to stay first.
-    assert [_option_name(option) for option in options] == ["oauth2_refresh", "api_token", "oauth2.0"]
+    # The setup form preselects the first option, so the refresh token option has to stay first.
+    assert [_option_name(option) for option in options] == ["oauth2_refresh", "oauth2_client_credentials", "api_token", "oauth2.0"]
     assert {_option_name(option) for option in options if option.get("airbyte_hidden") is True} == _HIDDEN_OPTIONS
-    assert [_option_name(option) for option in options if "airbyte_hidden" not in option] == ["oauth2_refresh"]
+    assert [_option_name(option) for option in options if "airbyte_hidden" not in option] == ["oauth2_refresh", "oauth2_client_credentials"]
 
 
 @pytest.mark.parametrize("edition", _EDITIONS)
@@ -109,6 +116,17 @@ def test_hidden_options_keep_their_fields_in_the_schema():
     assert set(options["oauth2.0"]["properties"]) == {"credentials", "access_token", "client_id", "client_secret"}
 
 
+def test_client_credentials_option_takes_only_the_client_id_and_secret():
+    """Zendesk returns no refresh token for this grant, so the option has nothing that could rotate."""
+    options = {_option_name(option): option for option in _auth_options(_connection_specification())}
+
+    option = options["oauth2_client_credentials"]
+    assert option["required"] == ["client_id", "client_secret"]
+    assert set(option["properties"]) == {"credentials", "client_id", "client_secret"}
+    assert option["properties"]["client_id"]["airbyte_secret"] is True
+    assert option["properties"]["client_secret"]["airbyte_secret"] is True
+
+
 def test_credentials_description_does_not_recommend_an_api_token():
     description = _connection_specification()["properties"]["credentials"]["description"]
 
@@ -124,7 +142,9 @@ def test_oauth_button_is_tied_to_the_visible_option():
 
 
 @pytest.mark.parametrize(
-    "config", [_API_TOKEN_CONFIG, _LEGACY_OAUTH_CONFIG, _OAUTH_REFRESH_CONFIG], ids=["api_token", "oauth2.0", "oauth2_refresh"]
+    "config",
+    [_API_TOKEN_CONFIG, _LEGACY_OAUTH_CONFIG, _OAUTH_REFRESH_CONFIG, _OAUTH_CLIENT_CREDENTIALS_CONFIG],
+    ids=["api_token", "oauth2.0", "oauth2_refresh", "oauth2_client_credentials"],
 )
 def test_stored_config_validates_against_the_spec(config, tmp_path):
     source = get_source(config=copy.deepcopy(config))

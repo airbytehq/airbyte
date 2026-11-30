@@ -63,10 +63,17 @@ _API_TOKEN_CONFIG = _base_config().with_basic_auth_credentials("user@example.com
 _LEGACY_OAUTH_CONFIG = _base_config().with_oauth_credentials("legacy-token").build()
 _OAUTH_REFRESH_CONFIG = _oauth_refresh_config(timedelta(days=1))
 _EXPIRED_OAUTH_REFRESH_CONFIG = _oauth_refresh_config(timedelta(days=-1))
+_OAUTH_CLIENT_CREDENTIALS_CONFIG = _base_config().with_oauth_client_credentials("client-id", "client-secret").build()
 _EVERY_AUTH_OPTION = [
     pytest.param(_API_TOKEN_CONFIG, id="api_token"),
     pytest.param(_LEGACY_OAUTH_CONFIG, id="oauth2.0"),
     pytest.param(_OAUTH_REFRESH_CONFIG, id="oauth2_refresh"),
+    pytest.param(_OAUTH_CLIENT_CREDENTIALS_CONFIG, id="oauth2_client_credentials"),
+]
+# The options that request a token from Zendesk during the sync.
+_TOKEN_REQUESTING_OPTIONS = [
+    pytest.param(_EXPIRED_OAUTH_REFRESH_CONFIG, id="oauth2_refresh"),
+    pytest.param(_OAUTH_CLIENT_CREDENTIALS_CONFIG, id="oauth2_client_credentials"),
 ]
 
 
@@ -131,6 +138,7 @@ def test_data_request_carries_marketplace_headers_in_cloud(monkeypatch, config):
     _set_edition(monkeypatch, "CLOUD")
 
     with requests_mock.Mocker() as mocker:
+        _mock_token_refresh(mocker)
         _mock_tags(mocker)
         output = read_stream("tags", SyncMode.full_refresh, copy.deepcopy(config))
 
@@ -144,6 +152,7 @@ def test_data_request_has_no_marketplace_headers_outside_cloud(monkeypatch, conf
     _set_edition(monkeypatch, edition)
 
     with requests_mock.Mocker() as mocker:
+        _mock_token_refresh(mocker)
         _mock_tags(mocker)
         output = read_stream("tags", SyncMode.full_refresh, copy.deepcopy(config))
 
@@ -151,14 +160,15 @@ def test_data_request_has_no_marketplace_headers_outside_cloud(monkeypatch, conf
     assert [_marketplace_headers(request) for request in _requests_to(mocker, f"{_API}/tags")] == [{}]
 
 
+@pytest.mark.parametrize("config", _TOKEN_REQUESTING_OPTIONS)
 @pytest.mark.parametrize("edition", ["CLOUD", "cloud"])
-def test_token_refresh_carries_marketplace_headers_in_cloud(monkeypatch, edition):
+def test_token_refresh_carries_marketplace_headers_in_cloud(monkeypatch, edition, config):
     _set_edition(monkeypatch, edition)
 
     with requests_mock.Mocker() as mocker:
         _mock_token_refresh(mocker)
         _mock_tags(mocker)
-        output = read_stream("tags", SyncMode.full_refresh, copy.deepcopy(_EXPIRED_OAUTH_REFRESH_CONFIG))
+        output = read_stream("tags", SyncMode.full_refresh, copy.deepcopy(config))
 
     assert len(output.records) == 1
     refreshes = _requests_to(mocker, _TOKEN_URL)
@@ -166,14 +176,15 @@ def test_token_refresh_carries_marketplace_headers_in_cloud(monkeypatch, edition
     assert [_marketplace_headers(request) for request in _requests_to(mocker, f"{_API}/tags")] == [dict(MARKETPLACE_HEADERS)]
 
 
+@pytest.mark.parametrize("config", _TOKEN_REQUESTING_OPTIONS)
 @pytest.mark.parametrize("edition", _NOT_CLOUD)
-def test_token_refresh_has_no_marketplace_headers_outside_cloud(monkeypatch, edition):
+def test_token_refresh_has_no_marketplace_headers_outside_cloud(monkeypatch, edition, config):
     _set_edition(monkeypatch, edition)
 
     with requests_mock.Mocker() as mocker:
         _mock_token_refresh(mocker)
         _mock_tags(mocker)
-        output = read_stream("tags", SyncMode.full_refresh, copy.deepcopy(_EXPIRED_OAUTH_REFRESH_CONFIG))
+        output = read_stream("tags", SyncMode.full_refresh, copy.deepcopy(config))
 
     assert len(output.records) == 1
     refreshes = _requests_to(mocker, _TOKEN_URL)

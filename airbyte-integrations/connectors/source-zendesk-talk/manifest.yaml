@@ -532,6 +532,23 @@ definitions:
           refresh_token_config_path:
             - credentials
             - refresh_token
+      # Zendesk's client credentials grant: a confidential OAuth client exchanges its ID and secret for an access
+      # token. Zendesk returns no refresh token, so nothing is written back to the config and a source recreated from
+      # the same values keeps working. The token lives in memory and a new one is requested when it expires.
+      # https://developer.zendesk.com/api-reference/ticketing/oauth/grant_type_tokens/#client-credentials-grant-type
+      oauth_client_credentials:
+        type: OAuthAuthenticator
+        client_id: "{{ config.get('credentials', {}).get('client_id', '') }}"
+        client_secret: "{{ config.get('credentials', {}).get('client_secret', '') }}"
+        grant_type: client_credentials
+        expires_in_name: expires_in
+        token_refresh_endpoint: "https://{{ config['subdomain'] }}.zendesk.com/oauth/tokens"
+        # Zendesk requires a scope and names the field `scope`. The CDK's `scopes` field would send it as `scopes`,
+        # so it goes in the body. `expires_in` is explicit because Zendesk sets no default lifetime for clients
+        # created before April 30, 2026, and allows 300 to 172,800 seconds.
+        refresh_request_body:
+          scope: read
+          expires_in: 7200
 
 streams:
   - $ref: "#/definitions/streams/addresses"
@@ -603,7 +620,8 @@ spec:
       credentials:
         type: object
         description: >-
-          Authenticate with `OAuth2.0`. Sources that already use an API token or the
+          Authenticate with `OAuth2.0`, or with `OAuth2.0 Client Credentials` if you manage the
+          source's configuration outside Airbyte, for example with Terraform. Sources that already use an API token or the
           legacy OAuth option keep working. Zendesk deactivates all API tokens on April 30,
           2027, so re-authenticate those sources with OAuth before then.
         title: Authentication
@@ -655,6 +673,36 @@ spec:
                   rotating refresh tokens - each refresh will return a new refresh token and
                   invalidate the previous one.
                 airbyte_secret: true
+          # No refresh token, so the config never changes. Use it when the config is managed outside Airbyte (Terraform,
+          # the API), where a rotated refresh token cannot be written back. Not tied to `advanced_auth`, so the platform
+          # does not inject Airbyte's own OAuth client into it.
+          - type: object
+            title: OAuth2.0 Client Credentials
+            required:
+              - client_id
+              - client_secret
+            additionalProperties: true
+            properties:
+              auth_type:
+                type: string
+                const: oauth2_client_credentials
+                order: 0
+              client_id:
+                type: string
+                title: Client ID
+                description: >-
+                  The ID of a confidential OAuth client in your Zendesk account. The connector reads
+                  as the admin who created the client. See <a
+                  href="https://developer.zendesk.com/api-reference/ticketing/oauth/grant_type_tokens/#client-credentials-grant-type">Zendesk's
+                  client credentials grant documentation</a>.
+                airbyte_secret: true
+                order: 1
+              client_secret:
+                type: string
+                title: Client Secret
+                description: The secret of the confidential OAuth client.
+                airbyte_secret: true
+                order: 2
           # `airbyte_hidden` removes the option from the setup form only. It stays in the schema, so sources that
           # already use it keep working. Zendesk deactivates all API tokens on April 30, 2027.
           - type: object

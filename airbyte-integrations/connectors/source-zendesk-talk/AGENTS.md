@@ -20,6 +20,14 @@ How it is built, and why:
 
 **Why this matters:** every stream takes its requester from `#/definitions/base_requester`. A stream that sets its own `authenticator` next to the `$ref`, or a custom component that makes its own HTTP call, silently sends no Marketplace headers; `test_cloud_sends_the_headers_on_check_and_on_every_stream` fails in the first case. The IDs appear in `marketplace_headers` and in `access_token_headers`, both pinned by `unit_tests/test_marketplace_headers.py`; change them together.
 
+## 3. `OAuth2.0 Client Credentials` Exists for Configs Managed Outside Airbyte
+
+Because of item 1, a source whose config is managed by Terraform or the Airbyte API fails with `invalid_grant` when it is recreated from the original refresh token (`airbytehq/oncall#13988`). The `oauth2_client_credentials` option uses Zendesk's [client credentials grant](https://developer.zendesk.com/api-reference/ticketing/oauth/grant_type_tokens/#client-credentials-grant-type), which returns no refresh token, so the config never changes.
+
+The `oauth_client_credentials` authenticator on the `CustomAuthenticator` is an `OAuthAuthenticator` with `grant_type: client_credentials` and no `refresh_token_updater`, and `ZendeskTalkAuthenticator._select` returns it for `auth_type: oauth2_client_credentials`. `scope: read` goes in `refresh_request_body` because the CDK's `scopes` field sends the plural `scopes`, and `expires_in: 7200` is explicit because Zendesk sets no default lifetime for clients created before April 30, 2026. The option is not tied to `advanced_auth`, so the platform does not inject Airbyte's own OAuth client into it. The client must be confidential, and the token acts as the admin who created the client.
+
+**Why this matters:** don't add a `refresh_token_updater` or token fields to this option: anything written back to the config brings back the problem it solves.
+
 ## Incremental Stream Considerations
 
 The Zendesk Talk API supports incremental exports for high-volume call-related endpoints. The connector already uses `DatetimeBasedCursor` for `call_legs` and `calls` streams. The remaining FR parent streams are stats/overview endpoints and config lookups (addresses, greetings, IVR menus, etc.) that return aggregate data or small config sets without date-based filtering.
