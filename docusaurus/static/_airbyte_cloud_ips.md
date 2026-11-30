@@ -2,7 +2,7 @@ The documentation below is meant to aid in identifying Airbyte traffic. You can 
 
 If you use [Private Links](/platform/operating-airbyte/privatelink), you don't need to allow these public IP addresses for traffic that uses a Private Link.
 
-## Data Plane Source IPs
+## Data plane IPs
 
 The below IP addresses will be used when running sync jobs in each respective region.
 
@@ -17,7 +17,7 @@ The below IP addresses will be used when running sync jobs in each respective re
 | `EU`             | AWS            | `eu-west-3` (Paris) | `13.37.142.60`           |
 | `EU`             | AWS            | `eu-west-3` (Paris) | `35.181.124.238`         |
 
-## Control Plane Source IPs
+## Control plane IPs
 
 These addresses apply to all workspace regions.
 
