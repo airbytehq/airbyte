@@ -39,7 +39,7 @@ Limit the blast radius of any single connector credential by scoping access tigh
 
 - **Use dedicated service accounts**: create a separate database user, IAM role, or API service account for Airbyte rather than reusing personal or administrative accounts.
 - **Grant minimum required permissions**: give source credentials read-only access to the specific schemas, tables, or API scopes Airbyte needs. Give destination credentials write access only to the target schema, database, or storage bucket.
-- **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental sync state—including cursor and primary key values—in the control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII).
+- **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental sync state, including cursor and primary key values, in the control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII).
 - **Prefer OAuth over static keys**: where a connector supports OAuth, prefer it over long-lived passwords or static API keys. OAuth uses short-lived access tokens and lets you revoke individual grants without rotating shared credentials across other systems.
 
 ## Choose between Airbyte-managed and self-managed OAuth apps
@@ -113,10 +113,10 @@ Even with self-managed data planes, the Airbyte control plane stores connector c
 
 ### When to choose Enterprise Flex
 
-Consider Enterprise Flex over standard Airbyte Cloud when you need:
+Choose Enterprise Flex over Airbyte Cloud when IP allowlisting or AWS PrivateLink isn't enough for your security or compliance requirements:
 
-- Your own compute and storage for all synced records.
-- Connectivity to private, on-premises, or strictly restricted data sources without exposing inbound endpoints.
-- Strict data sovereignty or compliance controls that prohibit third-party SaaS data planes from processing payloads.
+- **Compliance and data sovereignty**: your regulations or internal policies require data processing to stay inside your own infrastructure or within a specific country or region.
+- **Private or on-premises sources**: you need to sync from internal networks or on-premises systems that you can't expose to Airbyte Cloud.
+- **Infrastructure ownership**: your security policies require your team to control the compute environment, logs, and secret manager used during syncs.
 
 To get started with Enterprise Flex, see [Hybrid deployment overview](../hybrid-deployment.md) or [contact the Airbyte sales team](https://airbyte.com/company/talk-to-sales).
