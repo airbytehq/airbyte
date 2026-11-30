@@ -42,32 +42,29 @@ Limit the blast radius of any single connector credential by scoping access tigh
 - **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental sync state—including cursor and primary key values—in the control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII).
 - **Prefer OAuth over static keys**: where a connector supports OAuth, prefer it over long-lived passwords or static API keys. OAuth uses short-lived access tokens and lets you revoke individual grants without rotating shared credentials across other systems.
 
-## Choose between Airbyte-managed and customer-owned OAuth apps
+## Choose between Airbyte-managed and self-managed OAuth apps
 
 On **Airbyte Cloud**, supported Airbyte connectors use Airbyte-managed OAuth apps by default. You can also register your own OAuth app at the workspace or organization level using [OAuth override credentials](../using-airbyte/oauth.md). On **Airbyte Core**, and for custom or Marketplace connectors, you always supply your own OAuth app credentials.
 
-Both options behave identically at runtime for token refresh: connectors automatically refresh short-lived access tokens, and connectors that use single-use refresh tokens persist the replacement refresh token when the provider issues one. Airbyte doesn't proactively rotate customer OAuth refresh tokens on Airbyte-managed apps.
+Both options behave identically at runtime for token refresh: connectors automatically refresh short-lived access tokens, and connectors that use single-use refresh tokens persist the replacement refresh token when the provider issues one. Airbyte doesn't proactively rotate your OAuth refresh tokens on Airbyte-managed apps.
 
-| Consideration | Airbyte-managed OAuth app | Customer-owned OAuth app (override) |
-| --- | --- | --- |
-| **Credential ownership** | Airbyte stores and injects `client_id` and `client_secret`. | You own and configure `client_id` and `client_secret` via workspace or organization overrides. |
-| **Client secret rotation** | Airbyte can rotate the shared app's `client_secret` centrally without customer action. | You control when and how to rotate `client_secret` in your provider console and update the override. |
-| **Access and refresh token behavior** | Connector runtime refreshes short-lived access tokens and persists single-use refresh tokens when issued by the provider. | Identical connector runtime behavior. |
-| **App governance and isolation** | Shared Airbyte OAuth app; Airbyte manages provider app verification. | Dedicated app under your organization's governance, scopes, conditional access policies, and audit trail. |
-| **Setup and maintenance** | Fastest setup; no third-party app registration required. | Requires creating, verifying, and maintaining an OAuth app in each third-party provider. |
+| Consideration                         | Airbyte-managed OAuth app                                                                                                 | Self-managed OAuth app (override)                                                                         |
+| ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| **Credential ownership**              | Airbyte stores and injects `client_id` and `client_secret`.                                                               | You own and configure `client_id` and `client_secret` via workspace or organization overrides.            |
+| **Client secret rotation**            | Airbyte can rotate the shared app's `client_secret` centrally without your action.                                        | You control when and how to rotate `client_secret` in your provider console and update the override.      |
+| **Access and refresh token behavior** | Connector runtime refreshes short-lived access tokens and persists single-use refresh tokens when issued by the provider. | Identical connector runtime behavior.                                                                     |
+| **App governance and isolation**      | Shared Airbyte OAuth app; Airbyte manages provider app verification.                                                      | Dedicated app under your organization's governance, scopes, conditional access policies, and audit trail. |
+| **Setup and maintenance**             | Fastest setup; no third-party app registration required.                                                                  | Requires creating, verifying, and maintaining an OAuth app in each third-party provider.                  |
 
-### When to use a customer-owned OAuth app
+### When to use a self-managed OAuth app
 
-Configure workspace or organization OAuth overrides when you need to:
+Use your own OAuth app when you need to:
 
 - Isolate your connections from a shared multi-tenant OAuth app.
 - Enforce organization-specific app policies, IP restrictions, or custom scopes in the third-party provider.
 - Audit or revoke OAuth app access centrally from your provider's administrator console.
 
-### Operational caveats
-
-- **Reauthorize after changing overrides**: authorization servers bind refresh tokens to a specific OAuth app. After you create or update an OAuth override, reauthorize affected connectors so Airbyte obtains tokens tied to your app.
-- **Revoke tokens in the provider console**: deleting a connector in Airbyte doesn't automatically revoke its OAuth grant at the third-party provider (with narrow connector-specific exceptions). Always revoke compromised or retired grants directly in the third-party provider's console.
+Deleting a connector in Airbyte doesn't automatically revoke its OAuth grant at the third-party provider (with narrow connector-specific exceptions). If you need to revoke grants, do this directly in the third-party provider's console.
 
 See [OAuth](../using-airbyte/oauth.md) for setup instructions.
 
@@ -81,8 +78,8 @@ Configure [External Secret Management](./external-secrets.md) to store connector
 
 - **Use external secret references for API and Terraform workflows**: pass `secret_coordinate::` values for secret fields so plaintext credentials never transit the Airbyte API. You can then rotate secret values directly in your secret manager without updating connector configurations in Airbyte.
 - **Scope secret manager IAM permissions**: restrict Airbyte's IAM role or service principal to Airbyte-managed secrets (using resource tags or prefixes) and monitor access through your cloud provider's audit logs (such as AWS CloudTrail).
-- **Plan before migrating**: changing secret storage configuration for an existing workspace can disrupt connectors that saved secrets to the previous store. Configure external secret management before creating production connectors, or plan a credential re-entry window.
-- **Data plane authentication**: on Airbyte Cloud control planes, prefer IAM role authentication where supported. Self-managed Enterprise Flex data planes currently require access key authentication for external secret managers. See [Deploy a data plane](../enterprise-flex/data-plane.md) for current prerequisites.
+- **Plan before migrating**: changing secret storage configuration for an existing workspace can disrupt connectors that saved secrets to the previous store. Configure external secret management before creating production connectors, or plan time to re-enter credentials.
+- **Data plane authentication**: on Airbyte Cloud control planes, prefer IAM role authentication if your plan supports it. See [Deploy a data plane](../enterprise-flex/data-plane.md) for current prerequisites.
 
 ### Airbyte Core
 
@@ -107,7 +104,7 @@ Enterprise Flex separates the Airbyte-managed control plane from self-managed da
 
 - **Records stay in your environment**: data planes extract, process, and load all records inside your infrastructure. Sync logs can also remain in your storage.
 - **Outbound-only networking**: data planes communicate with the Airbyte control plane over outbound HTTPS requests only, so you don't need inbound firewall ports into your private network.
-- **Customer-owned secret storage**: self-managed data planes require an external secret manager (AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault) so connector credentials stay in your vault.
+- **Your own secret storage**: self-managed data planes require an external secret manager (AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault) so connector credentials stay in your vault.
 - **Regional workspace isolation**: each workspace maps to a single data plane region, keeping regulated workloads isolated.
 
 ### What metadata still reaches the control plane
@@ -118,7 +115,7 @@ Even with self-managed data planes, the Airbyte control plane stores connector c
 
 Consider Enterprise Flex over standard Airbyte Cloud when you need:
 
-- Customer-managed compute and storage for all synced records.
+- Your own compute and storage for all synced records.
 - Connectivity to private, on-premises, or strictly restricted data sources without exposing inbound endpoints.
 - Strict data sovereignty or compliance controls that prohibit third-party SaaS data planes from processing payloads.
 
