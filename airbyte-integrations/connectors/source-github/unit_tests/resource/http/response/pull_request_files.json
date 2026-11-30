@@ -1,0 +1,26 @@
+[
+  {
+    "sha": "bbcd538c8e72b8c175046e27cc8f907076331401",
+    "filename": "file1.txt",
+    "status": "added",
+    "additions": 103,
+    "deletions": 21,
+    "changes": 124,
+    "blob_url": "https://github.com/airbytehq/mock-test-0/blob/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+    "raw_url": "https://github.com/airbytehq/mock-test-0/raw/6dcb09b5b57875f334f61aebed695e2e4193db5e/file1.txt",
+    "contents_url": "https://api.github.com/repos/airbytehq/mock-test-0/contents/file1.txt?ref=6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "patch": "@@ -132,7 +132,7 @@ module Test @@ -1000,7 +1000,7 @@ module Test"
+  },
+  {
+    "sha": "0a7c3d5e8f2b1c4d6e9f0a1b2c3d4e5f6a7b8c9d",
+    "filename": "docs/renamed.md",
+    "status": "renamed",
+    "additions": 0,
+    "deletions": 0,
+    "changes": 0,
+    "blob_url": "https://github.com/airbytehq/mock-test-0/blob/6dcb09b5b57875f334f61aebed695e2e4193db5e/docs/renamed.md",
+    "raw_url": "https://github.com/airbytehq/mock-test-0/raw/6dcb09b5b57875f334f61aebed695e2e4193db5e/docs/renamed.md",
+    "contents_url": "https://api.github.com/repos/airbytehq/mock-test-0/contents/docs/renamed.md?ref=6dcb09b5b57875f334f61aebed695e2e4193db5e",
+    "previous_filename": "docs/original.md"
+  }
+]

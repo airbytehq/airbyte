@@ -1,0 +1,34 @@
+[
+  {
+    "id": 1,
+    "node_id": "MDQ6VGVhbTE=",
+    "url": "https://api.github.com/teams/1",
+    "html_url": "https://github.com/orgs/airbytehq/teams/justice-league",
+    "name": "Justice League",
+    "slug": "justice-league",
+    "description": "A great team.",
+    "privacy": "closed",
+    "notification_setting": "notifications_enabled",
+    "permission": "admin",
+    "permissions": {"pull": true, "triage": true, "push": true, "maintain": true, "admin": true},
+    "members_url": "https://api.github.com/teams/1/members{/member}",
+    "repositories_url": "https://api.github.com/teams/1/repos",
+    "parent": null
+  },
+  {
+    "id": 2,
+    "node_id": "MDQ6VGVhbTI=",
+    "url": "https://api.github.com/teams/2",
+    "html_url": "https://github.com/orgs/airbytehq/teams/readers",
+    "name": "Readers",
+    "slug": "readers",
+    "description": null,
+    "privacy": "closed",
+    "notification_setting": "notifications_enabled",
+    "permission": "pull",
+    "permissions": {"pull": true, "triage": false, "push": false, "maintain": false, "admin": false},
+    "members_url": "https://api.github.com/teams/2/members{/member}",
+    "repositories_url": "https://api.github.com/teams/2/repos",
+    "parent": {"id": 1, "slug": "justice-league", "name": "Justice League"}
+  }
+]
