@@ -71,6 +71,6 @@ Record fields of `extraction_rows` depend on the source and endpoint, so its sch
 
 | Version | Date       | Pull Request | Subject                    |
 | :------ | :--------- | :----------- | :------------------------- |
-| 0.0.1   | 2026-11-30 | | New source: OpenData.best |
+| 0.0.1   | 2026-11-30 | [94080](https://github.com/airbytehq/airbyte/pull/94080) | New source: OpenData.best |
 
 </details>
