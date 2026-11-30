@@ -35,12 +35,11 @@ class MsSqlSourceSqlServerAgentServiceNameTest {
         // Patterns are read back out of the query the connector actually runs, so this fails if the
         // query stops using them.
         val patterns = likePatternsInAgentQuery()
-        val matches =
-            patterns.any { pattern ->
-                serviceName.matches(
-                    pattern.split("%").joinToString(".*") { Regex.escape(it) }.toRegex()
-                )
-            }
+        val matches = patterns.any { pattern ->
+            serviceName.matches(
+                pattern.split("%").joinToString(".*") { Regex.escape(it) }.toRegex(),
+            )
+        }
         assertEquals(expectedMatch, matches) { "patterns=$patterns serviceName='$serviceName'" }
     }
 
