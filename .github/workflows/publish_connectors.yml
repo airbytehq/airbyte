@@ -744,7 +744,9 @@ jobs:
       - name: Generate Registry Artifacts
         id: generate-registry-artifacts
         if: >
-          steps.check-release-block.outputs.blocked != 'true'
+          steps.check-release-block.outputs.blocked != 'true' &&
+          !(needs.publish_options.outputs.dry-run == 'true' &&
+            steps.connector-metadata.outputs.connector-language == 'java')
         shell: bash
         env:
           GITHUB_TOKEN: ${{ github.token }}
