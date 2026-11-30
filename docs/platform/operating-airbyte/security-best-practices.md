@@ -39,7 +39,7 @@ Limit the blast radius of any single connector credential by scoping access tigh
 
 - **Use dedicated service accounts**: create a separate database user, IAM role, or API service account for Airbyte rather than reusing personal or administrative accounts.
 - **Grant minimum required permissions**: give source credentials read-only access to the specific schemas, tables, or API scopes Airbyte needs. Give destination credentials write access only to the target schema, database, or storage bucket.
-- **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental sync state—including cursor and primary key values—in the control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII).
+- **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental sync state, including cursor and primary key values, in the control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII).
 - **Prefer OAuth over static keys**: where a connector supports OAuth, prefer it over long-lived passwords or static API keys. OAuth uses short-lived access tokens and lets you revoke individual grants without rotating shared credentials across other systems.
 
 ## Choose between Airbyte-managed and customer-owned OAuth apps
