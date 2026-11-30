@@ -1,0 +1,39 @@
+metadataSpecVersion: "1.0"
+data:
+  allowedHosts:
+    hosts:
+      - app.leacrm.com
+  registryOverrides:
+    oss:
+      enabled: true
+    cloud:
+      enabled: true
+  remoteRegistries:
+    pypi:
+      enabled: false
+      packageName: airbyte-source-lea-crm
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.49.0@sha256:349bbed19f7f62315db4f04d87e2b0b52f9fd4b1131d78d6a981db1681d627ad
+  connectorSubtype: api
+  connectorType: source
+  definitionId: addeb8c5-6132-461b-9e22-8015d7ac0462
+  dockerImageTag: 0.0.1
+  dockerRepository: airbyte/source-lea-crm
+  githubIssueLabel: source-lea-crm
+  icon: icon.svg
+  license: ELv2
+  name: Lea CRM
+  releaseDate: 2026-11-30
+  releaseStage: alpha
+  supportLevel: community
+  documentationUrl: https://docs.airbyte.com/integrations/sources/lea-crm
+  tags:
+    - language:manifest-only
+    - cdk:low-code
+  ab_internal:
+    ql: 100
+    sl: 100
+  externalDocumentationUrls:
+    - title: Lea CRM API documentation
+      url: https://app.leacrm.com/docs/api
+      type: api_reference
