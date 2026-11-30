@@ -65,7 +65,7 @@ def test_string_to_dict_transformation(components_module):
 
 def test_export_file_status_extractor(components_module):
     extractor = components_module.ExportFileStatusExtractor()
-    for status_code, expected in [(200, "completed"), (403, "running"), (404, "running")]:
+    for status_code, expected in [(200, "completed"), (206, "completed"), (403, "running"), (404, "running")]:
         response = requests.Response()
         response.status_code = status_code
         assert list(extractor.extract_records(response)) == [expected]

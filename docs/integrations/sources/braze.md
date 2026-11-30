@@ -47,7 +47,8 @@ The Braze source connector supports the following [ sync modes](https://docs.air
 The `users` stream exports user profiles for each segment listed in `Users export segment IDs`. If that option is empty, the stream returns no records.
 
 - The REST API key needs the `users.export.segment` permission.
-- Each sync starts a new Braze export per segment and waits for the file, which can take an hour or more for large segments.
+- Each sync starts a new Braze export per segment and waits up to 3 hours for the file. Large segments can take an hour or more.
+- Each export archive is loaded into memory while it is read, so very large segments need a worker with enough memory.
 - Exports that Braze writes to your own S3, Azure or Google Cloud Storage bucket are not supported, because Braze returns no download URL in that case.
 - A user who belongs to several configured segments appears once per segment.
 

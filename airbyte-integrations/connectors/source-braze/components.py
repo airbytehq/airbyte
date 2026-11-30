@@ -115,7 +115,7 @@ class EventsRecordExtractor(DpathExtractor):
 @dataclass
 class ExportFileStatusExtractor(RecordExtractor):
     def extract_records(self, response: requests.Response) -> Iterable[str]:
-        return ["completed" if response.status_code == 200 else "running"]
+        return ["completed" if response.ok else "running"]
 
 
 @dataclass

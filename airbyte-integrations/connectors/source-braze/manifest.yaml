@@ -796,6 +796,8 @@ definitions:
           http_method: GET
           authenticator:
             type: NoAuth
+          request_headers:
+            Range: bytes=0-0
           error_handler:
             type: DefaultErrorHandler
             response_filters:
@@ -815,6 +817,8 @@ definitions:
             - completed
           failed: []
           timeout: []
+        # Braze needs an hour or more for large segments, and the download URL stays valid for a few hours.
+        polling_job_timeout: 180
         download_target_extractor:
           type: CustomRecordExtractor
           class_name: source_declarative_manifest.components.ResponseUrlExtractor
@@ -824,7 +828,7 @@ definitions:
           http_method: GET
           authenticator:
             type: NoAuth
-        # shortcut: ZipfileDecoder buffers the whole archive in memory, fine for typical segments; stream it if exports grow to GBs.
+        # shortcut: ZipfileDecoder buffers each archive in memory, fine for typical segments; stream it if exports grow to GBs.
         download_decoder:
           type: ZipfileDecoder
           decoder:
