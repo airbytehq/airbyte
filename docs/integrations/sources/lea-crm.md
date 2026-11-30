@@ -104,6 +104,6 @@ This means an incremental sync picks up **newly created** records. It does not d
 
 | Version | Date       | Pull Request | Subject        |
 |---------|------------|--------------|----------------|
-| 0.0.1   | 2026-11-30 | PR_NUMBER | Initial release |
+| 0.0.1   | 2026-11-30 | [94085](https://github.com/airbytehq/airbyte/pull/94085) | Initial release |
 
 </details>
