@@ -1,21 +1,29 @@
-## Google Cloud Platform
+Allow the control plane IP addresses and the data plane IP addresses for each region your workspaces use. If you aren't sure which regions your workspaces use, allow all addresses in both tables until you can confirm.
 
-| Geography     | Region       | IP address (CIDR) | IP addresses   |
-| ------------- | ------------ | ----------------- | -------------- |
-| United States | us-west-3    | N/A               | 34.106.109.131 |
-| United States | us-west-3    | N/A               | 34.106.196.165 |
-| United States | us-west-3    | N/A               | 34.106.60.246  |
-| United States | us-west-3    | N/A               | 34.106.229.69  |
-| United States | us-west-3    | N/A               | 34.106.127.139 |
-| United States | us-west-3    | N/A               | 34.106.218.58  |
-| United States | us-west-3    | N/A               | 34.106.115.240 |
-| United States | us-west-3    | N/A               | 34.106.225.141 |
-| United States | us-central-1 | 34.33.7.0/29      | 34.33.7.[0,8]  |
+If you use [Private Links](/platform/operating-airbyte/privatelink), you don't need to allow these public IP addresses for traffic that uses a Private Link.
 
-## AWS
+## Data plane IP addresses by workspace region
 
-| Geography | Region    | IP address (CIDR) | IP addresses   |
-| --------- | --------- | ----------------- | -------------- |
-| France    | eu-west-3 | N/A               | 13.37.4.46     |
-| France    | eu-west-3 | N/A               | 13.37.142.60   |
-| France    | eu-west-3 | N/A               | 35.181.124.238 |
+| Workspace region | Cloud provider | Cloud region        | IP address or CIDR range |
+| ---------------- | -------------- | ------------------- | ------------------------ |
+| `US`             | Google Cloud   | `us-west3`          | `34.106.196.165`         |
+| `US`             | Google Cloud   | `us-west3`          | `34.106.229.69`          |
+| `US`             | Google Cloud   | `us-west3`          | `34.106.218.58`          |
+| `US`             | Google Cloud   | `us-west3`          | `34.106.225.141`         |
+| `US-Central`     | Google Cloud   | `us-central1`       | `34.33.7.0/29`           |
+| `EU`             | AWS            | `eu-west-3` (Paris) | `13.37.4.46`             |
+| `EU`             | AWS            | `eu-west-3` (Paris) | `13.37.142.60`           |
+| `EU`             | AWS            | `eu-west-3` (Paris) | `35.181.124.238`         |
+
+The `US-Central` range includes `34.33.7.0` through `34.33.7.7`.
+
+## Control plane IP addresses
+
+These addresses apply to all workspace regions.
+
+| Cloud provider | Cloud region | IP address       |
+| -------------- | ------------ | ---------------- |
+| Google Cloud   | `us-west3`   | `34.106.109.131` |
+| Google Cloud   | `us-west3`   | `34.106.60.246`  |
+| Google Cloud   | `us-west3`   | `34.106.127.139` |
+| Google Cloud   | `us-west3`   | `34.106.115.240` |
