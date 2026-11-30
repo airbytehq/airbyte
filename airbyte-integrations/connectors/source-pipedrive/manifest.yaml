@@ -417,6 +417,7 @@ definitions:
             limit: "500"
             sort_by: update_time
             sort_direction: asc
+            include_fields: attendees
         record_selector:
           type: RecordSelector
           extractor:
