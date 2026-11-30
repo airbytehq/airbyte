@@ -27,7 +27,7 @@ On **Airbyte Cloud** (Pro and Enterprise Flex), use [AWS PrivateLink](./privatel
 
 - PrivateLink removes the need for public IP allowlisting on PrivateLink-enabled endpoints.
 - If one side of a connection uses PrivateLink and the other side connects over the public internet, keep IP allowlisting enabled on the public endpoint.
-- PrivateLink is currently supported for AWS-hosted sources and destinations in supported regions.
+- PrivateLink works only with sources and destinations running in AWS (in any AWS region, using AWS cross-region PrivateLink from Airbyte's `us-east-1` and `eu-west-3` endpoints). Azure and GCP private connectivity aren't generally available yet.
 
 ### Require encrypted transport
 
