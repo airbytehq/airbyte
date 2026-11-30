@@ -116,10 +116,10 @@ Even with self-managed data planes, the Airbyte control plane stores connector c
 
 ### When to choose Enterprise Flex
 
-Consider Enterprise Flex over standard Airbyte Cloud when you need:
+Choose Enterprise Flex over Airbyte Cloud when IP allowlisting or AWS PrivateLink isn't enough for your security or compliance requirements:
 
-- Customer-managed compute and storage for all synced records.
-- Connectivity to private, on-premises, or strictly restricted data sources without exposing inbound endpoints.
-- Strict data sovereignty or compliance controls that prohibit third-party SaaS data planes from processing payloads.
+- **Compliance and data sovereignty**: your regulations or internal policies require data processing to stay inside your own infrastructure or within a specific country or region.
+- **Private or on-premises sources**: you need to sync from internal networks or on-premises systems that you can't expose to Airbyte Cloud.
+- **Infrastructure ownership**: your security policies require your team to control the compute environment, logs, and secret manager used during syncs.
 
 To get started with Enterprise Flex, see [Hybrid deployment overview](../hybrid-deployment.md) or [contact the Airbyte sales team](https://airbyte.com/company/talk-to-sales).
