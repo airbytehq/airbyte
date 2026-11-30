@@ -8,13 +8,13 @@ import AirbyteCloudIps from '@site/static/_airbyte_cloud_ips.md';
 
 If your source or destination restricts inbound traffic by IP address, add the applicable Airbyte Cloud IP addresses to your firewall's allow list.
 
-Airbyte Cloud runs syncs, connection checks, and schema discovery in the data plane for your workspace's region. The Connector Builder uses the control plane in the United States, regardless of your workspace's region. To check which region a workspace uses, go to **Workspace settings** and look under **Region**. See [Set data residency](/platform/cloud/managing-airbyte-cloud/manage-data-residency) for details.
+Syncs, connection checks, and schema discovery use the data plane IP addresses for your workspace's region. Connector Builder test reads use the control plane IP addresses in the United States, regardless of your workspace's region. To check which region a workspace uses, go to **Workspace settings** and look under **Region**. See [Set data residency](/platform/cloud/managing-airbyte-cloud/manage-data-residency) for details.
 
 <AirbyteCloudIps />
 
 ## Context layer
 
-If your organization uses the [context layer](../context-layer/readme.md), also allow the following IP addresses for agent access and search. These addresses are for the context layer, not syncs.
+If your organization uses the [context layer](../context-layer/readme.md), also allow the following IP addresses for agent access. These addresses are for the context layer, not syncs.
 
 | Cloud provider | Cloud region | Context layer IP address |
 | -------------- | ------------ | ------------------------ |
