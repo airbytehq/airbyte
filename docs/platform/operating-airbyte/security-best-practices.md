@@ -109,7 +109,7 @@ Enterprise Flex separates the Airbyte-managed control plane from self-managed da
 
 ### What metadata still reaches the control plane
 
-Even with self-managed data planes, the Airbyte control plane stores connector configuration metadata, table and column names, incremental cursor and primary key values, and job status. Connector Builder also processes test data through the control plane during development. Continue following the preceding cursor hygiene and secret-manager practices with Enterprise Flex.
+Even with self-managed data planes, the Airbyte control plane stores connector configuration metadata, table and column names, incremental cursor and primary key values, and job status. Connector Builder also processes test data through the control plane during development. To keep sensitive data out of the control plane, avoid using sensitive columns (such as PII) as cursors or primary keys, and use non-sensitive test data when developing in Connector Builder.
 
 ### When to choose Enterprise Flex
 
