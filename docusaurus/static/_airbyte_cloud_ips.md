@@ -1,4 +1,4 @@
-Allow the control plane IP addresses and the data plane IP addresses for each region your workspaces use. If you aren't sure which regions your workspaces use, allow all addresses in both tables until you can confirm.
+The documentation below is meant to aid in identifying Airbyte traffic. You can use these IP addresses to manage your own ingress and egress rules as related to Airbyte's data replication products.
 
 If you use [Private Links](/platform/operating-airbyte/privatelink), you don't need to allow these public IP addresses for traffic that uses a Private Link.
 
