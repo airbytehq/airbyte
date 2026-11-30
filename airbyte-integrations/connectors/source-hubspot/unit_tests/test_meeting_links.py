@@ -18,7 +18,8 @@ SCHEMAS_URL = "https://api.hubapi.com/crm/v3/schemas"
 
 
 @pytest.fixture(autouse=True)
-def mock_schemas(requests_mock):
+def mock_schemas(requests_mock, monkeypatch, tmp_path):
+    monkeypatch.setenv("REQUEST_CACHE_PATH", str(tmp_path))
     requests_mock.get(SCHEMAS_URL, json={"results": []})
 
 
@@ -167,7 +168,7 @@ def test_collision_without_prefix_fails_actionably(enabled_config, requests_mock
 
 def test_prefix_target_collision_fails_actionably(enabled_config, requests_mock):
     enabled_config["prefix_colliding_custom_objects"] = True
-    requests_mock.get(
+    schemas = requests_mock.get(
         SCHEMAS_URL,
         json={
             "results": [
@@ -178,6 +179,7 @@ def test_prefix_target_collision_fails_actionably(enabled_config, requests_mock)
     )
     with pytest.raises(AirbyteTracedException, match="Rename one of these custom objects"):
         get_source(enabled_config).streams(enabled_config)
+    assert schemas.call_count == 1
 
 
 def test_private_app_expiration_is_not_retried(enabled_config, requests_mock):
@@ -196,7 +198,8 @@ def test_old_selected_stream_needs_no_scheduler_scope(config, requests_mock):
 
 
 def test_connection_check_still_uses_contacts(enabled_config, requests_mock, mock_dynamic_schema_requests):
-    requests_mock.post("https://api.hubapi.com/crm/v3/objects/contact/search", json={"results": []})
+    contacts = requests_mock.get("https://api.hubapi.com/crm/v3/objects/contact", json={"results": []})
     status = get_source(enabled_config).check(logging.getLogger("test"), config=enabled_config)
     assert status.status.value == "SUCCEEDED"
+    assert contacts.call_count == 1
     assert not any(r.path.startswith("/scheduler/") for r in requests_mock.request_history)
