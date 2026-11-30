@@ -14,7 +14,7 @@ Syncs, connection checks, and schema discovery use the data plane IP addresses f
 
 ## Context layer
 
-If your organization uses the [context layer](../context-layer/readme.md), also allow the following IP addresses for agent access. These addresses are for the context layer, not syncs.
+If your organization uses the [context layer](../context-layer/readme.md), allow the following IP addresses for agent access and for [Search backfills](../context-layer/search.md#backfill-existing-data) that read from your Snowflake or BigQuery destination. Regular syncs use your workspace region's data plane IP addresses. Ongoing Search indexing uses data from those syncs and doesn't read from your destination.
 
 | Cloud provider | Cloud region | Context layer IP address |
 | -------------- | ------------ | ------------------------ |
