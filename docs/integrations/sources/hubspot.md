@@ -173,8 +173,6 @@ The legacy `tickets` and `e-commerce` scopes are deprecated and might not be ava
 8. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
 9. Click **Set up source** and wait for the tests to complete.
 
-<FieldAnchor field="enable_experimental_streams">
-
 ### Meeting links
 
 To sync scheduling pages, grant `scheduler.meetings.meeting-link.read` to your Private App or Service Key, or reauthorize your OAuth connection with that optional scope. Enable **Enable meeting links**, refresh the source catalog, and select `meeting_links`. Existing credentials and selected streams do not require this permission. Airbyte Cloud OAuth app registration of the scope must be available before Cloud connections can select this stream.
@@ -184,6 +182,8 @@ The stream reads `GET /scheduler/2026-09/meetings/meeting-links` with cursor pag
 The setting defaults to false and leaves existing catalogs unchanged. If you already have a custom object named `meeting_links`, enabling it requires **Prefix colliding custom objects**. That setting exposes the custom stream as `custom_object_meeting_links`. Refresh the catalog and decide whether to reset or retain the old destination data before selecting the renamed custom stream. With prefixing disabled, the connector reports the collision instead of returning duplicate stream names. If `custom_object_meeting_links` is also an existing custom object, rename one of the conflicting objects before enabling this stream. Leave meeting links disabled to keep the existing custom names.
 
 Existing streams need no reset after upgrading. Before downgrading to a version without this stream, deselect `meeting_links`.
+
+<FieldAnchor field="enable_experimental_streams">
 
 ### Experimental streams
 
@@ -502,6 +502,7 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
 - **Missing records** in CRM Search streams (`deals`, `companies`, `engagements_calls`, `engagements_emails`, `engagements_meetings`, `engagements_notes`, `engagements_tasks`, `contacts`, `deal_splits`, `leads`, `tickets`):
   - If you notice missing records during incremental syncs, it may be due to irregularities in HubSpot's API behavior.
   - To mitigate this, configure the **CRM Search Lookback Window** in the source settings. This re-fetches data for a specified number of minutes before the state from the previous sync, helping to capture missing records.
+  - `contacts`, `deals` and custom objects read their first incremental sync (and any sync after a reset or refresh) from the list endpoint instead of CRM Search. That sync can save a cursor later than the time it started. A record that was already read and was then edited before the sync finished is not picked up by the next sync. Set the **CRM Search Lookback Window** to at least the duration of that first sync, in minutes. With **Incremental | Append + Deduped**, the records fetched again are deduplicated.
 
 - **Missing records** in property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`):
   - HubSpot calculated properties (formula fields, rollup summaries, analytics properties) can emit timestamps ahead of user-initiated changes, causing the sync cursor to advance past records that have not yet been synced.
@@ -528,9 +529,12 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                      |
-|:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 6.15.0 | 2026-11-10 | | Add the opt-in full-refresh `meeting_links` stream with scheduler read permissions and explicit custom object collision handling. Fixes #56360. |
+| 6.14.3 | 2026-11-17 | [91554](https://github.com/airbytehq/airbyte/pull/91554) | Update dependencies |
+| 6.14.2 | 2026-11-10 | [91806](https://github.com/airbytehq/airbyte/pull/91806) | Fix `deals` silently missing records in Full Refresh: read `deals` from the list endpoint when there is no state. |
+| 6.14.1 | 2026-11-04 | [90854](https://github.com/airbytehq/airbyte/pull/90854) | Fix `contacts` silently missing records: CRM Search now pages by record ID, and Full Refresh reads `contacts` from the list endpoint. |
 | 6.14.0 | 2026-11-04 | [88970](https://github.com/airbytehq/airbyte/pull/88970) | Add `listings` stream |
 | 6.13.3 | 2026-11-03 | [90251](https://github.com/airbytehq/airbyte/pull/90251) | Migrate `deal_pipelines` to Pipelines API 2026-09 ahead of the V1 sunset. Columns, primary key and cursor are unchanged; stages gain `writePermissions`. See [Notes on the `deal_pipelines` stream](#notes-on-the-deal_pipelines-stream) |
 | 6.13.2 | 2026-11-03 | [88157](https://github.com/airbytehq/airbyte/pull/88157) | Fix custom object association streams with a `contacts` `from_object`: use the `lastmodifieddate` parent cursor, as the standard association streams do, instead of `hs_lastmodifieddate`, which contacts do not have and which made the stream emit no records. Document association streams as Full Refresh. |
