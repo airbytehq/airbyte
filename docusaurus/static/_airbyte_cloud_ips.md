@@ -15,8 +15,6 @@ If you use [Private Links](/platform/operating-airbyte/privatelink), you don't n
 | `EU`             | AWS            | `eu-west-3` (Paris) | `13.37.142.60`           |
 | `EU`             | AWS            | `eu-west-3` (Paris) | `35.181.124.238`         |
 
-The `US-Central` range includes `34.33.7.0` through `34.33.7.7`.
-
 ## Control plane IP addresses
 
 These addresses apply to all workspace regions.
