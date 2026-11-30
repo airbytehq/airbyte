@@ -19,7 +19,7 @@ The below IP addresses will be used when running sync jobs in each respective re
 
 ## Control plane and Connector Builder IPs
 
-These addresses apply to all workspace regions.
+The control plane and Connector Builder use these IP addresses for all workspace regions.
 
 | Cloud provider | Cloud region | IP address       |
 | -------------- | ------------ | ---------------- |
