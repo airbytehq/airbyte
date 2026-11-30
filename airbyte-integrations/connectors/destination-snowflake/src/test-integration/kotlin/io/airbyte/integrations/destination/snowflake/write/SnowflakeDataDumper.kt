@@ -28,7 +28,7 @@ import java.math.BigDecimal
 import java.sql.Date
 import java.sql.Time
 import java.sql.Timestamp
-import net.snowflake.client.jdbc.SnowflakeTimestampWithTimezone
+import net.snowflake.client.internal.jdbc.SnowflakeTimestampWithTimezone
 
 private val AIRBYTE_META_COLUMNS = Meta.COLUMN_NAMES + setOf(CDC_DELETED_AT_COLUMN)
 

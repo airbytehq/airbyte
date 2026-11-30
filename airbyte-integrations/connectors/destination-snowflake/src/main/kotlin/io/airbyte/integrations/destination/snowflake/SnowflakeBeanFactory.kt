@@ -40,7 +40,7 @@ import javax.sql.DataSource
 import kotlin.Int
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
-import net.snowflake.client.jdbc.SnowflakeDriver
+import net.snowflake.client.api.driver.SnowflakeDriver
 
 internal const val DATA_SOURCE_CONNECTION_TIMEOUT_MS = 30000L
 internal const val DATA_SOURCE_IDLE_TIMEOUT_MS = 600000L
