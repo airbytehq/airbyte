@@ -41,9 +41,9 @@ internal constructor(
     private val credentials =
         FusionGcsCredentials(config.tokenFile, config.bucket, config.objectPrefix).credentials()
     private val attemptDeadline = ThreadLocal<Long>()
-    private val writeTimeouts =
+    private val requestTimeouts =
         ScheduledThreadPoolExecutor(1) { runnable ->
-                Thread(runnable, "fusion-gcs-write-timeout").apply { isDaemon = true }
+                Thread(runnable, "fusion-gcs-request-timeout").apply { isDaemon = true }
             }
             .apply { removeOnCancelPolicy = true }
     private val transport =
@@ -51,31 +51,31 @@ internal constructor(
             ApacheHttpTransport.newDefaultHttpClientBuilder()
                 .setRequestExecutor(
                     object : HttpRequestExecutor() {
-                        override fun doSendRequest(
+                        override fun execute(
                             request: HttpRequest,
                             connection: HttpClientConnection,
                             context: HttpContext,
-                        ): HttpResponse? {
+                        ): HttpResponse {
                             val remaining = attemptDeadline.get() - System.nanoTime()
                             if (remaining <= 0) {
                                 throw SocketTimeoutException("Fusion GCS upload attempt timed out")
                             }
                             val lock = Any()
-                            var sending = true
+                            var inFlight = true
                             val abort =
-                                writeTimeouts.schedule(
+                                requestTimeouts.schedule(
                                     {
                                         synchronized(lock) {
-                                            if (sending) connection.shutdown()
+                                            if (inFlight) connection.shutdown()
                                         }
                                     },
                                     remaining,
                                     TimeUnit.NANOSECONDS,
                                 )
                             try {
-                                return super.doSendRequest(request, connection, context)
+                                return super.execute(request, connection, context)
                             } finally {
-                                synchronized(lock) { sending = false }
+                                synchronized(lock) { inFlight = false }
                                 abort.cancel(false)
                             }
                         }
@@ -271,7 +271,7 @@ internal constructor(
                 transport.shutdown()
             }
         } finally {
-            writeTimeouts.shutdown()
+            requestTimeouts.shutdown()
             if (interrupted) Thread.currentThread().interrupt()
         }
     }

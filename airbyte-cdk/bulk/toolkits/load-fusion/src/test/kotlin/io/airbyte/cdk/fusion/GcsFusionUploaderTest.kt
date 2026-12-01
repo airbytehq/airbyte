@@ -8,6 +8,8 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
@@ -30,7 +32,10 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import uk.org.webcompere.systemstubs.environment.EnvironmentVariables
+import uk.org.webcompere.systemstubs.properties.SystemProperties
 
 class GcsFusionUploaderTest {
     @TempDir private lateinit var temp: Path
@@ -47,20 +52,22 @@ class GcsFusionUploaderTest {
     @BeforeEach
     fun start() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        config =
-            FusionConfiguration(
-                bucket = "test-archive",
-                tokenFile = temp.resolve("token.json"),
-                endpoint = "http://127.0.0.1:${server.address.port}",
-                connectionId = UUID(0, 1),
-                workspaceId = UUID(0, 2),
-                sourceId = UUID(0, 3),
-                prefix = "fusion",
-                organizationId = UUID(0, 4),
-                destinationId = UUID(0, 5),
-            )
+        config = configuration("http://127.0.0.1:${server.address.port}")
         writeToken(token)
     }
+
+    private fun configuration(endpoint: String) =
+        FusionConfiguration(
+            bucket = "test-archive",
+            tokenFile = temp.resolve("token.json"),
+            endpoint = endpoint,
+            connectionId = UUID(0, 1),
+            workspaceId = UUID(0, 2),
+            sourceId = UUID(0, 3),
+            prefix = "fusion",
+            organizationId = UUID(0, 4),
+            destinationId = UUID(0, 5),
+        )
 
     @AfterEach
     fun stop() {
@@ -261,6 +268,57 @@ class GcsFusionUploaderTest {
                     release.countDown()
                     server.stop(0)
                 }
+            }
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    fun `HTTPS upload fails within the retry budget when the proxy never answers CONNECT`() {
+        val release = CountDownLatch(1)
+        val connectRequests = CopyOnWriteArrayList<String>()
+        val host = "fusion.invalid"
+        ServerSocket().use { proxy ->
+            proxy.bind(InetSocketAddress("127.0.0.1", 0))
+            Executors.newSingleThreadExecutor().use { executor ->
+                executor.submit {
+                    val connections = mutableListOf<Socket>()
+                    try {
+                        repeat(3) {
+                            val socket = proxy.accept()
+                            connections += socket
+                            socket.soTimeout = 3000
+                            connectRequests += socket.getInputStream().bufferedReader().readLine()
+                        }
+                        release.await()
+                    } finally {
+                        connections.forEach { it.close() }
+                    }
+                }
+                SystemProperties()
+                    .set("https.proxyHost", "127.0.0.1")
+                    .set("https.proxyPort", proxy.localPort.toString())
+                    .set("http.nonProxyHosts", "localhost|127.*|[::1]")
+                    .execute<Unit> {
+                        val proxyConfig = configuration("https://$host")
+                        GcsFusionUploader(proxyConfig, Duration.ofSeconds(1)).use { uploader ->
+                            try {
+                                val upload = uploader.uploadJson(payload.toByteArray(), key)
+                                val failure =
+                                    assertThrows(ExecutionException::class.java) { upload.await() }
+                                assertTrue(
+                                    failure.cause!!.message!!.contains("Fusion upload failed"),
+                                )
+                                assertEquals(
+                                    List(3) { "CONNECT $host:443 HTTP/1.1" },
+                                    connectRequests,
+                                )
+                            } finally {
+                                release.countDown()
+                                proxy.close()
+                            }
+                        }
+                    }
             }
         }
     }
