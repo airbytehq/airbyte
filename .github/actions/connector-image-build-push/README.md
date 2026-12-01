@@ -69,6 +69,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 | `base-image` | The base image from metadata.yaml |
 | `connector-version-tag` | The version tag used for the image |
 | `connector-image-name` | The full image name with tag |
+| `docker-tags` | Tags passed to the image builds |
 | `image-exists` | Whether the image already exists on the registry |
 | `build-executed` | Whether the build was executed |
 | `push-executed` | Whether the push was executed |
