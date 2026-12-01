@@ -147,6 +147,34 @@ class GcsFusionUploaderTest {
     }
 
     @Test
+    fun `upload succeeds after a 429`() {
+        serve { exchange, index -> exchange.reply(if (index == 1) 429 else 200) }
+        GcsFusionUploader(config).use { it.uploadJson(payload.toByteArray(), key).await() }
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `collision after a 408 is accepted`() {
+        serve { exchange, index -> exchange.reply(if (index == 1) 408 else 412) }
+        GcsFusionUploader(config).use { it.uploadJson(payload.toByteArray(), key).await() }
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `collision after a 429 fails`() {
+        serve { exchange, index -> exchange.reply(if (index == 1) 429 else 412) }
+        assertTrue(failUpload().contains("Fusion object already exists: $key"))
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `upload fails after three 429 responses`() {
+        serve { exchange, _ -> exchange.reply(429) }
+        assertTrue(failUpload().contains("HTTP 429"))
+        assertEquals(3, requests.size)
+    }
+
+    @Test
     fun `does not use credential file or reachable metadata server for ADC`() {
         val credentialFile = temp.resolve("adc.json").apply { writeText("{not a valid ADC file}") }
         serve { exchange, _ -> exchange.reply(200) }

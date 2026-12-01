@@ -170,9 +170,16 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
                         retriedUnauthorized = true
                         previousOutcomeUncertain = false
                     }
+                    429 -> {
+                        previousOutcomeUncertain = false
+                        val remaining = deadline - System.nanoTime()
+                        if (attempt == 3 || remaining <= 0) throw uploadFailure(key, status)
+                        TimeUnit.NANOSECONDS.sleep(minOf(remaining, RATE_LIMIT_BACKOFF.toNanos()))
+                    }
                     else -> {
                         previousOutcomeUncertain =
-                            (status != null && status in 500..599) ||
+                            status == 408 ||
+                                (status != null && status in 500..599) ||
                                 ((status == null || status == 0) &&
                                     causes.any { it is IOException })
                         if (!previousOutcomeUncertain || attempt == 3) {
@@ -211,5 +218,6 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
 
     private companion object {
         val ATTEMPT_TIMEOUT: Duration = Duration.ofMinutes(2)
+        val RATE_LIMIT_BACKOFF: Duration = Duration.ofMillis(250)
     }
 }
