@@ -43,7 +43,6 @@ jobs:
     if: needs.generate-matrix.outputs.connectors-matrix != '[]' && !contains(github.event.pull_request.labels.*.name, 'skip-jvm-toolchain-matrix')
     runs-on: linux-24.04-large
     env:
-      GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       DD_TAGS: "connector.name:${{ matrix.connector }}"
 
@@ -85,15 +84,15 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe install
 
-      - name: Install Ops CLI
-        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
-        run: uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
+      # The shared GSM key was removed from CI. Tests here that need connector secrets
+      # fail until this workflow gets per-connector keyless access, like
+      # connector-ci-tests-with-secrets.yml.
+      - name: Note that connector secrets aren't available
+        if: matrix.connector
         env:
           MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+        run: |
+          echo "::warning::No connector secrets in this workflow, so tests of ${MATRIX_CONNECTOR} that need them will fail."
 
       - name: Run CDK upgrade
         if: matrix.connector

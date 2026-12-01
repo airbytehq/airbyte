@@ -72,7 +72,7 @@ jobs:
           body: |
             > **Connector CI Tests Started**
             >
-            > These tests will leverage Airbyte's integration test credentials.
+            > Tests that read connector secrets don't run here. They run only for pull requests from branches in this repository.
             >
             > [Check job output.](https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id}})
     outputs:

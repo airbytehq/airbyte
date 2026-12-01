@@ -35,8 +35,8 @@ permissions:
 
 jobs:
   run-poe-command:
-    env:
-      GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
+    # No connector secrets here: the shared GSM key was removed from CI. Tests that need
+    # them run in connector-ci-tests-with-secrets.yml.
     runs-on: ubuntu-latest
     steps:
       - name: Authenticate as GitHub App

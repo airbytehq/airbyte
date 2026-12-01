@@ -205,7 +205,10 @@ jobs:
       ruff-version: ${{ steps.resolve-ruff-version.outputs.ruff-version }}
       # The commit SHA of the current branch, used to report test results:
       commit-sha: ${{ steps.checkout.outputs.commit }}
-      creds-available: ${{ (secrets.GCP_PROJECT_ID == '') && (vars.GCP_PROJECT_ID == '') && 'false' || 'true' }}
+      # Forks and other repos can bring their own GSM key ("BYO secrets"). In this repo,
+      # tests that read connector secrets run in connector-ci-tests-with-secrets.yml
+      # with per-connector keyless credentials instead, and no job here gets a key.
+      byo-secrets: ${{ github.repository != 'airbytehq/airbyte' && ((secrets.GCP_PROJECT_ID != '') || (vars.GCP_PROJECT_ID != '')) && 'true' || 'false' }}
       # Whether the matrix contains at least one connector to test:
       connectors-found: ${{ steps.check-matrix.outputs.connectors-found }}
       # Whether the PR added or modified connector code. Only computed for
@@ -219,7 +222,6 @@ jobs:
     needs: [generate-matrix]
     runs-on: ${{ needs.generate-matrix.outputs.jvm-runner-type }} # Custom runner, defined in GitHub org settings
     env:
-      GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       DD_TAGS: "connector.name:${{ matrix.connector }}"
       DOCKER_API_VERSION: "1.44"
@@ -228,7 +230,7 @@ jobs:
       matrix: ${{ fromJson(needs.generate-matrix.outputs.jvm-connectors-matrix) }}
       max-parallel: 5 # Limit number of parallel jobs
       fail-fast: false # Don't stop on first failure
-    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no JVM-based connectors modified)' || ( needs.generate-matrix.outputs.creds-available == 'false' && ' [No Creds]' || '') }}
+    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no JVM-based connectors modified)' || '' }}
     steps:
       - name: Checkout Airbyte
         if: matrix.connector
@@ -279,12 +281,13 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe install
 
-      - name: Fetch connector secrets
+      - name: Fetch connector secrets (BYO, outside airbytehq/airbyte)
         id: fetch-secrets
-        # This will be skipped if the repo or fork does not set GCP_PROJECT_ID, or if it is set to an empty value.
-        # Later integration tests will likely fail in this case, but we at least let them run.
-        if: matrix.connector && needs.generate-matrix.outputs.creds-available == 'true'
+        # Only for forks and other repos that define their own GSM key. In airbytehq/airbyte,
+        # tests that need connector secrets run in connector-ci-tests-with-secrets.yml.
+        if: matrix.connector && needs.generate-matrix.outputs.byo-secrets == 'true'
         env:
+          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
           airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
@@ -296,38 +299,66 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         env:
           FETCH_SECRETS_OUTCOME: ${{ steps.fetch-secrets.outcome }}
+          BYO_SECRETS: ${{ needs.generate-matrix.outputs.byo-secrets }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
 
           SUPPORT_LEVEL=$(yq -r '.data.supportLevel // "unknown"' metadata.yaml 2>/dev/null || echo "unknown")
-          SECRET_COUNT=0
-          if [[ -d secrets ]]; then
-            SECRET_COUNT=$(find secrets -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ')
+          # GSM test secrets declared in metadata.yaml.
+          GSM_SECRET_COUNT=$(yq '[.data.connectorTestSuitesOptions[]?.testSecrets[]? | select(.secretStore.type == "GSM")] | length' metadata.yaml 2>/dev/null || echo unknown)
+
+          if [[ "$BYO_SECRETS" == "true" ]]; then
+            # A fork or another repo fetched secrets with its own key.
+            SECRET_COUNT=0
+            if [[ -d secrets ]]; then
+              SECRET_COUNT=$(find secrets -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ')
+            fi
+            if [[ "${FETCH_SECRETS_OUTCOME:-skipped}" != "success" ]]; then
+              SECRET_COUNT=unknown
+            fi
+          else
+            SECRET_COUNT=$GSM_SECRET_COUNT
           fi
 
-          if [[ "${FETCH_SECRETS_OUTCOME:-skipped}" != "success" ]]; then
-            SECRET_COUNT=unknown
+          # In airbytehq/airbyte, a connector that declares GSM test secrets runs the tests
+          # that read them in connector-ci-tests-with-secrets.yml, so they're skipped here.
+          SECRET_TESTS_ELSEWHERE=false
+          if [[ "$REPOSITORY" == "airbytehq/airbyte" && "$GSM_SECRET_COUNT" =~ ^[0-9]+$ && "$GSM_SECRET_COUNT" -gt 0 ]]; then
+            SECRET_TESTS_ELSEWHERE=true
           fi
 
           ALLOW_TEST_FAILURES=false
-          # Only treat zero secrets as intentional when GSM fetch completed; fetch errors must keep tests blocking.
-          if [[ "$SUPPORT_LEVEL" == "community" &&
-                "$FETCH_SECRETS_OUTCOME" == "success" &&
-                "$SECRET_COUNT" == "0" ]]; then
+          # Only treat zero secrets as intentional when the count is known: a failed BYO
+          # fetch or an unreadable metadata.yaml must keep tests blocking.
+          if [[ "$SUPPORT_LEVEL" == "community" && "$SECRET_COUNT" == "0" ]]; then
             ALLOW_TEST_FAILURES=true
           fi
 
           echo "support-level=${SUPPORT_LEVEL}" | tee -a $GITHUB_OUTPUT
           echo "secret-count=${SECRET_COUNT}" | tee -a $GITHUB_OUTPUT
           echo "allow-test-failures=${ALLOW_TEST_FAILURES}" | tee -a $GITHUB_OUTPUT
+          echo "secret-tests-elsewhere=${SECRET_TESTS_ELSEWHERE}" | tee -a $GITHUB_OUTPUT
 
-      - name: Run Unit Tests ${{ needs.generate-matrix.outputs.creds-available == 'false' && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+      - name: Run Unit Tests
         if: matrix.connector
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe test-unit-tests
 
-      - name: Run Integration Tests ${{ needs.generate-matrix.outputs.creds-available == 'false' && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
-        if: matrix.connector
+      - name: Note where the tests with secrets run
+        if: matrix.connector && steps.connector-test-policy.outputs.secret-tests-elsewhere == 'true'
+        env:
+          MATRIX_CONNECTOR: ${{ matrix.connector }}
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [[ "$SAME_REPO_PR" == "true" ]]; then
+            echo "::notice::${MATRIX_CONNECTOR} declares test secrets, so its integration tests run in the 'Connector Tests With Secrets' jobs."
+          else
+            echo "::notice::${MATRIX_CONNECTOR} declares test secrets. Only pull requests from branches in this repository get them, so its integration tests don't run here."
+          fi
+
+      - name: Run Integration Tests
+        if: matrix.connector && steps.connector-test-policy.outputs.secret-tests-elsewhere != 'true'
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe test-integration-tests
@@ -347,14 +378,13 @@ jobs:
     needs: [generate-matrix]
     runs-on: ubuntu-24.04
     env:
-      GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
 
     strategy:
       matrix: ${{ fromJson(needs.generate-matrix.outputs.non-jvm-connectors-matrix) }}
       max-parallel: 5 # Limit number of parallel jobs
       fail-fast: false # Don't stop on first failure
-    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no non-JVM-based connectors modified)' || ( needs.generate-matrix.outputs.creds-available == 'false' && ' [No Creds]' || '') }}
+    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no non-JVM-based connectors modified)' || '' }}
     steps:
       - name: Checkout Airbyte
         if: matrix.connector
@@ -413,12 +443,13 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe install
 
-      - name: Fetch connector secrets
+      - name: Fetch connector secrets (BYO, outside airbytehq/airbyte)
         id: fetch-secrets
-        # This will be skipped if the repo or fork does not set GCP_PROJECT_ID, or if it is set to an empty value.
-        # Later integration tests will likely fail in this case, but we at least let them run.
-        if: matrix.connector && env.GCP_PROJECT_ID != ''
+        # Only for forks and other repos that define their own GSM key. In airbytehq/airbyte,
+        # tests that need connector secrets run in connector-ci-tests-with-secrets.yml.
+        if: matrix.connector && needs.generate-matrix.outputs.byo-secrets == 'true'
         env:
+          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
           airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
@@ -430,29 +461,43 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         env:
           FETCH_SECRETS_OUTCOME: ${{ steps.fetch-secrets.outcome }}
+          BYO_SECRETS: ${{ needs.generate-matrix.outputs.byo-secrets }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
 
           SUPPORT_LEVEL=$(yq -r '.data.supportLevel // "unknown"' metadata.yaml 2>/dev/null || echo "unknown")
           LANGUAGE=$(sed -nE 's/^[[:space:]]*-[[:space:]]*"?language:([a-z-]+).*/\1/p' metadata.yaml | head -n 1)
-          SECRET_COUNT=0
-          if [[ -d secrets ]]; then
-            SECRET_COUNT=$(find secrets -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ')
+          # GSM test secrets declared in metadata.yaml.
+          GSM_SECRET_COUNT=$(yq '[.data.connectorTestSuitesOptions[]?.testSecrets[]? | select(.secretStore.type == "GSM")] | length' metadata.yaml 2>/dev/null || echo unknown)
+
+          if [[ "$BYO_SECRETS" == "true" ]]; then
+            # A fork or another repo fetched secrets with its own key.
+            SECRET_COUNT=0
+            if [[ -d secrets ]]; then
+              SECRET_COUNT=$(find secrets -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ')
+            fi
+            if [[ "${FETCH_SECRETS_OUTCOME:-skipped}" != "success" ]]; then
+              SECRET_COUNT=unknown
+            fi
+          else
+            SECRET_COUNT=$GSM_SECRET_COUNT
           fi
 
-          if [[ "${FETCH_SECRETS_OUTCOME:-skipped}" != "success" ]]; then
-            SECRET_COUNT=unknown
+          # In airbytehq/airbyte, a connector that declares GSM test secrets runs the tests
+          # that read them in connector-ci-tests-with-secrets.yml, so they're skipped here.
+          SECRET_TESTS_ELSEWHERE=false
+          if [[ "$REPOSITORY" == "airbytehq/airbyte" && "$GSM_SECRET_COUNT" =~ ^[0-9]+$ && "$GSM_SECRET_COUNT" -gt 0 ]]; then
+            SECRET_TESTS_ELSEWHERE=true
           fi
 
           # ALLOW_TEST_FAILURES makes the test steps below non-blocking (continue-on-error) for
-          # community connectors whose GSM fetch succeeded with zero secrets: they have no live
-          # credentials to test with. It applies to every test step that reaches the connector's
+          # community connectors with zero secrets: they have no live credentials to test with. It applies to every test step that reaches the connector's
           # API: integration tests, the in-process standard tests, and the container tests.
           ALLOW_TEST_FAILURES=false
-          # Only treat zero secrets as intentional when GSM fetch completed; fetch errors must keep tests blocking.
-          if [[ "$SUPPORT_LEVEL" == "community" &&
-                "$FETCH_SECRETS_OUTCOME" == "success" &&
-                "$SECRET_COUNT" == "0" ]]; then
+          # Only treat zero secrets as intentional when the count is known: a failed BYO
+          # fetch or an unreadable metadata.yaml must keep tests blocking.
+          if [[ "$SUPPORT_LEVEL" == "community" && "$SECRET_COUNT" == "0" ]]; then
             ALLOW_TEST_FAILURES=true
           fi
 
@@ -460,14 +505,27 @@ jobs:
           echo "language=${LANGUAGE:-unknown}" | tee -a $GITHUB_OUTPUT
           echo "secret-count=${SECRET_COUNT}" | tee -a $GITHUB_OUTPUT
           echo "allow-test-failures=${ALLOW_TEST_FAILURES}" | tee -a $GITHUB_OUTPUT
+          echo "secret-tests-elsewhere=${SECRET_TESTS_ELSEWHERE}" | tee -a $GITHUB_OUTPUT
 
-      - name: Run Unit Tests ${{ needs.generate-matrix.outputs.creds-available == 'false' && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+      - name: Run Unit Tests
         if: matrix.connector
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe test-unit-tests
 
-      - name: Run Integration Tests ${{ needs.generate-matrix.outputs.creds-available == 'false' && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
-        if: matrix.connector
+      - name: Note where the tests with secrets run
+        if: matrix.connector && steps.connector-test-policy.outputs.secret-tests-elsewhere == 'true'
+        env:
+          MATRIX_CONNECTOR: ${{ matrix.connector }}
+          SAME_REPO_PR: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        run: |
+          if [[ "$SAME_REPO_PR" == "true" ]]; then
+            echo "::notice::${MATRIX_CONNECTOR} declares test secrets, so its integration tests run in the 'Connector Tests With Secrets' jobs."
+          else
+            echo "::notice::${MATRIX_CONNECTOR} declares test secrets. Only pull requests from branches in this repository get them, so its integration tests don't run here."
+          fi
+
+      - name: Run Integration Tests
+        if: matrix.connector && steps.connector-test-policy.outputs.secret-tests-elsewhere != 'true'
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe test-integration-tests
@@ -484,9 +542,9 @@ jobs:
       # When the pinned CDK predates the suite, the step sets `docker-read-fallback=true` (see
       # `pytest-standard-tests` in poe-tasks/poetry-connector-tasks.toml) and "Container Tests"
       # turns on the Docker read instead.
-      - name: Run Standard Tests (in-process) ${{ needs.generate-matrix.outputs.creds-available == 'false' && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+      - name: Run Standard Tests (in-process)
         id: standard-tests
-        if: matrix.connector && steps.connector-test-policy.outputs.language == 'python'
+        if: matrix.connector && steps.connector-test-policy.outputs.language == 'python' && steps.connector-test-policy.outputs.secret-tests-elsewhere != 'true'
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         timeout-minutes: 45
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -503,7 +561,7 @@ jobs:
       # (airbytehq/airbyte-internal-issues#17137). `airbyte-cdk image test` has no pytest
       # passthrough, so the option goes through PYTEST_ADDOPTS.
       - name: Container Tests
-        if: matrix.connector
+        if: matrix.connector && steps.connector-test-policy.outputs.secret-tests-elsewhere != 'true'
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         env:
@@ -521,6 +579,46 @@ jobs:
           large_files: true
           files: |
             airbyte-integrations/connectors/${{ matrix.connector }}/build/test-results/**/*.xml
+
+  # Tests that read connector secrets (integration, standard and container tests for
+  # connectors that declare GSM test secrets) run in a trusted workflow from master, with
+  # short-lived, per-connector keyless credentials (OIDC and Workload Identity Federation).
+  # See that file for the gates (CodeQL, maintainer approval). It must be referenced at
+  # @master: the WIF provider only trusts that workflow file on master.
+  # Only pull requests from branches in this repository get connector secrets.
+  connectors-test-with-secrets:
+    name: Connector Tests With Secrets
+    if: >-
+      github.repository == 'airbytehq/airbyte'
+      && github.event_name == 'pull_request'
+      && github.event.pull_request.head.repo.full_name == github.repository
+    permissions:
+      contents: read
+      actions: read
+      checks: read
+      id-token: write
+    uses: airbytehq/airbyte/.github/workflows/connector-ci-tests-with-secrets.yml@master
+
+  publish-test-results-with-secrets:
+    name: Publish Test Results With Secrets
+    needs: [connectors-test-with-secrets]
+    if: always() && !cancelled() && needs.connectors-test-with-secrets.result != 'skipped'
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Download test results
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: connector-test-results-with-secrets-*
+          path: test-results-with-secrets
+
+      - name: Publish Test Results
+        uses: EnricoMi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6 # v2.20.0
+        with:
+          check_name: "Connector Test Results (With Secrets)"
+          commit: ${{ github.event.pull_request.head.sha }}
+          large_files: true
+          files: |
+            test-results-with-secrets/**/*.xml
 
   # Lint and format checks
 
@@ -919,6 +1017,7 @@ jobs:
       - generate-matrix
       - jvm-connectors-test
       - non-jvm-connectors-test
+      - connectors-test-with-secrets
       - connector-qa-checks
       - connectors-lint
       - cdk-prerelease-check
@@ -928,15 +1027,17 @@ jobs:
     steps:
       # Gating policy:
       #
-      # | Job                        | Fails the summary | 'skipped' or 'cancelled' |
-      # | -------------------------- | ----------------- | ------------------------ |
-      # | generate-matrix            | yes               | failure                  |
-      # | jvm-connectors-test        | yes               | failure                  |
-      # | non-jvm-connectors-test    | yes               | failure                  |
-      # | connectors-lint            | yes (*)           | failure                  |
-      # | connector-qa-checks        | yes               | failure                  |
-      # | cdk-prerelease-check       | yes (**)          | failure                  |
-      # | build-and-verify-artifacts | no                | not evaluated            |
+      # | Job                               | Fails the summary | 'skipped' or 'cancelled' |
+      # | --------------------------------- | ----------------- | ------------------------ |
+      # | generate-matrix                   | yes               | failure                  |
+      # | jvm-connectors-test               | yes               | failure                  |
+      # | non-jvm-connectors-test           | yes               | failure                  |
+      # | connectors-test-with-secrets      | yes               | failure (***)            |
+      # | connectors-lint                   | yes (*)           | failure                  |
+      # | connector-qa-checks               | yes               | failure                  |
+      # | cdk-prerelease-check              | yes (**)          | failure                  |
+      # | build-and-verify-artifacts        | no                | not evaluated            |
+      # | publish-test-results-with-secrets | no                | not evaluated            |
       #
       # (*) The result of 'connectors-lint' is evaluated here, as it was before
       # this change, but its lint step runs with 'continue-on-error: true', so
@@ -945,6 +1046,10 @@ jobs:
       #
       # (**) 'cdk-prerelease-check' only fails when a Python CDK prerelease pin
       # would be published to every connection at once. See the comment on that job.
+      #
+      # (***) 'connectors-test-with-secrets' only runs for pull requests from branches in
+      # airbytehq/airbyte. Elsewhere (forks, the slash command, other repos) it is
+      # expected to be skipped, and 'skipped' counts as success.
       #
       # Every blocking job runs its matrix once as a no-op when no connector is
       # modified, so none of them has a legitimate reason to be skipped or
@@ -955,6 +1060,8 @@ jobs:
           GENERATE_MATRIX_RESULT: ${{ needs.generate-matrix.result }}
           JVM_CONNECTORS_TEST_RESULT: ${{ needs.jvm-connectors-test.result }}
           NON_JVM_CONNECTORS_TEST_RESULT: ${{ needs.non-jvm-connectors-test.result }}
+          CONNECTORS_TEST_WITH_SECRETS_RESULT: ${{ needs.connectors-test-with-secrets.result }}
+          SECRET_TESTS_EXPECTED: ${{ github.repository == 'airbytehq/airbyte' && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
           CONNECTORS_LINT_RESULT: ${{ needs.connectors-lint.result }}
           CONNECTOR_QA_CHECKS_RESULT: ${{ needs.connector-qa-checks.result }}
           CDK_PRERELEASE_CHECK_RESULT: ${{ needs.cdk-prerelease-check.result }}
@@ -968,10 +1075,16 @@ jobs:
             result=failure
           }
 
+          # The tests with secrets only run where they can get secrets (see (***) above).
+          if [[ "${SECRET_TESTS_EXPECTED:-}" != "true" && "${CONNECTORS_TEST_WITH_SECRETS_RESULT:-}" == "skipped" ]]; then
+            CONNECTORS_TEST_WITH_SECRETS_RESULT=success
+          fi
+
           for job in \
             "generate-matrix=${GENERATE_MATRIX_RESULT:-}" \
             "jvm-connectors-test=${JVM_CONNECTORS_TEST_RESULT:-}" \
             "non-jvm-connectors-test=${NON_JVM_CONNECTORS_TEST_RESULT:-}" \
+            "connectors-test-with-secrets=${CONNECTORS_TEST_WITH_SECRETS_RESULT:-}" \
             "connectors-lint=${CONNECTORS_LINT_RESULT:-}" \
             "connector-qa-checks=${CONNECTOR_QA_CHECKS_RESULT:-}" \
             "cdk-prerelease-check=${CDK_PRERELEASE_CHECK_RESULT:-}"; do

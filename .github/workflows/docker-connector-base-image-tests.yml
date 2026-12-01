@@ -234,16 +234,14 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
+      # The shared GSM key was removed from CI. Tests here that need connector secrets
+      # fail until this workflow gets per-connector keyless access, like
+      # connector-ci-tests-with-secrets.yml.
+      - name: Note that connector secrets aren't available
         env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+          echo "::warning::No connector secrets in this workflow, so tests of ${MATRIX_CONNECTOR} that need them will fail."
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -332,16 +330,14 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
+      # The shared GSM key was removed from CI. Tests here that need connector secrets
+      # fail until this workflow gets per-connector keyless access, like
+      # connector-ci-tests-with-secrets.yml.
+      - name: Note that connector secrets aren't available
         env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+          echo "::warning::No connector secrets in this workflow, so tests of ${MATRIX_CONNECTOR} that need them will fail."
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -426,16 +422,14 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
+      # The shared GSM key was removed from CI. Tests here that need connector secrets
+      # fail until this workflow gets per-connector keyless access, like
+      # connector-ci-tests-with-secrets.yml.
+      - name: Note that connector secrets aren't available
         env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+          echo "::warning::No connector secrets in this workflow, so tests of ${MATRIX_CONNECTOR} that need them will fail."
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}

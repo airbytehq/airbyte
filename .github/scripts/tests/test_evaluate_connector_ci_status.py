@@ -18,6 +18,8 @@ BASE_ENV = {
     "GENERATE_MATRIX_RESULT": "success",
     "JVM_CONNECTORS_TEST_RESULT": "success",
     "NON_JVM_CONNECTORS_TEST_RESULT": "success",
+    "CONNECTORS_TEST_WITH_SECRETS_RESULT": "success",
+    "SECRET_TESTS_EXPECTED": "true",
     "CONNECTORS_LINT_RESULT": "success",
     "CONNECTOR_QA_CHECKS_RESULT": "success",
     "CDK_PRERELEASE_CHECK_RESULT": "success",
@@ -28,6 +30,7 @@ BLOCKING_JOB_RESULTS = [
     "GENERATE_MATRIX_RESULT",
     "JVM_CONNECTORS_TEST_RESULT",
     "NON_JVM_CONNECTORS_TEST_RESULT",
+    "CONNECTORS_TEST_WITH_SECRETS_RESULT",
     "CONNECTORS_LINT_RESULT",
     "CDK_PRERELEASE_CHECK_RESULT",
 ]
@@ -87,6 +90,40 @@ def test_other_blocking_job_failure_fails_summary(job_result):
 @pytest.mark.parametrize("status", ["skipped", "cancelled"])
 def test_blocking_job_skipped_or_cancelled_fails_summary(job_result, status):
     assert run(**{job_result: status}) == "failure"
+
+
+def test_tests_with_secrets_skipped_where_not_expected_succeeds():
+    # Forks, the slash command and other repos don't call the trusted workflow.
+    assert run(SECRET_TESTS_EXPECTED="false", CONNECTORS_TEST_WITH_SECRETS_RESULT="skipped") == "success"
+
+
+@pytest.mark.parametrize("status", ["failure", "cancelled"])
+def test_tests_with_secrets_failing_where_not_expected_fails(status):
+    assert run(SECRET_TESTS_EXPECTED="false", CONNECTORS_TEST_WITH_SECRETS_RESULT=status) == "failure"
+
+
+def test_tests_with_secrets_run_only_for_same_repo_pull_requests():
+    # The summary expects the trusted workflow exactly when the caller job runs it.
+    condition = " ".join(JOBS["connectors-test-with-secrets"]["if"].split())
+    expected = EVALUATE_STATUS_STEP["env"]["SECRET_TESTS_EXPECTED"].removeprefix("${{ ").removesuffix(" }}")
+    assert condition == expected
+
+
+def test_tests_with_secrets_use_the_trusted_workflow_on_master():
+    # The WIF provider only trusts this workflow file on refs/heads/master.
+    assert (
+        JOBS["connectors-test-with-secrets"]["uses"]
+        == "airbytehq/airbyte/.github/workflows/connector-ci-tests-with-secrets.yml@master"
+    )
+
+
+def test_no_job_gets_the_shared_gsm_key_in_this_repo():
+    for name, job in JOBS.items():
+        assert "GCP_GSM_CREDENTIALS" not in str(job.get("env", {})), name
+        for job_step in job.get("steps", []):
+            if "GCP_GSM_CREDENTIALS" in str(job_step.get("env", {})):
+                # Only the BYO fetch for forks and other repos may use a key.
+                assert "byo-secrets == 'true'" in job_step["if"], (name, job_step.get("name"))
 
 
 def test_no_op_matrix_on_non_connector_pr_succeeds():
