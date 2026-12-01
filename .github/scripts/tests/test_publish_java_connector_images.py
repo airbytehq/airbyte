@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+import yaml
 
 
 REPO_ROOT = Path(__file__).parents[3]
@@ -141,6 +142,29 @@ def test_dry_run_does_not_publish(publish_root: Path, suffix: str) -> None:
     result, commands = publish(publish_root, f"--with-semver-suffix={suffix}")
     assert result.returncode == 0, result.stderr
     assert commands == []
+
+
+@pytest.mark.parametrize("gradle_exit", [0, 1])
+def test_workflow_dry_run_builds_image_locally(publish_root: Path, gradle_exit: int) -> None:
+    workflow = yaml.safe_load((REPO_ROOT / ".github/workflows/publish_connectors.yml").read_text())
+    step = next(step for step in workflow["jobs"]["publish_connectors"]["steps"] if step.get("id") == "build-JVM-connectors-images-dry-run")
+    result = subprocess.run(
+        ["bash", "-eo", "pipefail", "-c", step["run"]],
+        cwd=publish_root,
+        env={
+            **os.environ,
+            "CONNECTOR_VERSION_TAG": "1.2.3-preview.abcdef0",
+            "MATRIX_CONNECTOR": "destination-test",
+            "TEST_GRADLE_EXIT": str(gradle_exit),
+        },
+        text=True,
+        capture_output=True,
+    )
+    assert result.returncode == gradle_exit, result.stderr
+    assert (publish_root / "commands").read_text().splitlines() == [
+        "gradle --no-build-cache --no-scan -DciMode=true -Pdocker.output=type=docker -Pdocker.tag=1.2.3-preview.abcdef0 "
+        ":airbyte-integrations:connectors:destination-test:dockerBuildx"
+    ]
 
 
 @pytest.mark.parametrize(

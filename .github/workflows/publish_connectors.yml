@@ -501,10 +501,10 @@ jobs:
         env:
           CONNECTOR_VERSION_TAG: ${{ steps.resolve-version.outputs.connector-version-tag }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
-          NEEDS_PUBLISH_OPTIONS_WITH_SEMVER_SUFFIX: ${{ needs.publish_options.outputs.with-semver-suffix }}
-        run: |
-          echo "DRY-RUN: Building JVM connector without publishing..."
-          ./poe-tasks/build-and-publish-java-connectors-with-tag.sh --name "${MATRIX_CONNECTOR}" --with-semver-suffix "${NEEDS_PUBLISH_OPTIONS_WITH_SEMVER_SUFFIX}"
+        run: >-
+          ./gradlew --no-build-cache --no-scan -DciMode=true
+          -Pdocker.output=type=docker -Pdocker.tag="${CONNECTOR_VERSION_TAG}"
+          ":airbyte-integrations:connectors:${MATRIX_CONNECTOR}:dockerBuildx"
 
       - name: Publish JVM connectors tar file
         id: publish-JVM-connectors-tar-file
