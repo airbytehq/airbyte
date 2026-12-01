@@ -7,7 +7,7 @@ from typing import Any, List, Mapping
 import requests
 
 from airbyte_cdk.sources.declarative.auth.declarative_authenticator import DeclarativeAuthenticator
-from airbyte_cdk.sources.declarative.auth.oauth import DeclarativeSingleUseRefreshTokenOauth2Authenticator
+from airbyte_cdk.sources.declarative.auth.oauth import DeclarativeOauth2Authenticator, DeclarativeSingleUseRefreshTokenOauth2Authenticator
 from airbyte_cdk.sources.declarative.auth.token import BasicHttpAuthenticator, BearerAuthenticator
 from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.types import Record
@@ -49,9 +49,21 @@ class ZendeskTalkAuthenticator(DeclarativeAuthenticator):
     oauth: BearerAuthenticator
     oauth_refresh: DeclarativeSingleUseRefreshTokenOauth2Authenticator
     marketplace_headers: Mapping[str, str]
+    oauth_client_credentials: DeclarativeOauth2Authenticator
 
-    def __new__(cls, legacy_basic_auth, basic_auth, oauth, oauth_refresh, config, marketplace_headers=None, *args, **kwargs):
-        authenticator = cls._select(legacy_basic_auth, basic_auth, oauth, oauth_refresh, config)
+    def __new__(
+        cls,
+        legacy_basic_auth,
+        basic_auth,
+        oauth,
+        oauth_refresh,
+        config,
+        marketplace_headers=None,
+        oauth_client_credentials=None,
+        *args,
+        **kwargs,
+    ):
+        authenticator = cls._select(legacy_basic_auth, basic_auth, oauth, oauth_refresh, config, oauth_client_credentials)
         # In Airbyte Cloud every request comes from Airbyte's integration, whatever the credentials are. A self-managed
         # deployment is the user's own integration, so it does not send the headers.
         if marketplace_headers and is_cloud_edition():
@@ -59,7 +71,7 @@ class ZendeskTalkAuthenticator(DeclarativeAuthenticator):
         return authenticator
 
     @staticmethod
-    def _select(legacy_basic_auth, basic_auth, oauth, oauth_refresh, config):
+    def _select(legacy_basic_auth, basic_auth, oauth, oauth_refresh, config, oauth_client_credentials=None):
         credentials = config.get("credentials", {})
         if config.get("access_token", {}) and config.get("email", {}):
             return legacy_basic_auth
@@ -69,6 +81,8 @@ class ZendeskTalkAuthenticator(DeclarativeAuthenticator):
             return oauth
         elif credentials["auth_type"] == "oauth2_refresh":
             return oauth_refresh
+        elif credentials["auth_type"] == "oauth2_client_credentials" and oauth_client_credentials is not None:
+            return oauth_client_credentials
         else:
             raise Exception(f"Missing valid authenticator for auth_type: {credentials['auth_type']}")
 

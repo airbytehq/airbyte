@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 import requests
 
-from airbyte_cdk.sources.declarative.auth.oauth import DeclarativeSingleUseRefreshTokenOauth2Authenticator
+from airbyte_cdk.sources.declarative.auth.oauth import DeclarativeOauth2Authenticator, DeclarativeSingleUseRefreshTokenOauth2Authenticator
 from airbyte_cdk.sources.declarative.auth.token import BasicHttpAuthenticator, BearerAuthenticator
 
 
@@ -91,6 +91,7 @@ def test_ivr_routes_record_extractor(components_module, response_data, expected_
         ({"credentials": {"auth_type": "api_token"}}, BasicHttpAuthenticator),
         ({"credentials": {"auth_type": "oauth2.0"}}, BearerAuthenticator),
         ({"credentials": {"auth_type": "oauth2_refresh"}}, DeclarativeSingleUseRefreshTokenOauth2Authenticator),
+        ({"credentials": {"auth_type": "oauth2_client_credentials"}}, DeclarativeOauth2Authenticator),
     ],
 )
 def test_zendesk_talk_authenticator(components_module, config, authenticator_type):
@@ -99,9 +100,19 @@ def test_zendesk_talk_authenticator(components_module, config, authenticator_typ
     basic_auth = MagicMock(spec=BasicHttpAuthenticator)
     oauth = MagicMock(spec=BearerAuthenticator)
     oauth_refresh = MagicMock(spec=DeclarativeSingleUseRefreshTokenOauth2Authenticator)
+    oauth_client_credentials = MagicMock(spec=DeclarativeOauth2Authenticator)
 
-    authenticator = ZendeskTalkAuthenticator(legacy_basic_auth, basic_auth, oauth, oauth_refresh, config)
+    authenticator = ZendeskTalkAuthenticator(
+        legacy_basic_auth, basic_auth, oauth, oauth_refresh, config, oauth_client_credentials=oauth_client_credentials
+    )
     assert isinstance(authenticator, authenticator_type)
+
+
+def test_zendesk_talk_authenticator_client_credentials_without_the_component(components_module):
+    """A manifest that does not pass the client credentials authenticator must fail clearly, not return None."""
+    with pytest.raises(Exception) as excinfo:
+        components_module.ZendeskTalkAuthenticator(None, None, None, None, {"credentials": {"auth_type": "oauth2_client_credentials"}})
+    assert "Missing valid authenticator" in str(excinfo.value)
 
 
 def test_zendesk_talk_authenticator_invalid(components_module):
