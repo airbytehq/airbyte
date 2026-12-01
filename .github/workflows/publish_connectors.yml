@@ -26,17 +26,13 @@ on:
         required: false
         default: false
         type: boolean
-      gitref:
-        description: "Git ref (branch or SHA) to build connectors from. Used by pre-release workflow to build from PR branches."
-        required: false
-        type: string
       dry-run:
         description: "Dry run mode: run all logic but skip actual uploads (Docker, GCS, registry). Useful for testing workflow changes."
         required: false
         default: false
         type: boolean
       pr:
-        description: "Pull request number that triggered this workflow (used for Slack notifications and run URL linking)."
+        description: "PR. Same-repository pull request number to build from its head ref and link in notifications. Empty builds the triggering ref."
         required: false
         default: ""
         type: string
@@ -84,6 +80,7 @@ permissions:
   contents: read
 
 env:
+  PUBLISH_CHECKOUT_REF: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
   RELEASE_IMMEDIATELY_PHRASE: Release immediately (bypasses automatic progressive rollout)
   # Temporary: rollout Autopilot and finalize are down, so every GA publish releases immediately.
   # Set back to "false" once progressive rollouts can advance again.
@@ -107,12 +104,39 @@ jobs:
   publish_options:
     name: Resolve options for connector publishing
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
+      - name: Validate PR number
+        if: inputs.pr != ''
+        env:
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          [[ ! "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] \
+            && echo "::error::Enter a positive PR number in pr." \
+            && exit 1
+          echo "PR number validated."
+      - name: Look up PR head
+        if: inputs.pr != ''
+        id: get-pr
+        uses: cloudposse-github-actions/get-pr@6db391bee79f3640fca3026877ced2f2b1f2a992 # v3.1.0
+        with:
+          id: ${{ inputs.pr }}
+      - name: Require a same-repository PR
+        if: inputs.pr != ''
+        env:
+          HEAD_REPO: ${{ fromJSON(steps.get-pr.outputs.json || '{}').head.repo.full_name }}
+        run: |
+          [[ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]] \
+            && echo "::error::Use a PR whose head branch is in this repository." \
+            && exit 1
+          echo "PR head belongs to this repository."
       - name: Checkout Airbyte
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ inputs.gitref || '' }}
+          ref: ${{ env.PUBLISH_CHECKOUT_REF }}
           fetch-depth: 2 # Required so we can conduct a diff from the previous commit to understand what connectors have changed.
           submodules: true # Required for the enterprise repo since it uses a submodule that needs to exist for this workflow to run successfully.
       - name: List connectors to publish [manual]
@@ -272,7 +296,7 @@ jobs:
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ inputs.gitref || '' }}
+          ref: ${{ env.PUBLISH_CHECKOUT_REF }}
           fetch-depth: 2 # Required so we can conduct a diff from the previous commit to understand what connectors have changed.
           submodules: true # Required for the enterprise repo since it uses a submodule that needs to exist for this workflow to run successfully.
 
@@ -906,7 +930,7 @@ jobs:
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ inputs.gitref || '' }}
+          ref: ${{ env.PUBLISH_CHECKOUT_REF }}
           submodules: true # Required for the enterprise repo since it uses a submodule that needs to exist for this workflow to run successfully.
       - name: Match GitHub User to Slack User
         id: match-github-to-slack-user
