@@ -208,7 +208,7 @@ runs:
           echo "base-image=$BASE_IMAGE"
           echo "connector-version-tag=$CONNECTOR_VERSION_TAG"
           echo "connector-image-name=$FULL_IMAGE_NAME"
-          echo "push-latest-tag=$PUSH_LATEST_TAG"
+          echo "latest-tag=$PUSH_LATEST_TAG"
         } >> $GITHUB_OUTPUT
 
     - name: Check if image already exists
@@ -345,7 +345,7 @@ runs:
         push: ${{ steps.check-exists.outputs.do-publish == 'true' }}
 
     - name: Update latest tag
-      if: steps.check-exists.outputs.do-publish == 'true' && steps.vars.outputs.push-latest-tag == 'true'
+      if: steps.check-exists.outputs.do-publish == 'true' && steps.vars.outputs.latest-tag == 'true'
       shell: bash
       env:
         IMAGE_NAME: ${{ steps.vars.outputs.connector-image-name }}
