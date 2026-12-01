@@ -88,6 +88,28 @@ class ValidateServiceAccountCredentials(ValidationStrategy):
                 )
 
 
+class ValidateStreamNameOverrides(ValidationStrategy):
+    """A Custom Stream Name becomes a stream name. It must be text without an opening curly brace or a backslash."""
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, list):
+            return
+        for index, override in enumerate(value):
+            if not isinstance(override, Mapping):
+                continue
+            name = override.get("custom_stream_name")
+            if not isinstance(name, str) or "{" in name or "\\" in name:
+                message = (
+                    f"Stream Name Overrides: the Custom Stream Name of item {index + 1} must be text without an opening curly brace or a backslash. "
+                    "Change the name, then retry."
+                )
+                raise AirbyteTracedException(
+                    message=message,
+                    internal_message=f"stream_name_overrides[{index}].custom_stream_name is not a string, or contains an opening curly brace or a backslash.",
+                    failure_type=FailureType.config_error,
+                )
+
+
 class GoogleSheetsOAuthAuthenticator(DeclarativeOauth2Authenticator):
     def refresh_access_token(self) -> Tuple[str, AirbyteDateTime]:
         try:

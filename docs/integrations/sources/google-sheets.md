@@ -139,6 +139,7 @@ The Google Sheets connector allows you to optionally rename streams (sheet/tab n
 
 - You can provide a list of overrides, each specifying a `source_stream_name` (the exact name of the sheet/tab in your spreadsheet) and a `custom_stream_name` (the name you want it to appear as in Airbyte and your destination).
 - If a `source_stream_name` is not found in your spreadsheet, it will be ignored and the default name will be used.
+- A `custom_stream_name` can't contain `{` or `\`. The connector reports a configuration error for such a name.
 - This feature only affects stream (sheet/tab) names, not field/column names.
 - If you want to rename fields or column names, you can do so using the Airbyte Mappings feature after your connection is created. See the Airbyte [documentation](https://docs.airbyte.com/platform/using-airbyte/mappings) for more details on how to use Mappings.
 - Renaming occurs before any other name conversion or sanitization options.
@@ -317,6 +318,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 0.13.4 | 2026-12-01 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Type sheet title mapping values as strings and validate custom stream names |
 | 0.13.3 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 0.13.2 | 2026-11-17 | [93208](https://github.com/airbytehq/airbyte/pull/93208) | Update dependencies |
 | 0.13.1 | 2026-11-10 | [91589](https://github.com/airbytehq/airbyte/pull/91589) | Update dependencies |
