@@ -215,16 +215,14 @@ internal class SnowflakeInsertBufferDualUploadTest {
         EnabledSnowflakeS3Copy(
             config =
                 FusionConfiguration(
-                    roleArn = "arn:aws:iam::123456789012:role/archive",
                     bucket = "archive",
-                    region = "us-east-1",
+                    tokenFile = Path.of("/unused-token.json"),
                     connectionId = UUID(0, 1),
                     workspaceId = UUID(0, 2),
                     sourceId = UUID(0, 3),
                     organizationId = UUID(0, 4),
                     destinationId = UUID(0, 5),
                     prefix = "fusion",
-                    externalId = null,
                 ),
             columnManager = mockk(relaxed = true),
             snowflakeConfiguration = mockk(relaxed = true),
