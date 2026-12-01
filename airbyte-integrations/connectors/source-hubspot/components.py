@@ -39,6 +39,7 @@ from airbyte_cdk.sources.declarative.requesters.request_options import Interpola
 from airbyte_cdk.sources.declarative.requesters.requester import Requester
 from airbyte_cdk.sources.declarative.schema.schema_loader import SchemaLoader
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
@@ -1055,6 +1056,41 @@ class HubspotAssociationStreamExtractor(RecordExtractor):
                         "category": assoc_type.get("category"),
                         "label": assoc_type.get("label"),
                     }
+
+
+@dataclass
+class AssociationStreamsValidationStrategy(ValidationStrategy):
+    """
+    Validates the entries of `association_streams` and `custom_object_association_streams`.
+
+    `stream_name`, `from_object` and `to_object` are used to build the stream name and the request paths, so they
+    have to be plain text: a string that contains neither `{` nor a backslash.
+    """
+
+    config_key: str
+
+    _FIELDS = ("stream_name", "from_object", "to_object")
+    _FORBIDDEN_CHARACTERS = ("{", "\\")
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, list):
+            raise self._config_error(f"`{self.config_key}` must be a list.")
+        for index, entry in enumerate(value):
+            if not isinstance(entry, Mapping):
+                raise self._config_error(f"`{self.config_key}[{index}]` must be an object.")
+            for field_name in self._FIELDS:
+                field_value = entry.get(field_name)
+                if field_value is None:
+                    continue
+                position = f"{self.config_key}[{index}].{field_name}"
+                if not isinstance(field_value, str):
+                    raise self._config_error(f"`{position}` must be a string.")
+                if any(character in field_value for character in self._FORBIDDEN_CHARACTERS):
+                    raise self._config_error(f"`{position}` must not contain `{{` or `\\`.")
+
+    @staticmethod
+    def _config_error(message: str) -> AirbyteTracedException:
+        return AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
 
 
 _TRUTHY_STRINGS = ("y", "yes", "t", "true", "on", "1")
