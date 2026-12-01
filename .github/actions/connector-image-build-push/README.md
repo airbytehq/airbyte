@@ -69,7 +69,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 | `base-image` | The base image from metadata.yaml |
 | `connector-version-tag` | The version tag used for the image |
 | `connector-image-name` | The full image name with tag |
-| `docker-tags` | All Docker tags used for pushing |
 | `image-exists` | Whether the image already exists on the registry |
 | `build-executed` | Whether the build was executed |
 | `push-executed` | Whether the push was executed |
@@ -100,8 +99,8 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 
 ### 5. Push Phase (if enabled)
 - Authenticates with Docker Hub (if credentials provided)
-- Pushes the multi-architecture image with specified tags
-- Can include both versioned and latest tags
+- Pushes the multi-architecture image with its version tag
+- Updates `latest` separately when enabled and logs a warning if that update fails
 
 ## Requirements
 

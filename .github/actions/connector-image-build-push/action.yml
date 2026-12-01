@@ -51,9 +51,6 @@ outputs:
   connector-image-name:
     description: "The full image name with tag"
     value: ${{ steps.vars.outputs.connector-image-name }}
-  docker-tags:
-    description: "All Docker tags to be used for pushing"
-    value: ${{ steps.vars.outputs.docker-tags }}
   image-exists:
     description: "Whether the image already exists on the registry"
     value: ${{ steps.check-exists.outputs.image-exists }}
@@ -192,12 +189,6 @@ runs:
 
         FULL_IMAGE_NAME="${IN_REGISTRY}/${CONNECTOR_NAME}:${CONNECTOR_VERSION_TAG}"
 
-        # Get all tags to use for image pushing
-        DOCKER_TAGS="${FULL_IMAGE_NAME}"
-        if [[ "$PUSH_LATEST_TAG" == "true" ]]; then
-          DOCKER_TAGS="${DOCKER_TAGS},${IN_REGISTRY}/${CONNECTOR_NAME}:latest"
-        fi
-
         echo "📋 Build Details:"
         echo "  Connector: $CONNECTOR_NAME"
         echo "  Language: $CONNECTOR_LANGUAGE"
@@ -217,7 +208,6 @@ runs:
           echo "base-image=$BASE_IMAGE"
           echo "connector-version-tag=$CONNECTOR_VERSION_TAG"
           echo "connector-image-name=$FULL_IMAGE_NAME"
-          echo "docker-tags=$DOCKER_TAGS"
           echo "push-latest-tag=$PUSH_LATEST_TAG"
         } >> $GITHUB_OUTPUT
 
@@ -323,7 +313,7 @@ runs:
         context: ${{ steps.vars.outputs.connector-dir }}
         file: docker-images/Dockerfile.${{ steps.vars.outputs.connector-type }}-connector
         platforms: local
-        tags: ${{ steps.vars.outputs.docker-tags }}
+        tags: ${{ steps.vars.outputs.connector-image-name }}
         build-args: |
           BASE_IMAGE=${{ steps.vars.outputs.base-image }}
           CONNECTOR_NAME=${{ steps.vars.outputs.connector-name }}
