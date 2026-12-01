@@ -5,6 +5,7 @@
 package io.airbyte.cdk.fusion
 
 import com.google.api.client.http.HttpRequestInitializer
+import com.google.api.client.http.apache.v2.ApacheHttpTransport
 import com.google.api.gax.retrying.RetrySettings
 import com.google.cloud.ServiceOptions
 import com.google.cloud.http.HttpTransportOptions
@@ -21,13 +22,67 @@ import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32C
+import org.apache.http.HttpClientConnection
+import org.apache.http.HttpRequest
+import org.apache.http.HttpResponse
+import org.apache.http.protocol.HttpContext
+import org.apache.http.protocol.HttpRequestExecutor
 
-class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploader {
+class GcsFusionUploader
+internal constructor(
+    private val config: FusionConfiguration,
+    private val attemptTimeout: Duration,
+) : FusionUploader {
+    constructor(config: FusionConfiguration) : this(config, Duration.ofMinutes(2))
+
     private val credentials =
         FusionGcsCredentials(config.tokenFile, config.bucket, config.objectPrefix).credentials()
     private val attemptDeadline = ThreadLocal<Long>()
+    private val writeTimeouts =
+        ScheduledThreadPoolExecutor(1) { runnable ->
+                Thread(runnable, "fusion-gcs-write-timeout").apply { isDaemon = true }
+            }
+            .apply { removeOnCancelPolicy = true }
+    private val transport =
+        ApacheHttpTransport(
+            ApacheHttpTransport.newDefaultHttpClientBuilder()
+                .setRequestExecutor(
+                    object : HttpRequestExecutor() {
+                        override fun doSendRequest(
+                            request: HttpRequest,
+                            connection: HttpClientConnection,
+                            context: HttpContext,
+                        ): HttpResponse? {
+                            val remaining = attemptDeadline.get() - System.nanoTime()
+                            if (remaining <= 0) {
+                                throw SocketTimeoutException("Fusion GCS upload attempt timed out")
+                            }
+                            val lock = Any()
+                            var sending = true
+                            val abort =
+                                writeTimeouts.schedule(
+                                    {
+                                        synchronized(lock) {
+                                            if (sending) connection.shutdown()
+                                        }
+                                    },
+                                    remaining,
+                                    TimeUnit.NANOSECONDS,
+                                )
+                            try {
+                                return super.doSendRequest(request, connection, context)
+                            } finally {
+                                synchronized(lock) { sending = false }
+                                abort.cancel(false)
+                            }
+                        }
+                    },
+                )
+                .build(),
+        )
     private val storage =
         StorageOptions.newBuilder()
             .setProjectId("airbyte-fusion")
@@ -35,13 +90,16 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
             .setRetrySettings(
                 RetrySettings.newBuilder()
                     .setMaxAttempts(1)
-                    .setTotalTimeoutDuration(ATTEMPT_TIMEOUT)
-                    .setInitialRpcTimeoutDuration(ATTEMPT_TIMEOUT)
-                    .setMaxRpcTimeoutDuration(ATTEMPT_TIMEOUT)
+                    .setTotalTimeoutDuration(attemptTimeout)
+                    .setInitialRpcTimeoutDuration(attemptTimeout)
+                    .setMaxRpcTimeoutDuration(attemptTimeout)
                     .build(),
             )
             .setTransportOptions(
-                object : HttpTransportOptions(HttpTransportOptions.newBuilder()) {
+                object :
+                    HttpTransportOptions(
+                        HttpTransportOptions.newBuilder().setHttpTransportFactory { transport },
+                    ) {
                     override fun getHttpRequestInitializer(
                         serviceOptions: ServiceOptions<*, *>,
                     ): HttpRequestInitializer {
@@ -57,9 +115,7 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
                             val authenticate = request.interceptor
                             request.interceptor = { outgoing ->
                                 authenticate?.intercept(outgoing)
-                                val remaining =
-                                    attemptDeadline.get()?.minus(System.nanoTime())
-                                        ?: ATTEMPT_TIMEOUT.toNanos()
+                                val remaining = attemptDeadline.get() - System.nanoTime()
                                 if (remaining <= 0) {
                                     throw SocketTimeoutException(
                                         "Fusion GCS upload attempt timed out",
@@ -71,7 +127,6 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
                                         .coerceAtLeast(1)
                                 outgoing.connectTimeout = timeout
                                 outgoing.readTimeout = timeout
-                                outgoing.writeTimeout = timeout
                             }
                         }
                     }
@@ -148,7 +203,7 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
                 credentials.getRequestMetadata(null)
                 val now = System.nanoTime()
                 if (now >= deadline) throw SocketTimeoutException("Fusion GCS upload timed out")
-                attemptDeadline.set(minOf(now + ATTEMPT_TIMEOUT.toNanos(), deadline))
+                attemptDeadline.set(minOf(now + attemptTimeout.toNanos(), deadline))
                 upload()
                 return
             } catch (e: Exception) {
@@ -210,14 +265,18 @@ class GcsFusionUploader(private val config: FusionConfiguration) : FusionUploade
                     interrupted = true
                 }
             }
-            storage.close()
+            try {
+                storage.close()
+            } finally {
+                transport.shutdown()
+            }
         } finally {
+            writeTimeouts.shutdown()
             if (interrupted) Thread.currentThread().interrupt()
         }
     }
 
     private companion object {
-        val ATTEMPT_TIMEOUT: Duration = Duration.ofMinutes(2)
         val RATE_LIMIT_BACKOFF: Duration = Duration.ofMillis(250)
     }
 }

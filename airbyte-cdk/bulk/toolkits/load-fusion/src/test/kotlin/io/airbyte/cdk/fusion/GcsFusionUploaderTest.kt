@@ -8,13 +8,16 @@ import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import java.net.InetSocketAddress
+import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.zip.GZIPInputStream
@@ -223,6 +226,42 @@ class GcsFusionUploaderTest {
         } finally {
             release.countDown()
             uploader.close()
+        }
+    }
+
+    @Test
+    fun `batch upload fails within the retry budget when the server does not read the body`() {
+        val release = CountDownLatch(1)
+        val bodySizes = CopyOnWriteArrayList<Long>()
+        val file = Files.write(temp.resolve("batch.csv.gz"), ByteArray(16 * 1024 * 1024))
+        Executors.newCachedThreadPool().use { executor ->
+            server.executor = executor
+            server.createContext("/") { exchange ->
+                exchange.use {
+                    exchange.requestBody.readAllBytes()
+                    exchange.responseHeaders.set("Location", "${config.endpoint}/session")
+                    exchange.reply(200, "")
+                }
+            }
+            server.createContext("/session") { exchange ->
+                exchange.use {
+                    bodySizes += exchange.requestHeaders.getFirst("Content-Length").toLong()
+                    release.await()
+                }
+            }
+            server.start()
+            GcsFusionUploader(config, Duration.ofSeconds(1)).use { uploader ->
+                try {
+                    val upload = uploader.upload(file, key, emptyMap())
+                    val failure = assertThrows(ExecutionException::class.java) { upload.await() }
+                    assertTrue(failure.cause!!.message!!.contains("Fusion upload failed"))
+                    assertEquals(3, bodySizes.size, "$bodySizes")
+                    assertTrue(bodySizes.all { it >= 8 * 1024 * 1024 }, "$bodySizes")
+                } finally {
+                    release.countDown()
+                    server.stop(0)
+                }
+            }
         }
     }
 
