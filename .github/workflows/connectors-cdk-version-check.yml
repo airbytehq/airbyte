@@ -5,10 +5,15 @@ on:
     types: [opened, synchronize, reopened]
   workflow_call:
 
+permissions:
+  contents: read
+
 jobs:
   detect-changes:
     name: Detect Connector CDK Version Changes
     runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
     steps:
       - name: Detect Connector CDK Version Changes
         id: connector-cdk-version-changes
