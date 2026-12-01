@@ -5,9 +5,6 @@ on:
     types: [opened, synchronize, reopened]
   workflow_call:
 
-permissions:
-  contents: read
-
 jobs:
   detect-changes:
     name: Detect Connector CDK Version Changes
