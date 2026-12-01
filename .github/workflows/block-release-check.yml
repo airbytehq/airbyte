@@ -28,9 +28,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          repository: ${{ github.event.pull_request.head.repo.full_name }}
-          ref: ${{ github.head_ref }}
+          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install yq
         run: |
@@ -110,7 +110,7 @@ jobs:
 
       # Post or update comment when blocked connectors are found
       - name: Post blocked-connector warning comment
-        if: steps.check-blocks.outputs.has-blocked == 'true'
+        if: github.event.pull_request.head.repo.full_name == github.repository && steps.check-blocks.outputs.has-blocked == 'true'
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ steps.find-comment.outputs.comment-id }}
@@ -121,7 +121,7 @@ jobs:
       # If we previously posted a blocked comment but now all blocks are removed,
       # update the comment to indicate all-clear.
       - name: Update comment to all-clear
-        if: steps.check-blocks.outputs.has-blocked == 'false' && steps.find-comment.outputs.comment-id != ''
+        if: github.event.pull_request.head.repo.full_name == github.repository && steps.check-blocks.outputs.has-blocked == 'false' && steps.find-comment.outputs.comment-id != ''
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ steps.find-comment.outputs.comment-id }}
