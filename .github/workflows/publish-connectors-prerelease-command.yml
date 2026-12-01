@@ -164,7 +164,6 @@ jobs:
     with:
       connectors: ${{ format('--name={0}', needs.init.outputs.connector-name) }}
       with-semver-suffix: preview
-      gitref: refs/pull/${{ inputs.pr }}/head
       pr: ${{ format('{0}', inputs.pr) }}
       dry-run: ${{ inputs.dry-run }}
     secrets: inherit
