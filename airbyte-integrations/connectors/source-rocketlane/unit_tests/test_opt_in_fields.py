@@ -38,9 +38,9 @@ _PROJECT = {
 }
 
 # Every value of each endpoint's `includeFields` enum in the Rocketlane API reference, as the
-# property it adds to the record. Two enum values differ from their property name:
-# `currentPhase` returns `currentPhases`, `plannedDuration` returns `plannedDurationInDays`, and
-# `metrics` is nested under `financials`.
+# property it adds to the record. Some enum values differ from their property: `currentPhase`
+# returns `currentPhases`, `plannedDuration` returns `plannedDurationInDays`, `metrics` is nested
+# under `financials`, and the `fields` value `options` returns `fieldOptions`.
 _OPT_IN_PROPERTIES = {
     "projects": [
         "allocatedHours",
@@ -231,7 +231,7 @@ def test_opt_in_properties_are_declared(schemas: Mapping[str, Mapping[str, Any]]
 
 @pytest.mark.parametrize("stream", sorted(_PRIMARY_KEYS))
 def test_every_property_but_the_primary_key_is_nullable(schemas: Mapping[str, Mapping[str, Any]], stream: str) -> None:
-    """Opt-in fields are absent from some records, so a non-nullable one would fail validation."""
+    """The API sends `null` for unset values, which a non-nullable declaration would reject."""
     not_nullable = [path for path, node in _walk(schemas[stream]) if path != _PRIMARY_KEYS[stream] and "null" not in node.get("type", [])]
 
     assert not_nullable == []
