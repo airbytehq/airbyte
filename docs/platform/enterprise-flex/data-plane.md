@@ -224,10 +224,9 @@ json
 
 Your data plane relies on Kubernetes secrets to identify itself with the control plane.
 
-In step 5, you create a values.yaml file that references this Kubernetes secret store and these secret keys. Configure all required secrets before deploying your data plane.
+Create the required Kubernetes secrets before deploying your data plane. In [step 4](#step-4), you reference the secrets by name and key in `values.yaml`.
 
-
-Apply the example manifests to your cluster with `kubectl`. See [Secrets manager requirements](#secrets-manager-requirements) for the two ways to configure access to your secrets manager. Only access key authentication is supported.
+See [Secrets manager requirements](#secrets-manager-requirements) for the two ways to configure access to your secrets manager. Only access key authentication is supported.
 
 While you can set the name of the secret to whatever you prefer, you need to set that name in your values.yaml file. For this reason it's easiest to keep the name of airbyte-config-secrets unless you have a reason to change it.
 
@@ -248,9 +247,10 @@ stringData:
   DATA_PLANE_CLIENT_ID: your-data-plane-client-id
   DATA_PLANE_CLIENT_SECRET: your-data-plane-client-secret
   
-  # Only set these values if they are also set on your control plane
+  # Set these keys if your data plane Helm values reference them.
   AWS_SECRET_MANAGER_ACCESS_KEY_ID: your-aws-secret-manager-access-key
   AWS_SECRET_MANAGER_SECRET_ACCESS_KEY: your-aws-secret-manager-secret-key
+  # Set these keys if you configure a self-managed S3 bucket.
   S3_ACCESS_KEY_ID: your-s3-access-key
   S3_SECRET_ACCESS_KEY: your-s3-secret-key
 ```
@@ -273,6 +273,8 @@ kubectl create secret generic airbyte-config-secrets \
 </TabItem>
 
 <TabItem value="Azure" label="Azure" default>
+
+Create the Kubernetes Secret separately with the name and keys referenced below. Add these settings to your Helm values in [step 4](#step-4). This example isn't a Kubernetes Secret manifest.
 
 ```yaml title="values.yaml"
 airbyteUrl: https://cloud.airbyte.com # Base URL for the control plane so Airbyte knows where to authenticate
