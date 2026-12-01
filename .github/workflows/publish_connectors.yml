@@ -217,14 +217,15 @@ jobs:
           REGISTRY_REFRESH_ONLY: ${{ inputs.registry-refresh-only || 'false' }}
         run: |
           set -euo pipefail
-          # Master publishes, prereleases included, use the master-restricted environment
-          # registered with PyPI Trusted Publishing and Docker Hub OIDC. PyPI is GA-only.
+          # Master publishes, prereleases and registry-refresh-only runs included, use the
+          # master-restricted environment registered with PyPI Trusted Publishing, Docker Hub
+          # OIDC and GCS workload identity. PyPI is GA-only and skipped for refresh-only runs.
           publish_pypi=false
           publishing_environment=""
-          if [[ "$DRY_RUN" != "true" \
-            && "$REGISTRY_REFRESH_ONLY" != "true" ]]; then
+          if [[ "$DRY_RUN" != "true" ]]; then
             publishing_environment="Connector Publishing"
-            if [[ "$SEMVER_SUFFIX" == "none" ]]; then
+            if [[ "$SEMVER_SUFFIX" == "none" \
+              && "$REGISTRY_REFRESH_ONLY" != "true" ]]; then
               publish_pypi=true
             fi
           fi
