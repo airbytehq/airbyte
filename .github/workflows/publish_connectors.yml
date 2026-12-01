@@ -676,7 +676,6 @@ jobs:
       - name: Resolve release-immediately checkbox
         id: release-immediately
         if: >
-          github.event_name == 'push' &&
           needs.publish_options.outputs.with-semver-suffix == 'none' &&
           steps.check-release-block.outputs.blocked != 'true'
         env:
@@ -689,6 +688,13 @@ jobs:
           if [[ "$BYPASS_AUTO_PROGRESSIVE_ROLLOUTS" == "true" && "$DOCKER_IMAGE_TAG" != *-rc* ]]; then
             echo "::notice::BYPASS_AUTO_PROGRESSIVE_ROLLOUTS is set; releasing immediately regardless of the PR checkbox."
             echo "checked=true" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Only a push to master has the merged PR's commit as GITHUB_SHA. On a manual
+          # dispatch the lookup would read an unrelated PR, so keep progressive rollout.
+          if [[ "$GITHUB_EVENT_NAME" != "push" ]]; then
+            echo "::notice::Not a push event; skipping the PR checkbox lookup and keeping progressive rollout."
+            echo "checked=false" | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
           body_file="${RUNNER_TEMP}/merged-pr-body.md"
