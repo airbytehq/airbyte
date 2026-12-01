@@ -310,7 +310,7 @@ definitions:
           path: /api/1.0/time-entries
           http_method: GET
           request_parameters:
-            includeFields: notes,sourceType,deleted,status,submittedBy,submittedAt,approvedBy,approvedAt,rejectedBy,rejectedAt,costRate,billRate
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -1308,6 +1308,64 @@ schemas:
         type:
           - number
           - "null"
+      notes:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            createdAt:
+              type:
+                - number
+                - "null"
+            fieldId:
+              type:
+                - number
+                - "null"
+            fieldLabel:
+              type:
+                - string
+                - "null"
+            noteId:
+              type:
+                - number
+                - "null"
+            noteText:
+              type:
+                - string
+                - "null"
+            noteTitle:
+              type:
+                - string
+                - "null"
+            tags:
+              type:
+                - array
+                - "null"
+              items:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  color:
+                    type:
+                      - string
+                      - "null"
+                  label:
+                    type:
+                      - string
+                      - "null"
+                  tagId:
+                    type:
+                      - number
+                      - "null"
+            updatedAt:
+              type:
+                - number
+                - "null"
       owner:
         type:
           - object
@@ -2193,6 +2251,27 @@ schemas:
               - "null"
       timeEntryId:
         type: number
+      timesheetApprover:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
       updatedAt:
         type:
           - number

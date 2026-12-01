@@ -4,8 +4,7 @@
 
 Rocketlane's list endpoints return a default subset of each object. The rest, such as
 `budgetedHours` or `trackedHours` on projects, only comes back when the request asks for it with
-`includeAllFields=true`, or with `includeFields=<comma-separated list>` on `time-entries`, which
-has no `includeAllFields`. Requesting a field is not enough: a V2 destination drops any property
+`includeAllFields=true`. Requesting a field is not enough: a V2 destination drops any property
 the stream schema does not declare, so each opt-in field must be both requested and declared.
 """
 
@@ -25,7 +24,6 @@ _CONFIG = {"api_key": "test-api-key"}
 _BASE = "https://api.rocketlane.com/api/1.0"
 _PAGE_SIZE = {"pageSize": "100"}
 _INCLUDE_ALL_FIELDS = {"includeAllFields": "true"}
-_TIME_ENTRY_FIELDS = "notes,sourceType,deleted,status,submittedBy,submittedAt,approvedBy,approvedAt,rejectedBy,rejectedAt,costRate,billRate"
 
 _PROJECT = {
     "projectId": 1,
@@ -38,9 +36,10 @@ _PROJECT = {
 }
 
 # Every value of each endpoint's `includeFields` enum in the Rocketlane API reference, as the
-# property it adds to the record. Some enum values differ from their property: `currentPhase`
-# returns `currentPhases`, `plannedDuration` returns `plannedDurationInDays`, `metrics` is nested
-# under `financials`, and the `fields` value `options` returns `fieldOptions`.
+# property it adds to the record, plus the two that only `includeAllFields` returns: project
+# `notes` and time-entry `timesheetApprover`. Some enum values differ from their property:
+# `currentPhase` returns `currentPhases`, `plannedDuration` returns `plannedDurationInDays`,
+# `metrics` is nested under `financials`, and the `fields` value `options` returns `fieldOptions`.
 _OPT_IN_PROPERTIES = {
     "projects": [
         "allocatedHours",
@@ -59,6 +58,7 @@ _OPT_IN_PROPERTIES = {
         "inferredProgress",
         "nonBillableHours",
         "nonBillableMinutes",
+        "notes",
         "percentageBudgetConsumed",
         "percentageBudgetedHoursConsumed",
         "plannedDurationInDays",
@@ -93,7 +93,21 @@ _OPT_IN_PROPERTIES = {
     "fields": ["fieldOptions"],
     "time-offs": ["note", "notifyUsers"],
     "phases": ["budgets", "dueDateActual", "startDateActual"],
-    "time-entries": _TIME_ENTRY_FIELDS.split(","),
+    "time-entries": [
+        "approvedAt",
+        "approvedBy",
+        "billRate",
+        "costRate",
+        "deleted",
+        "notes",
+        "rejectedAt",
+        "rejectedBy",
+        "sourceType",
+        "status",
+        "submittedAt",
+        "submittedBy",
+        "timesheetApprover",
+    ],
 }
 
 _PRIMARY_KEYS = {
@@ -158,6 +172,7 @@ def _walk(schema: Mapping[str, Any], prefix: str = ""):
         ("users", "users", {"userId": 1, "capacityInMinutes": 2400, "role": {"roleId": 3, "roleName": "CSM"}}),
         ("fields", "fields", {"fieldId": 1, "fieldOptions": [{"optionValue": 1, "optionLabel": "Yes", "optionColor": "GREEN"}]}),
         ("time-offs", "time-offs", {"timeOffId": 1, "note": "Off", "notifyUsers": {"projectOwners": True, "others": []}}),
+        ("time-entries", "time-entries", {"timeEntryId": 1, "status": "APPROVED", "billRate": {"rate": 100.0, "currency": "USD"}}),
     ],
 )
 def test_top_level_streams_request_all_fields(stream: str, path: str, record: dict) -> None:
@@ -180,17 +195,6 @@ def test_every_page_requests_all_fields() -> None:
         output = _read("projects")
 
     assert [message.record.data for message in output.records] == [_PROJECT, second]
-
-
-def test_time_entries_request_every_opt_in_field() -> None:
-    """`time-entries` has no `includeAllFields`, so it names each opt-in field instead."""
-    record = {"timeEntryId": 1, "minutes": 30, "status": "APPROVED", "billRate": {"rate": 100.0, "currency": "USD"}}
-    with HttpMocker() as http_mocker:
-        http_mocker.get(_request("time-entries", includeFields=_TIME_ENTRY_FIELDS), _page([record]))
-
-        output = _read("time-entries")
-
-    assert [message.record.data for message in output.records] == [record]
 
 
 def test_phases_request_all_fields_for_each_parent_project() -> None:
