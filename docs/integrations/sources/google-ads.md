@@ -327,6 +327,12 @@ SELECT
 FROM ad_group
 ```
 
+Each custom query must follow these rules. The connector checks them before it builds any stream. If a custom query breaks one, the connection test, schema discovery and syncs fail with a configuration error that names the custom query and the field.
+
+- Enter the query as plain GAQL that starts with `SELECT`. The connector uses the query exactly as you enter it, so don't wrap it in quotes or add comments.
+- The query can't contain `{{`, `{%`, or `{#`.
+- The destination table name can't contain `{` or `\`.
+
 Note that `segments.date` is automatically added to the `WHERE` clause if it's included in the `SELECT` clause. Custom queries that include `segments.date` sync incrementally on `segments.date` in 14-day date windows for each customer account, except for `click_view` queries, which use one-day windows. They re-read the number of days set in **Conversion Window** on each sync. Starting in connector version 6.0.0, these custom queries are limited to the same 37-month granular data retention window as built-in report streams; older report slices are skipped. See the [migration guide](/integrations/sources/google-ads-migrations) for upgrade guidance.
 
 Google Ads doesn't allow [metrics](https://developers.google.com/google-ads/api/fields/v23/metrics) to be requested for a manager account. If the text of a custom query contains `metrics`, the connector runs it only against non-manager accounts. Otherwise, the connector runs it against every customer account it syncs, including manager accounts. Each custom query must be valid for every account it runs against. If Google Ads rejects a custom query with an HTTP 400 error for any account, the sync fails with a configuration error that names the stream and includes Google's error message. For example:
