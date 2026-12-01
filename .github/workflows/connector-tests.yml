@@ -1,0 +1,347 @@
+name: Connector Tests
+
+on:
+  workflow_call:
+    inputs:
+      connector:
+        type: string
+        required: true
+        description: "The connector to test. Empty runs a no-op job."
+      unprivileged:
+        type: boolean
+        default: false
+        description: "Skip Google Cloud auth, the secret fetch and integration tests."
+      jvm-runner-type:
+        type: string
+        default: ""
+        description: "Runner for a JVM connector. Empty selects the non-JVM test job."
+      ruff-version:
+        type: string
+        default: ""
+        description: "The ruff version for non-JVM connectors."
+      repo:
+        type: string
+        required: false
+        description: "The repository name"
+      gitref:
+        type: string
+        required: false
+        description: "The git reference (branch or tag)"
+
+env:
+  SENTRY_ENVIRONMENT: gitops-prod
+
+permissions:
+  contents: read
+  checks: write
+  id-token: write
+
+jobs:
+  jvm-connectors-test:
+    if: inputs.jvm-runner-type != ''
+    environment: ${{ !inputs.unprivileged && 'Connector Testing' || '' }}
+    runs-on: ${{ inputs.jvm-runner-type }} # Custom runner, defined in GitHub org settings
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+      DD_TAGS: "connector.name:${{ inputs.connector }}"
+      DOCKER_API_VERSION: "1.44"
+
+    name: Test ${{ inputs.connector }} Connector ${{ ! inputs.connector && ' (no JVM-based connectors modified)' || ( inputs.unprivileged && ' [No Creds]' || '') }}
+    steps:
+      - name: Checkout Airbyte
+        if: inputs.connector
+        id: checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: ${{ inputs.repo || github.event.pull_request.head.repo.full_name }}
+          ref: ${{ inputs.gitref || github.head_ref || github.ref_name }}
+          submodules: true # Needed for airbyte-enterprise connectors (no-op otherwise)
+          fetch-depth: 1
+
+      # Java deps
+      - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        if: inputs.connector
+        with:
+          distribution: zulu
+          java-version: 21
+          cache: gradle
+
+      # The default behaviour is read-only on PR branches and read/write on master.
+      # See https://github.com/gradle/actions/blob/main/docs/setup-gradle.md#using-the-cache-read-only.
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        if: inputs.connector
+        with:
+          gradle-version: wrapper
+
+      # TODO: We can delete this step once Airbyte-CI is removed from Java integration tests.
+      - name: Set up Python (For Airbyte-CI)
+        if: inputs.connector
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.11"
+          check-latest: true
+          update-environment: true
+
+      - name: Install the latest version of uv
+        if: inputs.connector
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+
+      - name: Install Poe
+        if: inputs.connector
+        run: |
+          # Install Poe so we can run the connector tasks:
+          uv tool install poethepoet
+
+      - name: Install connector dependencies
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe install
+
+      - name: Authenticate to Google Cloud
+        if: inputs.connector && !inputs.unprivileged
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Fetch connector secrets
+        id: fetch-secrets
+        if: inputs.connector && !inputs.unprivileged
+        env:
+          MATRIX_CONNECTOR: ${{ inputs.connector }}
+        run: |
+          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
+
+      - name: Resolve connector test policy
+        id: connector-test-policy
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        env:
+          FETCH_SECRETS_OUTCOME: ${{ steps.fetch-secrets.outcome }}
+        run: |
+          set -euo pipefail
+
+          SUPPORT_LEVEL=$(yq -r '.data.supportLevel // "unknown"' metadata.yaml 2>/dev/null || echo "unknown")
+          SECRET_COUNT=0
+          if [[ -d secrets ]]; then
+            SECRET_COUNT=$(find secrets -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ')
+          fi
+
+          if [[ "${FETCH_SECRETS_OUTCOME:-skipped}" != "success" ]]; then
+            SECRET_COUNT=unknown
+          fi
+
+          ALLOW_TEST_FAILURES=false
+          # Only treat zero secrets as intentional when GSM fetch completed; fetch errors must keep tests blocking.
+          if [[ "$SUPPORT_LEVEL" == "community" &&
+                "$FETCH_SECRETS_OUTCOME" == "success" &&
+                "$SECRET_COUNT" == "0" ]]; then
+            ALLOW_TEST_FAILURES=true
+          fi
+
+          echo "support-level=${SUPPORT_LEVEL}" | tee -a $GITHUB_OUTPUT
+          echo "secret-count=${SECRET_COUNT}" | tee -a $GITHUB_OUTPUT
+          echo "allow-test-failures=${ALLOW_TEST_FAILURES}" | tee -a $GITHUB_OUTPUT
+
+      - name: Run Unit Tests ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe test-unit-tests
+
+      - name: Run Integration Tests ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        if: inputs.connector && !inputs.unprivileged
+        continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe test-integration-tests
+
+      - name: Publish Test Results
+        uses: EnricoMi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6 # v2.20.0
+        # Skip if cancelled, if no connector is specified, or if running from a fork.
+        if: always() && !cancelled() && inputs.connector && github.repository == 'airbytehq/airbyte'
+        with:
+          check_name: "`${{ inputs.connector }}` Connector Test Results"
+          commit: ${{ steps.checkout.outputs.commit }}
+          large_files: true
+          files: |
+            airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
+
+  non-jvm-connectors-test:
+    if: inputs.jvm-runner-type == ''
+    environment: ${{ !inputs.unprivileged && 'Connector Testing' || '' }}
+    runs-on: ubuntu-24.04
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+
+    name: Test ${{ inputs.connector }} Connector ${{ ! inputs.connector && ' (no non-JVM-based connectors modified)' || ( inputs.unprivileged && ' [No Creds]' || '') }}
+    steps:
+      - name: Checkout Airbyte
+        if: inputs.connector
+        id: checkout
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          repository: ${{ inputs.repo || github.event.pull_request.head.repo.full_name }}
+          ref: ${{ inputs.gitref || github.head_ref || github.ref_name }}
+          submodules: true # Needed for airbyte-enterprise connectors (no-op otherwise)
+          fetch-depth: 1
+
+      # Python deps
+      - name: Set up Python
+        if: inputs.connector
+        uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+        with:
+          python-version: "3.11"
+          check-latest: true
+          update-environment: true
+
+      - name: Install the latest version of uv
+        if: inputs.connector
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+
+      - name: Install Poetry
+        if: inputs.connector
+        run: uv tool install poetry==1.8.5
+
+      - name: Install system dependencies
+        if: inputs.connector
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential \
+            libssl-dev \
+            libffi-dev \
+            python3-dev
+
+      - name: Install Poe and Dev Dependencies
+        if: inputs.connector
+        env:
+          # The ruff-pre-commit rev, resolved once by the caller:
+          RUFF_VERSION: ${{ inputs.ruff-version }}
+        run: |
+          # Install Poe so we can run the connector tasks:
+          uv tool install poethepoet
+
+          # These should be included as dev dependencies in the connector, but
+          # for many connectors they are undeclared:
+          uv tool install "ruff==${RUFF_VERSION}"
+          uv tool install pytest
+          uv tool install mypy
+
+      - name: Install connector dependencies
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe install
+
+      - name: Authenticate to Google Cloud
+        if: inputs.connector && !inputs.unprivileged
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+
+      - name: Fetch connector secrets
+        id: fetch-secrets
+        if: inputs.connector && !inputs.unprivileged
+        env:
+          MATRIX_CONNECTOR: ${{ inputs.connector }}
+        run: |
+          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
+
+      - name: Resolve connector test policy
+        id: connector-test-policy
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        env:
+          FETCH_SECRETS_OUTCOME: ${{ steps.fetch-secrets.outcome }}
+        run: |
+          set -euo pipefail
+
+          SUPPORT_LEVEL=$(yq -r '.data.supportLevel // "unknown"' metadata.yaml 2>/dev/null || echo "unknown")
+          LANGUAGE=$(sed -nE 's/^[[:space:]]*-[[:space:]]*"?language:([a-z-]+).*/\1/p' metadata.yaml | head -n 1)
+          SECRET_COUNT=0
+          if [[ -d secrets ]]; then
+            SECRET_COUNT=$(find secrets -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ')
+          fi
+
+          if [[ "${FETCH_SECRETS_OUTCOME:-skipped}" != "success" ]]; then
+            SECRET_COUNT=unknown
+          fi
+
+          # ALLOW_TEST_FAILURES makes the test steps below non-blocking (continue-on-error) for
+          # community connectors whose GSM fetch succeeded with zero secrets: they have no live
+          # credentials to test with. It applies to every test step that reaches the connector's
+          # API: integration tests, the in-process standard tests, and the container tests.
+          ALLOW_TEST_FAILURES=false
+          # Only treat zero secrets as intentional when GSM fetch completed; fetch errors must keep tests blocking.
+          if [[ "$SUPPORT_LEVEL" == "community" &&
+                "$FETCH_SECRETS_OUTCOME" == "success" &&
+                "$SECRET_COUNT" == "0" ]]; then
+            ALLOW_TEST_FAILURES=true
+          fi
+
+          echo "support-level=${SUPPORT_LEVEL}" | tee -a $GITHUB_OUTPUT
+          echo "language=${LANGUAGE:-unknown}" | tee -a $GITHUB_OUTPUT
+          echo "secret-count=${SECRET_COUNT}" | tee -a $GITHUB_OUTPUT
+          echo "allow-test-failures=${ALLOW_TEST_FAILURES}" | tee -a $GITHUB_OUTPUT
+
+      - name: Run Unit Tests ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe test-unit-tests
+
+      - name: Run Integration Tests ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        if: inputs.connector && !inputs.unprivileged
+        continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe test-integration-tests
+
+      # Python connectors only: manifest-only connectors already run the in-process suite through
+      # `poe test-integration-tests` (`airbyte-cdk connector test`). The suite runs in the
+      # connector's own Poetry environment, with the airbyte-cdk version the connector pins; a
+      # connector whose pinned CDK predates the suite gets a warning, not a failure.
+      # Same ALLOW_TEST_FAILURES policy as the integration and container tests: the step is
+      # non-blocking for community connectors whose secret fetch succeeded with zero secrets.
+      # With a pinned CDK before 7.36 the suite reads every discovered stream for every config;
+      # the timeout keeps a connector whose full read is too long for CI from holding the job
+      # (such a connector bounds that read in its own integration_tests/standard_tests.py).
+      # When the pinned CDK predates the suite, the step sets `docker-read-fallback=true` (see
+      # `pytest-standard-tests` in poe-tasks/poetry-connector-tasks.toml) and "Container Tests"
+      # turns on the Docker read instead.
+      - name: Run Standard Tests (in-process) ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        id: standard-tests
+        if: inputs.connector && steps.connector-test-policy.outputs.language == 'python'
+        continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
+        timeout-minutes: 45
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: poe test-standard-tests
+
+      - name: Build connector image
+        if: inputs.connector
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        run: airbyte-cdk image build
+
+      # The Docker read (`test_docker_image_build_and_read`) is off by default: every other source
+      # already reads in process. It is turned on only for a Python source whose in-process standard
+      # tests did not run because its pinned CDK predates them, so each source reads once
+      # (airbytehq/airbyte-internal-issues#17137). `airbyte-cdk image test` has no pytest
+      # passthrough, so the option goes through PYTEST_ADDOPTS.
+      - name: Container Tests
+        if: inputs.connector
+        continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        env:
+          PYTEST_ADDOPTS: ${{ steps.standard-tests.outputs.docker-read-fallback == 'true' && '--read-from-streams=default' || '' }}
+        run: |
+          airbyte-cdk image test
+
+      - name: Publish Test Results
+        uses: EnricoMi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6 # v2.20.0
+        # Skip if cancelled, if no connector is specified, or if the repository is a fork.
+        if: always() && !cancelled() && inputs.connector && github.repository == 'airbytehq/airbyte'
+        with:
+          check_name: "`${{ inputs.connector }}` Connector Test Results"
+          commit: ${{ steps.checkout.outputs.commit }}
+          large_files: true
+          files: |
+            airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
