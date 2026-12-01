@@ -11,8 +11,8 @@ This page contains the setup guide and reference information for the [Google Ads
 - A [Google Ads Account](https://support.google.com/google-ads/answer/6366720) [linked](https://support.google.com/google-ads/answer/7459601) to a Google Ads Manager account
 <!-- env:oss -->
 - (For Airbyte Open Source):
-  - Google Ads API access (Basic or Standard) granted to the Google Cloud project that owns your OAuth client (see Step 1)
-  - OAuth credentials to authenticate your Google account
+  - Google Ads API access (Basic or Standard) granted to the Google Cloud project that owns your OAuth client or service account (see Step 1)
+  - OAuth credentials or a service account key
   <!-- /env:oss -->
 
 ## Setup guide
@@ -23,19 +23,21 @@ This page contains the setup guide and reference information for the [Google Ads
 
 #### Step 1: (For Airbyte Open Source) Get Google Ads API access for your Google Cloud project
 
-Google Ads API access levels are granted to the Google Cloud project that owns your OAuth client, not to a developer token. Google sunset developer tokens on September 9, 2026: existing tokens still work and can still be entered in Airbyte, but Google ignores them and no longer issues new ones from the Google Ads manager account API Center. See Google's [developer token sunset guide](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
+Google Ads API access levels are granted to the Google Cloud project that owns your OAuth client or service account. Google sunset developer tokens on September 9, 2026: existing tokens still work and can still be entered in Airbyte, but Google ignores them and no longer issues new ones from the Google Ads manager account API Center. See Google's [developer token sunset guide](https://developers.google.com/google-ads/api/docs/api-policy/developer-token).
 
-1. Create or choose the [Google Cloud project](https://console.cloud.google.com/) that will own the OAuth client you use in Step 2.
+1. Create or choose the [Google Cloud project](https://console.cloud.google.com/) that will own the OAuth client or service account you use in Step 2.
 2. Open the **Google Ads API Overview** page for that project in the Google Cloud Console and apply for API access. New Basic and Standard access applications require [brand verification](https://developers.google.com/google-ads/api/docs/api-policy/developer-token) of the project; Basic access is approved automatically within minutes after verification.
 3. Confirm the project shows at least **Basic** access. Projects with only Test access can't read production Google Ads accounts and fail with `ACTION_NOT_PERMITTED` (or `CLOUD_PROJECT_NOT_APPROVED_FOR_PRODUCTION` on newer API versions).
 
 :::note
-If you already had an approved developer token, Google transferred its access level to every Google Cloud project that used it in the 90 days before September 9, 2026. If your OAuth client's project did not inherit the access level, apply for access from that project's Google Ads API Overview page. Airbyte still requires a value in the **Developer Token** field; enter your existing token, or any non-empty placeholder string (for example, `placeholder`) if you never had one. Google rejects an empty value with `DEVELOPER_TOKEN_PARAMETER_MISSING`.
+If you already had an approved developer token, Google transferred its access level to every Google Cloud project that used it in the 90 days before September 9, 2026. If the project that owns your credentials needs API access, apply from its Google Ads API Overview page. Airbyte still requires a value in the **Developer Token** field; enter your existing token, or any non-empty placeholder string (for example, `placeholder`) if you never had one. Google rejects an empty value with `DEVELOPER_TOKEN_PARAMETER_MISSING`.
 :::
 
-#### Step 2: (For Airbyte Open Source) Obtain your OAuth credentials
+#### Step 2: (For Airbyte Open Source) Choose an authentication method
 
-If you are using Airbyte Open Source, you will need to obtain the following OAuth credentials to authenticate your Google Ads account:
+If you are using Airbyte Open Source, you can authenticate with either OAuth credentials or a service account key.
+
+To use OAuth, obtain the following credentials:
 
 - Client ID
 - Client Secret
@@ -48,6 +50,16 @@ A single access token can grant varying degrees of access to multiple APIs. A va
 The scope for the Google Ads API is: https://www.googleapis.com/auth/adwords
 
 Each Google Cloud project's OAuth client is assigned an access level and "permissible use". The access level determines whether you can affect production accounts and the number of operations and requests that you can execute daily. Permissible use determines the specific Google Ads API features that the project is allowed to use. Read more in [Google's access levels documentation](https://developers.google.com/google-ads/api/docs/productionize/access-levels), where you can also apply for higher access.
+
+To use a service account instead:
+
+1. Create a service account in the Google Cloud project from Step 1 and download its JSON key file. See [Google's service account guide](https://developers.google.com/google-ads/api/docs/oauth/service-accounts) for details.
+2. Grant the service account access to your Google Ads account. Either:
+   - **Direct access (recommended)**: sign in to Google Ads as an administrator, go to **Admin > Access and security**, and add the service account email (`name@project.iam.gserviceaccount.com`) as a user. Leave **Impersonated Email** blank.
+   - **Domain-wide delegation**: if you use a Google Workspace domain and prefer to act on behalf of an existing Google Ads user, [delegate domain-wide authority](https://developers.google.com/identity/protocols/oauth2/service-account#delegatingauthority) to the service account for the `https://www.googleapis.com/auth/adwords` scope, then enter that user's address in **Impersonated Email**.
+3. Paste the full JSON key into **Service Account JSON Key**.
+
+The connector requests the Google Ads API scope `https://www.googleapis.com/auth/adwords` with either authentication method.
 
 ### Step 3: Set up the Google Ads connector in Airbyte
 
@@ -133,7 +145,7 @@ If you are accessing your account through a Google Ads Manager account, you must
 3. Find and select **Google Ads** from the list of available sources.
 4. Enter a **Source name** of your choosing.
 5. Enter a **Developer Token**. Google ignores this value since September 9, 2026; use your existing token or any non-empty placeholder string.
-6. To authenticate your Google account, enter your Google application's **Client ID**, **Client Secret**, **Refresh Token**, and optionally, the **Access Token**.
+6. Select **OAuth Credentials** or **Service Account Key Authentication**. For OAuth, enter your Google application's **Client ID**, **Client Secret**, **Refresh Token**, and optionally, the **Access Token**. For a service account, paste the full JSON key into **Service Account JSON Key**. Enter an **Impersonated Email** if you use domain-wide delegation.
 7. (Optional) Enter a comma-separated list of the **Customer ID(s)** for your account. These IDs are 10-digit numbers that uniquely identify your account. To find your Customer ID, please follow [Google's instructions](https://support.google.com/google-ads/answer/1704344). Leaving this field blank will replicate data from all connected accounts. If you access your account through a Google Ads Manager account, you must enter the [**Customer ID**](https://developers.google.com/google-ads/api/docs/concepts/call-structure#cid) of the Manager account.
 8. (Optional) Enter customer statuses to filter customers. Leaving this field blank will replicate data from all accounts. Check [Google Ads documentation](https://developers.google.com/google-ads/api/reference/rpc/v23/CustomerStatusEnum.CustomerStatus) for more info.
 9. (Optional) Enter a **Start Date** using the provided datepicker, or by programmatically entering the date in YYYY-MM-DD format. The data added on and after this date will be replicated. (Default start date is 2 years ago)
@@ -411,6 +423,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.0-rc.1 | 2026-08-28 | [80305](https://github.com/airbytehq/airbyte/pull/80305) | Add service account key authentication. |
 | 6.1.12 | 2026-11-17 | [93206](https://github.com/airbytehq/airbyte/pull/93206) | Update dependencies |
 | 6.1.11 | 2026-11-10 | [91581](https://github.com/airbytehq/airbyte/pull/91581) | Update dependencies |
 | 6.1.10 | 2026-11-03 | [90953](https://github.com/airbytehq/airbyte/pull/90953) | Raise the minimum supported Python version to 3.11 |
