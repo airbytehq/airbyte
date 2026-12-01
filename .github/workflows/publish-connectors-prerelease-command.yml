@@ -42,6 +42,9 @@ on:
         default: false
         type: boolean
 
+permissions:
+  contents: read
+
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.inputs.pr || github.run_id }}
   cancel-in-progress: false
@@ -52,8 +55,6 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       run-url: ${{ steps.job-vars.outputs.run-url }}
-      pr-number: ${{ steps.job-vars.outputs.pr-number }}
-      comment-id: ${{ steps.append-start-comment.outputs.comment-id }}
       short-sha: ${{ steps.get-sha.outputs.short-sha }}
       connector-name: ${{ steps.resolve-connector.outputs.connector-name }}
       connector-version: ${{ steps.connector-version.outputs.connector-version }}
@@ -82,7 +83,6 @@ jobs:
             RUN_URL="${RUN_URL}?pr=${IN_PR}"
           fi
           echo "run-url=$RUN_URL" >> $GITHUB_OUTPUT
-          echo "pr-number=${IN_PR}" >> $GITHUB_OUTPUT
 
       - name: Resolve connector name
         id: resolve-connector
@@ -134,27 +134,36 @@ jobs:
           fi
           echo "connector-version=$VERSION" >> "$GITHUB_OUTPUT"
 
+  post-start:
+    name: Post Start Status
+    needs: [init]
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: write
+    outputs:
+      comment-id: ${{ steps.append-start-comment.outputs.comment-id }}
+    steps:
       - name: Append start comment
         id: append-start-comment
         if: inputs.comment-id != '' || inputs.pr != ''
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ inputs.comment-id }}
-          issue-number: ${{ steps.job-vars.outputs.pr-number }}
+          issue-number: ${{ inputs.pr }}
           reactions: "+1"
           body: |
             > **Pre-release Connector ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} Started**
             >
-            > Connector: `${{ steps.resolve-connector.outputs.connector-name }}`.
+            > Connector: `${{ needs.init.outputs.connector-name }}`.
             > PR: [#${{ inputs.pr }}](https://github.com/${{ inputs.repo || github.repository }}/pull/${{ inputs.pr }})
             >
-            > ${{ inputs.dry-run && 'No release artifacts will be published.' || format('Pre-release versions will be tagged as `{{version}}-preview.{0}` and are available for version pinning via the scoped_configuration API.', steps.get-sha.outputs.short-sha) }}
+            > ${{ inputs.dry-run && 'No release artifacts will be published.' || format('Pre-release versions will be tagged as `{{version}}-preview.{0}` and are available for version pinning via the scoped_configuration API.', needs.init.outputs.short-sha) }}
             >
-            > [View workflow run](${{ steps.job-vars.outputs.run-url }})
+            > [View workflow run](${{ needs.init.outputs.run-url }})
 
   publish:
     name: Publish Pre-release
-    needs: [init]
+    needs: [init, post-start]
     # Reusable-workflow callers must grant every permission the called jobs request.
     permissions:
       contents: read
@@ -171,9 +180,11 @@ jobs:
 
   post-completion:
     name: Post Completion Status
-    needs: [init, publish]
+    needs: [init, post-start, publish]
     runs-on: ubuntu-24.04
     if: always() && (inputs.comment-id != '' || inputs.pr != '')
+    permissions:
+      pull-requests: write
     steps:
       - name: Determine publish status
         id: status
@@ -219,8 +230,8 @@ jobs:
         if: needs.publish.result == 'success' && !inputs.dry-run
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          comment-id: ${{ needs.init.outputs.comment-id }}
-          issue-number: ${{ needs.init.outputs.pr-number }}
+          comment-id: ${{ needs.post-start.outputs.comment-id || inputs.comment-id }}
+          issue-number: ${{ inputs.pr }}
           body: |
             > **Pre-release Publish: ${{ steps.status.outputs.status_text }}** ${{ steps.status.outputs.status_emoji }}
             >
@@ -237,8 +248,8 @@ jobs:
         if: needs.publish.result == 'success' && inputs.dry-run
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          comment-id: ${{ needs.init.outputs.comment-id }}
-          issue-number: ${{ needs.init.outputs.pr-number }}
+          comment-id: ${{ needs.post-start.outputs.comment-id || inputs.comment-id }}
+          issue-number: ${{ inputs.pr }}
           body: |
             > **Pre-release Dry Run: SUCCESS** ${{ steps.status.outputs.status_emoji }}
             >
@@ -248,7 +259,7 @@ jobs:
         if: needs.publish.result != 'success'
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          comment-id: ${{ needs.init.outputs.comment-id }}
-          issue-number: ${{ needs.init.outputs.pr-number }}
+          comment-id: ${{ needs.post-start.outputs.comment-id || inputs.comment-id }}
+          issue-number: ${{ inputs.pr }}
           body: |
             ${{ steps.status.outputs.status_emoji }} **Pre-release ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} ${{ steps.status.outputs.status_text }}** for `${{ needs.init.outputs.connector-name }}`.
