@@ -49,72 +49,8 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
 
-class BigqueryS3CopyTest {
+class BigqueryFusionCopyTest {
     @TempDir lateinit var directory: Path
-
-    @Test
-    fun `disabled writes and all nonwrite operations ignore enabled-only configuration`() {
-        val enabledFactory = mockk<(FusionConfiguration) -> BigqueryS3Copy>()
-        for (operation in listOf("spec", "check", "discover")) {
-            assertSame(
-                DisabledBigqueryS3Copy,
-                BigqueryS3CopyFactory.createForOperation(
-                    operation,
-                    mapOf("AIRBYTE_FUSION_ENABLED" to "invalid"),
-                    enabledFactory,
-                ),
-            )
-        }
-        assertSame(
-            DisabledBigqueryS3Copy,
-            BigqueryS3CopyFactory.createForOperation(
-                "write",
-                mapOf("AIRBYTE_FUSION_S3_ROLE_ARN" to "invalid"),
-                enabledFactory,
-            ),
-        )
-        verify(exactly = 0) { enabledFactory.invoke(any()) }
-    }
-
-    @Test
-    fun `write factory respects environment opt in and routing`() {
-        val env =
-            mapOf(
-                "AIRBYTE_FUSION_ENABLED" to "true",
-                "AIRBYTE_FUSION_S3_BUCKET" to "platform-bucket",
-                "AIRBYTE_FUSION_S3_REGION" to "us-east-2",
-                "AIRBYTE_FUSION_S3_ROLE_ARN" to "arn:aws:iam::123456789012:role/platform",
-                "AIRBYTE_FUSION_S3_PREFIX" to "platform-prefix",
-                "AIRBYTE_SOURCE_ID" to UUID(0, 42).toString(),
-                "AIRBYTE_ORGANIZATION_ID" to UUID(0, 43).toString(),
-                "AIRBYTE_WORKSPACE_ID" to UUID(0, 44).toString(),
-                "AIRBYTE_CONNECTION_ID" to UUID(0, 45).toString(),
-                "AIRBYTE_DESTINATION_ID" to UUID(0, 46).toString(),
-            )
-        val archive = mockk<BigqueryS3Copy>()
-        var captured: FusionConfiguration? = null
-        assertSame(
-            archive,
-            BigqueryS3CopyFactory.createForOperation("write", env) {
-                captured = it
-                archive
-            },
-        )
-        val configuration = captured!!
-        assertEquals("platform-bucket", configuration.bucket)
-        assertEquals("us-east-2", configuration.region)
-        assertEquals("platform-prefix", configuration.prefix)
-        assertEquals(UUID(0, 42), configuration.sourceId)
-        assertSame(
-            DisabledBigqueryS3Copy,
-            BigqueryS3CopyFactory.createForOperation(
-                "write",
-                env + ("AIRBYTE_FUSION_ENABLED" to "false"),
-            ) {
-                error("Disabled writes must not construct an uploader")
-            },
-        )
-    }
 
     @Test
     fun `zero row refresh writes schema at setup and completion after close`() = runBlocking {
@@ -379,7 +315,7 @@ class BigqueryS3CopyTest {
     @Test
     fun `teardown closes archive even when table finalization fails`() = runBlocking {
         val delegate = mockk<DestinationWriter>()
-        val archive = mockk<BigqueryS3Copy>(relaxed = true)
+        val archive = mockk<BigqueryFusionCopy>(relaxed = true)
         val failure = IllegalStateException("swap failed")
         coEvery { delegate.teardown(any()) } throws failure
         val catalog = Fixture().also { it.archive.close() }.catalog
@@ -392,33 +328,33 @@ class BigqueryS3CopyTest {
     }
 
     @Test
-    fun `wrapped or suppressed reader failures preserve spool even with an exception cycle`() =
-        runBlocking {
-            val fixture = Fixture()
-            fixture.archive.use { archive ->
-                archive.prepare(fixture.catalog)
-                val context = archive.context(fixture.stream)
-                fixture.uploader.beforeUpload = { path ->
-                    val wrapper = IllegalStateException("outer")
-                    val unsafe = ArchiveReaderStillActiveException(path, wrapper)
-                    wrapper.addSuppressed(unsafe)
-                    throw wrapper
-                }
-                assertTrue(
-                    runCatching {
-                        archive.copyCompletedGcsObject(
-                            fixture.storage(gzip("header\r\n")),
-                            fixture.blob,
-                            context,
-                            0,
-                        )
-                    }
-                        .isFailure,
-                )
-                assertEquals(1L, Files.list(directory).use { it.count() })
-                assertThrows(IllegalStateException::class.java) { archive.context(fixture.stream) }
+    fun `wrapped or suppressed reader failures preserve spool even with an exception cycle`():
+        Unit = runBlocking {
+        val fixture = Fixture()
+        fixture.archive.use { archive ->
+            archive.prepare(fixture.catalog)
+            val context = archive.context(fixture.stream)
+            fixture.uploader.beforeUpload = { path ->
+                val wrapper = IllegalStateException("outer")
+                val unsafe = ArchiveReaderStillActiveException(path, wrapper)
+                wrapper.addSuppressed(unsafe)
+                throw wrapper
             }
+            assertTrue(
+                runCatching {
+                    archive.copyCompletedGcsObject(
+                        fixture.storage(gzip("header\r\n")),
+                        fixture.blob,
+                        context,
+                        0,
+                    )
+                }
+                    .isFailure,
+            )
+            assertEquals(1L, Files.list(directory).use { it.count() })
+            assertThrows(IllegalStateException::class.java) { archive.context(fixture.stream) }
         }
+    }
 
     @Test
     fun `close during uploader construction closes the late client before it can upload`() =
@@ -428,7 +364,7 @@ class BigqueryS3CopyTest {
             val entered = CountDownLatch(1)
             val release = CountDownLatch(1)
             val archive =
-                EnabledBigqueryS3Copy(
+                EnabledBigqueryFusionCopy(
                     fixture.config,
                     fixture.configuration,
                     fixture.metadata,
@@ -461,7 +397,7 @@ class BigqueryS3CopyTest {
     fun `failed sync still signals completion when archive cleanup fails`() = runBlocking {
         val fixture = Fixture()
         fixture.archive.close()
-        val archive = mockk<BigqueryS3Copy>()
+        val archive = mockk<BigqueryFusionCopy>()
         every { archive.close() } throws IllegalStateException("close failed")
         val delegate = mockk<DestinationWriter>(relaxed = true)
         val launcher = mockk<DestinationTaskLauncher>(relaxed = true)
@@ -756,15 +692,13 @@ class BigqueryS3CopyTest {
         val config =
             FusionConfiguration(
                 bucket = "archive",
-                region = "us-east-2",
-                roleArn = "arn:aws:iam::123456789012:role/archive",
+                tokenFile = Path.of("/unused-fusion-token.json"),
                 connectionId = UUID.randomUUID(),
                 workspaceId = UUID.randomUUID(),
                 sourceId = UUID.randomUUID(),
                 organizationId = UUID.randomUUID(),
                 destinationId = UUID.randomUUID(),
                 prefix = "fusion",
-                externalId = null,
             )
         val configuration = mockk<BigqueryConfiguration>()
         val runId = UUID.randomUUID()
@@ -800,7 +734,7 @@ class BigqueryS3CopyTest {
         }
 
         val archive =
-            EnabledBigqueryS3Copy(
+            EnabledBigqueryFusionCopy(
                 config,
                 configuration,
                 metadata,

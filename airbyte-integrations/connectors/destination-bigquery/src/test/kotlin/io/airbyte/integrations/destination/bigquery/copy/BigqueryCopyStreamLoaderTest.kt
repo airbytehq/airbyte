@@ -33,7 +33,7 @@ class BigqueryCopyStreamLoaderTest {
         mockk<StreamLoader>(relaxed = true) {
             every { stream } returns this@BigqueryCopyStreamLoaderTest.stream
         }
-    private val archive = mockk<BigqueryS3Copy>(relaxed = true)
+    private val archive = mockk<BigqueryFusionCopy>(relaxed = true)
     private val sync = SyncManager(catalog)
     private val writer =
         BigqueryCopyWriter(

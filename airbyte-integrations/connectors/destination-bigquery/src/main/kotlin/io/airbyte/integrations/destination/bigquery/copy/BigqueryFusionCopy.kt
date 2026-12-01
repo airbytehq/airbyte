@@ -40,7 +40,7 @@ data class BigqueryCopyContext(
     val epochSeconds: Long = 0,
 )
 
-interface BigqueryS3Copy : AutoCloseable {
+interface BigqueryFusionCopy : AutoCloseable {
     fun validate(catalog: DestinationCatalog)
 
     suspend fun prepare(catalog: DestinationCatalog)
@@ -62,7 +62,7 @@ interface BigqueryS3Copy : AutoCloseable {
     )
 }
 
-object DisabledBigqueryS3Copy : BigqueryS3Copy {
+object DisabledBigqueryFusionCopy : BigqueryFusionCopy {
     override fun validate(catalog: DestinationCatalog) = Unit
 
     override suspend fun prepare(catalog: DestinationCatalog) = Unit
@@ -75,7 +75,8 @@ object DisabledBigqueryS3Copy : BigqueryS3Copy {
 
     override fun startStandardInsertBatch(
         context: BigqueryCopyContext,
-    ): StandardInsertArchiveBatch = error("Cannot start a batch when Fusion S3 copying is disabled")
+    ): StandardInsertArchiveBatch =
+        error("Cannot start a batch when Fusion archive copying is disabled")
 
     override suspend fun copyCompletedGcsObject(
         storageClient: GcsClient,
@@ -87,21 +88,24 @@ object DisabledBigqueryS3Copy : BigqueryS3Copy {
     override fun close() = Unit
 }
 
-/** One process owns one run. GCS file transfers and streaming S3 parts have bounded concurrency. */
+/**
+ * One process owns one run. GCS file transfers and streaming archive parts have bounded
+ * concurrency.
+ */
 @SuppressFBWarnings(
     value = ["NP_NONNULL_PARAM_VIOLATION"],
     justification = "Kotlin coroutine resume stubs pass null placeholders for saved arguments",
 )
-class EnabledBigqueryS3Copy(
+class EnabledBigqueryFusionCopy(
     private val config: FusionConfiguration,
     private val bigqueryConfiguration: BigqueryConfiguration,
     private val metadata: BigqueryCopyMetadata,
     private val runId: UUID,
-    private val uploaderFactory: () -> ArchiveUploader = { S3ArchiveUploader(config) },
+    private val uploaderFactory: () -> ArchiveUploader = { GcsArchiveUploader(config) },
     private val spooler: GcsArchiveSpooler = GcsArchiveSpooler(),
     private val spoolDirectory: Path? = null,
     private val operationTimeoutMillis: Long = 30 * 60 * 1000L,
-) : BigqueryS3Copy {
+) : BigqueryFusionCopy {
     private val log = KotlinLogging.logger {}
     private val resources = Any()
     private var uploaderInstance: ArchiveUploader? = null
@@ -122,7 +126,7 @@ class EnabledBigqueryS3Copy(
                 }
             // close() may have run while the factory was building its clients.
             if (selected !== created) created.close()
-            return selected ?: error("Fusion S3 archive closed while constructing uploader")
+            return selected ?: error("Fusion archive closed while constructing uploader")
         }
 
     private val slots = Semaphore(4)
@@ -151,7 +155,7 @@ class EnabledBigqueryS3Copy(
                 .filterValues { it > 1 }
         if (duplicates.isNotEmpty()) {
             throw SystemErrorException(
-                "Fusion S3 routing requires unique original namespace and name pairs: ${duplicates.keys}",
+                "Fusion archive routing requires unique original namespace and name pairs: ${duplicates.keys}",
             )
         }
         catalog.streams.forEach { stream ->
@@ -194,13 +198,13 @@ class EnabledBigqueryS3Copy(
                     checkHealthy()
                     ready.complete(true)
                     log.info {
-                        "Fusion S3 run metadata complete: run=$runId epoch_seconds=${metadata.epochSeconds} streams=${prepared.size} bucket=${config.bucket}"
+                        "Fusion archive run metadata complete: run=$runId epoch_seconds=${metadata.epochSeconds} streams=${prepared.size} bucket=${config.bucket}"
                     }
                 }
             } catch (t: Throwable) {
                 poisoned.set(true)
                 ready.complete(false)
-                throw archiveFailure("Fusion S3 run metadata preparation failed", t)
+                throw archiveFailure("Fusion archive run metadata preparation failed", t)
             }
         }
     }
@@ -217,11 +221,11 @@ class EnabledBigqueryS3Copy(
                 checkHealthy()
                 completedStreams.add(stream.mappedDescriptor)
                 log.info {
-                    "Fusion S3 stream complete: run=$runId job_id=${stream.syncId} key=$key"
+                    "Fusion archive stream complete: run=$runId job_id=${stream.syncId} key=$key"
                 }
             } catch (t: Throwable) {
                 throw archiveFailure(
-                    "Fusion S3 stream completion failed for run=$runId key=$key",
+                    "Fusion archive stream completion failed for run=$runId key=$key",
                     t,
                 )
             }
@@ -235,7 +239,7 @@ class EnabledBigqueryS3Copy(
         checkHealthy()
         return contexts?.get(stream.mappedDescriptor)
             ?: throw SystemErrorException(
-                "Fusion S3 run metadata is not prepared for ${stream.mappedDescriptor}",
+                "Fusion archive run metadata is not prepared for ${stream.mappedDescriptor}",
             )
     }
 
@@ -249,8 +253,7 @@ class EnabledBigqueryS3Copy(
         check(contexts?.values?.contains(context) == true) { "Unknown Fusion run context" }
         val batchId = UUID.randomUUID()
         val key = "${context.runPath}/batches/$batchId.jsonl"
-        // S3 multipart metadata is fixed at initiation; final input/loaded counts are logged
-        // after both writes succeed rather than guessed or added through a second object copy.
+        // Resumable upload metadata is fixed at initiation. Log counts after both writes succeed.
         val transfer =
             uploader.startStreaming(
                 key,
@@ -280,10 +283,10 @@ class EnabledBigqueryS3Copy(
                     failures.incrementAndGet()
                     poisoned.set(true)
                     log.error(t) {
-                        "Fusion S3 archive failed: run=$runId batch=$batchId key=$key; batch cannot complete"
+                        "Fusion archive failed: run=$runId batch=$batchId key=$key; batch cannot complete"
                     }
                 }
-                return archiveFailure("Fusion S3 archive failed for run=$runId batch=$batchId", t)
+                return archiveFailure("Fusion archive failed for run=$runId batch=$batchId", t)
             }
 
             override fun append(bytes: ByteArray) {
@@ -294,7 +297,7 @@ class EnabledBigqueryS3Copy(
                     this.bytes += bytes.size
                     if (inputRecords == 1L) {
                         log.info {
-                            "Fusion S3 streaming archive started: run=$runId batch=$batchId key=$key"
+                            "Fusion streaming archive started: run=$runId batch=$batchId key=$key"
                         }
                     }
                 } catch (t: Throwable) {
@@ -325,7 +328,7 @@ class EnabledBigqueryS3Copy(
                         copiedObjects.incrementAndGet()
                         copiedBytes.addAndGet(bytes)
                         log.info {
-                            "Fusion S3 archive complete: run=$runId batch=$batchId key=$key bytes=$bytes input_records=$inputRecords loaded_records=$loadedRecordCount duration_ms=${(System.nanoTime() - started) / 1_000_000}"
+                            "Fusion archive complete: run=$runId batch=$batchId key=$key bytes=$bytes input_records=$inputRecords loaded_records=$loadedRecordCount duration_ms=${(System.nanoTime() - started) / 1_000_000}"
                         }
                     }
                 } catch (t: Throwable) {
@@ -363,7 +366,7 @@ class EnabledBigqueryS3Copy(
                     checkHealthy()
                     val slotWaitMillis = (System.nanoTime() - started) / 1_000_000
                     log.info {
-                        "Fusion S3 archive started: run=$runId batch=$batchId key=$key slot_wait_ms=$slotWaitMillis"
+                        "Fusion archive started: run=$runId batch=$batchId key=$key slot_wait_ms=$slotWaitMillis"
                     }
                     withSpool { path ->
                         val bytes = spooler.download(storageClient, remoteObject, path)
@@ -386,7 +389,7 @@ class EnabledBigqueryS3Copy(
                         copiedObjects.incrementAndGet()
                         copiedBytes.addAndGet(bytes)
                         log.info {
-                            "Fusion S3 archive complete: run=$runId batch=$batchId key=$key bytes=$bytes loaded_records=$loadedRecordCount duration_ms=${(System.nanoTime() - started) / 1_000_000}"
+                            "Fusion archive complete: run=$runId batch=$batchId key=$key bytes=$bytes loaded_records=$loadedRecordCount duration_ms=${(System.nanoTime() - started) / 1_000_000}"
                         }
                     }
                 }
@@ -394,9 +397,9 @@ class EnabledBigqueryS3Copy(
         } catch (t: Throwable) {
             failures.incrementAndGet()
             log.error(t) {
-                "Fusion S3 archive failed: run=$runId batch=$batchId key=$key; retaining GCS object"
+                "Fusion archive failed: run=$runId batch=$batchId key=$key; retaining GCS object"
             }
-            throw archiveFailure("Fusion S3 archive failed for run=$runId batch=$batchId", t)
+            throw archiveFailure("Fusion archive failed for run=$runId batch=$batchId", t)
         }
     }
 
@@ -443,9 +446,9 @@ class EnabledBigqueryS3Copy(
     }
 
     private fun checkHealthy() {
-        check(!closed.get()) { "Fusion S3 archive is closed" }
+        check(!closed.get()) { "Fusion archive is closed" }
         check(!poisoned.get()) {
-            "Fusion S3 archive cannot continue after incomplete preparation or cleanup"
+            "Fusion archive cannot continue after incomplete preparation or cleanup"
         }
     }
 
@@ -489,7 +492,7 @@ class EnabledBigqueryS3Copy(
             closeResource { synchronized(resources) { uploaderInstance }?.close() }
             runCatching { Runtime.getRuntime().removeShutdownHook(shutdownHook) }
             log.info {
-                "Fusion S3 archive totals: run=$runId objects=${copiedObjects.get()} bytes=${copiedBytes.get()} failures=${failures.get()} retained_spool_bytes=${retainedBytes.get()}"
+                "Fusion archive totals: run=$runId objects=${copiedObjects.get()} bytes=${copiedBytes.get()} failures=${failures.get()} retained_spool_bytes=${retainedBytes.get()}"
             }
             failure?.let { throw it }
         }
