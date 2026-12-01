@@ -19,7 +19,7 @@ class FusionConfiguration(
     val organizationId: UUID,
     val destinationId: UUID,
 ) {
-    internal val objectPrefix: String
+    val objectPrefix: String
         get() =
             "$prefix/organizations/$organizationId/workspaces/$workspaceId/sources/$sourceId/connections/$connectionId/destinations/$destinationId/syncs/"
 
