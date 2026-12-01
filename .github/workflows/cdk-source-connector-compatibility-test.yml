@@ -84,9 +84,6 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe install
 
-      # The shared GSM key was removed from CI. Tests here that need connector secrets
-      # fail until this workflow gets per-connector keyless access, like
-      # connector-ci-tests-with-secrets.yml.
       - name: Note that connector secrets aren't available
         if: matrix.connector
         env:

@@ -234,9 +234,6 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
-      # The shared GSM key was removed from CI. Tests here that need connector secrets
-      # fail until this workflow gets per-connector keyless access, like
-      # connector-ci-tests-with-secrets.yml.
       - name: Note that connector secrets aren't available
         env:
           MATRIX_CONNECTOR: ${{ matrix.connector }}
@@ -330,9 +327,6 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
-      # The shared GSM key was removed from CI. Tests here that need connector secrets
-      # fail until this workflow gets per-connector keyless access, like
-      # connector-ci-tests-with-secrets.yml.
       - name: Note that connector secrets aren't available
         env:
           MATRIX_CONNECTOR: ${{ matrix.connector }}
@@ -422,9 +416,6 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
-      # The shared GSM key was removed from CI. Tests here that need connector secrets
-      # fail until this workflow gets per-connector keyless access, like
-      # connector-ci-tests-with-secrets.yml.
       - name: Note that connector secrets aren't available
         env:
           MATRIX_CONNECTOR: ${{ matrix.connector }}
