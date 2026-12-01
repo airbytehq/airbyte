@@ -42,8 +42,6 @@ on:
         default: false
         type: boolean
 
-permissions: {}
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.inputs.pr || github.run_id }}
   cancel-in-progress: false
