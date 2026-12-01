@@ -10,6 +10,7 @@ name: Publish Connectors Pre-release
 # Usage:
 #   /publish-connectors-prerelease                    # Auto-detects single modified connector
 #   /publish-connectors-prerelease connector=source-github  # Explicit connector name
+#   /publish-connectors-prerelease dry-run=true       # Build without publishing
 #
 # If no connector is specified, the workflow auto-detects modified connectors.
 # It will fail if 0 or 2+ connectors are modified (only single-connector publishing is supported).
@@ -23,10 +24,6 @@ on:
         required: false
         default: "airbytehq/airbyte"
         type: string
-      gitref:
-        description: "The git reference (branch or tag). NOTE: This input is ignored; the workflow always uses refs/pull/{pr}/head from the PR number."
-        required: false
-        type: string
       comment-id:
         description: "The ID of the comment triggering the workflow"
         required: false
@@ -39,6 +36,11 @@ on:
         description: "Single connector name to publish (e.g., destination-pinecone). If not provided, auto-detects from PR changes (fails if 0 or 2+ connectors modified)."
         required: false
         type: string
+      dry-run:
+        description: "Dry run. Build the pre-release without publishing it."
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.inputs.pr || github.run_id }}
@@ -141,13 +143,12 @@ jobs:
           issue-number: ${{ steps.job-vars.outputs.pr-number }}
           reactions: "+1"
           body: |
-            > **Pre-release Connector Publish Started**
+            > **Pre-release Connector ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} Started**
             >
-            > Publishing pre-release build for connector `${{ steps.resolve-connector.outputs.connector-name }}`.
+            > Connector: `${{ steps.resolve-connector.outputs.connector-name }}`.
             > PR: [#${{ inputs.pr }}](https://github.com/${{ inputs.repo || github.repository }}/pull/${{ inputs.pr }})
             >
-            > Pre-release versions will be tagged as `{version}-preview.${{ steps.get-sha.outputs.short-sha }}`
-            > and are available for version pinning via the scoped_configuration API.
+            > ${{ inputs.dry-run && 'No release artifacts will be published.' || format('Pre-release versions will be tagged as `{{version}}-preview.{0}` and are available for version pinning via the scoped_configuration API.', steps.get-sha.outputs.short-sha) }}
             >
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
@@ -165,6 +166,7 @@ jobs:
       with-semver-suffix: preview
       gitref: refs/pull/${{ inputs.pr }}/head
       pr: ${{ format('{0}', inputs.pr) }}
+      dry-run: ${{ inputs.dry-run }}
     secrets: inherit
 
   post-completion:
@@ -192,7 +194,7 @@ jobs:
 
       - name: Prepare message variables
         id: message-vars
-        if: needs.publish.result == 'success'
+        if: needs.publish.result == 'success' && !inputs.dry-run
         env:
           NEEDS_INIT_CONNECTOR_NAME: ${{ needs.init.outputs.connector-name }}
           NEEDS_PUBLISH_DOCKER_IMAGE_TAG: ${{ needs.publish.outputs.docker-image-tag }}
@@ -214,7 +216,7 @@ jobs:
           echo "cloud_registry_url=https://connectors.airbyte.com/files/metadata/airbyte/$CONNECTOR_NAME/$DOCKER_TAG/cloud.json" >> $GITHUB_OUTPUT
 
       - name: Append completion comment (success)
-        if: needs.publish.result == 'success'
+        if: needs.publish.result == 'success' && !inputs.dry-run
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ needs.init.outputs.comment-id }}
@@ -231,6 +233,17 @@ jobs:
             > - [OSS Registry](${{ steps.message-vars.outputs.oss_registry_url }})
             > - [Cloud Registry](${{ steps.message-vars.outputs.cloud_registry_url }})
 
+      - name: Append completion comment (dry run)
+        if: needs.publish.result == 'success' && inputs.dry-run
+        uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
+        with:
+          comment-id: ${{ needs.init.outputs.comment-id }}
+          issue-number: ${{ needs.init.outputs.pr-number }}
+          body: |
+            > **Pre-release Dry Run: SUCCESS** ${{ steps.status.outputs.status_emoji }}
+            >
+            > No release artifacts were published for `${{ needs.init.outputs.connector-name }}`.
+
       - name: Append completion comment (failure)
         if: needs.publish.result != 'success'
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
@@ -238,4 +251,4 @@ jobs:
           comment-id: ${{ needs.init.outputs.comment-id }}
           issue-number: ${{ needs.init.outputs.pr-number }}
           body: |
-            ${{ steps.status.outputs.status_emoji }} **Pre-release Publish ${{ steps.status.outputs.status_text }}** for `${{ needs.init.outputs.connector-name }}`.
+            ${{ steps.status.outputs.status_emoji }} **Pre-release ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} ${{ steps.status.outputs.status_text }}** for `${{ needs.init.outputs.connector-name }}`.

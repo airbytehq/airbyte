@@ -26,9 +26,9 @@ jobs:
           skip_ci: "true" # Default "false" would block commands when CI is pending or failing.
           skip_reviews: "true" # Default "false" would block commands when approval is required or changes were requested.
 
-      - name: Get PR repo and ref
+      - name: Get PR repo
         if: steps.authorize.outputs.continue == 'true' && github.event.issue.pull_request
-        id: getref
+        id: getrepo
         env:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.issue.pull_request.url }}
@@ -46,15 +46,8 @@ jobs:
             exit 1
           fi
 
-          # Extract fields with validation (jq -e fails if field is null)
-          REF=$(jq -er '.head.ref' /tmp/pr_info.json)
           REPO=$(jq -er '.head.repo.full_name' /tmp/pr_info.json)
-
-          # Log parsed values for debugging
-          echo "::notice::Parsed PR metadata - repo: '$REPO', ref: '$REF'"
-
-          echo "ref=$REF" >> $GITHUB_OUTPUT
-          echo "repo=$REPO" >> $GITHUB_OUTPUT
+          echo "repo=$REPO" | tee -a "$GITHUB_OUTPUT"
 
       - name: Slash Command Dispatch (Workflow)
         if: steps.authorize.outputs.continue == 'true'
@@ -101,8 +94,7 @@ jobs:
           # - If the slash command is invoked from an issue, we intentionally pass 'null' as the PR number.
           # - Comment ID will always be sent, and this is sufficient to post back status updates to the originating comment.
           static-args: |
-            repo=${{ steps.getref.outputs.repo }}
-            gitref=${{ steps.getref.outputs.ref }}
+            repo=${{ steps.getrepo.outputs.repo }}
             comment-id=${{ github.event.comment.id }}
             pr=${{ github.event.issue.pull_request != null && github.event.issue.number || '' }}
 
