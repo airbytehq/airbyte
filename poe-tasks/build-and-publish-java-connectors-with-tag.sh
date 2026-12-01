@@ -15,6 +15,8 @@
 #   --publish:      Actually publishes the images. Without this flag, the script runs in dry-run mode
 #                   and only shows what would be published without actually publishing.
 #
+# Set PUSH_LATEST_TAG=true to also attempt a latest tag update for a stable publish.
+#
 # Usage examples:
 #   ./build-and-publish-java-connectors-with-tag.sh --name destination-bigquery --with-semver-suffix preview --publish
 #
@@ -113,11 +115,6 @@ else
 fi
 
 if $do_publish; then
-  if [[ ! "$docker_tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ || "$docker_tag" == "latest" ]]; then
-    echo "Error: Use a single Docker image version tag such as 1.2.3. Connector publishing rejects the 'latest' tag." >&2
-    exit 1
-  fi
-
   echo "Building & publishing ${connector} to ${docker_repository} with tag ${docker_tag}"
 
   if dockerhub_tag_exists "${docker_repository}" "$docker_tag"; then
@@ -129,6 +126,17 @@ if $do_publish; then
               -Psbom=false \
               -Pdocker.tag="${docker_tag}" \
               ":${CONNECTORS_DIR//\//:}:${connector}:assemble"
+  fi
+
+  if [[ "${PUSH_LATEST_TAG:-false}" == "true" &&
+        "$semver_suffix" == "none" &&
+        "$base_tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ &&
+        "$docker_tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    image_digest=$(docker buildx imagetools inspect "${docker_repository}:${docker_tag}" --format '{{.Manifest.Digest}}')
+    echo "Updating ${docker_repository}:latest to ${docker_repository}@${image_digest}"
+    if ! docker buildx imagetools create --prefer-index=false --tag "${docker_repository}:latest" "${docker_repository}@${image_digest}"; then
+      echo "::warning::Could not update ${docker_repository}:latest. Continuing with ${docker_repository}:${docker_tag}."
+    fi
   fi
 else
   echo "DRY RUN: Would build & publish ${connector} with tag ${docker_tag}"

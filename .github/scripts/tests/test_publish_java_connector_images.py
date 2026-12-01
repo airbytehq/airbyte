@@ -11,6 +11,7 @@ import pytest
 REPO_ROOT = Path(__file__).parents[3]
 SCRIPT = Path("poe-tasks/build-and-publish-java-connectors-with-tag.sh")
 REPOSITORY = "airbyte/custom-image-name"
+DIGEST = "sha256:" + "a" * 64
 
 
 @pytest.fixture
@@ -34,7 +35,13 @@ esac
         "curl": "echo \"${TEST_TAG_STATUS:-404}\"\n",
         "git": "echo abcdef0\n",
         "sleep": "exit 0\n",
-        "docker": 'echo "docker $*" >> "$TEST_COMMANDS"\nexit 1\n',
+        "docker": f"""echo "docker $*" >> "$TEST_COMMANDS"
+case "$3" in
+  inspect) echo '{DIGEST}'; exit "${{TEST_INSPECT_EXIT:-0}}" ;;
+  create) exit "${{TEST_CREATE_EXIT:-0}}" ;;
+  *) exit 1 ;;
+esac
+""",
     }
     for name, body in mocks.items():
         executable = bin_dir / name
@@ -46,6 +53,7 @@ esac
     monkeypatch.setenv("PATH", f"{bin_dir}{os.pathsep}{os.environ['PATH']}")
     monkeypatch.setenv("TEST_COMMANDS", str(commands))
     monkeypatch.delenv("CONNECTOR_VERSION_TAG", raising=False)
+    monkeypatch.delenv("PUSH_LATEST_TAG", raising=False)
     return tmp_path
 
 
@@ -62,13 +70,17 @@ def publish(root: Path, *args: str, **env: str) -> tuple[subprocess.CompletedPro
 
 @pytest.mark.parametrize("tag_exists", [False, True])
 @pytest.mark.parametrize("resolved_version", ["", "4.5.6"])
-def test_stable_publish_uses_only_the_version_tag(publish_root: Path, tag_exists: bool, resolved_version: str) -> None:
+@pytest.mark.parametrize("push_latest", [None, "false", "true"])
+def test_stable_publish_updates_latest_only_when_enabled(
+    publish_root: Path, tag_exists: bool, resolved_version: str, push_latest: str | None
+) -> None:
     result, commands = publish(
         publish_root,
         "--with-semver-suffix=none",
         "--publish",
         TEST_TAG_STATUS=("200" if tag_exists else "404"),
         CONNECTOR_VERSION_TAG=resolved_version,
+        **({} if push_latest is None else {"PUSH_LATEST_TAG": push_latest}),
     )
     assert result.returncode == 0, result.stderr
     version = resolved_version or "1.2.3"
@@ -77,6 +89,13 @@ def test_stable_publish_uses_only_the_version_tag(publish_root: Path, tag_exists
         expected.append(
             f"gradle -Pdocker.publish -DciMode=true -Psbom=false -Pdocker.tag={version} "
             ":airbyte-integrations:connectors:destination-test:assemble"
+        )
+    if push_latest == "true":
+        expected.extend(
+            [
+                f"docker buildx imagetools inspect {REPOSITORY}:{version} --format {{{{.Manifest.Digest}}}}",
+                f"docker buildx imagetools create --prefer-index=false --tag {REPOSITORY}:latest {REPOSITORY}@{DIGEST}",
+            ]
         )
     assert commands == expected
 
@@ -96,7 +115,7 @@ def test_stable_publish_uses_only_the_version_tag(publish_root: Path, tag_exists
         ("rc", "1.2.3", "4.5.6", "4.5.6"),
     ],
 )
-def test_publish_resolves_version_tag(
+def test_prerelease_does_not_update_latest(
     publish_root: Path, tag_exists: bool, suffix: str, metadata_version: str, resolved_version: str, expected_version: str
 ) -> None:
     result, commands = publish(
@@ -106,6 +125,7 @@ def test_publish_resolves_version_tag(
         TEST_TAG_STATUS=("200" if tag_exists else "404"),
         TEST_METADATA_VERSION=metadata_version,
         CONNECTOR_VERSION_TAG=resolved_version,
+        PUSH_LATEST_TAG="true",
     )
     assert result.returncode == 0, result.stderr
     assert not any(command.startswith("docker ") for command in commands)
@@ -125,29 +145,37 @@ def test_default_mode_is_preview(publish_root: Path) -> None:
 
 @pytest.mark.parametrize("suffix", ["none", "preview", "rc"])
 def test_dry_run_does_not_publish(publish_root: Path, suffix: str) -> None:
-    result, commands = publish(publish_root, f"--with-semver-suffix={suffix}")
+    result, commands = publish(publish_root, f"--with-semver-suffix={suffix}", PUSH_LATEST_TAG="true")
     assert result.returncode == 0, result.stderr
     assert commands == []
 
 
-def test_publish_failure_is_not_swallowed(publish_root: Path) -> None:
-    result, commands = publish(publish_root, "--with-semver-suffix=none", "--publish", TEST_GRADLE_EXIT="1")
+@pytest.mark.parametrize(
+    "failure,last_command",
+    [
+        ("TEST_GRADLE_EXIT", "gradle "),
+        ("TEST_INSPECT_EXIT", "docker buildx imagetools inspect "),
+    ],
+)
+def test_publish_failure_is_not_swallowed(publish_root: Path, failure: str, last_command: str) -> None:
+    result, commands = publish(publish_root, "--with-semver-suffix=none", "--publish", PUSH_LATEST_TAG="true", **{failure: "1"})
     assert result.returncode != 0
-    assert commands[-1].startswith("gradle ")
+    assert commands[-1].startswith(last_command)
 
 
-@pytest.mark.parametrize("tag_input", ["TEST_METADATA_VERSION", "CONNECTOR_VERSION_TAG"])
-@pytest.mark.parametrize("tag", ["latest", "1.2.3,airbyte/custom-image-name:latest"])
-def test_publish_rejects_latest_and_multi_tag_inputs(publish_root: Path, tag_input: str, tag: str) -> None:
+@pytest.mark.parametrize("tag_exists", [False, True])
+def test_latest_update_failure_is_a_warning(publish_root: Path, tag_exists: bool) -> None:
     result, commands = publish(
         publish_root,
         "--with-semver-suffix=none",
         "--publish",
-        **{tag_input: tag},
+        TEST_TAG_STATUS=("200" if tag_exists else "404"),
+        TEST_CREATE_EXIT="1",
+        PUSH_LATEST_TAG="true",
     )
-    assert result.returncode != 0
-    assert commands == []
-    assert "Use a single Docker image version tag" in result.stderr
+    assert result.returncode == 0, result.stderr
+    assert commands[-1].startswith("docker buildx imagetools create ")
+    assert f"::warning::Could not update {REPOSITORY}:latest. Continuing with {REPOSITORY}:1.2.3." in result.stdout
 
 
 def test_registry_error_does_not_publish(publish_root: Path) -> None:
