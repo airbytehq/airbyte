@@ -318,7 +318,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
-| 0.13.4 | 2026-12-01 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Type sheet title mapping values as strings and validate custom stream names |
+| 0.13.4 | 2026-12-01 | [94122](https://github.com/airbytehq/airbyte/pull/94122) | Type sheet title mapping values as strings and validate custom stream names |
 | 0.13.3 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 0.13.2 | 2026-11-17 | [93208](https://github.com/airbytehq/airbyte/pull/93208) | Update dependencies |
 | 0.13.1 | 2026-11-10 | [91589](https://github.com/airbytehq/airbyte/pull/91589) | Update dependencies |
