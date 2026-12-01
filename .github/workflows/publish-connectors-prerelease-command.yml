@@ -55,6 +55,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       run-url: ${{ steps.job-vars.outputs.run-url }}
+      pr-number: ${{ steps.job-vars.outputs.pr-number }}
       short-sha: ${{ steps.get-sha.outputs.short-sha }}
       connector-name: ${{ steps.resolve-connector.outputs.connector-name }}
       connector-version: ${{ steps.connector-version.outputs.connector-version }}
@@ -83,6 +84,7 @@ jobs:
             RUN_URL="${RUN_URL}?pr=${IN_PR}"
           fi
           echo "run-url=$RUN_URL" >> $GITHUB_OUTPUT
+          echo "pr-number=${IN_PR}" >> $GITHUB_OUTPUT
 
       - name: Resolve connector name
         id: resolve-connector
@@ -230,8 +232,8 @@ jobs:
         if: needs.publish.result == 'success' && !inputs.dry-run
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          comment-id: ${{ needs.post-start.outputs.comment-id || inputs.comment-id }}
-          issue-number: ${{ inputs.pr }}
+          comment-id: ${{ needs.post-start.outputs.comment-id }}
+          issue-number: ${{ needs.init.outputs.pr-number }}
           body: |
             > **Pre-release Publish: ${{ steps.status.outputs.status_text }}** ${{ steps.status.outputs.status_emoji }}
             >
@@ -248,8 +250,8 @@ jobs:
         if: needs.publish.result == 'success' && inputs.dry-run
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          comment-id: ${{ needs.post-start.outputs.comment-id || inputs.comment-id }}
-          issue-number: ${{ inputs.pr }}
+          comment-id: ${{ needs.post-start.outputs.comment-id }}
+          issue-number: ${{ needs.init.outputs.pr-number }}
           body: |
             > **Pre-release Dry Run: SUCCESS** ${{ steps.status.outputs.status_emoji }}
             >
@@ -259,7 +261,7 @@ jobs:
         if: needs.publish.result != 'success'
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          comment-id: ${{ needs.post-start.outputs.comment-id || inputs.comment-id }}
-          issue-number: ${{ inputs.pr }}
+          comment-id: ${{ needs.post-start.outputs.comment-id }}
+          issue-number: ${{ needs.init.outputs.pr-number }}
           body: |
             ${{ steps.status.outputs.status_emoji }} **Pre-release ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} ${{ steps.status.outputs.status_text }}** for `${{ needs.init.outputs.connector-name }}`.
