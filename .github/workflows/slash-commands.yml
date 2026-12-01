@@ -23,10 +23,8 @@ jobs:
           permissions: write,admin
           allow_drafts: "true"
           allow_forks: "false" # Will consider enabling for forks in future iteration.
-          skip_ci: "true"
-          skip_reviews: "true"
-          fork_review_bypass: "true"
-          skip_completing: "true"
+          skip_ci: "true" # Default "false" would block commands when CI is pending or failing.
+          skip_reviews: "true" # Default "false" would block commands when approval is required or changes were requested.
 
       - name: Get PR repo and ref
         if: steps.authorize.outputs.continue == 'true' && github.event.issue.pull_request
