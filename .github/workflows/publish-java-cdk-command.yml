@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       pr:
-        description: "PR number. Build from this PR's head instead of the selected workflow ref."
+        description: "PR number. Build from this PR's head."
         required: false
         type: number
   workflow_dispatch:
@@ -54,7 +54,7 @@ on:
         description: "Optional comment-id of the slash command. Ignore if not applicable."
         required: false
       pr:
-        description: "PR number. Build from this PR's head instead of the selected workflow ref."
+        description: "PR number. Build from this PR's head."
         type: number
         required: false
 
