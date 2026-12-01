@@ -17,7 +17,7 @@ inputs:
     required: false
     default: "preview"
   tag-override:
-    description: "Override the image tag with a single Docker tag other than latest. Defaults to a tag derived from connector metadata."
+    description: "Override the image tag with a single Docker tag. The action rejects `latest`. Defaults to a tag derived from the version string in connector metadata."
     required: false
     default: ""
   dry-run:
