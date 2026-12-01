@@ -72,7 +72,7 @@ class SnowflakeFusionBeanTest {
             .remove("AIRBYTE_FUSION_ENABLED")
             .set("AIRBYTE_FUSION_GCS_ENABLED", "true")
             .set("AIRBYTE_FUSION_GCS_TOKEN_FILE", tokenFile.toString())
-            .set("AIRBYTE_FUSION_GCS_ENDPOINT", "http://127.0.0.1:1")
+            .set("AIRBYTE_FUSION_GCS_ENDPOINT", "https://127.0.0.1:1")
             .apply {
                 for (part in
                     listOf("ORGANIZATION", "WORKSPACE", "SOURCE", "CONNECTION", "DESTINATION")) {
