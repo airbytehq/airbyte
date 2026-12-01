@@ -47,10 +47,9 @@ Before you begin, make sure you've completed the following:
 
 ### Secrets manager requirements {#secrets-manager-requirements}
 
-Enterprise Flex data planes require an external secrets manager for connector credentials. The same secrets manager must be configured on both the control plane and any data planes you deploy.
+Enterprise Flex data planes require an external secrets manager for connector credentials. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
 
 - Use one of Airbyte's supported secrets managers: AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault. For Kubernetes secret manifests and `values.yaml` examples, see [Secret Management](/platform/deploying-airbyte/integrations/secrets).
-- The secrets manager configuration on a data plane must match the configuration on the control plane. Mismatched configuration prevents the data plane from reading credentials written by the control plane.
 - Only access key authentication is supported on data planes at this time.
 - Modifying the configuration of connector secret storage causes existing connectors to fail. Use newly created workspaces with the new data plane whenever possible.
 
@@ -292,7 +291,6 @@ dataPlane:
   clientSecretSecretKey: DATA_PLANE_CLIENT_SECRET
 
 # Secret manager secrets/config
-# Must be set to the same secrets manager as the control plane
 secretsManager:
   secretName: airbyte-config-secrets
   type: AZURE_KEY_VAULT
@@ -347,7 +345,6 @@ storage:
     secretAccessKeySecretKey: S3_SECRET_ACCESS_KEY
 
 # Secret manager secrets/config
-# Must be set to the same secrets manager as the control plane
 secretsManager:
   secretName: airbyte-config-secrets
   type: AWS_SECRET_MANAGER
