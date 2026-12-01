@@ -22,7 +22,7 @@ jobs:
           allowed_contexts: issue,pull_request
           permissions: write,admin
           allow_drafts: "true"
-          allow_forks: "true"
+          allow_forks: "false" # Will consider enabling for forks in future iteration.
           skip_ci: "true"
           skip_reviews: "true"
           fork_review_bypass: "true"
