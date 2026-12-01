@@ -160,7 +160,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 |:--|:--|:--|:--|
-| 2.2.0 | 2026-11-30 | [94088](https://github.com/airbytehq/airbyte/pull/94088) | Add the `OAuth2.0 Client Credentials` authentication option, which uses Zendesk's client credentials grant and stores no refresh token, so sources managed with Terraform or the Airbyte API keep working when they're recreated |
+| 2.2.0 | 2026-12-01 | [94115](https://github.com/airbytehq/airbyte/pull/94115) | Add the `OAuth2.0 Client Credentials` authentication option, which uses Zendesk's client credentials grant and stores no refresh token, so sources managed with Terraform or the Airbyte API keep working when they're recreated |
 | 2.1.1 | 2026-11-25 | — | Republish the connector with the OAuth-only setup form and Zendesk Marketplace header updates |
 | 2.1.0 | 2026-11-16 | [93024](https://github.com/airbytehq/airbyte/pull/93024) | The setup form offers only OAuth 2.0 authentication. Sources that use an API token or legacy OAuth keep working. Re-authenticate API token sources with OAuth before April 30, 2027 |
 | 2.0.37 | 2026-11-16 | [93026](https://github.com/airbytehq/airbyte/pull/93026) | Airbyte Cloud: send the Zendesk Marketplace request headers on every request to Zendesk. Self-managed Airbyte sends them only on the OAuth authorization code exchange from the setup form |
