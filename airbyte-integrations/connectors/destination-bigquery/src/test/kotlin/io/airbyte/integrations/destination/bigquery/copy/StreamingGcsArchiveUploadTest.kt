@@ -38,13 +38,14 @@ class StreamingGcsArchiveUploadTest {
         ArchiveStorageFake().use { fake ->
             val credentials = credentials()
             val budget = StreamingArchiveDiskBudget()
-            GcsArchiveUploader.createStorage(fake.endpoint, credentials).use { storage ->
-                streaming(storage, credentials, budget).use { upload ->
-                    upload.append(bytes)
-                    upload.seal()
-                    upload.finish()
+            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.transportFactory)
+                .use { storage ->
+                    streaming(storage, credentials, budget).use { upload ->
+                        upload.append(bytes)
+                        upload.seal()
+                        upload.finish()
+                    }
                 }
-            }
             val (start, chunk, finalize) = fake.requests
             assertEquals(3, fake.requests.size)
             assertTrue(start.query!!.contains("ifGenerationMatch=0"))
@@ -81,13 +82,18 @@ class StreamingGcsArchiveUploadTest {
                     },
                 )
                 .use { fake ->
-                    GcsArchiveUploader.createStorage(fake.endpoint, credentials).use { storage ->
-                        streaming(storage, credentials, StreamingArchiveDiskBudget()).use { upload
-                            ->
-                            upload.append(bytes)
-                            upload.finish()
+                    GcsArchiveUploader.createStorage(
+                            fake.endpoint,
+                            credentials,
+                            fake.transportFactory,
+                        )
+                        .use { storage ->
+                            streaming(storage, credentials, StreamingArchiveDiskBudget()).use {
+                                upload ->
+                                upload.append(bytes)
+                                upload.finish()
+                            }
                         }
-                    }
                     assertEquals(4, fake.requests.size)
                     val (_, rejected, retried, finalize) = fake.requests
                     assertEquals("Bearer original-token", rejected.authorization)
@@ -119,24 +125,25 @@ class StreamingGcsArchiveUploadTest {
         ArchiveStorageFake(finalizeCodes = listOf(first, second)).use { fake ->
             val credentials = credentials()
             val budget = StreamingArchiveDiskBudget()
-            GcsArchiveUploader.createStorage(fake.endpoint, credentials).use { storage ->
-                streaming(storage, credentials, budget).use { upload ->
-                    upload.append("records".toByteArray())
-                    val result = runCatching { upload.finish() }
-                    assertEquals(
-                        succeeds,
-                        result.isSuccess,
-                        result.exceptionOrNull()?.stackTraceToString(),
-                    )
-                    assertFalse(
-                        result
-                            .exceptionOrNull()
-                            ?.stackTraceToString()
-                            .orEmpty()
-                            .contains("original-token"),
-                    )
+            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.transportFactory)
+                .use { storage ->
+                    streaming(storage, credentials, budget).use { upload ->
+                        upload.append("records".toByteArray())
+                        val result = runCatching { upload.finish() }
+                        assertEquals(
+                            succeeds,
+                            result.isSuccess,
+                            result.exceptionOrNull()?.stackTraceToString(),
+                        )
+                        assertFalse(
+                            result
+                                .exceptionOrNull()
+                                ?.stackTraceToString()
+                                .orEmpty()
+                                .contains("original-token"),
+                        )
+                    }
                 }
-            }
             assertEquals(1, fake.requests.count { it.path.startsWith("/upload/") })
             val finalizes = fake.requests.filter { it.path == "/session" }
             assertEquals(attempts, finalizes.size)

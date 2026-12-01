@@ -5,6 +5,7 @@ package io.airbyte.integrations.destination.bigquery.copy
 
 import com.google.api.client.http.HttpRequestInitializer
 import com.google.api.gax.retrying.RetrySettings
+import com.google.auth.http.HttpTransportFactory
 import com.google.auth.oauth2.OAuth2CredentialsWithRefresh
 import com.google.cloud.ServiceOptions
 import com.google.cloud.http.HttpTransportOptions
@@ -54,15 +55,19 @@ internal constructor(
     private constructor(
         config: FusionConfiguration,
         credentials: OAuth2CredentialsWithRefresh,
+        transportFactory: HttpTransportFactory?,
     ) : this(
         config.bucket,
         credentials,
-        createStorage(config.endpoint, credentials),
+        createStorage(config.endpoint, credentials, transportFactory),
         installShutdownHook = true,
     )
 
-    constructor(
+    constructor(configuration: FusionConfiguration) : this(configuration, null)
+
+    internal constructor(
         configuration: FusionConfiguration,
+        transportFactory: HttpTransportFactory?,
     ) : this(
         configuration,
         FusionGcsCredentials(
@@ -71,6 +76,7 @@ internal constructor(
                 configuration.objectPrefix,
             )
             .credentials(),
+        transportFactory,
     )
 
     private val lock = Any()
@@ -216,6 +222,7 @@ internal constructor(
         internal fun createStorage(
             endpoint: String?,
             credentials: OAuth2CredentialsWithRefresh,
+            transportFactory: HttpTransportFactory? = null,
         ): Storage =
             StorageOptions.newBuilder()
                 .setProjectId("airbyte-fusion")
@@ -229,7 +236,12 @@ internal constructor(
                         .build(),
                 )
                 .setTransportOptions(
-                    object : HttpTransportOptions(HttpTransportOptions.newBuilder()) {
+                    object :
+                        HttpTransportOptions(
+                            HttpTransportOptions.newBuilder().apply {
+                                transportFactory?.let { setHttpTransportFactory(it) }
+                            },
+                        ) {
                         override fun getHttpRequestInitializer(
                             serviceOptions: ServiceOptions<*, *>,
                         ): HttpRequestInitializer {

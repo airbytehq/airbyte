@@ -3,33 +3,52 @@
  */
 package io.airbyte.integrations.destination.bigquery.copy
 
+import com.google.api.client.http.javanet.NetHttpTransport
+import com.google.auth.http.HttpTransportFactory
 import com.google.auth.oauth2.OAuth2CredentialsWithRefresh
 import com.google.cloud.storage.Blob
 import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
 import com.sun.net.httpserver.HttpExchange
-import com.sun.net.httpserver.HttpServer
+import com.sun.net.httpserver.HttpsConfigurator
+import com.sun.net.httpserver.HttpsServer
 import io.airbyte.cdk.fusion.FusionConfiguration
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.IOException
+import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
+import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
+import java.security.KeyPairGenerator
+import java.security.KeyStore
 import java.time.Duration
+import java.time.Instant
+import java.util.Date
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.zip.CRC32C
 import java.util.zip.GZIPInputStream
+import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SSLContext
+import javax.net.ssl.TrustManagerFactory
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
+import org.bouncycastle.asn1.x500.X500Name
+import org.bouncycastle.asn1.x509.Extension
+import org.bouncycastle.asn1.x509.GeneralName
+import org.bouncycastle.asn1.x509.GeneralNames
+import org.bouncycastle.cert.jcajce.JcaX509CertificateConverter
+import org.bouncycastle.cert.jcajce.JcaX509v3CertificateBuilder
+import org.bouncycastle.operator.jcajce.JcaContentSignerBuilder
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -140,7 +159,7 @@ class GcsArchiveUploaderTest {
         ArchiveStorageFake().use { fake ->
             EnvironmentVariables()
                 .remove("GOOGLE_APPLICATION_CREDENTIALS")
-                .set("GCE_METADATA_HOST", fake.endpoint.removePrefix("http://"))
+                .set("GCE_METADATA_HOST", URI.create(fake.endpoint).authority)
                 .execute<Unit> {
                     runBlocking {
                         val uploader = uploader(fake)
@@ -281,7 +300,10 @@ class GcsArchiveUploaderTest {
     private fun uploader(fake: ArchiveStorageFake): GcsArchiveUploader {
         val path = writeFusionToken(directory.resolve("token.json"), token = "original-token")
         val env = fusionEnvironment(path) + ("AIRBYTE_FUSION_GCS_ENDPOINT" to fake.endpoint)
-        return GcsArchiveUploader(requireNotNull(FusionConfiguration.fromEnvironment(env)))
+        return GcsArchiveUploader(
+            requireNotNull(FusionConfiguration.fromEnvironment(env)),
+            fake.transportFactory,
+        )
     }
 
     private fun mockUploader(
@@ -311,14 +333,18 @@ internal class ArchiveStorageFake(
         val body: ByteArray,
     )
 
-    private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-    val endpoint = "http://127.0.0.1:${server.address.port}"
+    private val server = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+    val endpoint = "https://127.0.0.1:${server.address.port}"
+    val transportFactory = HttpTransportFactory {
+        NetHttpTransport.Builder().setSslSocketFactory(tls.second.socketFactory).build()
+    }
     val requests = CopyOnWriteArrayList<Request>()
     private var starts = 0
     private var chunks = 0
     private var finalizes = 0
 
     init {
+        server.httpsConfigurator = HttpsConfigurator(tls.first)
         server.createContext("/") { exchange -> exchange.use(::respond) }
         server.start()
     }
@@ -386,4 +412,50 @@ internal class ArchiveStorageFake(
     }
 
     override fun close() = server.stop(0)
+
+    private companion object {
+        val tls by lazy {
+            val keyPair =
+                KeyPairGenerator.getInstance("EC").apply { initialize(256) }.generateKeyPair()
+            val name = X500Name("CN=BigQuery archive fixture")
+            val now = Instant.now()
+            val certificate =
+                JcaX509CertificateConverter()
+                    .getCertificate(
+                        JcaX509v3CertificateBuilder(
+                                name,
+                                BigInteger.ONE,
+                                Date.from(now.minusSeconds(60)),
+                                Date.from(now.plusSeconds(3600)),
+                                name,
+                                keyPair.public,
+                            )
+                            .addExtension(
+                                Extension.subjectAlternativeName,
+                                false,
+                                GeneralNames(GeneralName(GeneralName.iPAddress, "127.0.0.1")),
+                            )
+                            .build(
+                                JcaContentSignerBuilder("SHA256withECDSA").build(keyPair.private),
+                            ),
+                    )
+            val password = charArrayOf()
+            val store =
+                KeyStore.getInstance("PKCS12").apply {
+                    load(null, null)
+                    setKeyEntry("fixture", keyPair.private, password, arrayOf(certificate))
+                    setCertificateEntry("trusted-fixture", certificate)
+                }
+            val keys =
+                KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply {
+                    init(store, password)
+                }
+            val trust =
+                TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
+                    init(store)
+                }
+            SSLContext.getInstance("TLS").apply { init(keys.keyManagers, null, null) } to
+                SSLContext.getInstance("TLS").apply { init(null, trust.trustManagers, null) }
+        }
+    }
 }

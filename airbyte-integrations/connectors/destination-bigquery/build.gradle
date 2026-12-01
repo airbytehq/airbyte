@@ -43,5 +43,6 @@ dependencies {
 
     integrationTestImplementation 'com.google.cloud:google-cloud-bigquery'
     testImplementation "io.mockk:mockk:1.14.11"
+    testImplementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
     testImplementation 'uk.org.webcompere:system-stubs-jupiter:2.1.7'
 }
