@@ -18,7 +18,7 @@ jobs:
         id: authorize
         uses: github/command@3442f3fa1efe01bdb024b157083c337902d17372 # v2.0.3
         with:
-          command: /
+          command: "/"
           allowed_contexts: issue,pull_request
           permissions: write,admin
           allow_drafts: "true"
