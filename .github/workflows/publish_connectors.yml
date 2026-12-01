@@ -75,6 +75,11 @@ on:
         required: false
         default: false
         type: boolean
+      pr:
+        description: "PR. Same-repository pull request number to build from its head ref and link in notifications. Empty builds the triggering ref."
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: read
