@@ -21,8 +21,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
   uses: ./.github/actions/connector-image-build-push
   with:
     connector-name: 'source-faker'
-    docker-hub-username: ${{ secrets.DOCKER_HUB_USERNAME }}
-    docker-hub-password: ${{ secrets.DOCKER_HUB_PASSWORD }}
     dry-run: 'false'
 ```
 
@@ -37,8 +35,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
     tag-override: 'v1.2.3'
     push-latest: 'true'
     force-publish: 'true'
-    docker-hub-username: ${{ secrets.DOCKER_HUB_USERNAME }}
-    docker-hub-password: ${{ secrets.DOCKER_HUB_PASSWORD }}
     dry-run: 'false'
 ```
 
@@ -62,8 +58,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 | `push-latest` | Also push image with 'latest' tag | No | `false` |
 | `dry-run` | Build but don't push (for testing) | No | `true` |
 | `force-publish` | Force publish even if image exists (CAUTION!) | No | `false` |
-| `docker-hub-username` | Docker Hub username for authentication | Yes | - |
-| `docker-hub-password` | Docker Hub password for authentication | Yes | - |
 
 ## Outputs
 
@@ -75,7 +69,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 | `base-image` | The base image from metadata.yaml |
 | `connector-version-tag` | The version tag used for the image |
 | `connector-image-name` | The full image name with tag |
-| `docker-tags` | All Docker tags used for pushing |
+| `docker-tags` | Tags passed to the image builds |
 | `image-exists` | Whether the image already exists on the registry |
 | `build-executed` | Whether the build was executed |
 | `push-executed` | Whether the push was executed |
@@ -106,8 +100,8 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 
 ### 5. Push Phase (if enabled)
 - Authenticates with Docker Hub (if credentials provided)
-- Pushes the multi-architecture image with specified tags
-- Can include both versioned and latest tags
+- Pushes the multi-architecture image with its version tag
+- Updates `latest` separately when enabled and logs a warning if that update fails
 
 ## Requirements
 

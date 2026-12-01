@@ -80,8 +80,14 @@ on:
         default: false
         type: boolean
 
+permissions:
+  contents: read
+
 env:
   RELEASE_IMMEDIATELY_PHRASE: Release immediately (bypasses automatic progressive rollout)
+  # Temporary: rollout Autopilot and finalize are down, so every GA publish releases immediately.
+  # Set back to "false" once progressive rollouts can advance again.
+  BYPASS_AUTO_PROGRESSIVE_ROLLOUTS: "true"
   # `production` for real publishes (master push, or a `none`/`rc` release that is not a dry run);
   # `gitops-prod` for prerelease and dry-run publishes.
   SENTRY_ENVIRONMENT: >-
@@ -211,20 +217,22 @@ jobs:
           REGISTRY_REFRESH_ONLY: ${{ inputs.registry-refresh-only || 'false' }}
         run: |
           set -euo pipefail
-          # Production PyPI uploads run in the master-restricted environment
-          # that each connector package's PyPI Trusted Publisher requires.
+          # Master publishes, prereleases included, use the master-restricted environment
+          # registered with PyPI Trusted Publishing and Docker Hub OIDC. PyPI is GA-only.
           publish_pypi=false
-          pypi_environment=""
-          if [[ "$GITHUB_REF" == "refs/heads/master" && "$SEMVER_SUFFIX" == "none" \
-            && "$DRY_RUN" != "true" && "$REGISTRY_REFRESH_ONLY" != "true" ]]; then
-            publish_pypi=true
-            pypi_environment="Connector Publishing"
+          publishing_environment=""
+          if [[ "$DRY_RUN" != "true" \
+            && "$REGISTRY_REFRESH_ONLY" != "true" ]]; then
+            publishing_environment="Connector Publishing"
+            if [[ "$SEMVER_SUFFIX" == "none" ]]; then
+              publish_pypi=true
+            fi
           fi
           {
             printf "dry-run=%s\n" "$DRY_RUN"
             printf "registry-refresh-only=%s\n" "$REGISTRY_REFRESH_ONLY"
             printf "publish-pypi=%s\n" "$publish_pypi"
-            printf "pypi-environment=%s\n" "$pypi_environment"
+            printf "publishing-environment=%s\n" "$publishing_environment"
           } | tee -a "$GITHUB_OUTPUT"
     outputs:
       # Exactly one of the manual/master steps will run, so just OR them together.
@@ -240,13 +248,13 @@ jobs:
       registry-refresh-connector-name: ${{ fromJson(steps.list-connectors-manual.outputs.connectors-to-publish || '{"connector":[""]}').connector[0] }}
       connector-count: ${{ steps.count-connectors.outputs.connector-count }}
       publish-pypi: ${{ steps.resolve-vars.outputs.publish-pypi }}
-      pypi-environment: ${{ steps.resolve-vars.outputs.pypi-environment }}
+      publishing-environment: ${{ steps.resolve-vars.outputs.publishing-environment }}
   publish_connectors:
     name: Publish connectors
     needs: [publish_options]
     if: needs.publish_options.outputs.connector-count != '0'
     runs-on: ubuntu-24.04
-    environment: ${{ needs.publish_options.outputs.pypi-environment }}
+    environment: ${{ needs.publish_options.outputs.publishing-environment }}
     permissions:
       contents: read
       pull-requests: read
@@ -259,16 +267,6 @@ jobs:
     outputs:
       docker-image-tag: ${{ steps.resolve-docker-image-tag.outputs.docker-image-tag }}
     steps:
-      - name: Authenticate as GitHub App
-        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
-        id: get-app-token
-        with:
-          owner: "airbytehq"
-          # Use dynamic repo name since this workflow is also called from airbyte-enterprise
-          repositories: ${{ github.event.repository.name }}
-          app-id: ${{ secrets.OCTAVIA_PUBLISH_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_PUBLISH_BOT_PRIVATE_KEY }}
-
       - name: Checkout Airbyte
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -288,11 +286,18 @@ jobs:
           java-version: 21
           cache: gradle
 
+      - name: Get Docker Hub OIDC token
+        id: docker-hub-oidc
+        uses: docker/oidc-action@96ba694c64860c7209bcd1ede7d698c71564ef78 # v1.2.0
+        with:
+          connection-id: ${{ needs.publish_options.outputs.dry-run == 'true' && vars.DOCKER_HUB_OIDC_READ_ONLY_CONNECTION_ID || vars.DOCKER_HUB_OIDC_CONNECTOR_PUBLISHING_CONNECTION_ID }}
+          expires-in: 21600
+
       - name: Log in to Docker Hub
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
         with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_PASSWORD }}
+          username: airbyte
+          password: ${{ steps.docker-hub-oidc.outputs.token }}
 
       - name: Set up Python
         # v5
@@ -305,8 +310,7 @@ jobs:
       - name: Install the latest version of uv
         uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
         with:
-          # We pass a token with dedicated GH rate limit
-          github-token: ${{ steps.get-app-token.outputs.token }}
+          github-token: ${{ github.token }}
 
       - name: Install Poetry
         # There are a few uses of `poetry run --directory` in various scripts.
@@ -374,7 +378,7 @@ jobs:
           DO_NOT_TRACK: "1"
           # `airbyte-ops registry connector-version next` fetches metadata.yaml from
           # master via the GitHub API; without a token it hits the anonymous rate limit.
-          GITHUB_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GITHUB_TOKEN: ${{ github.token }}
           STEP_CONNECTOR_METADATA_CONNECTOR_VERSION: ${{ steps.connector-metadata.outputs.connector-version }}
           NEEDS_PUBLISH_OPTIONS_WITH_SEMVER_SUFFIX: ${{ needs.publish_options.outputs.with-semver-suffix }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
@@ -462,7 +466,7 @@ jobs:
           report_mint_failure() {
             body=$(jq -c 'del(.token)' "$response_file" 2>/dev/null || cat "$response_file")
             [[ -z "$oidc_token" ]] || body=${body//"$oidc_token"/[REDACTED]}
-            message="PyPI Trusted Publishing failed for connector ${MATRIX_CONNECTOR} (package ${package_name}) at ${endpoint} (HTTP ${status}). Response: ${body}. Log in to PyPI, then check or register the Trusted Publisher in the package's Publishing settings, or for a new package at https://pypi.org/manage/account/publishing/ (pending publisher). Verify the current workflow filename and environment name, since both can change. Runbook: https://internal.airbyte.ai/docs/internal-docs/teams/apis/data-replication/runbooks/pypi-trusted-publishing"
+            message="PyPI Trusted Publishing failed for connector ${MATRIX_CONNECTOR} (package ${package_name}) at ${endpoint} (HTTP ${status}). Response: ${body}. Log in to PyPI, then check or register the Trusted Publisher in the package's Publishing settings, or for a new package at https://pypi.org/manage/account/publishing/ (pending publisher). Verify the current workflow filename and environment name, since both can change. Runbook: https://internal.airbyte.ai/docs/internal-docs/standards/security/pypi-trusted-publishing"
             message=${message//'%'/'%25'}
             message=${message//$'\r'/'%0D'}
             message=${message//$'\n'/'%0A'}
@@ -510,7 +514,7 @@ jobs:
           body=$(sed -n '/HTTP Error [0-9][0-9][0-9]:/p' "$RUNNER_TEMP/pypi-publish.log")
           [[ -n "$body" ]] || body=$(sed '/^[[:space:]]*$/d' "$RUNNER_TEMP/pypi-publish.log" | tail -5)
           [[ -z "$PYTHON_REGISTRY_TOKEN" ]] || body=${body//"$PYTHON_REGISTRY_TOKEN"/[REDACTED]}
-          message="PyPI publishing failed for connector ${MATRIX_CONNECTOR} (package ${package_name}). Response: ${body}. Check publisher settings: https://internal.airbyte.ai/docs/internal-docs/teams/apis/data-replication/runbooks/pypi-trusted-publishing"
+          message="PyPI publishing failed for connector ${MATRIX_CONNECTOR} (package ${package_name}). Response: ${body}. Check publisher settings: https://internal.airbyte.ai/docs/internal-docs/standards/security/pypi-trusted-publishing"
           message=${message//'%'/'%25'}
           message=${message//$'\r'/'%0D'}
           message=${message//$'\n'/'%0A'}
@@ -661,8 +665,6 @@ jobs:
           tag-override: ${{ steps.resolve-version.outputs.connector-version-tag }}
           with-semver-suffix: ${{ needs.publish_options.outputs.with-semver-suffix }}
           dry-run: ${{ needs.publish_options.outputs.dry-run }}
-          docker-hub-username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          docker-hub-password: ${{ secrets.DOCKER_HUB_PASSWORD }}
 
       # --- Registry artifact generation and publishing ---
 
@@ -722,10 +724,17 @@ jobs:
           needs.publish_options.outputs.with-semver-suffix == 'none' &&
           steps.check-release-block.outputs.blocked != 'true'
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          DOCKER_IMAGE_TAG: ${{ steps.resolve-docker-image-tag.outputs.docker-image-tag }}
         shell: bash
         run: |
           set -euo pipefail
+          # Release candidates keep their progressive rollout even when forced.
+          if [[ "$BYPASS_AUTO_PROGRESSIVE_ROLLOUTS" == "true" && "$DOCKER_IMAGE_TAG" != *-rc* ]]; then
+            echo "::notice::BYPASS_AUTO_PROGRESSIVE_ROLLOUTS is set; releasing immediately regardless of the PR checkbox."
+            echo "checked=true" | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
           body_file="${RUNNER_TEMP}/merged-pr-body.md"
           gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" --jq '.[0].body // ""' > "$body_file" || {
             echo "::warning::Could not read the merged pull request body; using the safe default of progressive rollout enabled."
@@ -768,13 +777,23 @@ jobs:
         run: echo "::notice::Immediate release requested for ${CONNECTOR}, but progressive rollout is not enabled; metadata.yaml remains unchanged."
 
       # --- Registry artifact generation and publishing ---
+      - name: Authenticate to Google Cloud
+        if: >
+          steps.check-release-block.outputs.blocked != 'true' &&
+          needs.publish_options.outputs.dry-run != 'true'
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_REGISTRY_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_REGISTRY_SERVICE_ACCOUNT }}
+
       - name: Generate Registry Artifacts
         id: generate-registry-artifacts
         if: >
-          steps.check-release-block.outputs.blocked != 'true'
+          steps.check-release-block.outputs.blocked != 'true' &&
+          !(needs.publish_options.outputs.dry-run == 'true' &&
+            steps.connector-metadata.outputs.connector-language == 'java')
         shell: bash
         env:
-          GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
           GITHUB_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
@@ -816,7 +835,6 @@ jobs:
           steps.generate-registry-artifacts.outcome == 'success'
         shell: bash
         env:
-          GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
           REGISTRY_STORE: "coral:prod"
           MATRIX_CONNECTOR: ${{ matrix.connector }}
           STEP_RESOLVE_DOCKER_IMAGE_TAG_DOCKER_IMAGE_TAG: ${{ steps.resolve-docker-image-tag.outputs.docker-image-tag }}
@@ -895,17 +913,18 @@ jobs:
         with:
           payload: |
             {
-              "channel": "#connector-publish-updates",
-              "username": "Connectors CI/CD Bot",
               "text": "${{ steps.success-context.outputs.emoji }} *${{ steps.success-context.outputs.release-type }} Publish SUCCESS:*\nConnector: <${{ steps.success-context.outputs.dockerhub-url }}|airbyte/${{ matrix.connector }}:${{ steps.resolve-docker-image-tag.outputs.docker-image-tag }}>\nReference: <${{ steps.success-context.outputs.cloud-registry-url }}|cloud.json> · <${{ steps.success-context.outputs.oss-registry-url }}|oss.json> · <${{ steps.success-context.outputs.run-url }}|CI Logs>${{ steps.success-context.outputs.pr-text }}"
             }
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.PUBLISH_ON_MERGE_SLACK_WEBHOOK }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }} # #connector-publish-updates
 
   generate_connector_registry:
     name: Generate connector registry
     needs: [publish_options, publish_connectors]
     if: needs.publish_options.outputs.dry-run != 'true'
+    permissions:
+      contents: read
+      id-token: write
     uses: ./.github/workflows/generate-connector-registries.yml
     with:
       pr: ${{ inputs.pr }}
@@ -921,16 +940,6 @@ jobs:
       - publish_options
     if: ${{ always() && needs.publish_connectors.result == 'failure' }}
     steps:
-      - name: Authenticate as GitHub App
-        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
-        id: get-app-token
-        with:
-          owner: "airbytehq"
-          # Use dynamic repo name since this workflow is also called from airbyte-enterprise
-          repositories: ${{ github.event.repository.name }}
-          app-id: ${{ secrets.OCTAVIA_PUBLISH_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_PUBLISH_BOT_PRIVATE_KEY }}
-
       - name: Checkout Airbyte
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -943,7 +952,7 @@ jobs:
         uses: ./.github/actions/match-github-to-slack-user
         env:
           AIRBYTE_TEAM_BOT_SLACK_TOKEN: ${{ secrets.SLACK_AIRBYTE_TEAM_READ_USERS }}
-          GITHUB_API_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GITHUB_API_TOKEN: ${{ github.token }}
       - name: Build notification context
         id: context
         env:
@@ -1001,9 +1010,7 @@ jobs:
           # This data can be any valid JSON from a previous step in the GitHub Action
           payload: |
             {
-              "channel": "#connector-publish-failures",
-              "username": "Connectors CI/CD Bot",
               "text": "🚨 ${{ steps.context.outputs.release-type }} publish workflow failed:${{ steps.context.outputs.connector-text }}\n <${{ steps.context.outputs.run-url }}|View workflow run>\n ${{ steps.context.outputs.trigger-text }} by ${{ github.actor }}${{ steps.match-github-to-slack-user.outputs.slack_user_ids && format(' (<@{0}>)', steps.match-github-to-slack-user.outputs.slack_user_ids) || '' }}."
             }
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.PUBLISH_ON_MERGE_SLACK_WEBHOOK }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PUBLISH_FAILURES }} # #connector-publish-failures
