@@ -329,36 +329,32 @@ internal class GcsArchiveWrite(
     internal data class Request(val deadline: Long, val checksum: String?)
 
     fun <T> call(block: (Int) -> T): T =
-        try {
-            request(Long.MAX_VALUE, null) { block(1) }
-        } catch (e: Exception) {
-            if (status(e) != 401) throw sanitizedFailure(e)
-            refresh()
-            try {
-                request(Long.MAX_VALUE, null) { block(2) }
-            } catch (retry: Exception) {
-                throw sanitizedFailure(retry)
-            }
-        }
+        execute(Long.MAX_VALUE, null, onAmbiguousCollision = null, block)
 
     fun retry(
         deadline: Long = Long.MAX_VALUE,
         checksum: String? = null,
         block: (Int) -> Unit,
-    ) {
+    ) = execute(deadline, checksum, onAmbiguousCollision = {}, block)
+
+    private fun <T> execute(
+        deadline: Long,
+        checksum: String?,
+        onAmbiguousCollision: (() -> T)?,
+        block: (Int) -> T,
+    ): T {
         var ambiguous = false
         var refreshed = false
         for (attempt in 1..3) {
             try {
-                request(deadline, checksum) { block(attempt) }
-                return
+                return request(deadline, checksum) { block(attempt) }
             } catch (e: Exception) {
                 if (e is CancellationException || e is InterruptedException) throw e
                 if (Thread.currentThread().isInterrupted) throw InterruptedException()
                 val status = status(e)
                 when (status) {
                     412 -> {
-                        if (ambiguous) return
+                        if (ambiguous && onAmbiguousCollision != null) return onAmbiguousCollision()
                         throw IOException("Fusion archive already exists: $bucket/$key (HTTP 412)")
                     }
                     401 -> {
@@ -372,11 +368,14 @@ internal class GcsArchiveWrite(
                             (status != null && status in 500..599) ||
                                 ((status == null || status == 0) &&
                                     causes(e).any { it is IOException })
-                        if (!ambiguous || attempt == 3) throw sanitizedFailure(e)
+                        if ((!ambiguous && status != 429) || attempt == 3) {
+                            throw sanitizedFailure(e)
+                        }
                     }
                 }
             }
         }
+        error("No Fusion archive write attempt completed")
     }
 
     private fun <T> request(deadline: Long, checksum: String?, block: () -> T): T {

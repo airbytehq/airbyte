@@ -110,6 +110,34 @@ class StreamingGcsArchiveUploadTest {
         }
 
     @ParameterizedTest
+    @CsvSource("429, true", "412, false")
+    fun `a nonfinal chunk retries transient failures without accepting a collision`(
+        second: Int,
+        succeeds: Boolean,
+    ) = runBlocking {
+        val bytes = ByteArray(GcsArchiveUploader.PART_SIZE) { (it % 251).toByte() }
+        val credentials = credentials()
+        ArchiveStorageFake(chunkCodes = listOf(503, second, 308)).use { fake ->
+            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.transportFactory)
+                .use { storage ->
+                    streaming(storage, credentials, StreamingArchiveDiskBudget()).use { upload ->
+                        upload.append(bytes)
+                        assertEquals(succeeds, runCatching { upload.finish() }.isSuccess)
+                    }
+                }
+            assertEquals(1, fake.requests.count { it.path.startsWith("/upload/") })
+            val chunks = fake.requests.drop(1).filter { it.range?.endsWith("/*") == true }
+            assertEquals(if (succeeds) 3 else 2, chunks.size)
+            chunks.forEach {
+                assertEquals("bytes 0-${bytes.lastIndex}/*", it.range)
+                assertArrayEquals(bytes, it.body)
+            }
+            assertEquals(if (succeeds) 1 else 0, fake.requests.count { it.hash != null })
+            assertSpoolEmpty()
+        }
+    }
+
+    @ParameterizedTest
     @CsvSource(
         "412, 200, 1, false",
         "503, 412, 2, true",
