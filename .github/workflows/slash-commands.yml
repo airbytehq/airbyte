@@ -4,6 +4,7 @@ on:
     types: [created]
 permissions:
   actions: write
+  checks: read
   contents: read
   issues: write
   pull-requests: write
@@ -13,8 +14,22 @@ jobs:
     if: startsWith(github.event.comment.body, '/')
     runs-on: ubuntu-24.04
     steps:
+      - name: Authorize slash command
+        id: authorize
+        uses: github/command@3442f3fa1efe01bdb024b157083c337902d17372 # v2.0.3
+        with:
+          command: /
+          allowed_contexts: issue,pull_request
+          permissions: write,admin
+          allow_drafts: "true"
+          allow_forks: "true"
+          skip_ci: "true"
+          skip_reviews: "true"
+          fork_review_bypass: "true"
+          skip_completing: "true"
+
       - name: Get PR repo and ref
-        if: ${{ github.event.issue.pull_request }}
+        if: steps.authorize.outputs.continue == 'true' && github.event.issue.pull_request
         id: getref
         env:
           GH_TOKEN: ${{ github.token }}
@@ -44,11 +59,12 @@ jobs:
           echo "repo=$REPO" >> $GITHUB_OUTPUT
 
       - name: Slash Command Dispatch (Workflow)
+        if: steps.authorize.outputs.continue == 'true'
         id: scd
         uses: peter-evans/slash-command-dispatch@f996d7b7aae9059759ac55e978cff76d91853301 # v3.0.2
         with:
           token: ${{ github.token }}
-          permission: write
+          permission: none
           dispatch-type: workflow
           issue-type: both
 
