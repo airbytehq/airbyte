@@ -120,13 +120,15 @@ internal constructor(
                                         .setCrc32c(fileChecksum(path))
                                         .build()
                                 GcsArchiveWrite(bucket, key, credentials).retry(deadline) {
-                                    storage.createFrom(
-                                        blob,
-                                        path,
-                                        PART_SIZE,
-                                        Storage.BlobWriteOption.doesNotExist(),
-                                        Storage.BlobWriteOption.crc32cMatch(),
-                                    )
+                                    Files.newInputStream(path).use { input ->
+                                        storage.createFrom(
+                                            blob,
+                                            input,
+                                            PART_SIZE,
+                                            Storage.BlobWriteOption.doesNotExist(),
+                                            Storage.BlobWriteOption.crc32cMatch(),
+                                        )
+                                    }
                                 }
                             }
                         }

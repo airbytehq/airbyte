@@ -17,6 +17,7 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.IOException
+import java.io.InputStream
 import java.math.BigInteger
 import java.net.InetSocketAddress
 import java.net.SocketTimeoutException
@@ -32,6 +33,7 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 import java.util.zip.CRC32C
 import java.util.zip.GZIPInputStream
 import javax.net.ssl.KeyManagerFactory
@@ -184,7 +186,7 @@ class GcsArchiveUploaderTest {
         every {
             storage.createFrom(
                 any<BlobInfo>(),
-                any<Path>(),
+                any<InputStream>(),
                 any<Int>(),
                 any<Storage.BlobWriteOption>(),
                 any<Storage.BlobWriteOption>(),
@@ -211,7 +213,7 @@ class GcsArchiveUploaderTest {
         every {
             storage.createFrom(
                 any<BlobInfo>(),
-                any<Path>(),
+                any<InputStream>(),
                 any<Int>(),
                 any<Storage.BlobWriteOption>(),
                 any<Storage.BlobWriteOption>(),
@@ -251,16 +253,18 @@ class GcsArchiveUploaderTest {
         val started = CountDownLatch(1)
         val interrupted = CountDownLatch(1)
         val release = CountDownLatch(1)
+        val input = AtomicReference<InputStream>()
         every {
             storage.createFrom(
                 any<BlobInfo>(),
-                any<Path>(),
+                any<InputStream>(),
                 any<Int>(),
                 any<Storage.BlobWriteOption>(),
                 any<Storage.BlobWriteOption>(),
             )
         } answers
             {
+                input.set(secondArg())
                 started.countDown()
                 try {
                     check(release.await(10, TimeUnit.SECONDS))
@@ -280,6 +284,7 @@ class GcsArchiveUploaderTest {
             assertTrue(interrupted.await(2, TimeUnit.SECONDS))
             if (stops) {
                 assertInstanceOf(TimeoutCancellationException::class.java, failure)
+                assertThrows(IOException::class.java) { input.get().read() }
             } else {
                 assertEquals(
                     file,
