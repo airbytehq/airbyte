@@ -114,7 +114,7 @@ fi
 
 if $do_publish; then
   if [[ ! "$docker_tag" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ || "$docker_tag" == "latest" ]]; then
-    echo "Error: Use a single Docker image version tag such as 1.2.3. The latest tag is reserved." >&2
+    echo "Error: Use a single Docker image version tag such as 1.2.3. Connector publishing rejects the 'latest' tag." >&2
     exit 1
   fi
 

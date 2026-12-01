@@ -143,7 +143,7 @@ runs:
         fi
 
         if [[ ! "$CONNECTOR_VERSION_TAG" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127}$ || "$CONNECTOR_VERSION_TAG" == "latest" ]]; then
-          echo "::error::Use a single Docker image version tag such as 1.2.3. The latest tag is reserved."
+          echo "::error::Use a single Docker image version tag such as 1.2.3. Connector publishing rejects the 'latest' tag."
           exit 1
         fi
 

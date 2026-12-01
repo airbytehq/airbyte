@@ -54,7 +54,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 | `connector-name` | Connector name (e.g., source-faker, destination-postgres) | **Yes** | - |
 | `registry` | Docker registry | No | `docker.io/airbyte` |
 | `with-semver-suffix` | Choose the metadata version (`none`), a preview, or an RC | No | `preview` |
-| `tag-override` | Specify a single Docker image tag. The `latest` tag is reserved. | No | `""` |
+| `tag-override` | Specify a single Docker image tag such as `1.2.3`. The action rejects `latest`. | No | `""` |
 | `dry-run` | Build but don't push (for testing) | No | `true` |
 | `force-publish` | Force publish even if image exists (CAUTION!) | No | `false` |
 
