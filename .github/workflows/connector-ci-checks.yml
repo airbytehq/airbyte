@@ -230,7 +230,7 @@ jobs:
     secrets: inherit
     with:
       connector: ${{ matrix.connector }}
-      unprivileged: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
+      no-creds: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
       jvm-runner-type: ${{ needs.generate-matrix.outputs.jvm-runner-type }}
       repo: ${{ inputs.repo }}
       gitref: ${{ inputs.gitref }}
@@ -250,7 +250,7 @@ jobs:
     secrets: inherit
     with:
       connector: ${{ matrix.connector }}
-      unprivileged: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
+      no-creds: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
       ruff-version: ${{ needs.generate-matrix.outputs.ruff-version }}
       repo: ${{ inputs.repo }}
       gitref: ${{ inputs.gitref }}

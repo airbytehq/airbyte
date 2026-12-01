@@ -7,7 +7,7 @@ on:
         type: string
         required: true
         description: "The connector to test. Empty runs a no-op job."
-      unprivileged:
+      no-creds:
         type: boolean
         default: false
         description: "Skip Google Cloud auth, the secret fetch and integration tests."
@@ -38,14 +38,14 @@ permissions:
 
 jobs:
   connector-tests:
-    environment: ${{ !inputs.unprivileged && 'Connector Testing' || '' }}
+    environment: ${{ !inputs.no-creds && 'Connector Testing' || '' }}
     runs-on: ${{ inputs.jvm-runner-type || 'ubuntu-24.04' }}
     env:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       DD_TAGS: "connector.name:${{ inputs.connector }}"
       DOCKER_API_VERSION: "1.44"
 
-    name: Test ${{ inputs.connector }} Connector ${{ ! inputs.connector && ' (no connectors modified)' || ( inputs.unprivileged && ' [No Creds]' || '') }}
+    name: Test ${{ inputs.connector }} Connector ${{ ! inputs.connector && ' (no connectors modified)' || ( inputs.no-creds && ' [No Creds]' || '') }}
     steps:
       - name: Checkout Airbyte
         if: inputs.connector
@@ -137,7 +137,7 @@ jobs:
         run: poe install
 
       - name: Authenticate to Google Cloud
-        if: inputs.connector && !inputs.unprivileged
+        if: inputs.connector && !inputs.no-creds
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
           workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
@@ -145,7 +145,7 @@ jobs:
 
       - name: Fetch connector secrets
         id: fetch-secrets
-        if: inputs.connector && !inputs.unprivileged
+        if: inputs.connector && !inputs.no-creds
         env:
           MATRIX_CONNECTOR: ${{ inputs.connector }}
         run: |
@@ -220,13 +220,13 @@ jobs:
           echo "secret-count=${SECRET_COUNT}" | tee -a $GITHUB_OUTPUT
           echo "allow-test-failures=${ALLOW_TEST_FAILURES}" | tee -a $GITHUB_OUTPUT
 
-      - name: Run Unit Tests ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+      - name: Run Unit Tests ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
         if: inputs.connector
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         run: poe test-unit-tests
 
-      - name: Run Integration Tests ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
-        if: inputs.connector && !inputs.unprivileged
+      - name: Run Integration Tests ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        if: inputs.connector && !inputs.no-creds
         continue-on-error: ${{ steps.jvm-connector-test-policy.outputs.allow-test-failures == 'true' || steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         run: poe test-integration-tests
@@ -243,7 +243,7 @@ jobs:
       # When the pinned CDK predates the suite, the step sets `docker-read-fallback=true` (see
       # `pytest-standard-tests` in poe-tasks/poetry-connector-tasks.toml) and "Container Tests"
       # turns on the Docker read instead.
-      - name: Run Standard Tests (in-process) ${{ inputs.unprivileged && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+      - name: Run Standard Tests (in-process) ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
         id: standard-tests
         if: inputs.connector && inputs.jvm-runner-type == '' && steps.connector-test-policy.outputs.language == 'python'
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
