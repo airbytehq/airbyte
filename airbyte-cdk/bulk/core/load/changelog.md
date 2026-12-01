@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.0 — 2026-12-01
+
+Replace the Fusion S3 uploader with a create-only Google Cloud Storage uploader that refreshes short-lived, scoped credentials from a token file. This changes the published `FusionConfiguration` and replaces `S3FusionUploader` with `GcsFusionUploader`; `FusionUploader` is unchanged.
+
 ### 1.1.11 — 2026-11-09
 
 [#91300](https://github.com/airbytehq/airbyte/pull/91300) — Fix a race in the legacy task loader by making every `handleStreamMessage()` call wait for stream loader initialization, preventing concurrent SOCKET channels from forwarding records before `StreamLoader.start()` completes. The wait is guarded by a new `StreamManager.isLoaderStarted()` flag (set by `SyncManager.registerStartedStreamLoader()` on success), so once a stream is open the per-record path is a single volatile read with no map lookup, suspend call, or allocation.
