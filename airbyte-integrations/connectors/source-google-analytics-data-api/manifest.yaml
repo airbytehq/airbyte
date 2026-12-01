@@ -1078,7 +1078,7 @@ dynamic_streams:
           field_path: ["schema_loader", "retriever", "requester", "path"]
           condition: "{{ not config.get('single_stream_per_report', False) }}"
           value_type: string
-          value: "properties/{{ components_values['source_config_1'][1] }}/metadata"
+          value: "{{ '%r' | format('properties/' ~ components_values['source_config_1'][1] ~ '/metadata') }}"
         # NOTE: Yes, this is weird, but it exists solely for backward-compatibility.
         # When the config contains multiple property IDs, it keeps the
         # first stream as <report_name>, and names each additional stream
