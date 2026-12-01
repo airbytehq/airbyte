@@ -148,13 +148,26 @@ def test_dry_run_does_not_publish(publish_root: Path, suffix: str) -> None:
     [
         ("TEST_GRADLE_EXIT", "gradle "),
         ("TEST_INSPECT_EXIT", "docker buildx imagetools inspect "),
-        ("TEST_CREATE_EXIT", "docker buildx imagetools create "),
     ],
 )
 def test_publish_failure_is_not_swallowed(publish_root: Path, failure: str, last_command: str) -> None:
     result, commands = publish(publish_root, "--with-semver-suffix=none", "--publish", **{failure: "1"})
     assert result.returncode != 0
     assert commands[-1].startswith(last_command)
+
+
+@pytest.mark.parametrize("tag_exists", [False, True])
+def test_latest_update_failure_is_a_warning(publish_root: Path, tag_exists: bool) -> None:
+    result, commands = publish(
+        publish_root,
+        "--with-semver-suffix=none",
+        "--publish",
+        TEST_TAG_STATUS=("200" if tag_exists else "404"),
+        TEST_CREATE_EXIT="1",
+    )
+    assert result.returncode == 0, result.stderr
+    assert commands[-1].startswith("docker buildx imagetools create ")
+    assert f"::warning::Could not update {REPOSITORY}:latest. Continuing with {REPOSITORY}:1.2.3." in result.stdout
 
 
 def test_registry_error_does_not_publish(publish_root: Path) -> None:

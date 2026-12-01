@@ -218,6 +218,7 @@ runs:
           echo "connector-version-tag=$CONNECTOR_VERSION_TAG"
           echo "connector-image-name=$FULL_IMAGE_NAME"
           echo "docker-tags=$DOCKER_TAGS"
+          echo "push-latest-tag=$PUSH_LATEST_TAG"
         } >> $GITHUB_OUTPUT
 
     - name: Check if image already exists
@@ -340,17 +341,31 @@ runs:
         docker run --rm $image_name spec > /dev/null
 
     - name: Build and push connector image (multi-arch)
+      id: publish-image
       if: ${{ steps.check-exists.outputs.do-build == 'true' }}
       uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
       with:
         context: ${{ steps.vars.outputs.connector-dir }}
         file: docker-images/Dockerfile.${{ steps.vars.outputs.connector-type }}-connector
         platforms: linux/amd64,linux/arm64
-        tags: ${{ steps.vars.outputs.docker-tags }}
+        tags: ${{ steps.vars.outputs.connector-image-name }}
         build-args: |
           BASE_IMAGE=${{ steps.vars.outputs.base-image }}
           CONNECTOR_NAME=${{ steps.vars.outputs.connector-name }}
         push: ${{ steps.check-exists.outputs.do-publish == 'true' }}
+
+    - name: Update latest tag
+      if: steps.check-exists.outputs.do-publish == 'true' && steps.vars.outputs.push-latest-tag == 'true'
+      shell: bash
+      env:
+        IMAGE_NAME: ${{ steps.vars.outputs.connector-image-name }}
+        IMAGE_DIGEST: ${{ steps.publish-image.outputs.digest }}
+      run: |
+        image_repository="${IMAGE_NAME%:*}"
+        echo "Updating ${image_repository}:latest to ${image_repository}@${IMAGE_DIGEST}"
+        if ! docker buildx imagetools create --prefer-index=false --tag "${image_repository}:latest" "${image_repository}@${IMAGE_DIGEST}"; then
+          echo "::warning::Could not update ${image_repository}:latest. Continuing with ${IMAGE_NAME}."
+        fi
 
     - name: Run Image Vulnerability Scan
       if: ${{ steps.check-exists.outputs.do-build == 'true' }}

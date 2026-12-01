@@ -131,7 +131,9 @@ if $do_publish; then
         "$docker_tag" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
     image_digest=$(docker buildx imagetools inspect "${docker_repository}:${docker_tag}" --format '{{.Manifest.Digest}}')
     echo "Updating ${docker_repository}:latest to ${docker_repository}@${image_digest}"
-    docker buildx imagetools create --prefer-index=false --tag "${docker_repository}:latest" "${docker_repository}@${image_digest}"
+    if ! docker buildx imagetools create --prefer-index=false --tag "${docker_repository}:latest" "${docker_repository}@${image_digest}"; then
+      echo "::warning::Could not update ${docker_repository}:latest. Continuing with ${docker_repository}:${docker_tag}."
+    fi
   fi
 else
   echo "DRY RUN: Would build & publish ${connector} with tag ${docker_tag}"
