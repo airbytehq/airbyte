@@ -64,7 +64,7 @@ jobs:
         uses: peter-evans/slash-command-dispatch@f996d7b7aae9059759ac55e978cff76d91853301 # v3.0.2
         with:
           token: ${{ github.token }}
-          permission: none
+          permission: none # NOTE: Permissions are checked above in the `github/command` step.
           dispatch-type: workflow
           issue-type: both
 
