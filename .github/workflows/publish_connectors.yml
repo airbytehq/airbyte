@@ -690,8 +690,8 @@ jobs:
             echo "checked=true" | tee -a "$GITHUB_OUTPUT"
             exit 0
           fi
-          # Only a push to master has the merged PR's commit as GITHUB_SHA. On a manual
-          # dispatch the lookup would read an unrelated PR, so keep progressive rollout.
+          # On non-push events GITHUB_SHA is the dispatched ref's head, not this connector's
+          # merged PR, so the checkbox lookup can't be trusted. Leave metadata unchanged.
           if [[ "$GITHUB_EVENT_NAME" != "push" ]]; then
             echo "::notice::Not a push event; skipping the PR checkbox lookup and keeping progressive rollout."
             echo "checked=false" | tee -a "$GITHUB_OUTPUT"
