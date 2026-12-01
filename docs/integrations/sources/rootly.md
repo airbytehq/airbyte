@@ -151,7 +151,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-12-01 | TBD | Add replication streams for alerts, on-call, incident form fields, catalogs, and more. |
+| 0.1.0 | 2026-12-01 | [94113](https://github.com/airbytehq/airbyte/pull/94113) | Add replication streams for alerts, on-call, incident form fields, catalogs, and more. |
 | 0.0.75 | 2026-11-17 | [93352](https://github.com/airbytehq/airbyte/pull/93352) | Update dependencies |
 | 0.0.74 | 2026-11-10 | [91696](https://github.com/airbytehq/airbyte/pull/91696) | Update dependencies |
 | 0.0.73 | 2026-11-03 | [90937](https://github.com/airbytehq/airbyte/pull/90937) | Replace single-child composite error handlers with their child handler; no behavior change |
