@@ -425,15 +425,15 @@ spec:
 
 metadata:
   autoImportSchema:
-    tasks: true
-    users: true
-    projects: true
-    fields: true
-    time-offs: true
+    tasks: false
+    users: false
+    projects: false
+    fields: false
+    time-offs: false
     spaces: true
-    phases: true
-    time-entries: true
-    space-documents: true
+    phases: false
+    time-entries: false
+    space-documents: false
   testedStreams:
     tasks:
       streamHash: f42abcda6d23be242fcdfd02fa69d7f813784337
