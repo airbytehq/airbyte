@@ -41,68 +41,41 @@ permissions:
   id-token: write
 
 jobs:
-  # Decides whether a maintainer must approve this run before it reads test secrets.
-  # It runs from master (callers use `connector-tests.yml@master`), checks out no PR
-  # code, and reads the PR's changed files from the GitHub API, so the PR can't change
-  # the answer. Approval is required when:
-  # - the PR changes more than `vars.CONNECTOR_CI_SECRETS_MAX_CONNECTORS` connectors
-  #   (default 3), or
-  # - this connector's folder isn't among the PR's changes (it is tested because of a
-  #   shared change, such as the JVM toolchain or a local CDK), or
-  # - there is no pull request to check.
-  # Pushes to master and runs outside airbytehq/airbyte skip the gate.
+  # Refuses to read test secrets for PRs that change more than
+  # `vars.CONNECTOR_CI_SECRETS_MAX_CONNECTORS` connectors (default 3). It runs from
+  # master (callers use `connector-tests.yml@master`), checks out no PR code, and reads
+  # the PR's changed files from the GitHub API, so the PR can't change the answer.
+  # Runs with no PR to check are also refused, except pushes to master. No-creds runs
+  # and runs outside airbytehq/airbyte skip it.
   secrets-gate:
     if: inputs.connector && !inputs.no-creds && github.repository == 'airbytehq/airbyte'
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-    outputs:
-      needs-approval: ${{ steps.gate.outputs.needs-approval }}
-      reason: ${{ steps.gate.outputs.reason }}
     steps:
-      - name: Decide whether this run needs approval
+      - name: Check how many connectors the PR changes
         id: gate
         env:
           GH_TOKEN: ${{ github.token }}
-          CONNECTOR: ${{ inputs.connector }}
           PR_NUMBER: ${{ github.event.pull_request.number || github.event.inputs.pr || '' }}
           EVENT_NAME: ${{ github.event_name }}
           GIT_REF: ${{ github.ref }}
           MAX_CONNECTORS: ${{ vars.CONNECTOR_CI_SECRETS_MAX_CONNECTORS || '3' }}
-          APPROVAL_ENVIRONMENT: ci-secrets-approval
         run: |
           set -euo pipefail
-
-          # A job that names a missing environment makes GitHub create it with no
-          # reviewers, which would turn the approval into a no-op. Refuse instead.
-          reviewers=$(gh api "repos/${GITHUB_REPOSITORY}/environments/${APPROVAL_ENVIRONMENT}" \
-            --jq '[.protection_rules[]? | select(.type == "required_reviewers") | .reviewers | length] | add // 0')
-          if [[ "${reviewers}" -lt 1 ]]; then
-            echo "::error::Environment '${APPROVAL_ENVIRONMENT}' has no required reviewers. Refusing to read test secrets."
-            exit 1
-          fi
 
           if ! [[ "${MAX_CONNECTORS}" =~ ^[0-9]+$ ]]; then
             echo "::error::CONNECTOR_CI_SECRETS_MAX_CONNECTORS must be a whole number, got '${MAX_CONNECTORS}'."
             exit 1
           fi
 
-          decide() {
-            echo "needs-approval=$1" >> "$GITHUB_OUTPUT"
-            echo "reason=$2" >> "$GITHUB_OUTPUT"
-            echo "needs-approval=$1: $2"
-            if [[ "$1" == "true" ]]; then
-              echo "::notice title=Approval needed before reading test secrets::$2"
-            fi
-          }
-
           if [[ -z "${PR_NUMBER}" ]]; then
             if [[ "${EVENT_NAME}" == "push" && "${GIT_REF}" == "refs/heads/master" ]]; then
-              decide false "Push to master."
-            else
-              decide true "No pull request to check the changed connectors against."
+              echo "Push to master: allowed."
+              exit 0
             fi
-            exit 0
+            echo "::error::No pull request to check the changed connectors against. Refusing to read test secrets."
+            exit 1
           fi
 
           # Renamed files report both paths, so moving a connector counts both names.
@@ -116,43 +89,24 @@ jobs:
 
           # The API lists at most 3000 files, so a larger PR can hide connectors.
           if [[ "${file_count}" -ge 3000 ]]; then
-            decide true "PR #${PR_NUMBER} changes 3000 or more files, more than the API lists."
-          elif [[ "${connector_count}" -gt "${MAX_CONNECTORS}" ]]; then
-            decide true "PR #${PR_NUMBER} changes ${connector_count} connectors, more than ${MAX_CONNECTORS}."
-          elif ! grep -qxF -- "${CONNECTOR}" <<< "${connectors}"; then
-            decide true "PR #${PR_NUMBER} doesn't change ${CONNECTOR}; it is tested because of a shared change."
-          else
-            decide false "PR #${PR_NUMBER} changes ${connector_count} connectors, including ${CONNECTOR}."
+            echo "::error::PR #${PR_NUMBER} changes 3000 or more files, more than the API lists. Refusing to read test secrets."
+            exit 1
           fi
-
-  # Pauses the run until a reviewer of the `ci-secrets-approval` environment approves
-  # it. Reviewers can approve all waiting connectors of a run at once.
-  secrets-approval:
-    needs: [secrets-gate]
-    if: needs.secrets-gate.outputs.needs-approval == 'true'
-    environment: ci-secrets-approval
-    runs-on: ubuntu-24.04
-    permissions: {}
-    steps:
-      - name: Approved
-        env:
-          REASON: ${{ needs.secrets-gate.outputs.reason }}
-        run: |
-          echo "Approved to read test secrets. Approval was needed because: ${REASON}"
+          if [[ "${connector_count}" -gt "${MAX_CONNECTORS}" ]]; then
+            echo "::error::PR #${PR_NUMBER} changes ${connector_count} connectors, more than ${MAX_CONNECTORS}. Split it into smaller PRs to run tests that read secrets."
+            exit 1
+          fi
+          echo "Allowed: ${connector_count} of at most ${MAX_CONNECTORS} connectors."
 
   connector-tests:
-    needs: [secrets-gate, secrets-approval]
+    needs: [secrets-gate]
     # Without credentials, or outside airbytehq/airbyte, the gate is skipped and the
-    # tests run. Otherwise the gate must pass, and the approval must pass or be skipped
-    # because the gate said it isn't needed.
+    # tests run. Otherwise the gate must pass; if it fails, this run fails.
     if: >-
       !cancelled() && inputs.connector && (
+        needs.secrets-gate.result == 'success' ||
         (needs.secrets-gate.result == 'skipped' &&
-          (inputs.no-creds || github.repository != 'airbytehq/airbyte')) ||
-        (needs.secrets-gate.result == 'success' &&
-          (needs.secrets-approval.result == 'success' ||
-            (needs.secrets-approval.result == 'skipped' &&
-              needs.secrets-gate.outputs.needs-approval == 'false')))
+          (inputs.no-creds || github.repository != 'airbytehq/airbyte'))
       )
     environment: ${{ !inputs.no-creds && 'Connector Testing' || '' }}
     runs-on: ${{ inputs.override-runner-type || 'ubuntu-24.04' }}
