@@ -140,10 +140,16 @@ The connector reads these Apple Analytics reports at `DAILY` granularity:
 - **App Sessions Detailed** — app opens (sessions), session duration, and unique
   devices ([report fields](https://developer.apple.com/documentation/analytics-reports/app-sessions))
 
-Detailed variants include `Page Type`, `Page Title`, `Source Type`, `Source
-Info`, `Campaign`, `Device`, `Platform Version`, and `Territory` so you can
-attribute activity by date, platform, default product page, and custom product
-pages (CPP).
+The Detailed reports add `Page Title`, `Source Info`, and `Campaign` to the
+Standard fields, such as `Page Type`, `Source Type`, `Device`, `Platform
+Version`, and `Territory`, so you can attribute activity by date, platform,
+default product page, and custom product pages (CPP). Apple applies privacy
+measures to every Detailed report: it omits values from fewer than 5 users or
+5 unique devices, and it adds noise to metrics, so about 99.7% of values are
+within ±6 of the true value (`Total Session Duration` is noised per row).
+Totals from `app_download_detailed`, `app_store_discovery_and_engagement`, and
+`app_sessions` can differ from the Standard reports and from App Store Connect.
+See [Protecting user privacy in report data](https://developer.apple.com/documentation/analytics-reports/privacy).
 
 | Stream | Sync mode | Description |
 | --- | --- | --- |
@@ -208,6 +214,14 @@ sync. The `app_download`, `app_download_detailed`,
 each segment's gzip TSV file from Apple's short-lived pre-signed Amazon S3 URL
 and emit one record per row.
 
+Apple restates earlier `Date` values in later daily instances, for up to 2 days
+in App Downloads, 3 in Discovery and Engagement, and 5 in App Sessions, and the
+newest instance is authoritative. Each row carries `instance_id`. To avoid
+double counting, keep only the rows from the latest instance for each `Date`:
+join `instance_id` to the `id` of the matching `*_instances` stream and take the
+greatest `processing_date`. Incremental syncs re-read the most recent instance,
+so use a deduplicated sync mode for streams that declare a primary key.
+
 ## Limitations and data availability
 
 - Sales and Trends reports are only available for Apple's rolling 365-day
@@ -218,11 +232,12 @@ and emit one record per row.
 - `ONGOING` analytics requests don't backfill data from before their creation
   date. Use a `ONE_TIME_SNAPSHOT` request and the `_historical` streams for
   earlier data.
-- Each Analytics report type (Downloads Detailed, Discovery and Engagement,
-  App Sessions, and others) must be added to your app's `ONGOING` or
-  `ONE_TIME_SNAPSHOT` request in App Store Connect before the connector can
-  sync it. The first request for a new report category typically requires an
-  **Admin** API key.
+- Apple's API creates an analytics report request from only the app and an
+  access type (`ONGOING` or `ONE_TIME_SNAPSHOT`), and Apple decides which
+  reports it generates for that request. There's no setting to add individual
+  report types: the connector reads every report family from the app's
+  `ONGOING` requests, and the `_historical` streams read its
+  `ONE_TIME_SNAPSHOT` requests.
 - A report stream is empty, rather than failing, when the API key's role can't
   access that report, the app doesn't produce that report type, or Apple hasn't
   published the requested period yet. The Sales and Trends and finance streams

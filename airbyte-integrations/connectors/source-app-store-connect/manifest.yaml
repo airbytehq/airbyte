@@ -235,7 +235,6 @@ definitions:
         datetime: "{{ config['analytics_reports_start_date'] }}"
         min_datetime: "{{ config['analytics_reports_start_date'] }}"
         datetime_format: "%Y-%m-%d"
-        min_datetime_format: "%Y-%m-%d"
       datetime_format: "%Y-%m-%d"
       lookback_window: P0D
       cursor_granularity: P1D
@@ -4852,28 +4851,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[name]: App Store Discovery and Engagement Detailed
       record_selector:
@@ -4949,28 +4927,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[granularity]: DAILY
       record_selector:
@@ -5048,23 +5005,7 @@ streams:
             value: "{{ (record.get('attributes') or {}).get('processingDate') }}"
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
   - type: DeclarativeStream
     name: analytics_app_store_discovery_and_engagement_segments
     retriever:
@@ -5080,28 +5021,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -5133,6 +5053,32 @@ streams:
         type: object
         $schema: http://json-schema.org/draft-07/schema#
         properties:
+          id:
+            type:
+              - string
+              - "null"
+          type:
+            type:
+              - string
+              - "null"
+          attributes:
+            type:
+              - object
+              - "null"
+            properties:
+              checksum:
+                type:
+                  - string
+                  - "null"
+              sizeInBytes:
+                type:
+                  - integer
+                  - "null"
+              url:
+                type:
+                  - string
+                  - "null"
+            additionalProperties: true
           app_id:
             type:
               - string
@@ -5183,23 +5129,7 @@ streams:
             value: "{{ stream_partition.instance_id }}"
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
   - type: DeclarativeStream
     name: analytics_app_store_discovery_and_engagement_segment_details
     retriever:
@@ -5213,28 +5143,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -5331,6 +5240,19 @@ streams:
             value_type: string
   - type: DeclarativeStream
     name: app_store_discovery_and_engagement
+    primary_key:
+      - instance_id
+      - Date
+      - Event
+      - Page Type
+      - Page Title
+      - Source Type
+      - Source Info
+      - Campaign
+      - Engagement Type
+      - Device
+      - Platform Version
+      - Territory
     retriever:
       type: AsyncRetriever
       status_mapping:
@@ -5348,11 +5270,6 @@ streams:
         record_filter:
           type: RecordFilter
           condition: "{{ (record.get('Date') or '') | length > 0 }}"
-      # The download_decoder must be AnalyticsReportCsvDecoder (single
-      # GzipDecoder), NOT SalesReportCsvDecoder. This stream downloads from S3 presigned URLs
-      # with standard gzip Content-Encoding — the outer CDK layer already gunzips once, so a
-      # second nested GzipDecoder fails with `BadGzipFile: Not a gzipped file (b'Da')` on real
-      # prod downloads (passed in Connector Builder stream test, failed in the full sync).
       download_decoder:
         $ref: "#/definitions/linked/AnalyticsReportCsvDecoder"
       partition_router:
@@ -5383,28 +5300,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       creation_requester:
         type: HttpRequester
         url: >-
@@ -5414,28 +5310,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       download_requester:
         type: HttpRequester
         url: "{{ download_target }}"
@@ -5583,25 +5458,8 @@ streams:
             value: ONGOING
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        min_datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-        min_datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
+      is_client_side_incremental: false
   - type: DeclarativeStream
     name: analytics_app_store_discovery_and_engagement_reports_historical
     retriever:
@@ -5617,28 +5475,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[name]: App Store Discovery and Engagement Detailed
       record_selector:
@@ -5714,28 +5551,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[granularity]: DAILY
       record_selector:
@@ -5824,28 +5640,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -5876,6 +5671,32 @@ streams:
         type: object
         $schema: http://json-schema.org/draft-07/schema#
         properties:
+          id:
+            type:
+              - string
+              - "null"
+          type:
+            type:
+              - string
+              - "null"
+          attributes:
+            type:
+              - object
+              - "null"
+            properties:
+              checksum:
+                type:
+                  - string
+                  - "null"
+              sizeInBytes:
+                type:
+                  - integer
+                  - "null"
+              url:
+                type:
+                  - string
+                  - "null"
+            additionalProperties: true
           app_id:
             type:
               - string
@@ -5938,28 +5759,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -6056,6 +5856,19 @@ streams:
             value_type: string
   - type: DeclarativeStream
     name: app_store_discovery_and_engagement_historical
+    primary_key:
+      - instance_id
+      - Date
+      - Event
+      - Page Type
+      - Page Title
+      - Source Type
+      - Source Info
+      - Campaign
+      - Engagement Type
+      - Device
+      - Platform Version
+      - Territory
     retriever:
       type: AsyncRetriever
       status_mapping:
@@ -6074,11 +5887,7 @@ streams:
           type: RecordFilter
           condition: "{{ (record.get('Date') or '') | length > 0 }}"
       download_decoder:
-        type: GzipDecoder
-        decoder:
-          type: CsvDecoder
-          encoding: utf-8
-          delimiter: \t
+        $ref: "#/definitions/linked/AnalyticsReportCsvDecoder"
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -6106,28 +5915,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       creation_requester:
         type: HttpRequester
         url: >-
@@ -6137,28 +5925,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       download_requester:
         type: HttpRequester
         url: "{{ download_target }}"
@@ -6364,28 +6131,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[name]: App Sessions Detailed
       record_selector:
@@ -6461,28 +6207,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[granularity]: DAILY
       record_selector:
@@ -6560,23 +6285,7 @@ streams:
             value: "{{ (record.get('attributes') or {}).get('processingDate') }}"
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
   - type: DeclarativeStream
     name: analytics_app_sessions_segments
     retriever:
@@ -6592,28 +6301,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -6645,6 +6333,32 @@ streams:
         type: object
         $schema: http://json-schema.org/draft-07/schema#
         properties:
+          id:
+            type:
+              - string
+              - "null"
+          type:
+            type:
+              - string
+              - "null"
+          attributes:
+            type:
+              - object
+              - "null"
+            properties:
+              checksum:
+                type:
+                  - string
+                  - "null"
+              sizeInBytes:
+                type:
+                  - integer
+                  - "null"
+              url:
+                type:
+                  - string
+                  - "null"
+            additionalProperties: true
           app_id:
             type:
               - string
@@ -6695,23 +6409,7 @@ streams:
             value: "{{ stream_partition.instance_id }}"
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
   - type: DeclarativeStream
     name: analytics_app_sessions_segment_details
     retriever:
@@ -6725,28 +6423,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -6843,6 +6520,19 @@ streams:
             value_type: string
   - type: DeclarativeStream
     name: app_sessions
+    primary_key:
+      - instance_id
+      - Date
+      - App Version
+      - Device
+      - Platform Version
+      - Source Type
+      - Source Info
+      - Campaign
+      - Page Type
+      - Page Title
+      - App Download Date
+      - Territory
     retriever:
       type: AsyncRetriever
       status_mapping:
@@ -6860,11 +6550,6 @@ streams:
         record_filter:
           type: RecordFilter
           condition: "{{ (record.get('Date') or '') | length > 0 }}"
-      # The download_decoder must be AnalyticsReportCsvDecoder (single
-      # GzipDecoder), NOT SalesReportCsvDecoder. This stream downloads from S3 presigned URLs
-      # with standard gzip Content-Encoding — the outer CDK layer already gunzips once, so a
-      # second nested GzipDecoder fails with `BadGzipFile: Not a gzipped file (b'Da')` on real
-      # prod downloads (passed in Connector Builder stream test, failed in the full sync).
       download_decoder:
         $ref: "#/definitions/linked/AnalyticsReportCsvDecoder"
       partition_router:
@@ -6895,28 +6580,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       creation_requester:
         type: HttpRequester
         url: >-
@@ -6926,28 +6590,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       download_requester:
         type: HttpRequester
         url: "{{ download_target }}"
@@ -7099,25 +6742,8 @@ streams:
             value: ONGOING
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        min_datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-        min_datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
+      is_client_side_incremental: false
   - type: DeclarativeStream
     name: analytics_app_sessions_reports_historical
     retriever:
@@ -7133,28 +6759,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[name]: App Sessions Detailed
       record_selector:
@@ -7230,28 +6835,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[granularity]: DAILY
       record_selector:
@@ -7340,28 +6924,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -7392,6 +6955,32 @@ streams:
         type: object
         $schema: http://json-schema.org/draft-07/schema#
         properties:
+          id:
+            type:
+              - string
+              - "null"
+          type:
+            type:
+              - string
+              - "null"
+          attributes:
+            type:
+              - object
+              - "null"
+            properties:
+              checksum:
+                type:
+                  - string
+                  - "null"
+              sizeInBytes:
+                type:
+                  - integer
+                  - "null"
+              url:
+                type:
+                  - string
+                  - "null"
+            additionalProperties: true
           app_id:
             type:
               - string
@@ -7454,28 +7043,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -7572,6 +7140,19 @@ streams:
             value_type: string
   - type: DeclarativeStream
     name: app_sessions_historical
+    primary_key:
+      - instance_id
+      - Date
+      - App Version
+      - Device
+      - Platform Version
+      - Source Type
+      - Source Info
+      - Campaign
+      - Page Type
+      - Page Title
+      - App Download Date
+      - Territory
     retriever:
       type: AsyncRetriever
       status_mapping:
@@ -7590,11 +7171,7 @@ streams:
           type: RecordFilter
           condition: "{{ (record.get('Date') or '') | length > 0 }}"
       download_decoder:
-        type: GzipDecoder
-        decoder:
-          type: CsvDecoder
-          encoding: utf-8
-          delimiter: \t
+        $ref: "#/definitions/linked/AnalyticsReportCsvDecoder"
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -7622,28 +7199,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       creation_requester:
         type: HttpRequester
         url: >-
@@ -7653,28 +7209,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       download_requester:
         type: HttpRequester
         url: "{{ download_target }}"
@@ -7884,28 +7419,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[name]: App Downloads Detailed
       record_selector:
@@ -7981,28 +7495,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[granularity]: DAILY
       record_selector:
@@ -8080,23 +7573,7 @@ streams:
             value: "{{ (record.get('attributes') or {}).get('processingDate') }}"
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
   - type: DeclarativeStream
     name: analytics_app_download_detailed_segments
     retriever:
@@ -8112,28 +7589,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -8241,23 +7697,7 @@ streams:
             value: "{{ stream_partition.instance_id }}"
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
   - type: DeclarativeStream
     name: analytics_app_download_detailed_segment_details
     retriever:
@@ -8271,28 +7711,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -8389,6 +7808,20 @@ streams:
             value_type: string
   - type: DeclarativeStream
     name: app_download_detailed
+    primary_key:
+      - instance_id
+      - Date
+      - Download Type
+      - App Version
+      - Device
+      - Platform Version
+      - Source Type
+      - Source Info
+      - Campaign
+      - Page Type
+      - Page Title
+      - Pre-Order
+      - Territory
     retriever:
       type: AsyncRetriever
       status_mapping:
@@ -8406,11 +7839,6 @@ streams:
         record_filter:
           type: RecordFilter
           condition: "{{ (record.get('Date') or '') | length > 0 }}"
-      # The download_decoder must be AnalyticsReportCsvDecoder (single
-      # GzipDecoder), NOT SalesReportCsvDecoder. This stream downloads from S3 presigned URLs
-      # with standard gzip Content-Encoding — the outer CDK layer already gunzips once, so a
-      # second nested GzipDecoder fails with `BadGzipFile: Not a gzipped file (b'Da')` on real
-      # prod downloads (passed in Connector Builder stream test, failed in the full sync).
       download_decoder:
         $ref: "#/definitions/linked/AnalyticsReportCsvDecoder"
       partition_router:
@@ -8441,28 +7869,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       creation_requester:
         type: HttpRequester
         url: >-
@@ -8472,28 +7879,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       download_requester:
         type: HttpRequester
         url: "{{ download_target }}"
@@ -8640,25 +8026,8 @@ streams:
             value: ONGOING
             value_type: string
     incremental_sync:
-      type: DatetimeBasedCursor
-      step: P100Y
-      cursor_field: processing_date
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ (today_utc() - duration('P1D')).strftime('%Y-%m-%d') }}"
-        datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['analytics_reports_start_date'] }}"
-        min_datetime: "{{ config['analytics_reports_start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-        min_datetime_format: "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      lookback_window: P0D
-      cursor_granularity: P1D
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      is_client_side_incremental: true
+      $ref: "#/definitions/linked/AnalyticsReportIncrementalSync"
+      is_client_side_incremental: false
   - type: DeclarativeStream
     name: analytics_app_download_detailed_reports_historical
     retriever:
@@ -8674,28 +8043,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[name]: App Downloads Detailed
       record_selector:
@@ -8771,28 +8119,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
         request_parameters:
           filter[granularity]: DAILY
       record_selector:
@@ -8881,28 +8208,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -9021,28 +8327,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       record_selector:
         type: RecordSelector
         extractor:
@@ -9139,6 +8424,20 @@ streams:
             value_type: string
   - type: DeclarativeStream
     name: app_download_detailed_historical
+    primary_key:
+      - instance_id
+      - Date
+      - Download Type
+      - App Version
+      - Device
+      - Platform Version
+      - Source Type
+      - Source Info
+      - Campaign
+      - Page Type
+      - Page Title
+      - Pre-Order
+      - Territory
     retriever:
       type: AsyncRetriever
       status_mapping:
@@ -9157,11 +8456,7 @@ streams:
           type: RecordFilter
           condition: "{{ (record.get('Date') or '') | length > 0 }}"
       download_decoder:
-        type: GzipDecoder
-        decoder:
-          type: CsvDecoder
-          encoding: utf-8
-          delimiter: \t
+        $ref: "#/definitions/linked/AnalyticsReportCsvDecoder"
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -9189,28 +8484,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       creation_requester:
         type: HttpRequester
         url: >-
@@ -9220,28 +8494,7 @@ streams:
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"
         error_handler:
-          type: DefaultErrorHandler
-          max_retries: 3
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-                - 403
-                - 404
-                - 410
-            - type: HttpResponseFilter
-              action: RETRY
-              http_codes:
-                - 401
-                - 429
-                - 500
-                - 502
-                - 503
-                - 504
-          backoff_strategies:
-            - type: ExponentialBackoffStrategy
-              factor: 2
+          $ref: "#/definitions/linked/AnalyticsApiErrorHandler"
       download_requester:
         type: HttpRequester
         url: "{{ download_target }}"
