@@ -110,11 +110,13 @@ jobs:
           fi
 
           echo "No connector provided, detecting modified connectors..."
-          MODIFIED_JSON=$(uvx --quiet --no-config --python 3.12 --from 'airbyte-internal-ops==0.149.2' \
-            airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
-              --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
-              --gh-token "$GITHUB_TOKEN" --output-format json-gh-matrix)
-          DETECTED_CONNECTORS=$(jq -r '.connector[] | select(test("^(source|destination)-[a-z0-9_-]+$"))' <<< "$MODIFIED_JSON")
+          DETECTED_CONNECTORS=$(
+            uvx --quiet --no-config --python 3.12 --from 'airbyte-internal-ops==0.149.2' \
+              airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
+                --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
+                --gh-token "$GITHUB_TOKEN" --output-format json |
+              jq -r '.[] | select(test("^(source|destination)-[a-z0-9_-]+\\z"))'
+          )
           CONNECTORS=()
           while IFS= read -r connector; do
             if [[ -n "$connector" && $(git -C "$GITHUB_WORKSPACE" cat-file -t "HEAD:airbyte-integrations/connectors/$connector" 2>/dev/null) == tree ]]; then
