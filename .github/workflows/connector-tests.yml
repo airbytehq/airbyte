@@ -183,18 +183,10 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         run: poe test-integration-tests
 
-      # Python connectors only: manifest-only connectors already run the in-process suite through
-      # `poe test-integration-tests` (`airbyte-cdk connector test`). The suite runs in the
-      # connector's own Poetry environment, with the airbyte-cdk version the connector pins; a
-      # connector whose pinned CDK predates the suite gets a warning, not a failure.
-      # Same ALLOW_TEST_FAILURES policy as the integration and container tests: the step is
-      # non-blocking for community connectors whose secret fetch succeeded with zero secrets.
-      # With a pinned CDK before 7.36 the suite reads every discovered stream for every config;
-      # the timeout keeps a connector whose full read is too long for CI from holding the job
-      # (such a connector bounds that read in its own integration_tests/standard_tests.py).
-      # When the pinned CDK predates the suite, the step sets `docker-read-fallback=true` (see
-      # `pytest-standard-tests` in poe-tasks/poetry-connector-tasks.toml) and "Container Tests"
-      # turns on the Docker read instead.
+      # Python only: manifest-only connectors run this suite via `poe test-integration-tests`.
+      # Uses the same allow-test-failures policy as integration and container tests.
+      # The timeout limits long full reads on CDK versions before 7.36.
+      # If the pinned CDK predates the suite, `docker-read-fallback=true` enables reads in Container Tests.
       - name: Run Standard Tests (in-process) ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
         id: standard-tests
         if: ${{ !inputs.needs-jvm && steps.connector-test-policy.outputs.language == 'python' }}
