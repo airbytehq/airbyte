@@ -75,7 +75,7 @@ Use your own OAuth app when you need to:
 ### Operational caveats
 
 - **Reauthorize after changing overrides**: authorization servers bind refresh tokens to a specific OAuth app. After you create or update an OAuth override, reauthorize affected connectors so Airbyte obtains tokens tied to your app.
-- **Revoke grants in the provider console**: deleting a connector in Airbyte doesn't revoke its OAuth grant at the provider. Revoke the grant in the provider's console and confirm that it's removed.
+- **Revoke grants at the provider or through support**: deleting a connector in Airbyte doesn't revoke its OAuth grant at the provider. If you use a self-managed OAuth app, revoke the grant in the provider's console and confirm that it's removed. If you use an Airbyte-managed OAuth app on Airbyte Cloud, contact [Airbyte Support](https://support.airbyte.com/).
 
 See [OAuth](../using-airbyte/oauth.md) for setup instructions.
 
@@ -117,7 +117,7 @@ Protect who can access Airbyte, configure connections, and invoke the Airbyte AP
 Credentials used by data pipelines can be exposed in many ways outside Airbyte, including phishing, compromised developer machines or CI pipelines, misconfigured storage, or accidentally pasting keys into third-party tools or AI agents. In the unlikely event that you suspect a credential used in Airbyte has been exposed, follow this order of steps to contain access cleanly:
 
 1. **Rotate at the source or destination first**: generate a new credential in the external system before changing anything in Airbyte, then update every affected secret field in Airbyte in a single update and run a connection check.
-2. **Revoke OAuth grants at the provider**: if the connector uses OAuth, revoke the grant in the third-party provider's console and confirm it's removed. Rotating an OAuth app's `client_secret` typically doesn't invalidate already-issued refresh tokens.
+2. **Revoke OAuth grants**: if you use a self-managed OAuth app, revoke the grant in the third-party provider's console and confirm it's removed. Rotating an OAuth app's `client_secret` typically doesn't invalidate already-issued refresh tokens. If you use an Airbyte-managed OAuth app on Airbyte Cloud, contact [Airbyte Support](https://support.airbyte.com/) to revoke it for you.
 3. **Audit provider-side activity**: review the source or destination provider's access and audit logs for unexpected activity, and compare source IP addresses against [Airbyte's published IPs](./ip-allowlist.md).
 4. **Review Airbyte audit logs**: check [Audit logs](../access-management/audit-logs.md) for unexpected changes to users, permissions, or connectors.
 5. **Remove unused connectors**: delete connectors and connections you no longer need so their credentials are no longer stored.
