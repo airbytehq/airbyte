@@ -43,11 +43,13 @@ jobs:
   connectors-test:
     name: Test ${{ matrix.connector }}
     needs: [generate-matrix]
+    permissions:
+      contents: read
+      id-token: write
     # The `skip-jvm-toolchain-matrix` PR label opts out of this matrix (no-op for scheduled runs).
     if: needs.generate-matrix.outputs.connectors-matrix != '[]' && !contains(github.event.pull_request.labels.*.name, 'skip-jvm-toolchain-matrix')
     runs-on: linux-24.04-large
     env:
-      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       DD_TAGS: "connector.name:${{ matrix.connector }}"
 
     strategy:
@@ -71,10 +73,20 @@ jobs:
           working-directory: ${{ runner.temp }}
           enable-cache: false
 
+      - name: Authenticate to Google Cloud
+        id: google-auth
+        if: matrix.connector && vars.CONNECTOR_CI_WIF_PROVIDER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+          export_environment_variables: false
+
       - name: Fetch connector secrets
-        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
+        id: fetch-secrets
+        if: steps.google-auth.outcome == 'success'
         env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.google-auth.outputs.credentials_file_path }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
           set -euo pipefail
@@ -87,6 +99,22 @@ jobs:
           uv --no-config --directory "$RUNNER_TEMP" tool run --python 3.12 \
             --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets fetch "$connector_dir" \
             --print-ci-secrets-masks
+
+      - name: Remove hydration credentials before running connector code
+        if: always() && !cancelled()
+        env:
+          HYDRATION_CREDENTIALS_FILE: ${{ steps.google-auth.outputs.credentials_file_path }}
+        run: |
+          set -euo pipefail
+          rm -f -- "$HYDRATION_CREDENTIALS_FILE"
+          # The runner injects OIDC variables after reading GITHUB_ENV. Drop them when each shell starts.
+          scrub_env="$(mktemp "$RUNNER_TEMP/connector-test-env.XXXXXXXX")"
+          printf '%s\n' 'unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN' > "$scrub_env"
+          printf '%s\n' "BASH_ENV=$scrub_env" \
+            'ACTIONS_ID_TOKEN_REQUEST_URL=' 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=' \
+            'GOOGLE_APPLICATION_CREDENTIALS=' 'GOOGLE_GHA_CREDS_PATH=' \
+            'CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=' 'CLOUDSDK_PROJECT=' 'CLOUDSDK_CORE_PROJECT=' \
+            >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
         if: matrix.connector

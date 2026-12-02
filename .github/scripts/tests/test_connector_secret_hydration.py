@@ -9,11 +9,38 @@ import yaml
 
 WORKFLOWS = Path(__file__).parents[2] / "workflows"
 CONNECTOR = "source-faker"
+HYDRATION_JOBS = [
+    ("connector-tests", "connector-tests"),
+    ("cdk-source-connector-compatibility-test", "connectors-test"),
+    ("cdk-destination-connector-compatibility-test", "connectors-test"),
+    ("docker-connector-base-image-tests", "test-java-connector-image-matrix"),
+    ("docker-connector-base-image-tests", "test-python-connector-image-matrix"),
+    ("docker-connector-base-image-tests", "test-manifest-only-connector-image-matrix"),
+]
+
+
+@pytest.fixture(params=HYDRATION_JOBS, ids=[job if job.startswith("test-") else workflow for workflow, job in HYDRATION_JOBS])
+def hydration_job(request: pytest.FixtureRequest) -> dict:
+    workflow, job = request.param
+    return yaml.safe_load((WORKFLOWS / f"{workflow}.yml").read_text())["jobs"][job]
 
 
 @pytest.fixture
-def hydration_steps() -> list[dict]:
-    return yaml.safe_load((WORKFLOWS / "connector-tests.yml").read_text())["jobs"]["connector-tests"]["steps"]
+def hydration_steps(hydration_job: dict) -> list[dict]:
+    return hydration_job["steps"]
+
+
+def test_hydration_uses_workload_identity(hydration_job: dict, hydration_steps: list[dict]) -> None:
+    auth_index = next(i for i, step in enumerate(hydration_steps) if step.get("id") == "google-auth")
+    auth, fetch, scrub = hydration_steps[auth_index : auth_index + 3]
+    assert auth["uses"].startswith("google-github-actions/auth@")
+    assert auth["with"]["workload_identity_provider"] == "${{ vars.CONNECTOR_CI_WIF_PROVIDER }}"
+    assert auth["with"]["export_environment_variables"] is False
+    assert fetch["id"] == "fetch-secrets"
+    assert fetch["env"]["GOOGLE_APPLICATION_CREDENTIALS"] == "${{ steps.google-auth.outputs.credentials_file_path }}"
+    assert "GCP_GSM_CREDENTIALS" not in hydration_job.get("env", {})
+    assert "GCP_GSM_CREDENTIALS" not in fetch["env"]
+    assert scrub["env"]["HYDRATION_CREDENTIALS_FILE"] == "${{ steps.google-auth.outputs.credentials_file_path }}"
 
 
 @pytest.mark.parametrize("link_location", ["connector", "secrets", "config"])
@@ -49,6 +76,8 @@ def test_tests_start_without_hydration_credentials(tmp_path: Path, hydration_ste
     step_env = dict(line.split("=", 1) for line in github_env.read_text().splitlines())
     assert step_env["GOOGLE_APPLICATION_CREDENTIALS"] == step_env["GOOGLE_GHA_CREDS_PATH"] == ""
     assert step_env["CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE"] == ""
+    assert step_env["CLOUDSDK_PROJECT"] == step_env["CLOUDSDK_CORE_PROJECT"] == ""
+    assert step_env["ACTIONS_ID_TOKEN_REQUEST_URL"] == step_env["ACTIONS_ID_TOKEN_REQUEST_TOKEN"] == ""
     subprocess.run(
         ["bash", "-c", '[[ ! -v ACTIONS_ID_TOKEN_REQUEST_URL && ! -v ACTIONS_ID_TOKEN_REQUEST_TOKEN ]]'],
         env={**os.environ, **step_env, "ACTIONS_ID_TOKEN_REQUEST_URL": "fake-url", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "fake-token"},

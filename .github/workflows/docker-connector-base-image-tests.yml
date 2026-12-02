@@ -147,6 +147,10 @@ jobs:
 
   test-java-connector-image-matrix:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     needs: [detect-changes, build-java-base-image]
     if: needs.detect-changes.outputs.java-images == 'true'
     strategy:
@@ -175,10 +179,22 @@ jobs:
           working-directory: ${{ runner.temp }}
           enable-cache: false
 
+      - &auth-hydration
+        name: Authenticate to Google Cloud
+        id: google-auth
+        if: vars.CONNECTOR_CI_WIF_PROVIDER != '' && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
+          export_environment_variables: false
+
       - &hydrate-connector
         name: Fetch connector secrets
+        id: fetch-secrets
+        if: steps.google-auth.outcome == 'success'
         env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.google-auth.outputs.credentials_file_path }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
           set -euo pipefail
@@ -191,6 +207,23 @@ jobs:
           uv --no-config --directory "$RUNNER_TEMP" tool run --python 3.12 \
             --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets fetch "$connector_dir" \
             --print-ci-secrets-masks
+
+      - &scrub-hydration
+        name: Remove hydration credentials before running connector code
+        if: always() && !cancelled()
+        env:
+          HYDRATION_CREDENTIALS_FILE: ${{ steps.google-auth.outputs.credentials_file_path }}
+        run: |
+          set -euo pipefail
+          rm -f -- "$HYDRATION_CREDENTIALS_FILE"
+          # The runner injects OIDC variables after reading GITHUB_ENV. Drop them when each shell starts.
+          scrub_env="$(mktemp "$RUNNER_TEMP/connector-test-env.XXXXXXXX")"
+          printf '%s\n' 'unset ACTIONS_ID_TOKEN_REQUEST_URL ACTIONS_ID_TOKEN_REQUEST_TOKEN' > "$scrub_env"
+          printf '%s\n' "BASH_ENV=$scrub_env" \
+            'ACTIONS_ID_TOKEN_REQUEST_URL=' 'ACTIONS_ID_TOKEN_REQUEST_TOKEN=' \
+            'GOOGLE_APPLICATION_CREDENTIALS=' 'GOOGLE_GHA_CREDS_PATH=' \
+            'CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=' 'CLOUDSDK_PROJECT=' 'CLOUDSDK_CORE_PROJECT=' \
+            >> "$GITHUB_ENV"
 
       # Java deps
       - name: Set up Java
@@ -278,6 +311,10 @@ jobs:
 
   test-python-connector-image-matrix:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     needs: [detect-changes, build-python-base-image]
     if: needs.detect-changes.outputs.python-images == 'true'
     strategy:
@@ -301,7 +338,11 @@ jobs:
 
       - *setup-hydration-uv
 
+      - *auth-hydration
+
       - *hydrate-connector
+
+      - *scrub-hydration
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -368,6 +409,10 @@ jobs:
 
   test-manifest-only-connector-image-matrix:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     needs: [detect-changes]
     if: needs.detect-changes.outputs.manifest-only == 'true'
     strategy:
@@ -388,7 +433,11 @@ jobs:
 
       - *setup-hydration-uv
 
+      - *auth-hydration
+
       - *hydrate-connector
+
+      - *scrub-hydration
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
