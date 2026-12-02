@@ -231,7 +231,8 @@ jobs:
     with:
       connector: ${{ matrix.connector }}
       no-creds: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
-      jvm-runner-type: ${{ needs.generate-matrix.outputs.jvm-runner-type }}
+      override-runner-type: ${{ needs.generate-matrix.outputs.jvm-runner-type }}
+      needs-jvm: true
       repo: ${{ inputs.repo }}
       gitref: ${{ inputs.gitref }}
 
