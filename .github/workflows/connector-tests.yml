@@ -156,10 +156,8 @@ jobs:
             SECRET_COUNT=unknown
           fi
 
-          # ALLOW_TEST_FAILURES makes the test steps below non-blocking (continue-on-error) for
-          # community connectors whose GSM fetch succeeded with zero secrets: they have no live
-          # credentials to test with. It applies to every test step that reaches the connector's
-          # API: integration tests, the in-process standard tests, and the container tests.
+          # Integration, standard, and container tests are non-blocking for community connectors
+          # that intentionally have no live credentials.
           ALLOW_TEST_FAILURES=false
           # Only treat zero secrets as intentional when GSM fetch completed; fetch errors must keep tests blocking.
           if [[ "$SUPPORT_LEVEL" == "community" &&
@@ -200,11 +198,8 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         run: airbyte-cdk image build
 
-      # The Docker read (`test_docker_image_build_and_read`) is off by default: every other source
-      # already reads in process. It is turned on only for a Python source whose in-process standard
-      # tests did not run because its pinned CDK predates them, so each source reads once
-      # (airbytehq/airbyte-internal-issues#17137). `airbyte-cdk image test` has no pytest
-      # passthrough, so the option goes through PYTEST_ADDOPTS.
+      # Only run a Docker read if the pinned CDK predates the in-process suite, so each source reads once.
+      # Use PYTEST_ADDOPTS because `airbyte-cdk image test` has no pytest passthrough.
       - name: Container Tests
         if: ${{ !inputs.needs-jvm }}
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
