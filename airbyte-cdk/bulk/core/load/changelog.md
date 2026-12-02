@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.1 — 2026-12-02
+
+[#94155](https://github.com/airbytehq/airbyte/pull/94155) — No-op release to verify the Bulk CDK publish workflow; no code change. First published release carrying the 1.2.0 changes below, because the 1.2.0 publish did not complete.
+
 ### 1.2.0 — 2026-12-01
 
 [#94107](https://github.com/airbytehq/airbyte/pull/94107) — Replace the Fusion S3 uploader with a create-only Google Cloud Storage uploader that refreshes short-lived, scoped credentials from a token file. This changes the published `FusionConfiguration` and replaces `S3FusionUploader` with `GcsFusionUploader`; `FusionUploader` is unchanged.
