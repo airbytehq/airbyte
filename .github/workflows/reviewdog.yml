@@ -11,9 +11,6 @@ on:
       - "docs/**/*.md"
       - "!docs/developers/pyairbyte/reference/**"
 
-permissions:
-  contents: read
-
 jobs:
   markdownlint:
     name: Docs / MarkDownLint
