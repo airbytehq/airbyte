@@ -43,6 +43,15 @@ def test_hydration_uses_workload_identity(hydration_job: dict, hydration_steps: 
     assert scrub["env"]["HYDRATION_CREDENTIALS_FILE"] == "${{ steps.google-auth.outputs.credentials_file_path }}"
 
 
+@pytest.mark.parametrize("connector_type", ["source", "destination"])
+def test_cdk_compatibility_hydrates_the_configured_gcp_project(connector_type: str) -> None:
+    workflow = yaml.safe_load((WORKFLOWS / f"cdk-{connector_type}-connector-compatibility-test.yml").read_text())
+    steps = workflow["jobs"]["connectors-test"]["steps"]
+    auth = next(step for step in steps if step.get("id") == "google-auth")
+    fetch = next(step for step in steps if step.get("id") == "fetch-secrets")
+    assert fetch["env"]["GCP_PROJECT_ID"] == auth["with"]["project_id"] == "${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}"
+
+
 @pytest.mark.parametrize("link_location", ["connector", "secrets", "config"])
 def test_hydration_refuses_symlinks_in_the_checkout(tmp_path: Path, hydration_steps: list[dict], link_location: str) -> None:
     fetch = next(step for step in hydration_steps if step.get("id") == "fetch-secrets")

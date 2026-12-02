@@ -87,6 +87,7 @@ jobs:
         if: steps.google-auth.outcome == 'success'
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.google-auth.outputs.credentials_file_path }}
+          GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
           set -euo pipefail
