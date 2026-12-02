@@ -66,7 +66,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------ | --- | ---------------- |
-| 0.0.67 | 2026-12-02 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | `events` and `contacts`: send `start_date` and the incremental cursor to the API (`q[after]`, `q[updated_after]`, one-day lookback) |
+| 0.0.67 | 2026-12-02 | [94141](https://github.com/airbytehq/airbyte/pull/94141) | `events` and `contacts`: send `start_date` and the incremental cursor to the API (`q[after]`, `q[updated_after]`, one-day lookback) |
 | 0.0.66 | 2026-11-17 | [93196](https://github.com/airbytehq/airbyte/pull/93196) | Update dependencies |
 | 0.0.65 | 2026-11-10 | [91517](https://github.com/airbytehq/airbyte/pull/91517) | Update dependencies |
 | 0.0.64 | 2026-11-04 | [90381](https://github.com/airbytehq/airbyte/pull/90381) | Replace composite error handlers with single handlers |
