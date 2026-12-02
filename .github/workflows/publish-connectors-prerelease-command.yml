@@ -67,6 +67,10 @@ jobs:
         with:
           ignore-empty-workdir: true
 
+      - name: Install Ops CLI
+        if: inputs.connector == ''
+        run: uv --no-config tool install --python 3.12 'airbyte-internal-ops==0.149.2'
+
       - name: Checkout to get commit SHA
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
@@ -111,10 +115,9 @@ jobs:
 
           echo "No connector provided, detecting modified connectors..."
           DETECTED_CONNECTORS=$(
-            uvx --quiet --no-config --python 3.12 --from 'airbyte-internal-ops==0.149.2' \
-              airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
-                --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
-                --gh-token "$GITHUB_TOKEN" --output-format json |
+            airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
+              --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
+              --gh-token "$GITHUB_TOKEN" --output-format json |
               jq -r '.[] | select(test("^(source|destination)-[a-z0-9_-]+\\z"))'
           )
           CONNECTORS=()
