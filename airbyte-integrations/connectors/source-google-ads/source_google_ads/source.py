@@ -3,11 +3,12 @@
 #
 
 
+import logging
 import re
 from typing import Any, Iterable, List, Mapping, MutableMapping, Optional
 
 from airbyte_cdk import AirbyteTracedException, FailureType
-from airbyte_cdk.models import ConfiguredAirbyteCatalog, SyncMode
+from airbyte_cdk.models import AirbyteConnectionStatus, ConfiguredAirbyteCatalog, Status, SyncMode
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.sources.source import TState
 from airbyte_cdk.sources.streams import Stream
@@ -21,7 +22,10 @@ from .streams import (
 
 
 _TEMPLATE_OPENERS = ("{{", "{%", "{#")
-_TABLE_NAME_FORBIDDEN_CHARACTERS = ("{", "\\")
+# While a table name resolves, only a quoted literal lets the CDK's literal and YAML steps join text or decode an escape
+# into a new `{`. So a table name may contain `{` or `\`, but not together with a quote.
+_QUOTE_CHARACTERS = ("'", '"')
+_CHARACTERS_REFUSED_WITH_A_QUOTE = ("{", "\\")
 # The patterns from spec.json, applied the way JSON Schema applies them (a search).
 _START_DATE_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _END_DATE_PATTERN = re.compile(r"^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -67,8 +71,8 @@ class SourceGoogleAds(YamlDeclarativeSource):
         Check each custom query before the custom query streams are built from it.
 
         The table name is used as the stream name, which the CDK evaluates as an interpolated string, so it must not
-        contain `{` or `\\`. The query must be GAQL that the connector can parse, and no key or value in a custom query
-        may contain template syntax.
+        contain template syntax, or a quote together with `{` or `\\`. The query must be GAQL that the connector can
+        parse, and no key or value in a custom query may contain template syntax.
         """
         custom_queries = config.get("custom_queries_array")
         if custom_queries is None:
@@ -84,8 +88,14 @@ class SourceGoogleAds(YamlDeclarativeSource):
             table_name = custom_query.get("table_name")
             if not isinstance(table_name, str):
                 raise _config_error(f"{position}.table_name", "must be a string.")
-            if any(character in table_name for character in _TABLE_NAME_FORBIDDEN_CHARACTERS):
-                raise _config_error(f"{position}.table_name", "must not contain '{' or '\\'.")
+            if _has_template_opener(table_name) or (
+                any(quote in table_name for quote in _QUOTE_CHARACTERS)
+                and any(character in table_name for character in _CHARACTERS_REFUSED_WITH_A_QUOTE)
+            ):
+                raise _config_error(
+                    f"{position}.table_name",
+                    "must not contain '{{', '{%' or '{#', or a quote together with '{' or a backslash.",
+                )
 
             query = custom_query.get("query")
             if not isinstance(query, str):
@@ -116,6 +126,16 @@ class SourceGoogleAds(YamlDeclarativeSource):
         conversion_window_days = config.get("conversion_window_days", 14)
         if isinstance(conversion_window_days, bool) or not isinstance(conversion_window_days, (int, float)):
             raise _config_error("conversion_window_days", "must be a number.")
+
+    def check(self, logger: logging.Logger, config: Mapping[str, Any]) -> AirbyteConnectionStatus:
+        # Validate first, so the connection test shows the config error as it is. Raised while streams are built, it would
+        # reach the user wrapped in CheckStream's message for a failure to discover streams.
+        try:
+            self._validate_custom_queries(self._config)
+            self._validate_cursor_values(self._config)
+        except AirbyteTracedException as error:
+            return AirbyteConnectionStatus(status=Status.FAILED, message=error.message)
+        return super().check(logger, config)
 
     def streams(self, config: Mapping[str, Any]) -> List[Stream]:
         config = self._validate_and_transform(config)

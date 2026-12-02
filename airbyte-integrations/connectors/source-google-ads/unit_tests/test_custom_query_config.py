@@ -159,6 +159,8 @@ def test_ordinary_custom_query_resolves_to_expected_definition(query, table_name
         pytest.param("Bob's Report", "Bob's Report", id="apostrophe"),
         pytest.param("Rapport Été", "Rapport Été", id="accented"),
         pytest.param("Emoji Report \U0001f4c8", "Emoji Report \U0001f4c8", id="emoji"),
+        pytest.param("campaigns_{eu}", "campaigns_{eu}", id="lone_brace"),
+        pytest.param("reports\\daily", "reports\\daily", id="backslash"),
     ],
 )
 def test_custom_query_stream_name_resolves_as_before(table_name, expected_name):
@@ -256,16 +258,22 @@ def test_custom_query_mappings_produce_text_for_any_query_value(query):
 
 _INVALID_CUSTOM_QUERIES = [
     pytest.param(
-        {"query": _PLAIN_QUERY, "table_name": "probe_table_{"},
+        {"query": _PLAIN_QUERY, "table_name": "probe_table_'{"},
         "custom_queries_array[1].table_name",
-        "probe_table_{",
-        id="table_name_with_brace",
+        "probe_table_'{",
+        id="table_name_with_quote_and_brace",
     ),
     pytest.param(
-        {"query": _PLAIN_QUERY, "table_name": "probe_table_\\"},
+        {"query": _PLAIN_QUERY, "table_name": 'probe_table_"\\'},
         "custom_queries_array[1].table_name",
-        "probe_table_\\",
-        id="table_name_with_backslash",
+        'probe_table_"\\',
+        id="table_name_with_quote_and_backslash",
+    ),
+    pytest.param(
+        {"query": _PLAIN_QUERY, "table_name": "probe_table_{{"},
+        "custom_queries_array[1].table_name",
+        "probe_table_{{",
+        id="table_name_with_template_syntax",
     ),
     pytest.param(
         {"query": _PLAIN_QUERY, "table_name": 98765},
@@ -365,7 +373,8 @@ def test_invalid_custom_query_fails_check(mocker, custom_query, position, value)
     status = SourceGoogleAds(None, config, None).check(logging.getLogger("airbyte"), config)
 
     assert status.status == Status.FAILED
-    assert position in status.message
+    # The config error's own message, not wrapped in CheckStream's message for a failure to discover streams.
+    assert status.message.startswith(f"Invalid configuration: {position} ")
     assert value not in status.message
     resolve_components.assert_not_called()
 
@@ -426,6 +435,8 @@ def test_valid_custom_query_builds(custom_query):
         pytest.param("Bob's Report", "Bob's Report", id="apostrophe"),
         pytest.param("Rapport Été", "Rapport Été", id="accented"),
         pytest.param("Emoji Report \U0001f4c8", "Emoji Report \U0001f4c8", id="emoji"),
+        pytest.param("campaigns_{eu}", "campaigns_{eu}", id="lone_brace"),
+        pytest.param("reports\\daily", "reports\\daily", id="backslash"),
     ],
 )
 def test_custom_query_table_names_pass_validation(table_name, expected_name):
@@ -434,18 +445,18 @@ def test_custom_query_table_names_pass_validation(table_name, expected_name):
     assert expected_name in stream_names
 
 
-@pytest.mark.parametrize(
-    "overrides, field",
-    [
-        pytest.param({"start_date": "2024-01-01T00:00:00Z"}, "start_date", id="start_date_with_time"),
-        pytest.param({"start_date": 20240101}, "start_date", id="start_date_number"),
-        pytest.param({"start_date": ""}, "start_date", id="start_date_empty"),
-        pytest.param({"end_date": "probe"}, "end_date", id="end_date_not_a_date"),
-        pytest.param({"conversion_window_days": "14"}, "conversion_window_days", id="conversion_window_text"),
-        pytest.param({"conversion_window_days": True}, "conversion_window_days", id="conversion_window_boolean"),
-        pytest.param({"conversion_window_days": None}, "conversion_window_days", id="conversion_window_null"),
-    ],
-)
+_INVALID_CURSOR_VALUES = [
+    pytest.param({"start_date": "2024-01-01T00:00:00Z"}, "start_date", id="start_date_with_time"),
+    pytest.param({"start_date": 20240101}, "start_date", id="start_date_number"),
+    pytest.param({"start_date": ""}, "start_date", id="start_date_empty"),
+    pytest.param({"end_date": "probe"}, "end_date", id="end_date_not_a_date"),
+    pytest.param({"conversion_window_days": "14"}, "conversion_window_days", id="conversion_window_text"),
+    pytest.param({"conversion_window_days": True}, "conversion_window_days", id="conversion_window_boolean"),
+    pytest.param({"conversion_window_days": None}, "conversion_window_days", id="conversion_window_null"),
+]
+
+
+@pytest.mark.parametrize("overrides, field", _INVALID_CURSOR_VALUES)
 def test_invalid_cursor_value_is_a_config_error(mocker, overrides, field):
     resolve_components = mocker.spy(ConfigComponentsResolver, "resolve_components")
     config = _config([{"query": _INCREMENTAL_QUERY, "table_name": "incremental_query"}], **overrides)
@@ -455,6 +466,18 @@ def test_invalid_cursor_value_is_a_config_error(mocker, overrides, field):
 
     assert error.value.failure_type == FailureType.config_error
     assert f"Invalid configuration: {field} " in error.value.message
+    resolve_components.assert_not_called()
+
+
+@pytest.mark.parametrize("overrides, field", _INVALID_CURSOR_VALUES)
+def test_invalid_cursor_value_fails_check(mocker, overrides, field):
+    resolve_components = mocker.spy(ConfigComponentsResolver, "resolve_components")
+    config = _config([{"query": _INCREMENTAL_QUERY, "table_name": "incremental_query"}], **overrides)
+
+    status = SourceGoogleAds(None, config, None).check(logging.getLogger("airbyte"), config)
+
+    assert status.status == Status.FAILED
+    assert status.message.startswith(f"Invalid configuration: {field} ")
     resolve_components.assert_not_called()
 
 
