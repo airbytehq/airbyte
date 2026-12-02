@@ -145,6 +145,8 @@ jobs:
         with:
           distribution: "zulu"
           java-version: "21"
+      - name: Pre-pull MySQL test image
+        run: docker pull mysql:8.0
       - name: Run Java CDK Tests
         uses: burrunan/gradle-cache-action@663fbad34e03c8f12b27f4999ac46e3d90f87eca # v3.0.1
         env:
