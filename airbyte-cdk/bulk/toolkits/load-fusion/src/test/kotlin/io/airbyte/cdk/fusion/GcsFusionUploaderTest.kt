@@ -7,6 +7,7 @@ package io.airbyte.cdk.fusion
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import java.net.ConnectException
 import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
@@ -27,6 +28,7 @@ import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -180,8 +182,24 @@ class GcsFusionUploaderTest {
     @Test
     fun `upload fails after three 429 responses`() {
         serve { exchange, _ -> exchange.reply(429) }
-        assertTrue(failUpload().contains("HTTP 429"))
+        val failure = failUpload()
+        assertTrue(failure.contains("HTTP 429"))
+        assertFalse(failure.contains(token))
         assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun `upload to unreachable server preserves connection refused cause`() {
+        server.start()
+        server.stop(0)
+        GcsFusionUploader(config, Duration.ofSeconds(1)).use { uploader ->
+            val failure =
+                assertThrows(ExecutionException::class.java) {
+                    uploader.uploadJson(payload.toByteArray(), key).await()
+                }
+            val cause = assertInstanceOf(ConnectException::class.java, failure.cause?.cause)
+            assertTrue(cause.message.orEmpty().contains("Connection refused", ignoreCase = true))
+        }
     }
 
     @Test
