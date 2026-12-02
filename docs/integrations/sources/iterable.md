@@ -129,7 +129,7 @@ The List Users stream skips lists that return `500 - Generic Error` responses an
 
 For all streams, the connector retries failed requests with exponential backoff for rate limiting (HTTP 429) and server errors (HTTP 500–599), with up to 10 retries and delays ranging from 20 to 400 seconds.
 
-For the Users stream, a job that Iterable reports as `failed` or `cancelling`, or that is still running after four hours, fails the sync with a retryable error. A job that Iterable truncates because it exceeded the maximum export size fails the sync with an error that names the fix (a shorter export window). Iterable runs four export jobs at a time per organization and queues the rest, so a sync that starts while other exports run waits in that queue.
+For the Users stream, a job that Iterable reports as `failed` or `cancelling`, or that is still running after the stream has gone four hours without a new record, fails the sync with a retryable error. The connector cancels a job it stops waiting for, so the job does not keep an export slot. If Iterable truncates a job because the export exceeds its 100 GB limit, the connector discards that job, splits its window in half, and exports each half separately. Iterable's download URLs expire after 30 minutes, so the connector lists the remaining files again before they expire. Iterable runs four export jobs at a time per organization and queues the rest, so a sync that starts while other exports run waits in that queue.
 
 ## IP allow list
 

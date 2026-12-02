@@ -120,23 +120,3 @@ def standardize_user_record(record: Mapping[str, Any]) -> Dict[str, Any]:
             standard[field] = normalize_user_timestamp(standard[field])
     standard["data"] = data
     return standard
-
-
-@dataclass
-class UsersRecordExtractor(DpathExtractor):
-    """Extracts user records from a JSON lines export and standardizes them with
-    `standardize_user_record`. The `users` stream reads the asynchronous Export API in
-    `streams.py` and shares that function, so both paths produce the same record shape.
-    """
-
-    STANDARD_FIELDS = STANDARD_USER_FIELDS
-    TIMESTAMP_FIELDS = USER_TIMESTAMP_FIELDS
-    _TIMESTAMP_FORMATS = _USER_TIMESTAMP_FORMATS
-
-    @classmethod
-    def _normalize_timestamp(cls, value: Any) -> Any:
-        return normalize_user_timestamp(value)
-
-    def extract_records(self, response: requests.Response) -> Iterable[Mapping[str, Any]]:
-        for record_dict in super().extract_records(response=response):
-            yield standardize_user_record(record_dict)
