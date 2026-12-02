@@ -8,7 +8,7 @@ name: Release Block Check
 # See: https://github.com/airbytehq/airbyte-ops-mcp/issues/686
 
 on:
-  pull_request:
+  pull_request_target:
     types:
       - opened
       - synchronize
@@ -28,89 +28,80 @@ jobs:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
           persist-credentials: false
-
-      - name: Install yq
-        run: |
-          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
-          sudo chmod +x /usr/local/bin/yq
 
       - name: Detect modified connectors with release blocks
         id: check-blocks
         shell: bash
+        env:
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          # Get list of modified connector directories in this PR
-          MODIFIED_CONNECTORS=$(
-            git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" \
-              | grep -oP '^airbyte-integrations/connectors/\K[^/]+' \
-              | sort -u
-          )
+          # Keep the trusted checkout and read the PR's Git objects as data.
+          git fetch --no-tags origin "$PR_BASE_SHA" "$PR_HEAD_SHA"
+          python3 <<'PY'
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
 
-          if [[ -z "${MODIFIED_CONNECTORS}" ]]; then
-            echo "No connector directories modified in this PR."
-            echo "has-blocked=false" >> $GITHUB_OUTPUT
-            exit 0
-          fi
+          def git(*args: str) -> bytes:
+              return subprocess.check_output(["git", *args])
 
-          echo "Modified connectors:"
-          echo "${MODIFIED_CONNECTORS}"
+          def markdown_cell(value: str) -> str:
+              return re.sub(r"[^\w .-]", lambda match: f"&#{ord(match[0])};", " ".join(value.split()))
 
-          # Check each modified connector for block-release.yaml
-          BLOCKED_COUNT=0
-          BLOCKED_TABLE=""
-          while IFS= read -r connector; do
-            BLOCK_FILE="airbyte-integrations/connectors/${connector}/block-release.yaml"
-            if [[ -f "${BLOCK_FILE}" ]]; then
-              REASON=$(yq -r '.reason // "No reason provided"' "${BLOCK_FILE}")
-              YANKED=$(yq -r '.yanked_version // ""' "${BLOCK_FILE}")
+          base = os.environ["PR_BASE_SHA"]
+          head = os.environ["PR_HEAD_SHA"]
+          root = "airbyte-integrations/connectors"
+          paths = git("diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", "--", f"{root}/")
+          connectors = set()
+          for path in paths.split(b"\0"):
+              parts = path.split(b"/", maxsplit=3)
+              if len(parts) == 4:
+                  connectors.add(os.fsdecode(parts[2]))
 
-              if [[ -n "${YANKED}" && "${YANKED}" != "null" && "${YANKED}" != "" ]]; then
-                BLOCKED_TABLE="${BLOCKED_TABLE}| \`${connector}\` | ${REASON} | \`${YANKED}\` |"$'\n'
-              else
-                BLOCKED_TABLE="${BLOCKED_TABLE}| \`${connector}\` | ${REASON} | — |"$'\n'
-              fi
-              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
-            fi
-          done <<< "${MODIFIED_CONNECTORS}"
+          rows = []
+          for connector in sorted(connectors):
+              marker = f"{root}/{connector}/block-release.yaml"
+              entry = git("ls-tree", "-z", head, "--", f":(literal){marker}")
+              if not entry.startswith(b"100"):
+                  continue
 
-          if [[ ${BLOCKED_COUNT} -gt 0 ]]; then
-            echo "has-blocked=true" >> $GITHUB_OUTPUT
-            printf '%s' "${BLOCKED_TABLE}" > /tmp/blocked-table.md
-          else
-            echo "has-blocked=false" >> $GITHUB_OUTPUT
-          fi
+              content = git("cat-file", "blob", f"{head}:{marker}")
+              fields = subprocess.check_output(
+                  ["yq", "-o=json", "-I=0", 'select(documentIndex == 0) | {"reason": .reason, "yanked": .yanked_version}', "-"],
+                  input=content,
+              )
+              details = json.loads(fields or b"{}")
+              reason = markdown_cell(str(details.get("reason") or "No reason provided"))
+              yanked_version = details.get("yanked")
+              yanked = f"<code>{markdown_cell(str(yanked_version))}</code>" if yanked_version else "—"
+              rows.append(f"| <code>{markdown_cell(connector)}</code> | {reason} | {yanked} |")
+
+          if rows:
+              template = Path(".github/block-release-check-comment.md").read_text()
+              rendered = template.replace("{{PR_AUTHOR}}", os.environ["PR_AUTHOR"]).replace("{{BLOCKED_TABLE}}", "\n".join(rows))
+              Path("/tmp/comment-body.md").write_text(rendered)
+
+          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
+              output.write(f"has-blocked={str(bool(rows)).lower()}\n")
+          PY
 
       - name: Find existing block-release comment
         uses: peter-evans/find-comment@3eae4d37986fb5a8592848f6a574fdf654e61f9e # v3.1.0
         id: find-comment
         with:
           issue-number: ${{ github.event.pull_request.number }}
+          comment-author: "github-actions[bot]"
           body-includes: "<!-- block-release-check -->"
-
-      - name: Render blocked-connector warning comment
-        if: steps.check-blocks.outputs.has-blocked == 'true'
-        shell: bash
-        env:
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
-        run: |
-          python3 <<'PY'
-          import os
-          from pathlib import Path
-
-          template = Path(".github/block-release-check-comment.md").read_text()
-          blocked_table = Path("/tmp/blocked-table.md").read_text()
-          rendered = (
-              template.replace("{{PR_AUTHOR}}", os.environ["PR_AUTHOR"])
-              .replace("{{BLOCKED_TABLE}}", blocked_table)
-          )
-          Path("/tmp/comment-body.md").write_text(rendered)
-          PY
 
       # Post or update comment when blocked connectors are found
       - name: Post blocked-connector warning comment
-        if: github.event.pull_request.head.repo.full_name == github.repository && steps.check-blocks.outputs.has-blocked == 'true'
+        if: steps.check-blocks.outputs.has-blocked == 'true'
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ steps.find-comment.outputs.comment-id }}
@@ -121,7 +112,7 @@ jobs:
       # If we previously posted a blocked comment but now all blocks are removed,
       # update the comment to indicate all-clear.
       - name: Update comment to all-clear
-        if: github.event.pull_request.head.repo.full_name == github.repository && steps.check-blocks.outputs.has-blocked == 'false' && steps.find-comment.outputs.comment-id != ''
+        if: steps.check-blocks.outputs.has-blocked == 'false' && steps.find-comment.outputs.comment-id != ''
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ steps.find-comment.outputs.comment-id }}
