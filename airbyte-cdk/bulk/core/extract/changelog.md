@@ -9,7 +9,7 @@ The Extract CDK provides functionality for source connectors including schema di
 
 ### 1.2.5 — 2026-12-02
 
-[#PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) — No-op release to verify the Bulk CDK publish workflow; no code change.
+[#94155](https://github.com/airbytehq/airbyte/pull/94155) — No-op release to verify the Bulk CDK publish workflow; no code change.
 
 ### 1.2.4 — 2026-11-10
 
