@@ -24,54 +24,83 @@ jobs:
   check-release-blocks:
     name: Release Block Check
     runs-on: ubuntu-24.04
+    concurrency:
+      group: release-block-check-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          fetch-depth: 0
           persist-credentials: false
 
       - name: Detect modified connectors with release blocks
         id: check-blocks
         shell: bash
         env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          # Keep the trusted checkout and read the PR's Git objects as data.
-          git fetch --no-tags origin "$PR_BASE_SHA" "$PR_HEAD_SHA"
           python3 <<'PY'
+          import base64
           import json
           import os
           import re
           import subprocess
           from pathlib import Path
 
-          def git(*args: str) -> bytes:
-              return subprocess.check_output(["git", *args])
+          repo = f"repos/{os.environ['GITHUB_REPOSITORY']}"
+          pull = f"{repo}/pulls/{os.environ['PR_NUMBER']}"
+          head = os.environ["PR_HEAD_SHA"]
+
+          def github_json(endpoint: str, *options: str) -> dict | list:
+              return json.loads(subprocess.check_output(["gh", "api", endpoint, *options]))
+
+          def tree_entries(sha: str) -> dict:
+              return {entry["path"]: entry for entry in github_json(f"{repo}/git/trees/{sha}")["tree"]}
 
           def markdown_cell(value: str) -> str:
               return re.sub(r"[^\w .-]", lambda match: f"&#{ord(match[0])};", " ".join(value.split()))
 
-          base = os.environ["PR_BASE_SHA"]
-          head = os.environ["PR_HEAD_SHA"]
-          root = "airbyte-integrations/connectors"
-          paths = git("diff", "--name-only", "--no-renames", "-z", f"{base}...{head}", "--", f"{root}/")
+          files = github_json(f"{pull}/files?per_page=100", "--paginate", "--slurp")
+          current_pr = github_json(pull)
+          if current_pr["head"]["sha"] != head:
+              print("Skipping release block comments for an outdated PR commit.")
+              raise SystemExit(0)
+          if sum(map(len, files)) != current_pr["changed_files"]:
+              raise RuntimeError("GitHub did not return the full list of changed PR files.")
+
           connectors = set()
-          for path in paths.split(b"\0"):
-              parts = path.split(b"/", maxsplit=3)
-              if len(parts) == 4:
-                  connectors.add(os.fsdecode(parts[2]))
+          for page in files:
+              for file in page:
+                  for path in (file["filename"], file.get("previous_filename", "")):
+                      parts = path.split("/", maxsplit=3)
+                      if len(parts) == 4 and parts[:2] == ["airbyte-integrations", "connectors"]:
+                          connectors.add(parts[2])
+
+          connector_dirs = {}
+          if connectors:
+              root_sha = github_json(f"{repo}/git/commits/{head}")["tree"]["sha"]
+              for directory in ("airbyte-integrations", "connectors"):
+                  entry = tree_entries(root_sha).get(directory)
+                  if not entry or entry["type"] != "tree":
+                      break
+                  root_sha = entry["sha"]
+              else:
+                  connector_dirs = tree_entries(root_sha)
 
           rows = []
           for connector in sorted(connectors):
-              marker = f"{root}/{connector}/block-release.yaml"
-              entry = git("ls-tree", "-z", head, "--", f":(literal){marker}")
-              if not entry.startswith(b"100"):
+              directory = connector_dirs.get(connector)
+              if not directory or directory["type"] != "tree":
+                  continue
+              marker = tree_entries(directory["sha"]).get("block-release.yaml")
+              if not marker or marker["mode"] not in ("100644", "100755"):
                   continue
 
-              content = git("cat-file", "blob", f"{head}:{marker}")
+              blob = github_json(f"{repo}/git/blobs/{marker['sha']}")
+              content = base64.b64decode(blob["content"])
               fields = subprocess.check_output(
                   ["yq", "-o=json", "-I=0", 'select(documentIndex == 0) | {"reason": .reason, "yanked": .yanked_version}', "-"],
                   input=content,
