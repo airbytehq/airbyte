@@ -110,7 +110,7 @@ jobs:
           fi
 
           echo "No connector provided, detecting modified connectors..."
-          MODIFIED_JSON=$(uvx --quiet --no-config --from 'airbyte-internal-ops==0.55.0' \
+          MODIFIED_JSON=$(uvx --quiet --no-config --python 3.12 --from 'airbyte-internal-ops==0.149.2' \
             airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
               --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
               --gh-token "$GITHUB_TOKEN" --output-format json-gh-matrix)
