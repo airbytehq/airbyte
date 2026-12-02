@@ -133,7 +133,8 @@ can audit what Apple generated. The streams ending in `_historical` read
 The connector reads these Apple Analytics reports at `DAILY` granularity:
 
 - **App Store Installation and Deletion Standard**
-- **App Downloads Detailed** ([report fields](https://developer.apple.com/documentation/analytics-reports/app-download))
+- **App Downloads Standard** and **App Downloads Detailed**
+  ([report fields](https://developer.apple.com/documentation/analytics-reports/app-download))
 - **App Store Discovery and Engagement Detailed** — impressions, product page
   views, and related engagement events ([report fields](https://developer.apple.com/documentation/analytics-reports/app-store-discovery-and-engagement))
 - **App Sessions Detailed** — app opens (sessions), session duration, and unique
@@ -152,11 +153,16 @@ pages (CPP).
 | `analytics_installations_segments` | Incremental | Segments for each instance, with each segment's `checksum`, `sizeInBytes`, and `url`. Cursor: `processing_date`. |
 | `analytics_installations_segment_details` | Full refresh | Metadata for each segment, including the pre-signed `download_url`. |
 | `app_store_installations_and_deletions` | Incremental | Rows from the downloaded Installation and Deletion report files. Cursor: `processing_date`. |
-| `analytics_app_download_reports` | Full refresh | The App Downloads report for each ongoing request. |
-| `analytics_app_download_instances` | Incremental | Daily instances of the App Downloads report. Cursor: `processing_date`. |
+| `analytics_app_download_reports` | Full refresh | The App Downloads Standard report for each ongoing request. |
+| `analytics_app_download_instances` | Incremental | Daily instances of the App Downloads Standard report. Cursor: `processing_date`. |
 | `analytics_app_download_segments` | Incremental | Segments for each instance, with each segment's `checksum`, `sizeInBytes`, and `url`. Cursor: `processing_date`. |
 | `analytics_app_download_segment_details` | Full refresh | Metadata for each segment, including the pre-signed `download_url`. |
-| `app_download` | Incremental | Rows from the downloaded App Downloads **Detailed** report files. Cursor: `processing_date`. |
+| `app_download` | Incremental | Rows from the downloaded App Downloads **Standard** report files. Cursor: `processing_date`. |
+| `analytics_app_download_detailed_reports` | Full refresh | The App Downloads Detailed report for each ongoing request. |
+| `analytics_app_download_detailed_instances` | Incremental | Daily instances of the App Downloads Detailed report. Cursor: `processing_date`. |
+| `analytics_app_download_detailed_segments` | Incremental | Segments for each App Downloads Detailed instance, with each segment's `checksum`, `sizeInBytes`, and `url`. Cursor: `processing_date`. |
+| `analytics_app_download_detailed_segment_details` | Full refresh | Segment metadata for App Downloads Detailed, including the pre-signed `download_url`. |
+| `app_download_detailed` | Incremental | Rows from the downloaded App Downloads **Detailed** report files. Cursor: `processing_date`. |
 | `analytics_app_store_discovery_and_engagement_reports` | Full refresh | Discovery and Engagement report for each ongoing request. |
 | `analytics_app_store_discovery_and_engagement_instances` | Incremental | Daily instances of the Discovery and Engagement report. Cursor: `processing_date`. |
 | `analytics_app_store_discovery_and_engagement_segments` | Incremental | Segments for each Discovery and Engagement instance. Cursor: `processing_date`. |
@@ -173,11 +179,16 @@ pages (CPP).
 | `analytics_installations_segments_historical` | Full refresh | Segments of the historical Installation and Deletion report. |
 | `analytics_installations_segment_details_historical` | Full refresh | Segment metadata for the historical Installation and Deletion report. |
 | `app_store_installations_and_deletions_historical` | Full refresh | Rows from the downloaded historical Installation and Deletion report files. |
-| `analytics_app_download_reports_historical` | Full refresh | The App Downloads report for each snapshot request. |
-| `analytics_app_download_instances_historical` | Full refresh | Instances of the historical App Downloads report. |
-| `analytics_app_download_segments_historical` | Full refresh | Segments of the historical App Downloads report. |
-| `analytics_app_download_segment_details_historical` | Full refresh | Segment metadata for the historical App Downloads report. |
-| `app_download_historical` | Full refresh | Rows from the downloaded historical App Downloads **Detailed** report files. |
+| `analytics_app_download_reports_historical` | Full refresh | The App Downloads Standard report for each snapshot request. |
+| `analytics_app_download_instances_historical` | Full refresh | Instances of the historical App Downloads Standard report. |
+| `analytics_app_download_segments_historical` | Full refresh | Segments of the historical App Downloads Standard report. |
+| `analytics_app_download_segment_details_historical` | Full refresh | Segment metadata for the historical App Downloads Standard report. |
+| `app_download_historical` | Full refresh | Rows from the downloaded historical App Downloads **Standard** report files. |
+| `analytics_app_download_detailed_reports_historical` | Full refresh | The App Downloads Detailed report for each snapshot request. |
+| `analytics_app_download_detailed_instances_historical` | Full refresh | Instances of the historical App Downloads Detailed report. |
+| `analytics_app_download_detailed_segments_historical` | Full refresh | Segments of the historical App Downloads Detailed report. |
+| `analytics_app_download_detailed_segment_details_historical` | Full refresh | Segment metadata for the historical App Downloads Detailed report. |
+| `app_download_detailed_historical` | Full refresh | Rows from the downloaded historical App Downloads **Detailed** report files. |
 | `analytics_app_store_discovery_and_engagement_reports_historical` | Full refresh | Discovery and Engagement report for each snapshot request. |
 | `analytics_app_store_discovery_and_engagement_instances_historical` | Full refresh | Instances of the historical Discovery and Engagement report. |
 | `analytics_app_store_discovery_and_engagement_segments_historical` | Full refresh | Segments of the historical Discovery and Engagement report. |
@@ -191,8 +202,8 @@ pages (CPP).
 
 Incremental analytics streams read every processing date from
 `analytics_reports_start_date` (or the saved cursor) up to two days before the
-sync. The
-`app_download`, `app_store_discovery_and_engagement`, `app_sessions`, and
+sync. The `app_download`, `app_download_detailed`,
+`app_store_discovery_and_engagement`, `app_sessions`, and
 `app_store_installations_and_deletions` streams download
 each segment's gzip TSV file from Apple's short-lived pre-signed Amazon S3 URL
 and emit one record per row.

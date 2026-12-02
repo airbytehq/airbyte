@@ -27,7 +27,7 @@ DOWNLOAD_URL = "https://example.s3.amazonaws.com/app-store-connect/report.csv.gz
 PAGE_TWO_CURSOR = "PAGE_TWO"
 
 Stage = Literal["request", "report", "instance", "segment", "detail", "download"]
-Family = Literal["installations", "downloads", "discovery", "sessions"]
+Family = Literal["installations", "downloads", "discovery", "sessions", "downloads_detailed"]
 
 
 @dataclass(frozen=True)
@@ -80,6 +80,16 @@ ANALYTICS_SPECS = {
     "analytics_app_sessions_segments_historical": AnalyticsSpec("segment", "sessions", True),
     "analytics_app_sessions_segment_details_historical": AnalyticsSpec("detail", "sessions", True),
     "app_sessions_historical": AnalyticsSpec("download", "sessions", True),
+    "analytics_app_download_detailed_reports": AnalyticsSpec("report", "downloads_detailed", False),
+    "analytics_app_download_detailed_instances": AnalyticsSpec("instance", "downloads_detailed", False),
+    "analytics_app_download_detailed_segments": AnalyticsSpec("segment", "downloads_detailed", False),
+    "analytics_app_download_detailed_segment_details": AnalyticsSpec("detail", "downloads_detailed", False),
+    "app_download_detailed": AnalyticsSpec("download", "downloads_detailed", False),
+    "analytics_app_download_detailed_reports_historical": AnalyticsSpec("report", "downloads_detailed", True),
+    "analytics_app_download_detailed_instances_historical": AnalyticsSpec("instance", "downloads_detailed", True),
+    "analytics_app_download_detailed_segments_historical": AnalyticsSpec("segment", "downloads_detailed", True),
+    "analytics_app_download_detailed_segment_details_historical": AnalyticsSpec("detail", "downloads_detailed", True),
+    "app_download_detailed_historical": AnalyticsSpec("download", "downloads_detailed", True),
 }
 
 
@@ -107,6 +117,8 @@ def _report_name(spec: AnalyticsSpec) -> str:
     if spec.family == "installations":
         return "App Store Installation and Deletion Standard"
     if spec.family == "downloads":
+        return "App Downloads Standard"
+    if spec.family == "downloads_detailed":
         return "App Downloads Detailed"
     if spec.family == "discovery":
         return "App Store Discovery and Engagement Detailed"
