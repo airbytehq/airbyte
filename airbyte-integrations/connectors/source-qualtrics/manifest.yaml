@@ -85,8 +85,8 @@ definitions:
           failure_type: config_error
           error_message: >-
             Qualtrics rejected the credentials for this request. Check the API token, or that the OAuth
-            client has the read:survey_responses scope and that Datacenter ID matches the datacenter the
-            credentials belong to.
+            client has the read:survey_responses scope (plus read:surveys if your brand enforces it) and that
+            Datacenter ID matches the datacenter the credentials belong to.
 
     # Per-survey streams: a survey deleted between the list call and the detail call returns 404.
     # Skip it instead of failing the sync. Everything else follows the shared handler.
@@ -112,8 +112,8 @@ definitions:
           failure_type: config_error
           error_message: >-
             Qualtrics rejected the credentials for this request. Check the API token, or that the OAuth
-            client has the read:survey_responses scope and that Datacenter ID matches the datacenter the
-            credentials belong to.
+            client has the read:survey_responses scope (plus read:surveys if your brand enforces it) and that
+            Datacenter ID matches the datacenter the credentials belong to.
 
     # Qualtrics returns the next page as a full URL in `result.nextPage` (null on the last page).
     next_page_paginator:
@@ -252,9 +252,11 @@ api_budget:
           method: GET
           url_path_pattern: /response-schema$
 
+# Two workers, not one: with a single worker the CDK deadlocks once a stream queues 10,000 partitions (surveys).
+# The api_budget above still paces the response-schema endpoint.
 concurrency_level:
   type: ConcurrencyLevel
-  default_concurrency: 1
+  default_concurrency: 2
 
 spec:
   type: Spec

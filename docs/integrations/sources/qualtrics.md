@@ -16,7 +16,7 @@ The Qualtrics source syncs the surveys of a Qualtrics brand, each survey's full 
 
 Qualtrics supports two ways to authenticate. The OAuth client is the better fit for an integration: its scopes are explicit and its secret can be rotated. It still acts as the user who created it, so that user must be able to see the surveys.
 
-**OAuth client (recommended)**
+#### OAuth client (recommended)
 
 1. In Qualtrics, open **Account Settings** > **Qualtrics IDs** and note your Datacenter ID.
 2. Open the **OAuth Client Manager** and create a client. Choose the **Client Credentials** grant. Qualtrics' [OAuth guide](https://developer-docs.qualtrics.com/docs/public-api/instructions/oauth-authentication-authorization-code/) notes that the grant type selector is only visible to brand administrators and that Client Credentials is the default.
@@ -25,7 +25,7 @@ Qualtrics supports two ways to authenticate. The OAuth client is the better fit 
 
 Qualtrics grants only the scopes named in each token request, and rejects the request if the client is not authorized for one of them. The connector requests `read:survey_responses` by default; change the **Scopes** setting if your client uses different ones.
 
-**API token**
+#### API token
 
 1. Open **Account Settings** > **Qualtrics IDs**.
 2. Under **API**, generate a token and copy it.
@@ -86,7 +86,7 @@ No stream is incremental. The `surveys` list endpoint has no filter on `lastModi
 
 ## Performance considerations
 
-Qualtrics' [limits page](https://developer-docs.qualtrics.com/docs/public-api/instructions/limits/) allows 3000 API requests per minute per brand, with lower limits on some endpoints: `GET /surveys/{id}/response-schema` allows 60 per minute. The connector keeps itself under 55 requests per minute on that endpoint and reads one stream at a time, so a brand with more than 55 surveys spends at least one minute per 55 surveys on `survey_response_schemas`. On `429`, it waits on the `Retry-After` header if Qualtrics sends one, otherwise backs off exponentially, and gives up after five retries.
+Qualtrics' [limits page](https://developer-docs.qualtrics.com/docs/public-api/instructions/limits/) allows 3000 API requests per minute per brand, with lower limits on some endpoints: `GET /surveys/{id}/response-schema` allows 60 per minute. The connector keeps itself under 55 requests per minute on that endpoint, so a brand with more than 55 surveys spends at least one minute per 55 surveys on `survey_response_schemas`. On `429`, it waits on the `Retry-After` header if Qualtrics sends one, otherwise backs off exponentially, and gives up after five retries.
 
 OAuth access tokens last one hour. The connector requests a new one after 59 minutes.
 
@@ -111,8 +111,8 @@ OAuth access tokens last one hour. The connector requests a new one after 59 min
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                       |
-| ------- | ---------- | --------------------------------------------------------- | --------------------------------------------- |
+| Version | Date       | Pull Request                                              | Subject                                                           |
+| ------- | ---------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
 | 0.0.1   | 2026-11-25 | [94068](https://github.com/airbytehq/airbyte/pull/94068)  | Initial release by [@MercureTony](https://github.com/MercureTony) |
 
 </details>

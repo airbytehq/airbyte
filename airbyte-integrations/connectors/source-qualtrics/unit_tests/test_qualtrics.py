@@ -13,13 +13,16 @@
 - a deleted survey (404) being skipped, and an empty survey list producing no records and no errors
 - 429 handling: `Retry-After` when sent, exponential backoff otherwise
 - the declared schemas: typed scalars, date-time formats, and complex fields left open
+- the `api_budget` holding `response-schema` requests to 55 per minute, the `datacenter` pattern and the primary keys
 """
 
 import base64
 import logging
+import threading
 import time
 from urllib.parse import parse_qs
 
+import pyrate_limiter.clocks
 import pytest
 import requests_mock
 from _helpers import (
@@ -133,13 +136,50 @@ def test_survey_details_reads_one_request_per_survey():
     detail = output.records[0].record.data
     assert detail["responseCounts"] == {"auditable": 3, "generated": 0, "deleted": 0}
     assert "QID1" in detail["questions"]
-    detail_requests = requests_to(mocker.request_history, f"{SURVEYS_PATH}/SV_1") + requests_to(mocker.request_history, f"{SURVEYS_PATH}/SV_2")
+    detail_requests = requests_to(mocker.request_history, f"{SURVEYS_PATH}/SV_1") + requests_to(
+        mocker.request_history, f"{SURVEYS_PATH}/SV_2"
+    )
     assert len(detail_requests) == 2
     assert all(request.headers["Accept"] == "application/json" for request in detail_requests)
     # The parent and the child stream each hold their own authenticator, so each logs in once, and the
     # child's token is reused across both partitions (a lost `expiration_duration` would make it three).
     # Qualtrics' OAuth guide says requesting a new token does not invalidate earlier ones.
     assert len(requests_to(mocker.request_history, TOKEN_PATH)) == 2
+
+
+def test_more_surveys_than_the_cdk_task_limit_do_not_hang_the_read(monkeypatch):
+    """The CDK pauses partition generation at its pending-task limit (10,000) until a worker frees up. With a
+    single worker the paused generator holds that worker, so a brand with that many surveys would hang."""
+    from airbyte_cdk.sources.concurrent_source.thread_pool_manager import ThreadPoolManager
+
+    managers = []
+    original_init = ThreadPoolManager.__init__
+
+    def init_with_a_small_limit(self, threadpool, logger, max_concurrent_tasks=3):  # the real limit is 10,000
+        original_init(self, threadpool, logger, max_concurrent_tasks)
+        managers.append(self)
+
+    monkeypatch.setattr(ThreadPoolManager, "__init__", init_with_a_small_limit)
+    # Several list pages keep the generator busy long enough for the pending reads to reach the limit.
+    pages = [[survey(f"SV_{page}_{index}") for index in range(2)] for page in range(20)]
+    output = {}
+    with requests_mock.Mocker() as mocker:
+        for page, surveys in enumerate(pages):
+            url = SURVEYS_URL if page == 0 else f"{SURVEYS_URL}?offset={page}"
+            next_page = f"{SURVEYS_URL}?offset={page + 1}" if page + 1 < len(pages) else None
+            mocker.get(url, json=surveys_page(surveys, next_page=next_page))
+            for item in surveys:
+                mocker.get(f"{SURVEYS_URL}/{item['id']}", json=survey_detail(item["id"]))
+        reader = threading.Thread(target=lambda: output.update(read=read_stream("survey_details", config=API_TOKEN_CONFIG)), daemon=True)
+        reader.start()
+        reader.join(timeout=30)
+        hung = reader.is_alive()
+        for manager in managers:
+            manager._max_concurrent_tasks = 10_000  # let a stuck generator finish so the test process can exit
+        reader.join(timeout=30)  # inside the mocker, so a released read never reaches the network
+
+    assert not hung, "the read hung"
+    assert len(output["read"].records) == 40
 
 
 def test_survey_response_schemas_adds_survey_id():
@@ -315,3 +355,53 @@ def test_429_without_retry_after_backs_off_and_succeeds(monkeypatch):
     assert not output.errors, [error.trace.error.message for error in output.errors]
     assert len(requests_to(mocker.request_history, SURVEYS_PATH)) == 3
     assert sleeps, "expected the connector to wait between retries"
+
+
+def test_response_schema_requests_wait_for_the_api_budget(monkeypatch):
+    """The 56th `GET /surveys/{id}/response-schema` within a minute waits for the budget instead of reaching Qualtrics."""
+    now = [1_000_000.0]
+    waits = []
+
+    def fake_sleep(seconds):
+        waits.append((seconds, len([request for request in mocker.request_history if request.path.endswith("/response-schema")])))
+        now[0] += seconds + 0.001
+
+    # The budget's moving window reads pyrate_limiter's clock; the wait advances it like a real sleep would.
+    monkeypatch.setattr(pyrate_limiter.clocks, "time", lambda: now[0])
+    monkeypatch.setattr(time, "sleep", fake_sleep)
+    survey_ids = [f"SV_{index}" for index in range(56)]
+    with requests_mock.Mocker() as mocker:
+        mocker.get(SURVEYS_URL, json=surveys_page([survey(survey_id) for survey_id in survey_ids]))
+        for survey_id in survey_ids:
+            mocker.get(f"{SURVEYS_URL}/{survey_id}/response-schema", json=response_schema(survey_id))
+        output = read_stream("survey_response_schemas", config=API_TOKEN_CONFIG)
+
+    assert not output.errors, [error.trace.error.message for error in output.errors]
+    assert len(output.records) == 56
+    schema_requests = [request for request in mocker.request_history if request.path.endswith("/response-schema")]
+    assert len(schema_requests) == 56
+    # One wait of about a minute, taken once 55 schema requests had been sent and before the 56th.
+    assert [(round(seconds), sent) for seconds, sent in waits] == [(60, 55)], waits
+
+
+def test_datacenter_cannot_change_the_request_host():
+    """`datacenter` becomes part of every URL host, so the spec rejects values that would point it elsewhere."""
+    config = {**API_TOKEN_CONFIG, "datacenter": "attacker.example/x?"}
+    with requests_mock.Mocker() as mocker:
+        output = read_stream("surveys", config=config)
+
+    assert mocker.request_history == []
+    errors = [message.trace.error for message in output.errors]
+    assert errors, "expected the read to emit an error trace"
+    assert errors[0].failure_type == FailureType.config_error, errors[0].failure_type
+
+
+def test_primary_keys():
+    """Each stream declares the key a destination deduplicates on."""
+    catalog = get_source(API_TOKEN_CONFIG).discover(logging.getLogger("test_primary_keys"), API_TOKEN_CONFIG)
+
+    assert {stream.name: stream.source_defined_primary_key for stream in catalog.streams} == {
+        "surveys": [["id"]],
+        "survey_details": [["id"]],
+        "survey_response_schemas": [["survey_id"]],
+    }
