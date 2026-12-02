@@ -204,9 +204,12 @@ jobs:
           secrets_dir="$connector_dir/secrets"
           [[ ! -L "$secrets_dir" ]]
           [[ ! -d "$secrets_dir" || -z "$(find "$secrets_dir" -maxdepth 1 -type l -print -quit)" ]]
+          hydration_dir="$(mktemp -d "$RUNNER_TEMP/connector-secrets.XXXXXXXX")/$MATRIX_CONNECTOR"
+          mkdir -- "$hydration_dir"
           uv --no-config --directory "$RUNNER_TEMP" tool run --python 3.12 \
-            --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets fetch "$connector_dir" \
+            --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets fetch "$hydration_dir" \
             --print-ci-secrets-masks
+          printf 'secrets-dir=%s\n' "$hydration_dir/secrets" | tee -a "$GITHUB_OUTPUT"
 
       - &scrub-hydration
         name: Remove hydration credentials before running connector code
@@ -292,6 +295,27 @@ jobs:
       - name: Install CDK CLI
         run: |
           uv tool install 'airbyte-cdk[dev]'
+
+      - &stage-test-secrets
+        name: Stage hydrated secrets for container tests
+        if: steps.fetch-secrets.outcome == 'success'
+        env:
+          MATRIX_CONNECTOR: ${{ matrix.connector }}
+          HYDRATED_SECRETS_DIR: ${{ steps.fetch-secrets.outputs.secrets-dir }}
+        run: |
+          set -euo pipefail
+          [[ "$MATRIX_CONNECTOR" =~ ^(source|destination)-[a-z0-9]+(-[a-z0-9]+)*$ ]]
+          connector_dir="$GITHUB_WORKSPACE/airbyte-integrations/connectors/$MATRIX_CONNECTOR"
+          [[ -d "$connector_dir" && "$(realpath -e -- "$connector_dir")" == "$connector_dir" ]]
+          secrets_dir="$connector_dir/secrets"
+          [[ ! -L "$secrets_dir" ]]
+          [[ ! -d "$secrets_dir" || -z "$(find "$secrets_dir" -maxdepth 1 -type l -print -quit)" ]]
+          shopt -s nullglob
+          configs=("$HYDRATED_SECRETS_DIR/"*.json)
+          if (( ${#configs[@]} > 0 )); then
+            mkdir -p -- "$secrets_dir"
+            install -m 600 -- "${configs[@]}" "$secrets_dir/"
+          fi
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -391,6 +415,8 @@ jobs:
         run: |
           uv tool install 'airbyte-cdk[dev]'
 
+      - *stage-test-secrets
+
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         env:
@@ -483,6 +509,8 @@ jobs:
       - name: Install CDK CLI
         run: |
           uv tool install 'airbyte-cdk[dev]'
+
+      - *stage-test-secrets
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}

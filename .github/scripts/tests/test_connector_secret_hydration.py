@@ -83,3 +83,42 @@ def test_tests_start_without_hydration_credentials(tmp_path: Path, hydration_ste
         env={**os.environ, **step_env, "ACTIONS_ID_TOKEN_REQUEST_URL": "fake-url", "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "fake-token"},
         check=True,
     )
+
+
+@pytest.mark.parametrize("language", ["java", "python", "manifest-only"])
+def test_pushed_image_build_context_does_not_contain_hydrated_secrets(tmp_path: Path, language: str) -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "docker-connector-base-image-tests.yml").read_text())
+    steps = workflow["jobs"][f"test-{language}-connector-image-matrix"]["steps"]
+    fetch_index = next(i for i, step in enumerate(steps) if step.get("id") == "fetch-secrets")
+    push_index = next(i for i, step in enumerate(steps) if step.get("with", {}).get("push") is True)
+    stage_index = next(i for i, step in enumerate(steps) if step.get("name") == "Stage hydrated secrets for container tests")
+    assert fetch_index < push_index < stage_index
+    assert steps[stage_index + 1]["name"] == "Run container tests"
+
+    workspace = tmp_path / "checkout"
+    connector = workspace / "airbyte-integrations" / "connectors" / CONNECTOR
+    connector.mkdir(parents=True)
+    runner_temp = tmp_path / "runner"
+    runner_temp.mkdir()
+    github_output = tmp_path / "github-output"
+    env = {
+        **os.environ,
+        "GITHUB_OUTPUT": str(github_output),
+        "GITHUB_WORKSPACE": str(workspace),
+        "MATRIX_CONNECTOR": CONNECTOR,
+        "RUNNER_TEMP": str(runner_temp),
+    }
+    fake_fetch = 'uv() { local dir="${@: -2:1}/secrets"; mkdir -p -- "$dir"; printf "%s" "{ }" > "$dir/config.json"; };\n'
+    subprocess.run(["bash", "-c", fake_fetch + steps[fetch_index]["run"]], env=env, check=True)
+    secrets_dir = Path(github_output.read_text().strip().removeprefix("secrets-dir="))
+    assert secrets_dir.parent.name == CONNECTOR
+    assert secrets_dir.is_relative_to(runner_temp)
+    config = connector / "secrets" / "config.json"
+    assert not config.exists()
+
+    subprocess.run(
+        ["bash", "-c", steps[stage_index]["run"]],
+        env={**env, "HYDRATED_SECRETS_DIR": str(secrets_dir)},
+        check=True,
+    )
+    assert config.read_text() == "{ }"
