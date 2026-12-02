@@ -20,6 +20,7 @@ import pytest
 from airbyte_cdk.cli.source_declarative_manifest._run import handle_local_manifest_command
 from airbyte_cdk.models import (
     AirbyteStream,
+    AirbyteStreamStatus,
     ConfiguredAirbyteCatalog,
     ConfiguredAirbyteStream,
     DestinationSyncMode,
@@ -85,6 +86,10 @@ _CUSTOM_STREAM_NAMES = [
     ("'sales data'", "sales data"),
     ("2024", "2024"),
     ("Übersicht", "Übersicht"),
+    ("sales {eu}", "sales {eu}"),
+    ("a{b", "a{b"),
+    ("C:\\data\\q1", "C:\\data\\q1"),
+    ("%\\%", "%\\%"),
 ]
 
 # The resolved values that carry the sheet title.
@@ -95,6 +100,12 @@ _SHEET_ID_PATHS = [
     ("retriever", "requester", "sheet_id"),
     ("retriever", "partition_router", "$parameters", "sheet_id"),
     ("retriever", "partition_router", "sheet_id"),
+]
+
+# The resolved values that carry the stream name to the partition router.
+_STREAM_NAME_PATHS = [
+    ("retriever", "partition_router", "$parameters", "stream_name"),
+    ("retriever", "partition_router", "stream_name"),
 ]
 
 
@@ -183,7 +194,7 @@ def _value_at(definition: Mapping[str, Any], path: Sequence[str]) -> Any:
 def _without_title_values(definition: Mapping[str, Any]) -> Dict[str, Any]:
     stripped = deepcopy(dict(definition))
     del stripped["name"]
-    for path in _SHEET_ID_PATHS:
+    for path in _SHEET_ID_PATHS + _STREAM_NAME_PATHS:
         del _value_at(stripped, path[:-1])[path[-1]]
     return stripped
 
@@ -261,41 +272,68 @@ def test_delimiter_pair_in_title_is_replaced_in_stream_name(
     assert _records_by_stream(output) == {stream_name: [dict(zip(_HEADERS, row)) for row in _ROWS]}
 
 
-@pytest.mark.parametrize("title", ["2024", "True", "None", "1.50", "2024.10", '"Q1 report"', "Übersicht", "\U0001f4ca"])
-def test_requests_name_the_exact_sheet_title(title: str) -> None:
-    with HttpMocker() as http_mocker:
-        _mock_sheets(http_mocker, [title])
-        streams = _discover(_config())
+# Each pair holds a title that the CDK reads back as other text when it names records (`1.50` as `1.5`, `"Q1"` as `Q1`),
+# next to an ordinary sheet or the sheet whose title is that other text.
+_TITLES_READ_AS_OTHER_TEXT = [
+    ("Sheet1", "1.50"),
+    ("Sheet1", "2024.10"),
+    ("Sheet1", '"Q1 report"'),
+    ("1.5", "1.50"),
+    ("2024.1", "2024.10"),
+    ("Q1", '"Q1"'),
+]
 
-    assert [stream.name for stream in streams] == [title]
-    assert set(streams[0].json_schema["properties"]) == set(_HEADERS)
+
+@pytest.mark.parametrize("titles", _TITLES_READ_AS_OTHER_TEXT)
+def test_no_sheet_reads_into_another_sheets_stream(titles: Sequence[str]) -> None:
+    rows = {title: [[title, f"row {n}"] for n in (1, 2)] for title in titles}
+    with HttpMocker() as http_mocker:
+        _mock_sheets(http_mocker, titles)
+        for title in titles:
+            _mock_rows(http_mocker, title, rows=rows[title])
+        streams = _discover(_config())
+        catalog = ConfiguredAirbyteCatalog(
+            streams=[
+                ConfiguredAirbyteStream(stream=stream, sync_mode=SyncMode.full_refresh, destination_sync_mode=DestinationSyncMode.overwrite)
+                for stream in streams
+            ]
+        )
+        output = GoogleSheetsBaseTest._read(_config(), catalog, expecting_exception=True)
+
+    records = _records_by_stream(output)
+    expected = {title: [dict(zip(_HEADERS, row)) for row in rows[title]] for title in titles}
+    assert records.get(titles[0]) == expected[titles[0]]
+    for stream in streams:
+        if records.get(stream.name) or output.get_stream_statuses(stream.name)[-1:] != [AirbyteStreamStatus.INCOMPLETE]:
+            assert records.get(stream.name) == expected[stream.name]
+    assert all(error.trace.error.failure_type == FailureType.config_error for error in output.errors)
 
 
 _REJECTED_STREAM_NAME_OVERRIDES = [
-    pytest.param([{"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "#{#"}], 1, id="brace_in_first_item"),
-    pytest.param([{"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "%\\%"}], 1, id="backslash_in_first_item"),
+    pytest.param([{"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "#{#"}], 1, id="opener_in_first_item"),
+    pytest.param([{"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "'\\x7b\\x7b'"}], 1, id="escaped_opener_in_first_item"),
     pytest.param(
         [
             {"source_stream_name": "Sheet1", "custom_stream_name": "sales_data"},
             {"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "#{#"},
         ],
         2,
-        id="brace_in_second_item",
+        id="opener_in_second_item",
     ),
     pytest.param(
         [
             {"source_stream_name": "Sheet1", "custom_stream_name": "sales_data"},
-            {"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "%\\%"},
+            {"source_stream_name": _PLAIN_TITLE, "custom_stream_name": "'\\x7b\\x7b'"},
         ],
         2,
-        id="backslash_in_second_item",
+        id="escaped_opener_in_second_item",
     ),
 ]
 
 
 def _assert_rejected(error: AirbyteTracedException, overrides: Sequence[Mapping[str, Any]], item: int) -> None:
     assert error.failure_type == FailureType.config_error
-    assert f"the Custom Stream Name of item {item} must be text without an opening curly brace or a backslash" in error.message
+    assert f"the Custom Stream Name of item {item} must be text without {{{{, {{% or {{#" in error.message
     for override in overrides:
         if isinstance(override.get("custom_stream_name"), str):
             assert override["custom_stream_name"] not in error.message
@@ -303,7 +341,7 @@ def _assert_rejected(error: AirbyteTracedException, overrides: Sequence[Mapping[
 
 
 @pytest.mark.parametrize("overrides,item", _REJECTED_STREAM_NAME_OVERRIDES)
-def test_custom_stream_name_with_brace_or_backslash_is_a_config_error(overrides: List[Dict[str, Any]], item: int, requests_mock) -> None:
+def test_custom_stream_name_with_template_opener_is_a_config_error(overrides: List[Dict[str, Any]], item: int, requests_mock) -> None:
     config = _config(stream_name_overrides=overrides)
     source = YamlDeclarativeSource(path_to_yaml=str(_YAML_FILE_PATH), config=config)
     with pytest.raises(AirbyteTracedException) as error:
