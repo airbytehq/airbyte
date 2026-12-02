@@ -75,6 +75,7 @@ STANDARD_OBJECTS = [
 ]
 
 # Values made only of delimiter and punctuation characters. Each is plain text, with no whitespace at either end.
+# The validator refuses `{`, `\` and `#` in `from_object` and `to_object`; how those values resolve is pinned anyway.
 PUNCTUATION_VALUES = {
     "colon_and_space": ".: .",
     "brackets": "[.]",
@@ -102,6 +103,8 @@ STREAM_NAMES = [
     ("association_streams", {"from_object": "deals", "to_object": "contacts", "stream_name": "Bob's links"}, "Bob's links"),
     ("association_streams", {"from_object": "deals", "to_object": "contacts", "stream_name": "Liens Été"}, "Liens Été"),
     ("association_streams", {"from_object": "deals", "to_object": "contacts", "stream_name": "Links \U0001f4c8"}, "Links \U0001f4c8"),
+    ("association_streams", {"from_object": "deals", "to_object": "contacts", "stream_name": "Budget {FY26}"}, "Budget {FY26}"),
+    ("association_streams", {"from_object": "deals", "to_object": "contacts", "stream_name": "C:\\data\\q1"}, "C:\\data\\q1"),
     (
         "custom_object_association_streams",
         {"from_object": "p_my_custom_object", "to_object": "contacts"},
@@ -120,26 +123,66 @@ STREAM_NAMES = [
     ),
     (
         "custom_object_association_streams",
+        {"from_object": "p_my_custom_object", "to_object": "contacts", "stream_name": "links {.}"},
+        "links {.}",
+    ),
+    # The validator refuses this entry, because its `to_object` contains `#`.
+    (
+        "custom_object_association_streams",
         {"from_object": "p_my_custom_object", "to_object": "contacts # cars"},
         "associations_p_my_custom_object_contacts",
     ),
 ]
 
-# Settings that are refused, and the end of the message that refuses them.
+# Settings that are refused in every field, and the end of the message that refuses them.
 REFUSED_VALUES = {
-    "brace": ("links {.}", "must not contain `{` or `\\`."),
-    "backslash": ("links \\ .", "must not contain `{` or `\\`."),
     "double_brace": ("links{{}}", "must not contain `{` or `\\`."),
     "brace_percent": ("links{%%}", "must not contain `{` or `\\`."),
     "brace_hash": ("links{##}", "must not contain `{` or `\\`."),
+    # A stream name may contain `{` or `\` only when it resolves to the text typed. Each of these resolves to other text.
+    "braces_split_across_literals": ("'links{' '{ x }}'", "must not contain `{` or `\\`."),
+    "escaped_braces": ('"links\\x7b\\x7b x }}"', "must not contain `{` or `\\`."),
+    "escaped_braces_with_a_tag": ('!!str "links\\x7b\\x7b x }}"', "must not contain `{` or `\\`."),
+    "quoted_brace": ('"links {.}"', "must not contain `{` or `\\`."),
+    "padded_brace": (" links {.} ", "must not contain `{` or `\\`."),
+    "brace_before_a_comment": ("links {.} # .", "must not contain `{` or `\\`."),
+    "brace_on_a_second_line": ("links\n{.}", "must not contain `{` or `\\`."),
     "number": (5, "must be a string."),
 }
-REFUSED_FIELDS = [
+# Settings that are refused in `from_object` and `to_object` only. A stream name may contain them.
+REFUSED_OBJECT_VALUES = {
+    "brace": ("links {.}", "must not contain `{` or `\\`."),
+    "backslash": ("links \\ .", "must not contain `{` or `\\`."),
+    "hash": ("contacts # cars", "must not contain `#`."),
+}
+NAME_FIELDS = [
     ("association_streams", "stream_name"),
     ("custom_object_association_streams", "stream_name"),
+]
+OBJECT_FIELDS = [
     ("custom_object_association_streams", "from_object"),
     ("custom_object_association_streams", "to_object"),
 ]
+REFUSED_SETTINGS = [
+    pytest.param(config_key, field_name, value, message_end, id=f"{config_key}.{field_name}-{value_id}")
+    for fields, values in ((NAME_FIELDS + OBJECT_FIELDS, REFUSED_VALUES), (OBJECT_FIELDS, REFUSED_OBJECT_VALUES))
+    for config_key, field_name in fields
+    for value_id, (value, message_end) in values.items()
+]
+
+# Mocked responses for the custom object association stream between `p_my_custom_object` and `contacts`.
+PARENT_SEARCH_URL = "https://api.hubapi.com/crm/v3/objects/p_my_custom_object/search"
+PARENT_SEARCH_RESPONSE = {"results": [{"id": "123", "properties": {"hs_lastmodifieddate": "2024-03-01T12:00:00.000Z"}}]}
+ASSOCIATIONS_URL = "https://api.hubapi.com/crm/v4/associations/p_my_custom_object/contacts/batch/read"
+ASSOCIATIONS_RESPONSE = {
+    "results": [
+        {
+            "from": {"id": "123"},
+            "to": [{"toObjectId": "456", "associationTypes": [{"typeId": 1, "category": "USER_DEFINED", "label": "test"}]}],
+        }
+    ]
+}
+ASSOCIATION_RECORD = {"from_id": "123", "to_id": "456", "association_type_id": 1, "category": "USER_DEFINED", "label": "test"}
 
 CUSTOM_OBJECT_RECORDS = {
     "results": [
@@ -288,6 +331,24 @@ def test_identifiers_typed_with_quotes_resolve_without_the_quotes(requests_mock)
     ]
 
 
+@freezegun.freeze_time("2024-03-02T00:00:00Z")
+def test_padded_object_identifiers_are_sent_without_the_padding(requests_mock):
+    config = _config(
+        start_date="2024-03-01T00:00:00Z",
+        custom_object_association_streams=[{"from_object": " p_my_custom_object ", "to_object": " contacts ", "stream_name": "links"}],
+    )
+    requests_mock.get(SCHEMAS_URL, json={"results": []})
+    parent_search = requests_mock.post(PARENT_SEARCH_URL, json=PARENT_SEARCH_RESPONSE)
+    associations = requests_mock.post(ASSOCIATIONS_URL, json=ASSOCIATIONS_RESPONSE)
+
+    output = read_from_stream(config, "links", SyncMode.full_refresh)
+
+    assert not output.errors
+    assert [record.record.data for record in output.records] == [ASSOCIATION_RECORD]
+    assert parent_search.call_count == 1
+    assert associations.call_count == 1
+
+
 @pytest.mark.parametrize(
     "config_key, entry, expected_name",
     STREAM_NAMES,
@@ -360,12 +421,7 @@ def test_object_settings_of_other_types_resolve_to_strings(requests_mock):
         assert isinstance(_parent_config(stream)["$parameters"]["entity"], str), stream["name"]
 
 
-@pytest.mark.parametrize(
-    "config_key, field_name",
-    REFUSED_FIELDS,
-    ids=[f"{config_key}.{field_name}" for config_key, field_name in REFUSED_FIELDS],
-)
-@pytest.mark.parametrize("value, message_end", REFUSED_VALUES.values(), ids=REFUSED_VALUES.keys())
+@pytest.mark.parametrize("config_key, field_name, value, message_end", REFUSED_SETTINGS)
 def test_association_setting_is_refused_before_any_request(requests_mock, config_key, field_name, value, message_end):
     entry = {"from_object": "p_my_custom_object", "to_object": "contacts", "stream_name": "links"}
     entry[field_name] = value
@@ -400,7 +456,7 @@ def test_association_object_setting_with_a_brace_is_refused(requests_mock, confi
 
 def test_refused_association_setting_fails_discover_and_read(requests_mock):
     config = _config(
-        custom_object_association_streams=[{"from_object": "p_my_custom_object", "to_object": "contacts", "stream_name": "links {.}"}]
+        custom_object_association_streams=[{"from_object": "p_my_custom_object", "to_object": "contacts", "stream_name": "links{{}}"}]
     )
     requests_mock.get(SCHEMAS_URL, json={"results": []})
 
@@ -415,6 +471,26 @@ def test_refused_association_setting_fails_discover_and_read(requests_mock):
     assert requests_mock.call_count == 0
 
 
+@pytest.mark.parametrize("stream_name", ["links {.}", "links \\ .", "Budget {FY26}", "C:\\data\\q1"])
+def test_stream_names_with_a_brace_or_backslash_sync_under_that_name(requests_mock, mock_dynamic_schema_requests, stream_name):
+    config = _config(
+        start_date="2024-03-01T00:00:00Z",
+        custom_object_association_streams=[{"from_object": "p_my_custom_object", "to_object": "contacts", "stream_name": stream_name}],
+    )
+    requests_mock.get(SCHEMAS_URL, json={"results": []})
+    requests_mock.post(PARENT_SEARCH_URL, json=PARENT_SEARCH_RESPONSE)
+    requests_mock.post(ASSOCIATIONS_URL, json=ASSOCIATIONS_RESPONSE)
+
+    # `discover` runs on the real clock: with time frozen, the API budget never frees a call.
+    catalog_names = [stream.name for stream in discover(get_source(config), config).catalog.catalog.streams]
+    with freezegun.freeze_time("2024-03-02T00:00:00Z"):
+        output = read_from_stream(config, stream_name, SyncMode.full_refresh)
+
+    assert stream_name in catalog_names
+    assert not output.errors
+    assert [(record.record.stream, record.record.data) for record in output.records] == [(stream_name, ASSOCIATION_RECORD)]
+
+
 def test_config_without_association_settings_is_accepted(requests_mock):
     config = _config()
     requests_mock.get(SCHEMAS_URL, json={"results": []})
@@ -425,8 +501,8 @@ def test_config_without_association_settings_is_accepted(requests_mock):
     assert not any(name.startswith("associations_") for name in stream_names)
 
 
-def test_association_settings_without_a_brace_or_backslash_are_accepted(requests_mock):
-    # Every entry of STREAM_NAMES except the last, which resolves to the same name as another entry.
+def test_accepted_association_settings_build_their_streams(requests_mock):
+    # Every entry of STREAM_NAMES except the last, whose `to_object` contains `#`.
     accepted = STREAM_NAMES[:-1]
     config = _config(
         association_streams=[entry for config_key, entry, _ in accepted if config_key == "association_streams"],

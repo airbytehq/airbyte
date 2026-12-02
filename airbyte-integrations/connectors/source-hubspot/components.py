@@ -2,6 +2,7 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 #
 
+import ast
 import logging
 from dataclasses import InitVar, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -9,6 +10,7 @@ from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional,
 
 import dpath
 import requests
+import yaml
 
 from airbyte_cdk import (
     BearerAuthenticator,
@@ -1063,14 +1065,18 @@ class AssociationStreamsValidationStrategy(ValidationStrategy):
     """
     Validates the entries of `association_streams` and `custom_object_association_streams`.
 
-    `stream_name`, `from_object` and `to_object` are used to build the stream name and the request paths, so they
-    have to be plain text: a string that contains neither `{` nor a backslash.
+    `from_object` and `to_object` are used in the request paths and in the default stream name, so they must not
+    contain `{`, a backslash or `#`. A `stream_name` may contain `{` or a backslash only when the CDK resolves it to
+    exactly the text typed, so that it can never resolve to a template.
     """
 
     config_key: str
 
     _FIELDS = ("stream_name", "from_object", "to_object")
     _FORBIDDEN_CHARACTERS = ("{", "\\")
+    # A `#` in a request path starts the URL fragment, so the path HubSpot receives would end there.
+    _OBJECT_FIELDS = ("from_object", "to_object")
+    _TEMPLATE_OPENERS = ("{{", "{%", "{#")
 
     def validate(self, value: Any) -> None:
         if not isinstance(value, list):
@@ -1085,8 +1091,36 @@ class AssociationStreamsValidationStrategy(ValidationStrategy):
                 position = f"{self.config_key}[{index}].{field_name}"
                 if not isinstance(field_value, str):
                     raise self._config_error(f"`{position}` must be a string.")
-                if any(character in field_value for character in self._FORBIDDEN_CHARACTERS):
+                if any(character in field_value for character in self._FORBIDDEN_CHARACTERS) and not (
+                    field_name == "stream_name" and self._resolves_to_itself(field_value)
+                ):
                     raise self._config_error(f"`{position}` must not contain `{{` or `\\`.")
+                if field_name in self._OBJECT_FIELDS and "#" in field_value:
+                    raise self._config_error(f"`{position}` must not contain `#`.")
+
+    @classmethod
+    def _resolves_to_itself(cls, name: str) -> bool:
+        """
+        True when the CDK resolves `name` to exactly this text, so that no template can come out of it.
+
+        The association `name` mappings have no `value_type`, so the rendered name goes through
+        `JinjaInterpolation._literal_eval` and then `ConfigComponentsResolver._parse_yaml_if_possible`. Only a name
+        that already contains `{{`, `{%` or `{#`, or that one of these steps changes, can resolve to a template.
+        """
+        if any(opener in name for opener in cls._TEMPLATE_OPENERS):
+            return False
+        try:
+            ast.literal_eval(name)
+        except (ValueError, SyntaxError, TypeError):
+            pass  # `_literal_eval` keeps text that is not a Python literal
+        except Exception:
+            return False
+        else:
+            return False  # the CDK would replace the text with the literal it reads
+        try:
+            return yaml.safe_load(name) == name
+        except yaml.YAMLError:
+            return True  # `_parse_yaml_if_possible` either keeps the text or fails the source
 
     @staticmethod
     def _config_error(message: str) -> AirbyteTracedException:

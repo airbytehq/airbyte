@@ -283,12 +283,20 @@ The mappings follow these rules, and `unit_tests/test_dynamic_stream_values.py` 
   as they are. The literal and YAML steps normalize names (`Report #1` resolves to `Report`,
   ` Padded name ` to `Padded name`, `"Quoted name"` to `Quoted name`), so any serializer or `value_type`
   there would rename existing streams. Instead, `AssociationStreamsValidationStrategy`, wired as two
-  `DpathValidator`s under `spec.config_normalization_rules`, rejects a `stream_name`, `from_object` or
-  `to_object` that contains `{` or `\` with a config error, before any stream is built and before any
-  request is sent. Every Jinja delimiter starts with `{`, and the parse steps can only produce a `{` from
-  an escape sequence, which needs `\`. `from_object` and `to_object` are checked because the default
-  stream name is built from them. When a config has neither array, `DpathValidator` logs
-  `Validation skipped. Key not found` at INFO; that is expected.
+  `DpathValidator`s under `spec.config_normalization_rules`, refuses these settings with a config error
+  that names the position, before any stream is built and before any request is sent:
+  - `from_object` or `to_object` containing `{` or `\`, because the default stream name is built from
+    them, or `#`: with `value_type: string` a ` #` is no longer dropped as a YAML comment, and in a request
+    path it would start the URL fragment.
+  - A `stream_name` containing `{` or `\` that does not resolve to exactly the text typed: it contains
+    `{{`, `{%` or `{#`, `ast.literal_eval` reads it, or `yaml.safe_load` returns anything other than the
+    same string. Every Jinja delimiter starts with `{`, so only a name that already holds a delimiter, or
+    that one of the parse steps changes, can resolve to a template. Names such as `Budget {FY26}` or
+    `C:\data\q1` keep resolving to themselves; quoted, padded, multi-line or ` #`-suffixed names with
+    `{` or `\` are refused.
+
+  When a config has neither array, `DpathValidator` logs `Validation skipped. Key not found` at INFO;
+  that is expected.
 - **Custom object stream names** come from HubSpot. `definitions.custom_object_stream_name` replaces the
   `{` that opens `{{`, `{%` or `{#` with `_` (an object named `pets{{}}` becomes the stream `pets{_}}`),
   and the three name mappings use `value_type: string` without `'%r'`. The name is read as a literal
