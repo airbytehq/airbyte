@@ -239,6 +239,12 @@ allprojects {
     }
 }
 
+project(':airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-extract-cdc') {
+    tasks.withType(Test).configureEach {
+        outputs.doNotCacheIf('Run the CDC tests for MySQL pre-pull validation') { true }
+    }
+}
+
 static def isInCi() {
     return System.getenv("CI") == "true"
 }
