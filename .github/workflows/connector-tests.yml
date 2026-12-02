@@ -200,6 +200,7 @@ jobs:
 
       # Only run a Docker read if the pinned CDK predates the in-process suite, so each source reads once.
       # Use PYTEST_ADDOPTS because `airbyte-cdk image test` has no pytest passthrough.
+      # https://github.com/airbytehq/airbyte-internal-issues/issues/17137
       - name: Container Tests
         if: ${{ !inputs.needs-jvm }}
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
