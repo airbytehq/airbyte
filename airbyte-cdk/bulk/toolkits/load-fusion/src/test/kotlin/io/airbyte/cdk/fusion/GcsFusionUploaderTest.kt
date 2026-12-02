@@ -7,14 +7,20 @@ package io.airbyte.cdk.fusion
 import com.fasterxml.jackson.databind.ObjectMapper
 import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
+import java.net.ConnectException
 import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.file.Files
 import java.nio.file.Path
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutionException
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.zip.GZIPInputStream
@@ -22,12 +28,16 @@ import kotlin.io.path.writeText
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.ResourceLock
+import org.junit.jupiter.api.parallel.Resources
 import uk.org.webcompere.systemstubs.environment.EnvironmentVariables
+import uk.org.webcompere.systemstubs.properties.SystemProperties
 
 class GcsFusionUploaderTest {
     @TempDir private lateinit var temp: Path
@@ -44,20 +54,22 @@ class GcsFusionUploaderTest {
     @BeforeEach
     fun start() {
         server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        config =
-            FusionConfiguration(
-                bucket = "test-archive",
-                tokenFile = temp.resolve("token.json"),
-                endpoint = "http://127.0.0.1:${server.address.port}",
-                connectionId = UUID(0, 1),
-                workspaceId = UUID(0, 2),
-                sourceId = UUID(0, 3),
-                prefix = "fusion",
-                organizationId = UUID(0, 4),
-                destinationId = UUID(0, 5),
-            )
+        config = configuration("http://127.0.0.1:${server.address.port}")
         writeToken(token)
     }
+
+    private fun configuration(endpoint: String) =
+        FusionConfiguration(
+            bucket = "test-archive",
+            tokenFile = temp.resolve("token.json"),
+            endpoint = endpoint,
+            connectionId = UUID(0, 1),
+            workspaceId = UUID(0, 2),
+            sourceId = UUID(0, 3),
+            prefix = "fusion",
+            organizationId = UUID(0, 4),
+            destinationId = UUID(0, 5),
+        )
 
     @AfterEach
     fun stop() {
@@ -147,6 +159,50 @@ class GcsFusionUploaderTest {
     }
 
     @Test
+    fun `upload succeeds after a 429`() {
+        serve { exchange, index -> exchange.reply(if (index == 1) 429 else 200) }
+        GcsFusionUploader(config).use { it.uploadJson(payload.toByteArray(), key).await() }
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `collision after a 408 is accepted`() {
+        serve { exchange, index -> exchange.reply(if (index == 1) 408 else 412) }
+        GcsFusionUploader(config).use { it.uploadJson(payload.toByteArray(), key).await() }
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `collision after a 429 fails`() {
+        serve { exchange, index -> exchange.reply(if (index == 1) 429 else 412) }
+        assertTrue(failUpload().contains("Fusion object already exists: $key"))
+        assertEquals(2, requests.size)
+    }
+
+    @Test
+    fun `upload fails after three 429 responses`() {
+        serve { exchange, _ -> exchange.reply(429) }
+        val failure = failUpload()
+        assertTrue(failure.contains("HTTP 429"))
+        assertFalse(failure.contains(token))
+        assertEquals(3, requests.size)
+    }
+
+    @Test
+    fun `upload to unreachable server preserves connection refused cause`() {
+        server.start()
+        server.stop(0)
+        GcsFusionUploader(config, Duration.ofSeconds(1)).use { uploader ->
+            val failure =
+                assertThrows(ExecutionException::class.java) {
+                    uploader.uploadJson(payload.toByteArray(), key).await()
+                }
+            val cause = assertInstanceOf(ConnectException::class.java, failure.cause?.cause)
+            assertTrue(cause.message.orEmpty().contains("Connection refused", ignoreCase = true))
+        }
+    }
+
+    @Test
     fun `does not use credential file or reachable metadata server for ADC`() {
         val credentialFile = temp.resolve("adc.json").apply { writeText("{not a valid ADC file}") }
         serve { exchange, _ -> exchange.reply(200) }
@@ -195,6 +251,93 @@ class GcsFusionUploaderTest {
         } finally {
             release.countDown()
             uploader.close()
+        }
+    }
+
+    @Test
+    fun `batch upload fails within the retry budget when the server does not read the body`() {
+        val release = CountDownLatch(1)
+        val bodySizes = CopyOnWriteArrayList<Long>()
+        val file = Files.write(temp.resolve("batch.csv.gz"), ByteArray(16 * 1024 * 1024))
+        Executors.newCachedThreadPool().use { executor ->
+            server.executor = executor
+            server.createContext("/") { exchange ->
+                exchange.use {
+                    exchange.requestBody.readAllBytes()
+                    exchange.responseHeaders.set("Location", "${config.endpoint}/session")
+                    exchange.reply(200, "")
+                }
+            }
+            server.createContext("/session") { exchange ->
+                exchange.use {
+                    bodySizes += exchange.requestHeaders.getFirst("Content-Length").toLong()
+                    release.await()
+                }
+            }
+            server.start()
+            GcsFusionUploader(config, Duration.ofSeconds(1)).use { uploader ->
+                try {
+                    val upload = uploader.upload(file, key, emptyMap())
+                    val failure = assertThrows(ExecutionException::class.java) { upload.await() }
+                    assertTrue(failure.cause!!.message!!.contains("Fusion upload failed"))
+                    assertEquals(3, bodySizes.size, "$bodySizes")
+                    assertTrue(bodySizes.all { it >= 8 * 1024 * 1024 }, "$bodySizes")
+                } finally {
+                    release.countDown()
+                    server.stop(0)
+                }
+            }
+        }
+    }
+
+    @Test
+    @ResourceLock(Resources.SYSTEM_PROPERTIES)
+    fun `HTTPS upload fails within the retry budget when the proxy never answers CONNECT`() {
+        val release = CountDownLatch(1)
+        val connectRequests = CopyOnWriteArrayList<String>()
+        val host = "fusion.invalid"
+        ServerSocket().use { proxy ->
+            proxy.bind(InetSocketAddress("127.0.0.1", 0))
+            Executors.newSingleThreadExecutor().use { executor ->
+                executor.submit {
+                    val connections = mutableListOf<Socket>()
+                    try {
+                        repeat(3) {
+                            val socket = proxy.accept()
+                            connections += socket
+                            socket.soTimeout = 3000
+                            connectRequests += socket.getInputStream().bufferedReader().readLine()
+                        }
+                        release.await()
+                    } finally {
+                        connections.forEach { it.close() }
+                    }
+                }
+                SystemProperties()
+                    .set("https.proxyHost", "127.0.0.1")
+                    .set("https.proxyPort", proxy.localPort.toString())
+                    .set("http.nonProxyHosts", "localhost|127.*|[::1]")
+                    .execute<Unit> {
+                        val proxyConfig = configuration("https://$host")
+                        GcsFusionUploader(proxyConfig, Duration.ofSeconds(1)).use { uploader ->
+                            try {
+                                val upload = uploader.uploadJson(payload.toByteArray(), key)
+                                val failure =
+                                    assertThrows(ExecutionException::class.java) { upload.await() }
+                                assertTrue(
+                                    failure.cause!!.message!!.contains("Fusion upload failed"),
+                                )
+                                assertEquals(
+                                    List(3) { "CONNECT $host:443 HTTP/1.1" },
+                                    connectRequests,
+                                )
+                            } finally {
+                                release.countDown()
+                                proxy.close()
+                            }
+                        }
+                    }
+            }
         }
     }
 
