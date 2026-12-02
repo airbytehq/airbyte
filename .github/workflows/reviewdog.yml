@@ -21,19 +21,11 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 2
-      - name: Prepare a local PR diff command for forks
-        if: github.event.pull_request.head.repo.full_name != github.repository
-        run: |
-          printf '%s\n' '#!/bin/sh' 'exec git diff HEAD^1 HEAD --' > .git/reviewdog-pr-diff
-          chmod +x .git/reviewdog-pr-diff
       - name: markdownlint
         uses: reviewdog/action-markdownlint@8a6529a4b8ffbb3193a55a255bedd31989a67fc2 # v0.29.0
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          reporter: ${{ github.event.pull_request.head.repo.full_name == github.repository && 'github-pr-review' || 'local' }}
-          reviewdog_flags: ${{ github.event.pull_request.head.repo.full_name != github.repository && '-diff=.git/reviewdog-pr-diff' || '' }}
+          reporter: github-pr-review # Post as annotations on the Changed Files page
           level: warning # Don't show info, just warnings and errors
           filter_mode: added # Only check newly added content
 
