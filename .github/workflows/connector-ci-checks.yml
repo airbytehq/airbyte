@@ -165,6 +165,20 @@ jobs:
             echo "lint_connectors_matrix=$(./poe-tasks/get-modified-connectors.sh --json)" | tee -a $GITHUB_OUTPUT
           fi
 
+      - name: Combine Connector Test Matrices
+        id: combine-test-matrix
+        env:
+          JVM_MATRIX: ${{ steps.generate-matrix.outputs.jvm_connectors_matrix }}
+          NON_JVM_MATRIX: ${{ steps.generate-matrix.outputs.non_jvm_connectors_matrix }}
+        run: |
+          matrix="$(jq -cn --argjson jvm "$JVM_MATRIX" --argjson non_jvm "$NON_JVM_MATRIX" '
+            def entries($needs_jvm):
+              .connector | map(select(. != "") | {connector: ., "needs-jvm": $needs_jvm});
+            ($jvm | entries(true)) + ($non_jvm | entries(false))
+            | {include: (if length == 0 then [{connector: "", "needs-jvm": false}] else . end)}
+          ')"
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
+
       - name: Check Connector Matrix Coverage
         id: check-matrix
         env:
@@ -198,8 +212,7 @@ jobs:
 
     outputs:
       connectors-matrix: ${{ steps.generate-matrix.outputs.connectors_matrix }}
-      jvm-connectors-matrix: ${{ steps.generate-matrix.outputs.jvm_connectors_matrix }}
-      non-jvm-connectors-matrix: ${{ steps.generate-matrix.outputs.non_jvm_connectors_matrix }}
+      test-connectors-matrix: ${{ steps.combine-test-matrix.outputs.matrix }}
       lint-connectors-matrix: ${{ steps.generate-matrix.outputs.lint_connectors_matrix }}
       jvm-runner-type: ${{ steps.set-jvm-runner-type.outputs.jvm-runner-type }}
       ruff-version: ${{ steps.resolve-ruff-version.outputs.ruff-version }}
@@ -215,13 +228,13 @@ jobs:
       # and the summary's empty-matrix guard does not apply.
       connector-files-changed: ${{ github.event_name == 'pull_request' && steps.cdk-changes.outputs.connectors || 'false' }}
 
-  jvm-connectors-test:
+  connectors-test:
     needs: [generate-matrix]
     strategy:
-      matrix: ${{ fromJson(needs.generate-matrix.outputs.jvm-connectors-matrix) }}
+      matrix: ${{ fromJson(needs.generate-matrix.outputs.test-connectors-matrix) }}
       max-parallel: 5 # Limit number of parallel jobs
       fail-fast: false # Don't stop on first failure
-    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no JVM-based connectors modified)' || ( needs.generate-matrix.outputs.creds-available == 'false' && ' [No Creds]' || '') }}
+    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no connectors modified)' || ( needs.generate-matrix.outputs.creds-available == 'false' && ' [No Creds]' || '') }}
     uses: airbytehq/airbyte/.github/workflows/connector-tests.yml@master
     permissions:
       contents: read
@@ -231,27 +244,8 @@ jobs:
     with:
       connector: ${{ matrix.connector }}
       no-creds: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
-      override-runner-type: ${{ needs.generate-matrix.outputs.jvm-runner-type }}
-      needs-jvm: true
-      repo: ${{ inputs.repo }}
-      gitref: ${{ inputs.gitref }}
-
-  non-jvm-connectors-test:
-    needs: [generate-matrix]
-    strategy:
-      matrix: ${{ fromJson(needs.generate-matrix.outputs.non-jvm-connectors-matrix) }}
-      max-parallel: 5 # Limit number of parallel jobs
-      fail-fast: false # Don't stop on first failure
-    name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no non-JVM-based connectors modified)' || ( needs.generate-matrix.outputs.creds-available == 'false' && ' [No Creds]' || '') }}
-    uses: airbytehq/airbyte/.github/workflows/connector-tests.yml@master
-    permissions:
-      contents: read
-      checks: write
-      id-token: write
-    secrets: inherit
-    with:
-      connector: ${{ matrix.connector }}
-      no-creds: ${{ needs.generate-matrix.outputs.creds-available == 'false' }}
+      override-runner-type: ${{ matrix.needs-jvm && needs.generate-matrix.outputs.jvm-runner-type || '' }}
+      needs-jvm: ${{ matrix.needs-jvm }}
       ruff-version: ${{ needs.generate-matrix.outputs.ruff-version }}
       repo: ${{ inputs.repo }}
       gitref: ${{ inputs.gitref }}
@@ -651,8 +645,7 @@ jobs:
     if: always()
     needs:
       - generate-matrix
-      - jvm-connectors-test
-      - non-jvm-connectors-test
+      - connectors-test
       - connector-qa-checks
       - connectors-lint
       - cdk-prerelease-check
@@ -665,8 +658,7 @@ jobs:
       # | Job                        | Fails the summary | 'skipped' or 'cancelled' |
       # | -------------------------- | ----------------- | ------------------------ |
       # | generate-matrix            | yes               | failure                  |
-      # | jvm-connectors-test        | yes               | failure                  |
-      # | non-jvm-connectors-test    | yes               | failure                  |
+      # | connectors-test           | yes               | failure                  |
       # | connectors-lint            | yes (*)           | failure                  |
       # | connector-qa-checks        | yes               | failure                  |
       # | cdk-prerelease-check       | yes (**)          | failure                  |
@@ -687,8 +679,7 @@ jobs:
         id: evaluate-status
         env:
           GENERATE_MATRIX_RESULT: ${{ needs.generate-matrix.result }}
-          JVM_CONNECTORS_TEST_RESULT: ${{ needs.jvm-connectors-test.result }}
-          NON_JVM_CONNECTORS_TEST_RESULT: ${{ needs.non-jvm-connectors-test.result }}
+          CONNECTORS_TEST_RESULT: ${{ needs.connectors-test.result }}
           CONNECTORS_LINT_RESULT: ${{ needs.connectors-lint.result }}
           CONNECTOR_QA_CHECKS_RESULT: ${{ needs.connector-qa-checks.result }}
           CDK_PRERELEASE_CHECK_RESULT: ${{ needs.cdk-prerelease-check.result }}
@@ -704,8 +695,7 @@ jobs:
 
           for job in \
             "generate-matrix=${GENERATE_MATRIX_RESULT:-}" \
-            "jvm-connectors-test=${JVM_CONNECTORS_TEST_RESULT:-}" \
-            "non-jvm-connectors-test=${NON_JVM_CONNECTORS_TEST_RESULT:-}" \
+            "connectors-test=${CONNECTORS_TEST_RESULT:-}" \
             "connectors-lint=${CONNECTORS_LINT_RESULT:-}" \
             "connector-qa-checks=${CONNECTOR_QA_CHECKS_RESULT:-}" \
             "cdk-prerelease-check=${CDK_PRERELEASE_CHECK_RESULT:-}"; do

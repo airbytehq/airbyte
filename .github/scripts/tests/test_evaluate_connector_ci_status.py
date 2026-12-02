@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
+import json
 import os
 import re
 import subprocess
@@ -16,8 +17,7 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "connector-ci-checks.yml"
 JOBS = yaml.safe_load(WORKFLOW.read_text())["jobs"]
 BASE_ENV = {
     "GENERATE_MATRIX_RESULT": "success",
-    "JVM_CONNECTORS_TEST_RESULT": "success",
-    "NON_JVM_CONNECTORS_TEST_RESULT": "success",
+    "CONNECTORS_TEST_RESULT": "success",
     "CONNECTORS_LINT_RESULT": "success",
     "CONNECTOR_QA_CHECKS_RESULT": "success",
     "CDK_PRERELEASE_CHECK_RESULT": "success",
@@ -26,8 +26,7 @@ BASE_ENV = {
 }
 BLOCKING_JOB_RESULTS = [
     "GENERATE_MATRIX_RESULT",
-    "JVM_CONNECTORS_TEST_RESULT",
-    "NON_JVM_CONNECTORS_TEST_RESULT",
+    "CONNECTORS_TEST_RESULT",
     "CONNECTORS_LINT_RESULT",
     "CDK_PRERELEASE_CHECK_RESULT",
 ]
@@ -95,6 +94,25 @@ def test_no_op_matrix_on_non_connector_pr_succeeds():
 
 def test_connector_pr_with_empty_matrix_fails():
     assert run(CONNECTOR_FILES_CHANGED="true", CONNECTORS_FOUND="false") == "failure"
+
+
+@pytest.mark.parametrize(
+    ("jvm", "non_jvm", "expected"),
+    [
+        ([""], [""], [("", False)]),
+        (["source-java"], [""], [("source-java", True)]),
+        ([""], ["source-python"], [("source-python", False)]),
+        (["source-java"], ["source-python"], [("source-java", True), ("source-python", False)]),
+    ],
+)
+def test_combine_connector_test_matrices(jvm, non_jvm, expected):
+    _, output = run_bash(
+        step("generate-matrix", "combine-test-matrix")["run"],
+        {"JVM_MATRIX": json.dumps({"connector": jvm}), "NON_JVM_MATRIX": json.dumps({"connector": non_jvm})},
+    )
+    assert json.loads(output.strip().removeprefix("matrix=")) == {
+        "include": [{"connector": connector, "needs-jvm": needs_jvm} for connector, needs_jvm in expected]
+    }
 
 
 def test_connector_files_changed_is_false_outside_pull_requests():
