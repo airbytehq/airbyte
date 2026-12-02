@@ -192,6 +192,29 @@ The `accounts` check stream must stay on stock CDK components so connection chec
 **Why this matters:** Adding a custom component anywhere in the resolved check stream can prevent
 source creation and re-authentication in environments that do not trust custom code.
 
+## 10. Custom Report Values Are Stored as Exact Data and Validated
+
+The two custom-report `dynamic_streams` build their stream definitions from `ad_analytics_reports`
+and `ad_statistics_reports` via `components_mapping`. The CDK renders each mapping value, parses it
+(a literal step, then YAML), and writes it into the definition; strings in the built stream —
+including the request parameters and the stream name — are rendered **again** at runtime, with the
+config in scope. Two rules keep config-derived values as data:
+
+- **Every config-derived value in a mapping must be stored as an exact string.** When the expression
+  sits inside fixed text (`(value:…)`, `List(…)`), add `value_type: string`. When it is the whole
+  value of a mapping, use `{{ '%r' | format(x) }}` together with `value_type: string`. Do **not** use
+  `| tojson` here: as a whole value it protects nothing (the literal step unquotes it), and inside the
+  fixed text it would inject quote characters into the request parameters.
+- **The two `name` mappings (`custom_{{…}}` and `custom_statistics_{{…}}`) are left unserialized on
+  purpose.** The YAML step normalizes report names (`Campaign #1` → `custom_Campaign`, a trailing space
+  is dropped), and those normalized names are the stream names existing connections sync; serializing
+  would rename them.
+- **`spec.config_normalization_rules` re-checks each report and refuses `{` or `\` in `name`.** It uses
+  stock `DpathValidator` + `ValidateAdheresToSchema` (each report is checked against its own spec item
+  schema through a `$ref`, so the enums are enforced inside the connector too). This validation must stay
+  on **stock** components — a `CustomValidationStrategy` would load `components.py` during `check` and
+  break behavior 9.
+
 ## Incremental Stream Considerations
 
 The LinkedIn Marketing API supports date-based filtering on analytics and campaign/creative endpoints, which the connector already uses for 18 incremental streams. The single remaining FR parent stream (`accounts`) is a config-style endpoint listing ad accounts, which does not support date-based filtering on its list endpoint.
