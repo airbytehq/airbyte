@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - id: changes
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
@@ -60,6 +62,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -107,6 +110,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -162,6 +166,28 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
+          persist-credentials: false
+
+      - &setup-hydration-uv
+        name: Set up uv
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+
+      - &hydrate-connector
+        name: Fetch connector secrets
+        env:
+          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
+          MATRIX_CONNECTOR: ${{ matrix.connector }}
+        run: |
+          set -euo pipefail
+          [[ "$MATRIX_CONNECTOR" =~ ^(source|destination)-[a-z0-9]+(-[a-z0-9]+)*$ ]]
+          connector_dir="$GITHUB_WORKSPACE/airbyte-integrations/connectors/$MATRIX_CONNECTOR"
+          [[ -d "$connector_dir" && "$(realpath -e -- "$connector_dir")" == "$connector_dir" ]]
+          secrets_dir="$connector_dir/secrets"
+          [[ ! -L "$secrets_dir" ]]
+          [[ ! -d "$secrets_dir" || -z "$(find "$secrets_dir" -maxdepth 1 -type l -print -quit)" ]]
+          uv --no-config --directory "$RUNNER_TEMP" tool run --python 3.12 \
+            --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets fetch "$connector_dir" \
+            --print-ci-secrets-masks
 
       # Java deps
       - name: Set up Java
@@ -227,23 +253,9 @@ jobs:
             "ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}" \
             spec
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
       - name: Install CDK CLI
         run: |
           uv tool install 'airbyte-cdk[dev]'
-
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -281,6 +293,12 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - *setup-hydration-uv
+
+      - *hydrate-connector
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -325,23 +343,9 @@ jobs:
             "ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}" \
             spec
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
       - name: Install CDK CLI
         run: |
           uv tool install 'airbyte-cdk[dev]'
-
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -377,6 +381,11 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
+          persist-credentials: false
+
+      - *setup-hydration-uv
+
+      - *hydrate-connector
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -419,23 +428,9 @@ jobs:
             "ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}" \
             spec
 
-      - name: Setup uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
       - name: Install CDK CLI
         run: |
           uv tool install 'airbyte-cdk[dev]'
-
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
