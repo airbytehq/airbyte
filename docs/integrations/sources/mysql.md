@@ -238,6 +238,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                               | Subject                                                                                                                                          |
 |:------------|:-----------|:-----------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.53.12 | 2026-11-30 | [84418](https://github.com/airbytehq/airbyte/pull/84418) | Treat literal null saved GTIDs as absent, skip GTID purge checks, strip unusable GTIDs from the offset, and abort if the saved binlog is gone. |
 | 3.53.11 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.53.10     | 2026-10-21 | [89636](https://github.com/airbytehq/airbyte/pull/89636)   | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; Kafka 4.1.2, Jetty 12.0.40, plexus-utils 3.6.2. |
 | 3.53.9      | 2026-10-20 | [89014](https://github.com/airbytehq/airbyte/pull/89014)   | Bump Debezium to 3.4.3 (Bulk CDK 1.2.1): CDC no longer fails with `Incumbent CDC state is invalid` when the GTID set gains a new server UUID.    |
