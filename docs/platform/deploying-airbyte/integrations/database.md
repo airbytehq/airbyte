@@ -4,13 +4,13 @@ products: oss-community
 
 # External Database
 
-For production deployments, use a dedicated database instance such as Amazon Relational Database Service or Google Cloud SQL for better reliability and backups. By default, Airbyte Core runs an internal Postgres database (`airbyte/db`) in the Kubernetes cluster.
+For production deployments, we recommend using a dedicated database instance for better reliability, and backups (such as AWS RDS or GCP Cloud SQL) instead of the default internal Postgres database (`airbyte/db`) that Airbyte spins up within the Kubernetes cluster.
 
 The following instructions assume that you've already configured a Postgres instance:
 
 ## Supported Postgres versions
 
-Airbyte Core requires Postgres 13 or later and has been tested through Postgres 17. Newer versions may work.
+Airbyte requires Postgres 13 or later. Airbyte tests its deployments through Postgres 17. Newer versions may work, but Airbyte doesn't test them.
 
 ## Secrets
 

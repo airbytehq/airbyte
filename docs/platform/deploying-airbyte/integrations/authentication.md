@@ -4,7 +4,7 @@ products: oss-community
 
 # Authentication
 
-Airbyte Core comes with built-in authentication based on the email provided at setup and a generated password. If you need to
+Airbyte comes with built in authentication based on the email provided at setup and a generated password. If you need to
 view your password and you are running Airbyte through `abctl` you can run the following:
 
 ```shell
@@ -55,7 +55,7 @@ echo 'cmhvQkhCODlMRmh1REdXMWt3REpHZTJMaUd3N3c2MjU=' | base64 -d
 ## Turning Off Authentication
 
 There may be times when your wish to turn off authentication, for instance if you have already configured a proxy that
-authenticates users with your organization's SSO. In these cases you can turn off Airbyte Core's authentication by adding the
+authenticates users with your organization's SSO. In these cases you can turn off Airbyte's authentication by adding the
 following to your values.yaml file:
 
 ```yaml
@@ -137,7 +137,7 @@ This setting should only be used if HTTPS is not available, as it reduces securi
 
 ### Modifying Cookie SameSite Setting
 
-By default, Airbyte Core uses a `cookieSameSiteSetting` of `"Strict"`. If you need to allow cookies to be sent in a cross-site context, you can change this setting to `"None"`. Update your `values.yaml` file with the following:
+By default, Airbyte uses a `cookieSameSiteSetting` of `"Strict"`. If you need to allow cookies to be sent in a cross-site context, you can change this setting to `"None"`. Update your `values.yaml` file with the following:
 
 ```yaml
 global:
