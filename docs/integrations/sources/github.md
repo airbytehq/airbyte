@@ -344,6 +344,7 @@ If you use your own OAuth app, do one of the following:
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.8.8 | 2026-12-02 | [94146](https://github.com/airbytehq/airbyte/pull/94146) | Retry responses with an empty or unparseable JSON body instead of ending the stream early or crashing |
 | 2.8.7 | 2026-11-17 | [93190](https://github.com/airbytehq/airbyte/pull/93190) | Update dependencies |
 | 2.8.6 | 2026-11-10 | [91494](https://github.com/airbytehq/airbyte/pull/91494) | Update dependencies |
 | 2.8.5 | 2026-11-04 | [90970](https://github.com/airbytehq/airbyte/pull/90970) | Shorten manifest comments and move the design rationale to the connector docs; no behavior change |
