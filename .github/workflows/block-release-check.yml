@@ -8,7 +8,7 @@ name: Release Block Check
 # See: https://github.com/airbytehq/airbyte-ops-mcp/issues/686
 
 on:
-  pull_request_target:
+  pull_request:
     types:
       - opened
       - synchronize
@@ -24,109 +24,89 @@ jobs:
   check-release-blocks:
     name: Release Block Check
     runs-on: ubuntu-24.04
-    concurrency:
-      group: release-block-check-${{ github.event.pull_request.number }}
-      cancel-in-progress: true
     steps:
       - name: Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
           persist-credentials: false
+
+      - name: Install yq
+        run: |
+          sudo wget -qO /usr/local/bin/yq https://github.com/mikefarah/yq/releases/latest/download/yq_linux_amd64
+          sudo chmod +x /usr/local/bin/yq
 
       - name: Detect modified connectors with release blocks
         id: check-blocks
         shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
         run: |
-          python3 <<'PY'
-          import base64
-          import json
-          import os
-          import re
-          import subprocess
-          from pathlib import Path
+          # Get list of modified connector directories in this PR
+          MODIFIED_CONNECTORS=$(
+            git diff --name-only "origin/${GITHUB_BASE_REF}...HEAD" \
+              | grep -oP '^airbyte-integrations/connectors/\K[^/]+' \
+              | sort -u
+          )
 
-          repo = f"repos/{os.environ['GITHUB_REPOSITORY']}"
-          pull = f"{repo}/pulls/{os.environ['PR_NUMBER']}"
-          head = os.environ["PR_HEAD_SHA"]
+          if [[ -z "${MODIFIED_CONNECTORS}" ]]; then
+            echo "No connector directories modified in this PR."
+            echo "has-blocked=false" >> $GITHUB_OUTPUT
+            exit 0
+          fi
 
-          def github_json(endpoint: str, *options: str) -> dict | list:
-              return json.loads(subprocess.check_output(["gh", "api", endpoint, *options]))
+          echo "Modified connectors:"
+          echo "${MODIFIED_CONNECTORS}"
 
-          def tree_entries(sha: str) -> dict:
-              return {entry["path"]: entry for entry in github_json(f"{repo}/git/trees/{sha}")["tree"]}
+          # Check each modified connector for block-release.yaml
+          BLOCKED_COUNT=0
+          BLOCKED_TABLE=""
+          while IFS= read -r connector; do
+            BLOCK_FILE="airbyte-integrations/connectors/${connector}/block-release.yaml"
+            if [[ -f "${BLOCK_FILE}" ]]; then
+              REASON=$(yq -r '.reason // "No reason provided"' "${BLOCK_FILE}")
+              YANKED=$(yq -r '.yanked_version // ""' "${BLOCK_FILE}")
 
-          def markdown_cell(value: str) -> str:
-              return re.sub(r"[^\w .-]", lambda match: f"&#{ord(match[0])};", " ".join(value.split()))
+              if [[ -n "${YANKED}" && "${YANKED}" != "null" && "${YANKED}" != "" ]]; then
+                BLOCKED_TABLE="${BLOCKED_TABLE}| \`${connector}\` | ${REASON} | \`${YANKED}\` |"$'\n'
+              else
+                BLOCKED_TABLE="${BLOCKED_TABLE}| \`${connector}\` | ${REASON} | — |"$'\n'
+              fi
+              BLOCKED_COUNT=$((BLOCKED_COUNT + 1))
+            fi
+          done <<< "${MODIFIED_CONNECTORS}"
 
-          files = github_json(f"{pull}/files?per_page=100", "--paginate", "--slurp")
-          current_pr = github_json(pull)
-          if current_pr["head"]["sha"] != head:
-              print("Skipping release block comments for an outdated PR commit.")
-              raise SystemExit(0)
-          if sum(map(len, files)) != current_pr["changed_files"]:
-              raise RuntimeError("GitHub did not return the full list of changed PR files.")
-
-          connectors = set()
-          for page in files:
-              for file in page:
-                  for path in (file["filename"], file.get("previous_filename", "")):
-                      parts = path.split("/", maxsplit=3)
-                      if len(parts) == 4 and parts[:2] == ["airbyte-integrations", "connectors"]:
-                          connectors.add(parts[2])
-
-          connector_dirs = {}
-          if connectors:
-              root_sha = github_json(f"{repo}/git/commits/{head}")["tree"]["sha"]
-              for directory in ("airbyte-integrations", "connectors"):
-                  entry = tree_entries(root_sha).get(directory)
-                  if not entry or entry["type"] != "tree":
-                      break
-                  root_sha = entry["sha"]
-              else:
-                  connector_dirs = tree_entries(root_sha)
-
-          rows = []
-          for connector in sorted(connectors):
-              directory = connector_dirs.get(connector)
-              if not directory or directory["type"] != "tree":
-                  continue
-              marker = tree_entries(directory["sha"]).get("block-release.yaml")
-              if not marker or marker["mode"] not in ("100644", "100755"):
-                  continue
-
-              blob = github_json(f"{repo}/git/blobs/{marker['sha']}")
-              content = base64.b64decode(blob["content"])
-              fields = subprocess.check_output(
-                  ["yq", "-o=json", "-I=0", 'select(documentIndex == 0) | {"reason": .reason, "yanked": .yanked_version}', "-"],
-                  input=content,
-              )
-              details = json.loads(fields or b"{}")
-              reason = markdown_cell(str(details.get("reason") or "No reason provided"))
-              yanked_version = details.get("yanked")
-              yanked = f"<code>{markdown_cell(str(yanked_version))}</code>" if yanked_version else "—"
-              rows.append(f"| <code>{markdown_cell(connector)}</code> | {reason} | {yanked} |")
-
-          if rows:
-              template = Path(".github/block-release-check-comment.md").read_text()
-              rendered = template.replace("{{PR_AUTHOR}}", os.environ["PR_AUTHOR"]).replace("{{BLOCKED_TABLE}}", "\n".join(rows))
-              Path("/tmp/comment-body.md").write_text(rendered)
-
-          with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
-              output.write(f"has-blocked={str(bool(rows)).lower()}\n")
-          PY
+          if [[ ${BLOCKED_COUNT} -gt 0 ]]; then
+            echo "has-blocked=true" >> $GITHUB_OUTPUT
+            printf '%s' "${BLOCKED_TABLE}" > /tmp/blocked-table.md
+          else
+            echo "has-blocked=false" >> $GITHUB_OUTPUT
+          fi
 
       - name: Find existing block-release comment
         uses: peter-evans/find-comment@3eae4d37986fb5a8592848f6a574fdf654e61f9e # v3.1.0
         id: find-comment
         with:
           issue-number: ${{ github.event.pull_request.number }}
-          comment-author: "github-actions[bot]"
           body-includes: "<!-- block-release-check -->"
+
+      - name: Render blocked-connector warning comment
+        if: steps.check-blocks.outputs.has-blocked == 'true'
+        shell: bash
+        env:
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+        run: |
+          python3 <<'PY'
+          import os
+          from pathlib import Path
+
+          template = Path(".github/block-release-check-comment.md").read_text()
+          blocked_table = Path("/tmp/blocked-table.md").read_text()
+          rendered = (
+              template.replace("{{PR_AUTHOR}}", os.environ["PR_AUTHOR"])
+              .replace("{{BLOCKED_TABLE}}", blocked_table)
+          )
+          Path("/tmp/comment-body.md").write_text(rendered)
+          PY
 
       # Post or update comment when blocked connectors are found
       - name: Post blocked-connector warning comment
