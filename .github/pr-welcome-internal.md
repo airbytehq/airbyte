@@ -27,7 +27,7 @@ Airbyte Maintainers (that's you!) can execute the following slash commands on yo
   - `/ai-docs-review` - AI-powered documentation review for PRs with connector changes.
   - `/ai-create-docs-pr` - Creates a documentation PR for connector changes, stacked on the current PR.
 - 🚀 Connector Releases:
-  - `/publish-connectors-prerelease` - Publishes pre-release connector builds (tagged as `{version}-preview.{git-sha}`) for all modified connectors in the PR.
+  - `/publish-connectors-prerelease` - Publishes a pre-release build for one connector (tagged as `{version}-preview.{git-sha}`). Add `dry-run=true` to build without publishing.
   - `/enable-autopilot-rollouts` - Enables autopilot progressive rollouts for the modified connector(s) in the PR, remediating "autopilot rollouts not enabled for `{connector-name}`" auto-merge blockers. Sets `defaultRolloutMode: autopilot` and `enableProgressiveRollout: true`, preserving any existing `autopilotConfig`.
     - Optional args: `connector=<CONNECTOR_NAME>` (defaults to the modified connectors in the PR), `strategy=fast|slow|default` (defaults to `fast`).
     - Example: `/enable-autopilot-rollouts` or `/enable-autopilot-rollouts connector=source-faker strategy=slow`

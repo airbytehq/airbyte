@@ -1,15 +1,12 @@
-# source-google-sheets: Unique Behaviors
+# Contributing to source-google-sheets
 
-## 1. Schema Derived from Row 1 with Positional Value Matching
+For general guidance on contributing to Airbyte connectors, see the
+[Connector Development documentation](https://docs.airbyte.com/connector-development/).
 
-Google Sheets has no formal schema. The connector derives each stream's schema by reading row 1 of each sheet as column headers. All subsequent rows are matched to these headers by cell position, not by any key in the data. If row 1 has headers `["Name", "Age", "City"]`, then the third cell in every data row is assumed to be "City" regardless of its actual content.
+## Unique behaviors (summary)
 
-Duplicate headers are automatically deduplicated by appending the column letter (e.g., two columns named "Name" become "Name_A1" and "Name_C1"). Empty header cells terminate header parsing by default, but when `read_empty_header_columns` is enabled, empty headers get generated names like "column_C".
+Full technical detail for each item lives in [AGENTS.md](./AGENTS.md).
 
-**Why this matters:** The schema is entirely user-controlled via spreadsheet headers and can change between syncs if someone edits row 1. A renamed or reordered column silently shifts which data maps to which field, potentially corrupting downstream data without any error being raised. The positional matching also means that a row with fewer cells than headers will simply have missing fields rather than misaligned data.
-
-## 2. Batch Row Fetching with Per-Request Timeout Constraint
-
-Large sheets are fetched in configurable row batches (default 1,000,000 rows per batch) via `RangePartitionRouter`. Each batch is a separate Google Sheets API request. Google enforces a 180-second per-request timeout, so wide sheets (many columns) with large batch sizes may hit this limit before all rows in the batch are returned.
-
-**Why this matters:** A sheet with many columns may need a smaller `batch_size` to avoid 180-second timeouts, even if the total row count is modest. The default of 1M rows assumes relatively narrow sheets, and there is no automatic fallback if a batch times out.
+1. **Schema Derived from Row 1 with Positional Value Matching** -- Each sheet's schema comes from the header cells in row 1, and every later row is matched to those headers by position. Renaming or reordering a column in the spreadsheet silently shifts which values land in which field.
+2. **Batch Row Fetching with Per-Request Timeout Constraint** -- Rows are fetched in batches of `batch_size` rows, and Google limits each request to 180 seconds. Wide sheets may need a smaller batch size, because a batch that times out is not retried in smaller pieces.
+3. **Sheet Titles Are Written into Stream Definitions as Exact Text** -- Sheet titles can hold any text, so the connector writes them into each stream as exact strings, and a stream name never contains `{{`, `{%` or `{#`. Custom stream names that contain `{{`, `{%` or `{#` are rejected, and a sheet whose name reads as a number that prints differently, or as quoted text, fails with a configuration error that asks for a rename or a Custom Stream Name.
