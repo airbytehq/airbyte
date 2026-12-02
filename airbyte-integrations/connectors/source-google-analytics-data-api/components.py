@@ -2,15 +2,19 @@
 # Copyright (c) 2025 Airbyte, Inc., all rights reserved.
 #
 
+import math
 from dataclasses import dataclass
 from itertools import islice
 from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional
 
 import requests
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.types import Config, StreamSlice, StreamState
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 @dataclass
@@ -206,3 +210,74 @@ class DimensionFilterConfigTransformation(RecordTransformation):
                 "toValue": {to_value_type: to_value.get("value")},
             }
         }
+
+
+@dataclass
+class CustomReportsValidationStrategy(ValidationStrategy):
+    """
+    Validates the values of each entry in ``custom_reports_array`` before any stream is built.
+
+    Config-derived values reach this connector's component mappings, which are serialized so a
+    value cannot alter the structure of a resolved stream definition. Mapping output is rendered
+    a second time at runtime, so this strategy additionally rejects values that carry template
+    syntax into that second render. The report ``name`` is intentionally left unserialized (to
+    preserve existing stream names), so it is held to a stricter rule here instead.
+
+    Runs through ``Spec.validate_config`` in ``_prepare_for_stream_build``, before the resolver,
+    so a rejected value fails ``check``, ``discover`` and ``read`` with a config error. A config
+    without ``custom_reports_array`` is never passed here because ``DpathValidator`` skips a
+    missing key.
+    """
+
+    # Resolved through a literal step and a YAML step that can join or decode pieces of text,
+    # so a lone brace or backslash is enough to be unsafe here.
+    _STRICT_FIELDS = ("name", "dimensions", "metrics")
+    _STRICT_DISALLOWED = ("{", "\\")
+    # Other values reach the stream unchanged and only need to be free of template syntax; a
+    # filter value may legitimately contain a lone brace or backslash (for example a regex).
+    _TEMPLATE_OPENERS = ("{{", "{%", "{#")
+
+    def validate(self, value: Any) -> None:
+        if value is None:
+            return
+        if not isinstance(value, list):
+            self._fail("custom_reports_array")
+        for index, report in enumerate(value):
+            position = f"custom_reports_array[{index}]"
+            if isinstance(report, Mapping):
+                for key, field_value in report.items():
+                    self._walk(field_value, f"{position}.{key}", strict=key in self._STRICT_FIELDS)
+            else:
+                self._walk(report, position, strict=False)
+
+    def _walk(self, node: Any, position: str, strict: bool) -> None:
+        if isinstance(node, str):
+            self._check_string(node, position, strict=strict)
+        elif isinstance(node, Mapping):
+            for key, child in node.items():
+                if isinstance(key, str):
+                    self._check_string(key, f"{position}.{key}", strict=False)
+                self._walk(child, f"{position}.{key}", strict=False)
+        elif isinstance(node, (list, tuple)):
+            for index, child in enumerate(node):
+                self._walk(child, f"{position}[{index}]", strict=strict)
+        elif isinstance(node, bool):
+            return
+        elif isinstance(node, (int, float)):
+            if not math.isfinite(node):
+                self._fail(position)
+
+    def _check_string(self, value: str, position: str, strict: bool) -> None:
+        disallowed = self._STRICT_DISALLOWED if strict else self._TEMPLATE_OPENERS
+        if any(token in value for token in disallowed):
+            self._fail(position)
+
+    def _fail(self, position: str) -> None:
+        raise AirbyteTracedException(
+            message=(
+                f"Invalid custom report configuration at {position}: the value contains "
+                "characters that are not permitted in this field."
+            ),
+            internal_message=f"Disallowed characters in custom report field at {position}",
+            failure_type=FailureType.config_error,
+        )
