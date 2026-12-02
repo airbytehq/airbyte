@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import re
@@ -88,6 +89,40 @@ class ValidateServiceAccountCredentials(ValidationStrategy):
                 )
 
 
+_JINJA_OPENERS = ("{{", "{%", "{#")
+
+
+class ValidateStreamNameOverrides(ValidationStrategy):
+    """A Custom Stream Name becomes a stream name, which the CDK renders as a template. It must not hold `{{`, `{%` or `{#`."""
+
+    @staticmethod
+    def _resolved(name: str) -> str:
+        """The name after the CDK's literal step (`value_type: string`): a string literal is decoded, other text is kept."""
+        try:
+            evaluated = ast.literal_eval(name)
+        except (ValueError, SyntaxError, TypeError):
+            return name
+        return evaluated if isinstance(evaluated, str) else name
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, list):
+            return
+        for index, override in enumerate(value):
+            if not isinstance(override, Mapping):
+                continue
+            name = override.get("custom_stream_name")
+            if not isinstance(name, str) or any(opener in text for text in (name, self._resolved(name)) for opener in _JINJA_OPENERS):
+                message = (
+                    f"Stream Name Overrides: the Custom Stream Name of item {index + 1} must be text without {{{{, {{% or {{#. "
+                    "Change the name, then retry."
+                )
+                raise AirbyteTracedException(
+                    message=message,
+                    internal_message=f"stream_name_overrides[{index}].custom_stream_name is not a string, or holds a Jinja opener.",
+                    failure_type=FailureType.config_error,
+                )
+
+
 class GoogleSheetsOAuthAuthenticator(DeclarativeOauth2Authenticator):
     def refresh_access_token(self) -> Tuple[str, AirbyteDateTime]:
         try:
@@ -127,8 +162,21 @@ class RangePartitionRouter(SinglePartitionRouter):
         self.sheet_row_count = parameters.get("row_count", 0)
         self.sheet_id = parameters.get("sheet_id")
         self.batch_size = parameters.get("batch_size", 1000000)
+        self.stream_name = parameters.get("stream_name")
 
     def stream_slices(self) -> Iterable[StreamSlice]:
+        # The CDK renders a stream's name again for every record (RecordSelector.name) and reads it as a Python literal,
+        # so `2024.10` or `"Q1"` would label its records `2024.1` or `Q1`. Fail this stream before any request instead.
+        if (
+            isinstance(self.stream_name, str)
+            and str(InterpolatedString.create(self.stream_name, parameters={}).eval({})) != self.stream_name
+        ):
+            raise AirbyteTracedException(
+                message="A sheet's name reads as a number or a quoted value that the connector can't keep as written, so its rows can't be synced. "
+                "Rename the sheet, or give it a Custom Stream Name in Stream Name Overrides, then retry.",
+                internal_message="The stream name does not survive the CDK's per-record rendering of RecordSelector.name.",
+                failure_type=FailureType.config_error,
+            )
         start_range = 2  # skip 1 row, as expected column (fields) names there
 
         while start_range <= self.sheet_row_count:

@@ -31,16 +31,13 @@ on:
       comment-id:
         description: "The comment-id of the slash command. Used to update the comment with the status. (optional)"
         required: false
-      # Note: repo and gitref are passed by the slash command dispatcher but are NOT used by this workflow.
+      # Note: repo is passed by the slash command dispatcher but is NOT used by this workflow.
       # We use github.repository and refs/pull/N/head instead for fork PR compatibility.
       # These inputs are kept to maintain compatibility with the dispatcher's static-args contract.
       repo:
         description: "Repo in owner/repo format (passed by dispatcher, unused - kept for compatibility)"
         required: false
         default: "airbytehq/airbyte"
-      gitref:
-        description: "Git ref (passed by dispatcher, unused - we use refs/pull/N/head instead)"
-        required: false
 
 run-name: "AI Docs Review for PR #${{ github.event.inputs.pr || 'unknown' }}"
 
