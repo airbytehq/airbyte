@@ -79,10 +79,10 @@ Every request asks Zip to include the account's custom fields (`include_attribut
 The connector does not ship a fixed list of columns. Each stream declares two fields itself, `id` (string) and `updated_at` (integer), and discovers the rest at runtime:
 
 - When Airbyte discovers the schema, and once more at the start of each sync, the connector reads the first page of the endpoint, sorted newest first, and declares every top-level key of the **first record** as a nullable string. In all the data seen so far, Zip returns every key on every record (null when unset), so the first record carries the full field set.
-- Nested objects and arrays, such as `vendor`, `line_items`, `approvals` and `attributes`, are declared as strings. The connector emits them as Zip returns them, and typed destinations store them as JSON text. Parse them in your destination, for example with your warehouse's JSON functions.
+- Nested objects and arrays, such as `vendor`, `line_items`, `approvals` and `attributes`, are declared as strings. The connector emits them as Zip returns them, and most typed destinations store them as JSON text. Parse them in your destination, for example with your warehouse's JSON functions.
 - Numbers, booleans and epoch timestamps other than `updated_at` are declared as strings too. Cast them downstream.
 - When Zip adds a field, it appears on the next schema refresh in Airbyte. No connector update is needed.
-- If an endpoint returns no records when the schema is read, the stream declares only `id` and `updated_at`. The schema does not forbid other fields, so the records themselves are still complete, but typed destinations may not create columns for the undeclared fields until you refresh the schema after data exists.
+- If an endpoint returns no records when the schema is read, the stream declares only `id` and `updated_at`. The connector still emits every field, but destinations that write typed columns can drop the undeclared ones. Once the endpoint has data, refresh the schema, then refresh the stream so records already synced get the new columns.
 
 This uses the Airbyte CDK's `DynamicSchemaLoader`, which the CDK marks as experimental.
 
@@ -109,8 +109,8 @@ The connector retries `429`, server errors (`5xx`) and timeouts with exponential
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                       |
-| ------- | ---------- | --------------------------------------------------------- | --------------------------------------------- |
+| Version | Date       | Pull Request                                              | Subject                                                           |
+| ------- | ---------- | --------------------------------------------------------- | ----------------------------------------------------------------- |
 | 0.0.1   | 2026-11-25 | [94067](https://github.com/airbytehq/airbyte/pull/94067)  | Initial release by [@MercureTony](https://github.com/MercureTony) |
 
 </details>

@@ -7,7 +7,7 @@
   previous response's `next_page_token`, and a stop when the token is missing or null
 - the per-endpoint filter parameter (`last_updated_after` or `updated_after`) carrying the state
   cursor, or the `start_date`, as epoch seconds
-- the state cursor advancing to the latest `updated_at` read
+- the state cursor advancing to the latest `updated_at` read, and a second sync resuming from that state
 - the merged schema: `id` and `updated_at` keep their pinned types, every other discovered
   top-level key is a nullable string, and an empty endpoint leaves only the pinned fields
 - a 401 or 403 failing as `config_error` without retries, and 429 and 5xx being retried
@@ -90,28 +90,30 @@ def test_api_version_defaults_when_not_configured():
         assert request.headers["Zip-Api-Version"] == "2024-06-06"
 
 
-def test_pagination():
+@pytest.mark.parametrize("stream_name", list(STREAMS))
+def test_pagination(stream_name):
     """`page_token` carries the previous page's `next_page_token`, and `page_size` is sent on every page."""
+    page_size = STREAMS[stream_name]["page_size"]
     page_1 = page([record("r-1", 1718000500), record("r-2", 1718000400)], next_page_token="tok-2")
     page_2 = page([record("r-3", 1718000300)])
 
     with requests_mock.Mocker() as mocker:
-        mock_schema_read(mocker, "requests")
-        mocker.get(sync_url("requests", START_DATE_EPOCH), [{"json": page_1, "status_code": 200}, {"json": page_2, "status_code": 200}])
-        output = read_stream("requests")
+        mock_schema_read(mocker, stream_name)
+        mocker.get(sync_url(stream_name, START_DATE_EPOCH), [{"json": page_1, "status_code": 200}, {"json": page_2, "status_code": 200}])
+        output = read_stream(stream_name)
 
     assert record_ids(output) == ["r-1", "r-2", "r-3"]
 
-    sync = sync_requests(mocker.request_history, "requests")
+    sync = sync_requests(mocker.request_history, stream_name)
     assert len(sync) == 2, f"expected 2 paginated requests, got {len(sync)}"
 
     first_params = query_params(sync[0])
-    assert first_params["page_size"] == "30"
+    assert first_params["page_size"] == page_size
     assert "page_token" not in first_params, f"first request must not carry a page token, got {first_params}"
 
     second_params = query_params(sync[1])
     assert second_params.get("page_token") == "tok-2", f"second request must resume from the token, got {second_params}"
-    assert second_params["page_size"] == "30"
+    assert second_params["page_size"] == page_size
 
 
 def test_pagination_stops_on_null_token():
@@ -202,6 +204,34 @@ def test_state_advances_to_the_latest_updated_at():
     assert record_ids(output) == ["r-1", "r-2"]
     state = output.most_recent_state.stream_state.__dict__
     assert state.get("updated_at") == "1718000500", state
+
+
+@pytest.mark.parametrize("stream_name", list(STREAMS))
+def test_second_sync_resumes_from_the_emitted_state(stream_name):
+    """Sync 2 filters from the state sync 1 emitted, and an older `updated_at` neither gets dropped nor moves the state back.
+
+    On `/purchase_orders` Zip matches the filter against `last_activity_at`, so records with an `updated_at` below
+    the cursor come back and must reach the destination.
+    """
+    with requests_mock.Mocker() as mocker:
+        mock_schema_read(mocker, stream_name)
+        mocker.get(sync_url(stream_name, START_DATE_EPOCH), json=page([record("x-new", 1718000500), record("x-old", 1700000000)]))
+        first = read_stream(stream_name, sync_mode=SyncMode.incremental)
+
+    assert record_ids(first) == ["x-new", "x-old"]
+    emitted_state = [first.state_messages[-1].state]
+
+    with requests_mock.Mocker() as mocker:
+        mock_schema_read(mocker, stream_name)
+        mocker.get(sync_url(stream_name, "1718000500"), json=page([record("x-activity", 1600000000)]))
+        second = read_stream(stream_name, sync_mode=SyncMode.incremental, state=emitted_state)
+
+    assert not second.errors, [error.trace.error.message for error in second.errors]
+    assert record_ids(second) == ["x-activity"]
+    sync = sync_requests(mocker.request_history, stream_name)
+    assert len(sync) == 1
+    assert query_params(sync[0])[STREAMS[stream_name]["filter"]] == "1718000500"
+    assert second.most_recent_state.stream_state.__dict__ == {"updated_at": "1718000500"}
 
 
 def test_schema_merges_pinned_types_with_discovered_strings():
@@ -298,3 +328,25 @@ def test_transient_errors_are_retried(monkeypatch):
     assert record_ids(output) == ["r-1"]
     assert not output.errors, [error.trace.error.message for error in output.errors]
     assert len(sync_requests(mocker.request_history, "requests")) == 3
+
+
+def test_primary_keys():
+    """Every stream is keyed on `id`, which Append + Deduped relies on to drop the re-read boundary records."""
+    with requests_mock.Mocker() as mocker:
+        for stream_name in STREAMS:
+            mock_schema_read(mocker, stream_name)
+        catalog = get_source(CONFIG).discover(logging.getLogger("test_primary_keys"), CONFIG)
+
+    assert {stream.name: stream.source_defined_primary_key for stream in catalog.streams} == {name: [["id"]] for name in STREAMS}
+
+
+def test_start_date_with_a_numeric_offset_is_rejected():
+    """The spec only accepts UTC timestamps with a `Z` suffix, as the docs state."""
+    config = {**CONFIG, "start_date": "2024-01-01T00:00:00+02:00"}
+    with requests_mock.Mocker() as mocker:
+        output = read_stream("requests", config=config)
+
+    assert mocker.request_history == []
+    errors = [message.trace.error for message in output.errors]
+    assert errors, "expected the read to emit an error trace"
+    assert errors[0].failure_type == FailureType.config_error, errors[0].failure_type
