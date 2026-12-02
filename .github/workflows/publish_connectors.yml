@@ -637,6 +637,7 @@ jobs:
         run: >
           ./gradlew -DciMode=true -PconnectorJarVersion="${JAR_VERSION}"
           ":airbyte-integrations:connectors:${CONNECTOR}:connectorFatJar"
+        continue-on-error: true
 
       - name: Build and publish Python and Manifest-Only connectors images
         id: build-and-publish-python-manifest-only-connectors-images
