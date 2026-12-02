@@ -52,8 +52,8 @@ definitions:
             type: RequestPath
           pagination_strategy:
             type: CursorPagination
-            cursor_value: "{{ response.get(\"pagination\", {}).get(\"next_url\", {}) }}"
-            stop_condition: "{{ not response.get(\"pagination\", {}).get(\"has_more\", False) }}"
+            cursor_value: "{{ (response.get(\"pagination_data\") or {}).get(\"next_url\", \"\").lstrip(\"/\") }}"
+            stop_condition: "{{ not (response.get(\"pagination_data\") or {}).get(\"has_more\", False) }}"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: created_at
@@ -107,8 +107,8 @@ definitions:
             type: RequestPath
           pagination_strategy:
             type: CursorPagination
-            cursor_value: "{{ response.get(\"pagination\", {}).get(\"next_url\", {}) }}"
-            stop_condition: "{{ not response.get(\"pagination\", {}).get(\"has_more\", False) }}"
+            cursor_value: "{{ (response.get(\"pagination_data\") or {}).get(\"next_url\", \"\").lstrip(\"/\") }}"
+            stop_condition: "{{ not (response.get(\"pagination_data\") or {}).get(\"has_more\", False) }}"
         partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -117,6 +117,12 @@ definitions:
               partition_field: survey_id
               stream:
                 $ref: "#/definitions/streams/surveys"
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - survey_id
+              value: "{{ stream_partition.survey_id }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -156,8 +162,8 @@ definitions:
             type: RequestPath
           pagination_strategy:
             type: CursorPagination
-            cursor_value: "{{ response.get(\"pagination\", {}).get(\"next_url\", {}) }}"
-            stop_condition: "{{ not response.get(\"pagination\", {}).get(\"has_more\", False) }}"
+            cursor_value: "{{ (response.get(\"pagination_data\") or {}).get(\"next_url\", \"\").lstrip(\"/\") }}"
+            stop_condition: "{{ not (response.get(\"pagination_data\") or {}).get(\"has_more\", False) }}"
         partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -180,6 +186,12 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - survey_id
+              value: "{{ stream_partition.survey_id }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -217,8 +229,8 @@ definitions:
             type: RequestPath
           pagination_strategy:
             type: CursorPagination
-            cursor_value: "{{ response.get(\"pagination\", {}).get(\"next_url\", {}) }}"
-            stop_condition: "{{ not response.get(\"pagination\", {}).get(\"has_more\", False) }}"
+            cursor_value: "{{ (response.get(\"pagination_data\") or {}).get(\"next_url\", \"\").lstrip(\"/\") }}"
+            stop_condition: "{{ not (response.get(\"pagination_data\") or {}).get(\"has_more\", False) }}"
         partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -270,8 +282,8 @@ definitions:
             type: RequestPath
           pagination_strategy:
             type: CursorPagination
-            cursor_value: "{{ response.get(\"pagination\", {}).get(\"next_url\", {}) }}"
-            stop_condition: "{{ not response.get(\"pagination\", {}).get(\"has_more\", False) }}"
+            cursor_value: "{{ (response.get(\"pagination_data\") or {}).get(\"next_url\", \"\").lstrip(\"/\") }}"
+            stop_condition: "{{ not (response.get(\"pagination_data\") or {}).get(\"has_more\", False) }}"
         partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -415,6 +427,10 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
+      survey_id:
+        type:
+          - string
+          - "null"
       type:
         type:
           - string
@@ -453,6 +469,10 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
+      survey_id:
+        type:
+          - string
+          - "null"
       answers:
         type:
           - array
