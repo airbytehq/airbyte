@@ -23,6 +23,7 @@ BASE_ENV = {
     "CDK_PRERELEASE_CHECK_RESULT": "success",
     "CONNECTOR_FILES_CHANGED": "true",
     "CONNECTORS_FOUND": "true",
+    "TEST_MATRIX_EMPTY": "false",
 }
 BLOCKING_JOB_RESULTS = [
     "GENERATE_MATRIX_RESULT",
@@ -90,6 +91,27 @@ def test_blocking_job_skipped_or_cancelled_fails_summary(job_result, status):
 
 def test_no_op_matrix_on_non_connector_pr_succeeds():
     assert run(CONNECTOR_FILES_CHANGED="false", CONNECTORS_FOUND="false") == "success"
+
+
+@pytest.mark.parametrize(
+    ("status", "test_matrix_empty", "connector_files_changed", "expected"),
+    [
+        ("skipped", "true", "false", "success"),
+        ("skipped", "true", "true", "failure"),
+        ("skipped", "false", "false", "failure"),
+        ("cancelled", "true", "false", "failure"),
+    ],
+)
+def test_connector_test_skip_policy(status, test_matrix_empty, connector_files_changed, expected):
+    assert (
+        run(
+            CONNECTORS_TEST_RESULT=status,
+            TEST_MATRIX_EMPTY=test_matrix_empty,
+            CONNECTOR_FILES_CHANGED=connector_files_changed,
+            CONNECTORS_FOUND="false",
+        )
+        == expected
+    )
 
 
 def test_connector_pr_with_empty_matrix_fails():

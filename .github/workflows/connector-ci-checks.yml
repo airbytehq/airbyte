@@ -658,7 +658,7 @@ jobs:
       # | Job                        | Fails the summary | 'skipped' or 'cancelled' |
       # | -------------------------- | ----------------- | ------------------------ |
       # | generate-matrix            | yes               | failure                  |
-      # | connectors-test           | yes               | failure                  |
+      # | connectors-test            | yes               | failure (empty skip OK)  |
       # | connectors-lint            | yes (*)           | failure                  |
       # | connector-qa-checks        | yes               | failure                  |
       # | cdk-prerelease-check       | yes (**)          | failure                  |
@@ -671,10 +671,6 @@ jobs:
       #
       # (**) 'cdk-prerelease-check' only fails when a Python CDK prerelease pin
       # would be published to every connection at once. See the comment on that job.
-      #
-      # Every blocking job runs its matrix once as a no-op when no connector is
-      # modified, so none of them has a legitimate reason to be skipped or
-      # cancelled: any result other than 'success' fails the summary.
       - name: Evaluate Status
         id: evaluate-status
         env:
@@ -685,6 +681,7 @@ jobs:
           CDK_PRERELEASE_CHECK_RESULT: ${{ needs.cdk-prerelease-check.result }}
           CONNECTOR_FILES_CHANGED: ${{ needs.generate-matrix.outputs.connector-files-changed }}
           CONNECTORS_FOUND: ${{ needs.generate-matrix.outputs.connectors-found }}
+          TEST_MATRIX_EMPTY: ${{ needs.generate-matrix.outputs.test-connectors-matrix && !fromJSON(needs.generate-matrix.outputs.test-connectors-matrix).include[0].connector && 'true' || 'false' }}
         run: |
           result=success
 
@@ -700,6 +697,7 @@ jobs:
             "connector-qa-checks=${CONNECTOR_QA_CHECKS_RESULT:-}" \
             "cdk-prerelease-check=${CDK_PRERELEASE_CHECK_RESULT:-}"; do
             [[ "${job#*=}" == "success" ]] && continue
+            [[ "$job" == "connectors-test=skipped" && "$TEST_MATRIX_EMPTY" == "true" ]] && continue
             fail "Job '${job%%=*}' reported '${job#*=}', expected 'success'."
           done
 
