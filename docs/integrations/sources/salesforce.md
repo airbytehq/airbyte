@@ -418,7 +418,7 @@ When extracting data through the Bulk API, the connector downloads results as CS
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
-| 2.11.3 | | | Make Client (Airbyte Connected App) the default authentication method. ClientCredentials remains available. |
+| 2.11.3 | 2026-12-01 | [94138](https://github.com/airbytehq/airbyte/pull/94138) | Make Client (Airbyte Connected App) the default authentication method. ClientCredentials remains available. |
 | 2.11.2 | 2026-11-17 | [90713](https://github.com/airbytehq/airbyte/pull/90713) | Update dependencies |
 | 2.11.1 | 2026-11-09 | [91215](https://github.com/airbytehq/airbyte/pull/91215) | Add request timeouts and TCP keepalive so a stalled connection no longer hangs the sync |
 | 2.11.0 | 2026-10-23 | [89735](https://github.com/airbytehq/airbyte/pull/89735) | Add the ClientCredentials authentication method (Use your own External Client App) as the default, alongside Client (Airbyte Connected App) |
