@@ -654,6 +654,107 @@ def test_persistent_graphql_body_errors_fail_the_stream(rate_limit_mock_response
     assert any("GitHub GraphQL returned errors in the response body" in message for message in _trace_error_messages(messages))
 
 
+# A 200 whose body was cut off in transit, or arrived empty (airbytehq/oncall#13264: bodies cut
+# off at ~215K characters, and one empty body). The CDK hands every filter predicate `{}` for a
+# body it cannot parse, and its JSON decoder yields `{}` for the records, so before
+# `unparseable_json_body_retry_filter` this page read as an empty success.
+_JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8"}
+_UNPARSEABLE_BODIES = [
+    pytest.param('{"data": {"repository": {"name": "airbyte", "owner": {"login": "airby', id="truncated_body"),
+    pytest.param("", id="empty_body"),
+]
+
+
+@pytest.mark.parametrize("body", _UNPARSEABLE_BODIES)
+def test_unparseable_graphql_page_is_retried_on_the_same_cursor(body, rate_limit_mock_response, requests_mock):
+    """Before the filter, `releases` ended the partition at the bad page and the sync reported
+    success with every later page missing and nothing logged."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {"json": _repository_envelope("releases", [_release_node("RE_1", 11)], has_next_page=True, end_cursor="CUR")},
+            {"text": body, "headers": _JSON_HEADERS},
+            {"json": _repository_envelope("releases", [_release_node("RE_2", 12, tag="v2.0.0")])},
+        ],
+    )
+
+    records, error = _read(_config(), "releases")
+
+    assert error is None
+    assert sorted(record["id"] for record in records) == [11, 12], "the page behind the unparseable body must still be read"
+    requests = _graphql_requests(requests_mock)
+    assert len(requests) == 3
+    assert [_variables(request).get("after") for request in requests[1:]] == ["CUR", "CUR"], "the retry must resend the same cursor"
+
+
+@pytest.mark.parametrize("body", _UNPARSEABLE_BODIES)
+def test_unparseable_graphql_page_on_a_nested_stream_is_retried(body, rate_limit_mock_response, requests_mock):
+    """`reviews` paginates through `NestedGraphQLPaginationStrategy`, which used to call
+    `response.json()` on the bad page and crash the stream with an uncaught JSONDecodeError."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {
+                "json": _reviews_listing(
+                    [_pull_request_node(4, [_review_node("PRR_1", 101)])],
+                    has_next_page=True,
+                    end_cursor="LIST_CUR",
+                )
+            },
+            {"text": body, "headers": _JSON_HEADERS},
+            {"json": _reviews_listing([_pull_request_node(5, [_review_node("PRR_2", 102)])])},
+        ],
+    )
+
+    records, error = _read(_config(), "reviews")
+
+    assert error is None
+    assert sorted(record["id"] for record in records) == [101, 102]
+    requests = _graphql_requests(requests_mock)
+    assert [_variables(request).get("after") for request in requests[1:]] == ["LIST_CUR", "LIST_CUR"]
+
+
+def test_persistent_unparseable_graphql_body_fails_the_stream(rate_limit_mock_response, requests_mock):
+    """If GitHub keeps cutting the page off, the sync must fail rather than succeed short."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {"json": _repository_envelope("releases", [_release_node("RE_1", 11)], has_next_page=True, end_cursor="CUR")},
+            {"text": '{"data": {"repos', "headers": _JSON_HEADERS},
+        ],
+    )
+
+    messages, error = _read_messages(_config(), "releases")
+
+    assert error is not None
+    assert len(_graphql_requests(requests_mock)) > 2, "an unparseable body must be retried, not consumed once and dropped"
+    assert any("empty or not valid JSON" in message for message in _trace_error_messages(messages))
+
+
+def test_unparseable_graphql_body_without_a_json_content_type_fails_instead_of_ending_the_partition(
+    rate_limit_mock_response, requests_mock
+):
+    """The filter only claims bodies GitHub labelled JSON. A cut-off body without that label
+    passes `success_filter`; the nested paginator must then fail loudly rather than read the page
+    as the last one."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {"json": _reviews_listing([_pull_request_node(4, [_review_node("PRR_1", 101)])], has_next_page=True, end_cursor="LIST_CUR")},
+            {"text": '{"data": {"repos', "headers": {"Content-Type": "text/plain"}},
+        ],
+    )
+
+    messages, error = _read_messages(_config(), "reviews")
+
+    assert error is not None
+    assert any("not a JSON object" in message for message in _trace_error_messages(messages))
+
+
 def test_page_size_for_large_streams_config_is_inert(rate_limit_mock_response, requests_mock):
     """The deprecated knob no longer changes the page size, and reduction starts from the
     connector's own value rather than from whatever the config carried.

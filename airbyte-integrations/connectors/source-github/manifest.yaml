@@ -94,7 +94,7 @@ definitions:
       $ref: "#/definitions/skip_inaccessible_error_handler"
 
   # --- Error handling -------------------------------------------------------------
-  # First matching filter wins: `success_filter`, then rate-limit filters, then terminal 404/403/409/410.
+  # First matching filter wins: unparseable-body retry, `success_filter`, then rate-limit filters, then terminal 404/403/409/410.
   # Deliberate divergences from legacy (502/504, 404/409, skip logging): AGENTS.md "Error handling".
   rate_limit_backoff_strategies:
     # Both waits are capped by Max Waiting Time (`check` overrides it to 1, a 61s cap). Needs CDK >= 7.28.1.
@@ -114,8 +114,27 @@ definitions:
           # 60s floor from the legacy backoff. Waited out only when rotating cannot help
           # (no spare token, or a secondary limit). See AGENTS.md "Backoff floor".
 
-  # Must stay first: filters run before `response.ok`, so a 200 with `Retry-After` would be rate-limited.
-  # 200 only: a 202 is `contributor_activity`'s "still computing, retry" signal.
+  # A JSON response whose body does not parse (cut off in transit, or empty) reaches every predicate as `{}`.
+  # Without this, `success_filter` accepts it, the page reads as empty, and the partition ends early while the
+  # sync reports success (airbytehq/oncall#13264). Retrying sends the same request again, so the same cursor.
+  # On a `use_cache: true` REST requester the retry is answered from the cached bad page, so there it fails the
+  # attempt instead of recovering; the next attempt starts with an empty cache. GraphQL is POST, never cached.
+  # `Content-Type` scopes it to bodies GitHub says are JSON (not 204s or HTML error pages); `Retry-After` leaves
+  # rate limits to their filters. Not on `contributor_activity_error_handler`: its 202 carries a real `{}`.
+  # See AGENTS.md "Unparseable response bodies".
+  unparseable_json_body_retry_filter:
+    type: HttpResponseFilter
+    predicate: >-
+      {{ response is mapping and not response
+         and 'json' in ((headers.get('Content-Type') or '') | lower)
+         and 'Retry-After' not in headers }}
+    action: RETRY
+    error_message: >-
+      GitHub returned a response whose body is empty or not valid JSON (most likely cut off in
+      transit), so the page was retried rather than read as empty.
+
+  # Must stay first (after `unparseable_json_body_retry_filter`): filters run before `response.ok`, so a 200
+  # with `Retry-After` would be rate-limited. 200 only: a 202 is `contributor_activity`'s "still computing, retry" signal.
   success_filter:
     type: HttpResponseFilter
     http_codes: [200]
@@ -237,6 +256,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -253,6 +273,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -272,6 +293,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -297,6 +319,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -338,6 +361,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -18255,12 +18279,13 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
-      # Order is the contract: body filters (rate limit, page-size reduction, not-found, generic), then
-      # `success_filter`, then status-only filters. See AGENTS.md "GraphQL error handling" before reordering.
+      # Order is the contract: body filters (rate limit, page-size reduction, not-found, generic, unparseable),
+      # then `success_filter`, then status-only filters. See AGENTS.md "GraphQL error handling" before reordering.
       - $ref: "#/definitions/graphql_body_rate_limited_filter"
       - $ref: "#/definitions/graphql_reduce_page_size_filter"
       - $ref: "#/definitions/graphql_body_not_found_skip_filter"
       - $ref: "#/definitions/graphql_body_error_filter"
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
