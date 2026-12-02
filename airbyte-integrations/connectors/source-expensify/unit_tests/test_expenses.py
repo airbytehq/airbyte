@@ -70,7 +70,7 @@ class TestReadRecords:
         assert records == []
 
     def test_read_records_computes_updated_at_cursor_from_date_columns(self, stream):
-        csv_data = "transactionID,created,modifiedCreated,inserted\n" "1,2026-08-01,2026-08-02,2026-08-03\n" "2,2026-08-10,,\n"
+        csv_data = "transactionID,created,modifiedCreated,inserted\n1,2026-08-01,2026-08-02,2026-08-03\n2,2026-08-10,,\n"
 
         with (
             patch.object(stream, "_trigger_export", return_value="expenses.csv"),
@@ -85,9 +85,7 @@ class TestReadRecords:
         # An expense's own created/modifiedCreated/inserted don't change when its parent report
         # later transitions state, so reportSubmitted/reportApproved/reportReimbursed must also
         # feed the updatedAt cursor.
-        csv_data = (
-            "transactionID,created,reportSubmitted,reportApproved,reportReimbursed\n" "1,2026-08-01,2026-08-02,2026-08-03,2026-08-04\n"
-        )
+        csv_data = "transactionID,created,reportSubmitted,reportApproved,reportReimbursed\n1,2026-08-01,2026-08-02,2026-08-03,2026-08-04\n"
 
         with (
             patch.object(stream, "_trigger_export", return_value="expenses.csv"),

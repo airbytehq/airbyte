@@ -41,6 +41,10 @@ MAX_RETRIES = 5
 RETRY_FACTOR = 5
 RATE_LIMIT_BACKOFF_SECONDS = 10.0
 
+REQUEST_TIMEOUT_SECONDS = 60
+# Expensify builds the export before responding, which can take minutes for a busy month.
+EXPORT_REQUEST_TIMEOUT_SECONDS = 300
+
 # Lookback window for incremental syncs, reducing risk of missing report state transitions.
 DEFAULT_LOOKBACK_WINDOW_DAYS = 30
 
@@ -89,6 +93,10 @@ class RateLimitExceededError(Exception):
     """Raised when the Expensify API rate limit is exceeded (HTTP 429)."""
 
 
+class RequestTimeoutError(Exception):
+    """Raised when Expensify doesn't respond within the read timeout."""
+
+
 def _load_export_template(template_path: str) -> str:
     """Load an Expensify export template used to shape a stream's export CSV output."""
     package = __name__.split(".")[0]
@@ -127,14 +135,24 @@ def _map_response_code_to_exception(response_code: int) -> None:
 
 @user_defined_backoff_handler(max_tries=MAX_RETRIES)
 @default_backoff_handler(max_tries=MAX_RETRIES, factor=RETRY_FACTOR)
-def _send_request(payload: Mapping[str, Any]) -> requests.Response:
+def _send_request(
+    payload: Mapping[str, Any], timeout: float = REQUEST_TIMEOUT_SECONDS, retry_on_read_timeout: bool = True
+) -> requests.Response:
     """
     Send the actual HTTP request to the Expensify Integration Server, retrying it using the
     Airbyte CDK's standard backoff handlers: HTTP 429 responses back off for a fixed duration,
     transient 5xx/connection errors are retried with exponential backoff, and all other 4xx
     errors are treated as permanent failures and raised immediately without retrying.
+
+    Read timeouts are retried unless `retry_on_read_timeout` is False (used for exports, where a
+    retry just repeats the same slow request).
     """
-    response = requests.post(EXPENSIFY_URL, data=payload, timeout=60)
+    try:
+        response = requests.post(EXPENSIFY_URL, data=payload, timeout=timeout)
+    except requests.exceptions.ReadTimeout as e:
+        if retry_on_read_timeout:
+            raise
+        raise RequestTimeoutError(f"Expensify did not respond within {timeout} seconds.") from e
     if response.status_code == requests.codes.too_many_requests:
         raise UserDefinedBackoffException(backoff=RATE_LIMIT_BACKOFF_SECONDS, request=response.request, response=response)
     if response.status_code >= 500:
@@ -146,7 +164,12 @@ def _send_request(payload: Mapping[str, Any]) -> requests.Response:
     return response
 
 
-def _post_job_description(job_description: Mapping[str, Any], template: Optional[str] = None) -> requests.Response:
+def _post_job_description(
+    job_description: Mapping[str, Any],
+    template: Optional[str] = None,
+    timeout: float = REQUEST_TIMEOUT_SECONDS,
+    retry_on_read_timeout: bool = True,
+) -> requests.Response:
     """
     Send a requestJobDescription to the Expensify Integration Server.
 
@@ -158,7 +181,7 @@ def _post_job_description(job_description: Mapping[str, Any], template: Optional
     payload = {"requestJobDescription": json.dumps(job_description)}
     if template is not None:
         payload["template"] = template
-    response = _send_request(payload)
+    response = _send_request(payload, timeout=timeout, retry_on_read_timeout=retry_on_read_timeout)
 
     # Expensify returns HTTP 200 even for some error conditions, with a JSON error body
     # like {"responseMessage": "...", "responseCode": 500}. Detect and surface those.
@@ -380,6 +403,16 @@ class ExpensifyStream(Stream):
                 ),
                 failure_type=FailureType.config_error,
             ) from e
+        except RequestTimeoutError as e:
+            raise AirbyteTracedException(
+                internal_message=str(e),
+                message=(
+                    f"Expensify took longer than {EXPORT_REQUEST_TIMEOUT_SECONDS} seconds to generate the {self.name} export "
+                    f"for {export_start_date} to {export_end_date}. This is usually because the date range holds a lot of data. "
+                    "Please try again later."
+                ),
+                failure_type=FailureType.transient_error,
+            ) from e
         self.logger.info(f"Triggered Expensify export for file {file_name}.")
 
         try:
@@ -417,7 +450,12 @@ class ExpensifyStream(Stream):
             "inputSettings": input_settings,
             "outputSettings": {"fileExtension": "csv"},
         }
-        response = _post_job_description(job_description, template=_load_export_template(self.export_template_path))
+        response = _post_job_description(
+            job_description,
+            template=_load_export_template(self.export_template_path),
+            timeout=EXPORT_REQUEST_TIMEOUT_SECONDS,
+            retry_on_read_timeout=False,
+        )
         return response.text.strip()
 
     def _download_file(self, file_name: str) -> str:

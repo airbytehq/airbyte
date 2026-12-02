@@ -11,8 +11,10 @@ from freezegun import freeze_time
 from source_expensify.base_stream import (
     DEFAULT_LOOKBACK_WINDOW_DAYS,
     EXPENSIFY_URL,
+    EXPORT_REQUEST_TIMEOUT_SECONDS,
     CredentialsInvalidError,
     RateLimitExceededError,
+    RequestTimeoutError,
     ResourceNotFoundError,
     _post_job_description,
     _send_request,
@@ -145,6 +147,19 @@ class TestReadRecords:
         assert exc_info.value.failure_type == FailureType.config_error
         assert "410" in exc_info.value.message
         assert "downloading the exported file 'file.csv'" in exc_info.value.message
+
+    def test_read_records_raises_traced_transient_error_when_export_times_out(self, stream):
+        with (
+            patch.object(stream, "_trigger_export", side_effect=RequestTimeoutError("Expensify did not respond within 300 seconds.")),
+            patch.object(stream, "_download_file") as mock_download,
+        ):
+            with pytest.raises(AirbyteTracedException) as exc_info:
+                list(stream.read_records(sync_mode=SyncMode.full_refresh))
+
+        assert exc_info.value.failure_type == FailureType.transient_error
+        assert f"longer than {EXPORT_REQUEST_TIMEOUT_SECONDS} seconds" in exc_info.value.message
+        assert "reports export for 2026-08-30 to 2026-08-31" in exc_info.value.message
+        mock_download.assert_not_called()
 
     def test_read_records_computes_updated_at_cursor_from_date_columns(self, stream):
         csv_data = "reportID,created,submitted,approved,reimbursed\n1,2026-08-01,2026-08-02,2026-08-03,2026-08-04\n2,2026-08-10,,,\n"
@@ -542,6 +557,25 @@ class TestGetUpdatedState:
 
 
 class TestTriggerExport:
+    def test_trigger_export_uses_export_timeout(self, stream):
+        response = requests.Response()
+        response.status_code = 200
+        response._content = b"file.csv"
+
+        with patch("source_expensify.base_stream.requests.post", return_value=response) as mock_post:
+            stream._trigger_export(start_date="2026-08-30", end_date="2026-08-31")
+
+        assert mock_post.call_args.kwargs["timeout"] == EXPORT_REQUEST_TIMEOUT_SECONDS
+
+    @patch("time.sleep", return_value=None)
+    def test_trigger_export_does_not_retry_read_timeout(self, mock_sleep, stream, requests_mock):
+        requests_mock.post(EXPENSIFY_URL, exc=requests.exceptions.ReadTimeout)
+
+        with pytest.raises(RequestTimeoutError, match=f"within {EXPORT_REQUEST_TIMEOUT_SECONDS} seconds"):
+            stream._trigger_export(start_date="2026-08-30", end_date="2026-08-31")
+
+        assert requests_mock.call_count == 1
+
     def test_trigger_export_uses_configured_date_range(self, stream):
         with patch("source_expensify.base_stream._post_job_description") as mock_post:
             mock_post.return_value.text = "file.csv"
@@ -789,6 +823,45 @@ class TestSendRequestRetries:
             _send_request({"requestJobDescription": "{}"})
 
         assert requests_mock.call_count > 1
+
+    @patch("time.sleep", return_value=None)
+    def test_retries_on_read_timeout_by_default(self, mock_sleep, requests_mock):
+        requests_mock.post(
+            EXPENSIFY_URL,
+            [
+                {"exc": requests.exceptions.ReadTimeout},
+                {"status_code": 200, "text": "ok"},
+            ],
+        )
+
+        response = _send_request({"requestJobDescription": "{}"})
+
+        assert response.text == "ok"
+        assert requests_mock.call_count == 2
+
+    @patch("time.sleep", return_value=None)
+    def test_gives_up_immediately_on_read_timeout_when_retries_disabled(self, mock_sleep, requests_mock):
+        requests_mock.post(EXPENSIFY_URL, exc=requests.exceptions.ReadTimeout)
+
+        with pytest.raises(RequestTimeoutError, match="within 60 seconds"):
+            _send_request({"requestJobDescription": "{}"}, retry_on_read_timeout=False)
+
+        assert requests_mock.call_count == 1
+
+    @patch("time.sleep", return_value=None)
+    def test_retries_on_connect_timeout(self, mock_sleep, requests_mock):
+        requests_mock.post(
+            EXPENSIFY_URL,
+            [
+                {"exc": requests.exceptions.ConnectTimeout},
+                {"status_code": 200, "text": "ok"},
+            ],
+        )
+
+        response = _send_request({"requestJobDescription": "{}"})
+
+        assert response.text == "ok"
+        assert requests_mock.call_count == 2
 
 
 class TestStreamsLookbackWindowWiring:
