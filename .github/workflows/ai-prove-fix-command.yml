@@ -14,9 +14,6 @@ on:
         description: "Repo (passed by slash command dispatcher)"
         required: false
         default: "airbytehq/airbyte"
-      gitref:
-        description: "Git ref (passed by slash command dispatcher)"
-        required: false
 
 run-name: "AI Prove Fix for PR #${{ github.event.inputs.pr }}"
 
