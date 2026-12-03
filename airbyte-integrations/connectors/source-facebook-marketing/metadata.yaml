@@ -10,7 +10,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: e7778cfc-e97c-4458-9ecb-b4f2bba8946c
-  dockerImageTag: 6.1.13
+  dockerImageTag: 7.0.0
   dockerRepository: airbyte/source-facebook-marketing
   documentationUrl: https://docs.airbyte.com/integrations/sources/facebook-marketing
   externalDocumentationUrls:
@@ -57,6 +57,13 @@ data:
         autoPromoteStages: true
         strategy: slow
     breakingChanges:
+      7.0.0:
+        message: "The `source_campaign_id` field in the `campaigns` stream changes type from number to string. It holds a Facebook campaign ID, and IDs that large were rounded when stored as a number, so the last digits were wrong. After upgrading, values are exact. Refresh the source schema, then clear the `campaigns` stream so that rows already synced are re-synced with exact values. For more information, see the [migration guide](https://docs.airbyte.com/integrations/sources/facebook-marketing-migrations)."
+        upgradeDeadline: "2027-01-05"
+        scopedImpact:
+          - scopeType: stream
+            impactedScopes:
+              - "campaigns"
       2.0.0:
         message: "All Ads-Insights-* streams now have updated schemas. Users will need to retest source configuration, refresh the source schema and reset affected streams after upgrading. Please pay attention that data older than 37 months will become unavailable due to FaceBook limitations. For more information [visit](https://docs.airbyte.com/integrations/sources/facebook-marketing-migrations)"
         upgradeDeadline: "2024-03-17"

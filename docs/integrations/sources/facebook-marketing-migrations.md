@@ -1,5 +1,45 @@
 # Facebook Marketing Migration Guide
 
+## Upgrading to 7.0.0
+
+The `source_campaign_id` field in the `campaigns` stream changes type from `number` to `string`.
+
+### What changed
+
+`source_campaign_id` is the ID of the campaign a campaign was copied from, or `"0"` if it was not copied. Facebook returns it as a numeric string, like every other ID. Earlier versions declared it as a number, so the connector converted it to a 64-bit floating-point number before emitting it. Those numbers are exact only up to about 9 quadrillion (2<sup>53</sup>), and campaign IDs are larger than that, so the last digits were rounded. For example, `120237853491710165` was emitted as `120237853491710160`.
+
+From 7.0.0, the field is emitted as a string, exactly as Facebook returns it, and its type matches the `id` field. This means you can join `source_campaign_id` back to `id`.
+
+| Field | Before 7.0.0 | From 7.0.0 |
+| :---- | :----------- | :--------- |
+| `source_campaign_id` | `number` (rounded, for example `120237853491710160`) | `string` (exact, for example `"120237853491710165"`) |
+| `source_campaign_id` for a campaign that was not copied | `0` | `"0"` |
+
+### Who is affected?
+
+Any connection that syncs the `campaigns` stream. Values synced before this version cannot be corrected in place, because the original digits were lost in the source. They are only corrected by re-syncing the stream.
+
+### Steps to upgrade
+
+1. Select **Connections** in the main navbar.
+   1. Select the connection(s) affected by the update.
+2. Select the **Schema** tab.
+   1. Select **Refresh source schema**.
+   2. Select **OK**.
+   :::note
+   Any detected schema changes will be listed for your review.
+   :::
+3. Select **Save changes** at the bottom of the page.
+   1. Ensure the **Clear affected streams** option is checked.
+4. Select **Save connection**.
+   :::note
+   This clears the `campaigns` stream in your destination and re-syncs it, so all rows get exact `source_campaign_id` values. If you skip clearing, rows synced before the upgrade keep their rounded values.
+   :::
+
+If your downstream queries or models treat `source_campaign_id` as a number, update them to treat it as a string.
+
+For more information on resetting your data in Airbyte, see [this page](/platform/operator-guides/clear).
+
 ## Upgrading to 6.0.0
 
 Meta deprecated the `dma` (Nielsen DMA) breakdown effective June 22, 2026, replacing it with `comscore_market` (Comscore Markets). This is an out-of-cycle change that applies to all API versions immediately.
