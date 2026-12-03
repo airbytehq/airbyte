@@ -7,6 +7,14 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.6 — 2026-12-03
+
+[#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.
+
+### 1.2.5 — 2026-12-02
+
+[#94155](https://github.com/airbytehq/airbyte/pull/94155) — No-op release to verify the Bulk CDK publish workflow; no code change.
+
 ### 1.2.4 — 2026-11-10
 
 [#91499](https://github.com/airbytehq/airbyte/pull/91499) — Release resources and exit when the output channel fails during partition cleanup.
