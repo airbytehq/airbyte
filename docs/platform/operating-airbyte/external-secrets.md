@@ -256,6 +256,8 @@ In the Airbyte API, these secret storage configuration endpoints use the interna
 
 Once your secret storage is configured, you can reference secrets stored in your external secret manager when creating or updating connectors via the API or Terraform. Instead of passing a raw secret value, use the `secret_coordinate::` prefix followed by the key or path of the secret in your configured secret manager.
 
+For Enterprise Flex, see [Use secret references](../enterprise-flex/data-plane.md#use-secret-references) for instructions and when references are required.
+
 This is useful when:
 
 - You manage secrets externally (for example, via Terraform, CI/CD pipelines, or a secrets team) and want Airbyte connectors to reference them without Airbyte ever seeing the plain text value.
@@ -347,8 +349,8 @@ The internal `POST /v1/sources/get` and `POST /v1/destinations/get` endpoints al
 
 ### Limitations
 
-- The secret coordinate you pass after the `secret_coordinate::` prefix must match the key, path, or name of a secret that exists (or will exist) in the secret manager configured for your workspace or organization.
-- If no custom secret storage is configured for your workspace/organization, the `secret_coordinate::` prefix will not resolve correctly at runtime.
+- The coordinate after `secret_coordinate::` must identify a secret in the store Airbyte uses for the connector. The prefix doesn't select a different store.
+- In Enterprise Flex's **Data Plane Environment** mode, the data plane resolves references using the store configured in its Helm values, not a store configuration supplied by the control plane.
 
 ## Verification Steps
 
