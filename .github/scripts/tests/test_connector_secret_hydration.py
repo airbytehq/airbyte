@@ -13,9 +13,7 @@ HYDRATION_JOBS = [
     ("connector-tests", "connector-tests"),
     ("cdk-source-connector-compatibility-test", "connectors-test"),
     ("cdk-destination-connector-compatibility-test", "connectors-test"),
-    ("docker-connector-base-image-tests", "test-java-connector-image-matrix"),
-    ("docker-connector-base-image-tests", "test-python-connector-image-matrix"),
-    ("docker-connector-base-image-tests", "test-manifest-only-connector-image-matrix"),
+    ("docker-connector-base-image-test", "test-connector-image"),
 ]
 
 
@@ -30,6 +28,24 @@ def hydration_steps(hydration_job: dict) -> list[dict]:
     return hydration_job["steps"]
 
 
+def resolve_hydration(steps: list[dict], tmp_path: Path, workspace: Path, may_hydrate: str) -> dict[str, str]:
+    resolve = next(step for step in steps if step.get("id") == "resolve-vars")
+    github_output = tmp_path / "github-output"
+    subprocess.run(
+        ["bash", "-c", resolve["run"]],
+        env={
+            **os.environ,
+            "GITHUB_OUTPUT": str(github_output),
+            "GITHUB_WORKSPACE": str(workspace),
+            "MATRIX_CONNECTOR": CONNECTOR,
+            "MAY_HYDRATE_SECRETS": may_hydrate,
+            "RUNNER_TEMP": str(tmp_path),
+        },
+        check=True,
+    )
+    return dict(line.split("=", 1) for line in github_output.read_text().splitlines())
+
+
 def test_hydration_uses_workload_identity(hydration_job: dict, hydration_steps: list[dict]) -> None:
     auth_index = next(i for i, step in enumerate(hydration_steps) if step.get("id") == "google-auth")
     auth, fetch, scrub = hydration_steps[auth_index : auth_index + 3]
@@ -41,6 +57,23 @@ def test_hydration_uses_workload_identity(hydration_job: dict, hydration_steps: 
     assert "GCP_GSM_CREDENTIALS" not in hydration_job.get("env", {})
     assert "GCP_GSM_CREDENTIALS" not in fetch["env"]
     assert scrub["env"]["HYDRATION_CREDENTIALS_FILE"] == "${{ steps.google-auth.outputs.credentials_file_path }}"
+    assert fetch["env"]["HYDRATION_DIR"] == "${{ steps.resolve-vars.outputs.hydration-dir }}"
+    assert scrub["env"]["SCRUB_ENV_FILE"] == "${{ steps.resolve-vars.outputs.scrub-env-file }}"
+
+
+@pytest.mark.parametrize("may_hydrate", ["true", "false"])
+def test_auth_and_fetch_use_one_hydration_decision(tmp_path: Path, hydration_steps: list[dict], may_hydrate: str) -> None:
+    resolve_index = next(i for i, step in enumerate(hydration_steps) if step.get("id") == "resolve-vars")
+    auth, fetch = hydration_steps[resolve_index + 1 : resolve_index + 3]
+    assert auth["id"] == "google-auth"
+    assert fetch["id"] == "fetch-secrets"
+    assert auth["if"] == fetch["if"] == "steps.resolve-vars.outputs.may-hydrate-secrets == 'true'"
+    workspace = tmp_path / "checkout"
+    if may_hydrate == "true":
+        (workspace / "airbyte-integrations" / "connectors" / CONNECTOR).mkdir(parents=True)
+    outputs = resolve_hydration(hydration_steps, tmp_path, workspace, may_hydrate)
+    assert outputs["may-hydrate-secrets"] == may_hydrate
+    assert ("hydration-dir" in outputs) == (may_hydrate == "true")
 
 
 @pytest.mark.parametrize("connector_type", ["source", "destination"])
@@ -54,7 +87,7 @@ def test_cdk_compatibility_hydrates_the_configured_gcp_project(connector_type: s
 
 @pytest.mark.parametrize("link_location", ["connector", "secrets", "config"])
 def test_hydration_refuses_symlinks_in_the_checkout(tmp_path: Path, hydration_steps: list[dict], link_location: str) -> None:
-    fetch = next(step for step in hydration_steps if step.get("id") == "fetch-secrets")
+    resolve = next(step for step in hydration_steps if step.get("id") == "resolve-vars")
     workspace = tmp_path / "checkout"
     connector = workspace / "airbyte-integrations" / "connectors" / CONNECTOR
     secrets = connector / "secrets"
@@ -64,8 +97,15 @@ def test_hydration_refuses_symlinks_in_the_checkout(tmp_path: Path, hydration_st
     elsewhere.mkdir()
     link.symlink_to(elsewhere)
     result = subprocess.run(
-        ["bash", "-c", 'uv() { return 23; };\n' + fetch["run"]],
-        env={**os.environ, "MATRIX_CONNECTOR": CONNECTOR, "GITHUB_WORKSPACE": str(workspace), "RUNNER_TEMP": str(tmp_path)},
+        ["bash", "-c", resolve["run"]],
+        env={
+            **os.environ,
+            "GITHUB_OUTPUT": str(tmp_path / "github-output"),
+            "GITHUB_WORKSPACE": str(workspace),
+            "MATRIX_CONNECTOR": CONNECTOR,
+            "MAY_HYDRATE_SECRETS": "true",
+            "RUNNER_TEMP": str(tmp_path),
+        },
         check=False,
     )
     assert result.returncode == 1
@@ -73,12 +113,18 @@ def test_hydration_refuses_symlinks_in_the_checkout(tmp_path: Path, hydration_st
 
 def test_tests_start_without_hydration_credentials(tmp_path: Path, hydration_steps: list[dict]) -> None:
     scrub = next(step for step in hydration_steps if "HYDRATION_CREDENTIALS_FILE" in step.get("env", {}))
+    outputs = resolve_hydration(hydration_steps, tmp_path, tmp_path / "checkout", "false")
     adc = tmp_path / "credentials.json"
     adc.touch()
     github_env = tmp_path / "github-env"
     subprocess.run(
         ["bash", "-c", scrub["run"]],
-        env={**os.environ, "HYDRATION_CREDENTIALS_FILE": str(adc), "GITHUB_ENV": str(github_env), "RUNNER_TEMP": str(tmp_path)},
+        env={
+            **os.environ,
+            "HYDRATION_CREDENTIALS_FILE": str(adc),
+            "GITHUB_ENV": str(github_env),
+            "SCRUB_ENV_FILE": outputs["scrub-env-file"],
+        },
         check=True,
     )
     assert not adc.exists()
@@ -95,9 +141,17 @@ def test_tests_start_without_hydration_credentials(tmp_path: Path, hydration_ste
 
 
 @pytest.mark.parametrize("language", ["java", "python", "manifest-only"])
-def test_pushed_image_build_context_does_not_contain_hydrated_secrets(tmp_path: Path, language: str) -> None:
+def test_base_image_matrices_call_the_shared_workflow(language: str) -> None:
     workflow = yaml.safe_load((WORKFLOWS / "docker-connector-base-image-tests.yml").read_text())
-    steps = workflow["jobs"][f"test-{language}-connector-image-matrix"]["steps"]
+    job = workflow["jobs"][f"test-{language}-connector-image-matrix"]
+    assert job["uses"] == "./.github/workflows/docker-connector-base-image-test.yml"
+    assert job["with"]["image-type"] == language
+    assert job["with"]["connector"] == "${{ matrix.connector }}"
+
+
+def test_pushed_image_build_context_does_not_contain_hydrated_secrets(tmp_path: Path) -> None:
+    workflow = yaml.safe_load((WORKFLOWS / "docker-connector-base-image-test.yml").read_text())
+    steps = workflow["jobs"]["test-connector-image"]["steps"]
     fetch_index = next(i for i, step in enumerate(steps) if step.get("id") == "fetch-secrets")
     push_index = next(i for i, step in enumerate(steps) if step.get("with", {}).get("push") is True)
     stage_index = next(i for i, step in enumerate(steps) if step.get("name") == "Stage hydrated secrets for container tests")
@@ -109,17 +163,15 @@ def test_pushed_image_build_context_does_not_contain_hydrated_secrets(tmp_path: 
     connector.mkdir(parents=True)
     runner_temp = tmp_path / "runner"
     runner_temp.mkdir()
-    github_output = tmp_path / "github-output"
+    outputs = resolve_hydration(steps, runner_temp, workspace, "true")
     env = {
         **os.environ,
-        "GITHUB_OUTPUT": str(github_output),
-        "GITHUB_WORKSPACE": str(workspace),
-        "MATRIX_CONNECTOR": CONNECTOR,
+        "HYDRATION_DIR": outputs["hydration-dir"],
         "RUNNER_TEMP": str(runner_temp),
     }
     fake_fetch = 'uv() { local dir="${@: -2:1}/secrets"; mkdir -p -- "$dir"; printf "%s" "{ }" > "$dir/config.json"; };\n'
     subprocess.run(["bash", "-c", fake_fetch + steps[fetch_index]["run"]], env=env, check=True)
-    secrets_dir = Path(github_output.read_text().strip().removeprefix("secrets-dir="))
+    secrets_dir = Path(outputs["hydration-dir"]) / "secrets"
     assert secrets_dir.parent.name == CONNECTOR
     assert secrets_dir.is_relative_to(runner_temp)
     config = connector / "secrets" / "config.json"
@@ -127,7 +179,7 @@ def test_pushed_image_build_context_does_not_contain_hydrated_secrets(tmp_path: 
 
     subprocess.run(
         ["bash", "-c", steps[stage_index]["run"]],
-        env={**env, "HYDRATED_SECRETS_DIR": str(secrets_dir)},
+        env={**env, "CONNECTOR_DIR": outputs["connector-dir"], "SECRETS_DIR": outputs["secrets-dir"]},
         check=True,
     )
     assert config.read_text() == "{ }"
