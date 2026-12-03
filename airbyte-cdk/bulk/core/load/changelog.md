@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.2 — 2026-12-03
+
+[#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.
+
 ### 1.2.1 — 2026-12-02
 
 [#94155](https://github.com/airbytehq/airbyte/pull/94155) — No-op release to verify the Bulk CDK publish workflow; no code change. First published release carrying the 1.2.0 changes below, because the 1.2.0 publish did not complete.
