@@ -28,6 +28,7 @@ CONFIG = {"page_id": "1", "access_token": "token"}
 ACCESS_TOKEN_URL = "https://graph.facebook.com/1?fields=access_token&access_token=token"
 PAGE_URL = "https://graph.facebook.com/v26.0/1"
 FEED_URL = "https://graph.facebook.com/v26.0/1/feed"
+REELS_URL = "https://graph.facebook.com/v26.0/1/video_reels"
 MANIFEST_PATH = Path(__file__).parents[1] / "source_facebook_pages" / "manifest.yaml"
 
 
@@ -91,6 +92,14 @@ def read_from_stream(config, stream: str, sync_mode, expecting_exception: bool =
             {"id": "1", "fan_count": "100"},
             "/v26.0/1",
             id="page_stream_filters_to_2_fields",
+        ),
+        pytest.param(
+            "reels",
+            ["id", "description", "length"],
+            REELS_URL,
+            {"data": [{"id": "10", "description": "A reel", "length": 12.5}], "paging": {}},
+            "/v26.0/1/video_reels",
+            id="reels_stream_filters_to_3_fields",
         ),
     ],
 )

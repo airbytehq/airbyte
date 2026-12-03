@@ -40,6 +40,7 @@ def _read(stream: str, responses: dict[str, list[dict[str, Any]]]) -> tuple[Entr
         ("post_insights", FEED_URL),
         ("video_insights", f"{GRAPH_URL}/1/videos"),
         ("reel_insights", f"{GRAPH_URL}/1/video_reels"),
+        ("reels", f"{GRAPH_URL}/1/video_reels"),
         ("rating", f"{GRAPH_URL}/1/ratings"),
     ],
 )
