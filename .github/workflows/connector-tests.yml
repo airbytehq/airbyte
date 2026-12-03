@@ -216,6 +216,7 @@ jobs:
         if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
         with:
           check_name: "`${{ inputs.connector }}` Connector Test Results"
+          comment_mode: 'off'
           commit: ${{ steps.checkout.outputs.commit }}
           large_files: true
           files: |
