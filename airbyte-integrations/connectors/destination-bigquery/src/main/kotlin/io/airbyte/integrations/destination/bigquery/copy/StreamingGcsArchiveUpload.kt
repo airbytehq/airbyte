@@ -73,7 +73,7 @@ internal class StreamingGcsArchiveUpload(
     private val cleanupTimeout: Duration = Duration.ofSeconds(10),
     private val checkAvailable: () -> Unit = {},
     private val onUnsafe: () -> Unit = {},
-    private val onClosed: () -> Unit = {},
+    private val onClosed: (StreamingGcsArchiveUpload) -> Unit = {},
     private val partSize: Int = GcsArchiveUploader.PART_SIZE,
 ) : StreamingArchiveUpload {
     private val lock = Any()
@@ -267,7 +267,7 @@ internal class StreamingGcsArchiveUpload(
             }
             cleanupFailure.get()?.let { throw it }
         } finally {
-            onClosed()
+            onClosed(this)
         }
     }
 

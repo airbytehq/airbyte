@@ -13,6 +13,7 @@ import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
 import com.google.cloud.storage.StorageException
 import com.google.cloud.storage.StorageOptions
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
 import io.airbyte.cdk.fusion.FusionConfiguration
 import io.airbyte.cdk.fusion.FusionGcsCredentials
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -43,6 +44,10 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
+@SuppressFBWarnings(
+    value = ["NP_NONNULL_PARAM_VIOLATION"],
+    justification = "Kotlin coroutine resume stubs pass null placeholders for saved arguments",
+)
 class GcsArchiveUploader
 internal constructor(
     private val bucket: String,
@@ -164,8 +169,7 @@ internal constructor(
     ): StreamingArchiveUpload =
         synchronized(lock) {
             checkAvailable()
-            lateinit var upload: StreamingArchiveUpload
-            upload =
+            val upload =
                 StreamingGcsArchiveUpload(
                     storage,
                     archiveBlob(bucket, key, contentType, metadata).build(),
@@ -176,7 +180,9 @@ internal constructor(
                     cleanupTimeout,
                     checkAvailable = ::checkAvailable,
                     onUnsafe = { poisoned.set(true) },
-                    onClosed = { synchronized(lock) { streaming.remove(upload) } },
+                    onClosed = { closedUpload ->
+                        synchronized(lock) { streaming.remove(closedUpload) }
+                    },
                 )
             streaming.add(upload)
             upload
