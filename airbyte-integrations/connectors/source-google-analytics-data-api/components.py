@@ -327,3 +327,54 @@ class PropertyIdsValidationStrategy(ValidationStrategy):
             internal_message=f"Invalid property ID at {position}",
             failure_type=FailureType.config_error,
         )
+
+
+@dataclass
+class BooleanFieldValidationStrategy(ValidationStrategy):
+    """
+    Validates a config field that the spec declares as a boolean.
+
+    Used for ``single_stream_per_report`` and ``keep_empty_rows``, which the component mappings
+    read while streams are built. The spec declares both as booleans; this strategy applies the
+    same rule inside the connector. ``field_name`` is set in the manifest, next to the validator's
+    ``field_path``, and names the field in the error message. A config without the field is never
+    passed here because ``DpathValidator`` skips a missing key.
+    """
+
+    field_name: str
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, bool):
+            raise AirbyteTracedException(
+                message=f"Invalid configuration at {self.field_name}: the value must be true or false.",
+                internal_message=f"Expected a boolean at {self.field_name}",
+                failure_type=FailureType.config_error,
+            )
+
+
+@dataclass
+class DateFieldValidationStrategy(ValidationStrategy):
+    """
+    Validates a config field that the spec declares as a ``YYYY-MM-DD`` date.
+
+    Used for ``date_ranges_start_date`` and ``date_ranges_end_date``, which the component mappings
+    write into the request body of reports that have no date dimension. The spec limits both to a
+    date pattern; this strategy applies the same rule inside the connector. ``field_name`` is set
+    in the manifest, next to the validator's ``field_path``, and names the field in the error
+    message. A config without the field is never passed here because ``DpathValidator`` skips a
+    missing key.
+    """
+
+    field_name: str
+
+    # The pattern the spec declares for both date fields, matched the way JSON Schema matches it
+    # (a search), so every value the spec accepts is accepted here.
+    _DATE_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, str) or not self._DATE_PATTERN.search(value):
+            raise AirbyteTracedException(
+                message=f"Invalid configuration at {self.field_name}: the value must be a date in the format YYYY-MM-DD.",
+                internal_message=f"Expected a YYYY-MM-DD date at {self.field_name}",
+                failure_type=FailureType.config_error,
+            )
