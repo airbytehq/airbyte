@@ -50,7 +50,7 @@ def test_hydration_uses_workload_identity(hydration_job: dict, hydration_steps: 
     auth_index = next(i for i, step in enumerate(hydration_steps) if step.get("id") == "google-auth")
     auth, fetch, scrub = hydration_steps[auth_index : auth_index + 3]
     assert auth["uses"].startswith("google-github-actions/auth@")
-    assert auth["with"]["workload_identity_provider"] == "${{ vars.CONNECTOR_CI_WIF_PROVIDER }}"
+    assert auth["with"]["workload_identity_provider"] == "${{ vars.GCP_CONNECTOR_CI_WIF_PROVIDER }}"
     assert auth["with"]["export_environment_variables"] is False
     assert fetch["id"] == "fetch-secrets"
     assert fetch["env"]["GOOGLE_APPLICATION_CREDENTIALS"] == "${{ steps.google-auth.outputs.credentials_file_path }}"

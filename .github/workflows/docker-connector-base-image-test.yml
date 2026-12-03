@@ -47,7 +47,7 @@ jobs:
         id: resolve-vars
         env:
           MAY_HYDRATE_SECRETS: ${{
-            vars.CONNECTOR_CI_WIF_PROVIDER != '' &&
+            vars.GCP_CONNECTOR_CI_WIF_PROVIDER != '' &&
             (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
             }}
           MATRIX_CONNECTOR: ${{ inputs.connector }}
@@ -74,7 +74,7 @@ jobs:
         if: steps.resolve-vars.outputs.may-hydrate-secrets == 'true'
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          workload_identity_provider: ${{ vars.GCP_CONNECTOR_CI_WIF_PROVIDER }}
           project_id: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
           export_environment_variables: false
 
