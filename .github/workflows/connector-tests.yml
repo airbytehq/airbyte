@@ -41,14 +41,159 @@ permissions:
   id-token: write
 
 jobs:
+  # Decides whether this run may read the connector's test secrets. It runs from
+  # master (callers use `connector-tests.yml@master`), checks out no PR code, and reads
+  # the PR's changed files from the GitHub API, so the PR can't change the answer. The
+  # caller workflow comes from the PR branch, so the `connector` input is untrusted:
+  # secrets are only loaded for connectors whose folder the PR changes.
+  # - Fails when the PR changes more than `vars.CONNECTOR_CI_SECRETS_MAX_CONNECTORS`
+  #   connectors (default 3), when the API can't list all its files, or when the run
+  #   isn't for a pull request.
+  # - Says `hydrate=false` when the PR doesn't change this connector (for example a
+  #   JVM toolchain or CDK change that fans out). Its tests then run without secrets.
+  # No-creds runs and runs outside airbytehq/airbyte skip it, and run without secrets.
+  secrets-gate:
+    if: inputs.connector && !inputs.no-creds && github.repository == 'airbytehq/airbyte'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    outputs:
+      hydrate: ${{ steps.gate.outputs.hydrate }}
+    steps:
+      - name: Check the PR's changed connectors
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONNECTOR: ${{ inputs.connector }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+          MAX_CONNECTORS: ${{ vars.CONNECTOR_CI_SECRETS_MAX_CONNECTORS || '3' }}
+        run: |
+          set -euo pipefail
+
+          if ! [[ "${MAX_CONNECTORS}" =~ ^[0-9]+$ ]]; then
+            echo "::error::CONNECTOR_CI_SECRETS_MAX_CONNECTORS must be a whole number, got '${MAX_CONNECTORS}'."
+            exit 1
+          fi
+          if ! [[ "${CONNECTOR}" =~ ^(source|destination)-[a-z0-9]+(-[a-z0-9]+)*$ ]]; then
+            echo "::error::'${CONNECTOR}' is not a valid connector name. Refusing to read test secrets."
+            exit 1
+          fi
+          # Secrets are handed to the test job through a cache entry. Only pull_request
+          # runs scope it to the PR; other events would scope it to a branch that other
+          # PRs can read.
+          if [[ "${EVENT_NAME}" != "pull_request" || -z "${PR_NUMBER}" ]]; then
+            echo "::error::Connector test secrets are only available to pull_request runs, not '${EVENT_NAME}'."
+            exit 1
+          fi
+
+          # Renamed files report both paths, so moving a connector counts both names.
+          files=$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files?per_page=100" \
+            --jq '.[] | .filename, (.previous_filename // empty)')
+          file_count=$(grep -c . <<< "${files}" || true)
+          connectors=$(sed -n -E 's#^airbyte-integrations/connectors/([^/]+)/.*#\1#p' <<< "${files}" | sort -u)
+          connector_count=$(grep -c . <<< "${connectors}" || true)
+          echo "PR #${PR_NUMBER} changes ${file_count} files in ${connector_count} connectors:"
+          echo "${connectors}"
+
+          # The API lists at most 3000 files, so a larger PR can hide connectors.
+          if [[ "${file_count}" -ge 3000 ]]; then
+            echo "::error::PR #${PR_NUMBER} changes 3000 or more files, more than the API lists. Refusing to read test secrets."
+            exit 1
+          fi
+          if [[ "${connector_count}" -gt "${MAX_CONNECTORS}" ]]; then
+            echo "::error::PR #${PR_NUMBER} changes ${connector_count} connectors, more than ${MAX_CONNECTORS}. Split it into smaller PRs to run tests that read secrets."
+            exit 1
+          fi
+          if ! grep -qxF -- "${CONNECTOR}" <<< "${connectors}"; then
+            echo "::warning title=Testing ${CONNECTOR} without secrets::PR #${PR_NUMBER} doesn't change ${CONNECTOR}, so its tests run without secrets."
+            echo "hydrate=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "Loading secrets for ${CONNECTOR} (${connector_count} of at most ${MAX_CONNECTORS} connectors)."
+          echo "hydrate=true" >> "$GITHUB_OUTPUT"
+
+  # Reads the connector's test secrets with a short-lived WIF token and hands them to the
+  # test job through a cache entry. This is the only job that can request an OIDC token,
+  # and it never checks out or runs PR code. A pull_request run's cache entries can only
+  # be restored by runs of the same PR, which could load these secrets anyway.
+  hydrate-secrets:
+    needs: [secrets-gate]
+    if: needs.secrets-gate.outputs.hydrate == 'true'
+    environment: Connector Testing
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write
+    env:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID || 'dataline-integration-testing' }}
+    steps:
+      - name: Install uv
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        with:
+          working-directory: ${{ runner.temp }}
+          enable-cache: false
+
+      - name: Authenticate to Google Cloud
+        id: google-auth
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          project_id: ${{ env.GCP_PROJECT_ID }}
+          export_environment_variables: false
+
+      - name: Fetch connector secrets
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.google-auth.outputs.credentials_file_path }}
+          CONNECTOR: ${{ inputs.connector }}
+        run: |
+          set -euo pipefail
+          # The CLI finds secrets by the connector folder's name; the folder needs no files.
+          connector_dir="/tmp/connector-secrets-handoff/${CONNECTOR}"
+          mkdir -p "${connector_dir}"
+          uv --no-config --directory "${RUNNER_TEMP}" tool run --python 3.12 \
+            --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets fetch "${connector_dir}" \
+            --gcp-project-id "${GCP_PROJECT_ID}" \
+            --print-ci-secrets-masks
+          # Marks a finished fetch, so the cache isn't empty when the connector has no secrets.
+          touch /tmp/connector-secrets-handoff/.hydrated
+
+      - name: Remove Google Cloud credentials
+        if: always()
+        env:
+          CREDENTIALS_FILE: ${{ steps.google-auth.outputs.credentials_file_path }}
+        run: rm -f -- "${CREDENTIALS_FILE}"
+
+      - name: Hand secrets to the test job
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/connector-secrets-handoff
+          key: connector-secrets-${{ github.run_id }}-${{ inputs.connector }}
+
   connector-tests:
-    if: inputs.connector
-    environment: ${{ !inputs.no-creds && 'Connector Testing' || '' }}
+    needs: [secrets-gate, hydrate-secrets]
+    # Runs with secrets when they were loaded, and without them when the gate was
+    # skipped (no-creds, other repos) or said not to load them. A failed gate or
+    # failed secret load fails the run.
+    if: >-
+      !cancelled() && inputs.connector && (
+        (needs.secrets-gate.result == 'skipped' &&
+          (inputs.no-creds || github.repository != 'airbytehq/airbyte')) ||
+        (needs.secrets-gate.result == 'success' &&
+          (needs.hydrate-secrets.result == 'success' ||
+            (needs.hydrate-secrets.result == 'skipped' &&
+              needs.secrets-gate.outputs.hydrate == 'false')))
+      )
+    # No `id-token: write` and no environment: this job runs PR code, so it must not
+    # be able to request a token that reads secrets.
+    permissions:
+      contents: read
+      checks: write
     runs-on: ${{ inputs.override-runner-type || 'ubuntu-24.04' }}
     env:
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       DD_TAGS: "connector.name:${{ inputs.connector }}"
       DOCKER_API_VERSION: "1.44"
+      HAS_SECRETS: ${{ needs.hydrate-secrets.result == 'success' }}
 
     name: Test ${{ inputs.connector }} Connector ${{ inputs.no-creds && ' [No Creds]' || '' }}
     steps:
@@ -60,6 +205,54 @@ jobs:
           ref: ${{ inputs.gitref || github.head_ref || github.ref_name }}
           submodules: true # Needed for airbyte-enterprise connectors (no-op otherwise)
           fetch-depth: 1
+          persist-credentials: false
+
+      # The next three steps run before any PR code: restore the secrets loaded by
+      # `hydrate-secrets`, mask their values, and copy them into the connector.
+      - name: Restore connector secrets
+        if: env.HAS_SECRETS == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: /tmp/connector-secrets-handoff
+          key: connector-secrets-${{ github.run_id }}-${{ inputs.connector }}
+          fail-on-cache-miss: true
+
+      - name: Install uv for masking
+        if: env.HAS_SECRETS == 'true'
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        with:
+          working-directory: ${{ runner.temp }}
+          enable-cache: false
+
+      - name: Mask and place connector secrets
+        id: fetch-secrets
+        if: env.HAS_SECRETS == 'true'
+        env:
+          CONNECTOR: ${{ inputs.connector }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; exit 1; }
+          handoff_dir="/tmp/connector-secrets-handoff/${CONNECTOR}"
+          [[ -f /tmp/connector-secrets-handoff/.hydrated ]] || fail "The secrets handoff is incomplete."
+          uv --no-config --directory "${RUNNER_TEMP}" tool run --python 3.12 \
+            --from 'airbyte-internal-ops==0.149.2' airbyte-ops secrets ci-mask "${handoff_dir}"
+
+          # Refuse symlinks in the PR checkout, so the copy can't land outside it.
+          connector_dir="${GITHUB_WORKSPACE}/airbyte-integrations/connectors/${CONNECTOR}"
+          if [[ ! -d "${connector_dir}" || "$(cd -- "${connector_dir}" && pwd -P)" != "${connector_dir}" ]]; then
+            fail "${connector_dir} is missing or is reached through a symlink."
+          fi
+          secrets_dir="${connector_dir}/secrets"
+          [[ ! -L "${secrets_dir}" ]] || fail "${secrets_dir} is a symlink."
+          mkdir -p "${secrets_dir}"
+          if [[ -n "$(find "${secrets_dir}" -maxdepth 1 -type l -print -quit)" ]]; then
+            fail "${secrets_dir} contains symlinks."
+          fi
+          if [[ -d "${handoff_dir}/secrets" ]]; then
+            find "${handoff_dir}/secrets" -maxdepth 1 -type f -name '*.json' -exec cp -- {} "${secrets_dir}/" \;
+          fi
+          rm -rf /tmp/connector-secrets-handoff
+          echo "Placed $(find "${secrets_dir}" -maxdepth 1 -type f -name '*.json' | wc -l | tr -d ' ') secret files."
 
       # Java deps
       - name: Set up Java
@@ -121,22 +314,6 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         run: poe install
 
-      - name: Authenticate to Google Cloud
-        if: ${{ !inputs.no-creds }}
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        with:
-          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
-          project_id: ${{ env.GCP_PROJECT_ID }}
-
-      - name: Fetch connector secrets
-        id: fetch-secrets
-        if: ${{ !inputs.no-creds }}
-        env:
-          MATRIX_CONNECTOR: ${{ inputs.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
-            --print-ci-secrets-masks
-
       - name: Resolve connector test policy
         id: connector-test-policy
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
@@ -176,7 +353,7 @@ jobs:
         run: poe test-unit-tests
 
       - name: Run Integration Tests ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
-        if: ${{ !inputs.no-creds }}
+        if: env.HAS_SECRETS == 'true'
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         run: poe test-integration-tests
