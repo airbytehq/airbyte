@@ -10,10 +10,20 @@ Part A (serialization) is exercised through ``dynamic_streams``, which resolves 
 definitions without running config validation, so it shows that a value cannot change the
 structure of a definition even when validation would not catch it. Part B (validation) is
 exercised through ``streams``, which runs ``Spec.validate_config`` first.
+
+The last two sections cover the names a custom report may not use as keys, and the validation
+of ``property_ids``. The entrypoint checks ``property_ids`` against the spec before the connector
+runs, so those tests call ``streams`` directly to reach the connector's own validation.
 """
 
-import pytest
+import json
 
+import pytest
+import requests_mock
+
+from airbyte_cdk.models import FailureType, Status, SyncMode
+from airbyte_cdk.test.catalog_builder import CatalogBuilder
+from airbyte_cdk.test.entrypoint_wrapper import _run_command, discover, read
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 from unit_tests.conftest import get_source
 
@@ -186,3 +196,96 @@ def test_non_ascii_filter_value_roundtrip():
     )
     filter_value = stream["retriever"]["requester"]["request_body_json"]["dimensionFilter"]["filter"]["stringFilter"]["value"]
     assert filter_value == probe
+
+
+# --- Reserved report keys --------------------------------------------------------------------
+
+
+def _reserved_key_message(index, key):
+    return f"Invalid custom report configuration at custom_reports_array[{index}].{key}: this key is reserved and cannot be set in a custom report."
+
+
+def _property_ids_message(position):
+    return f"Invalid configuration at {position}: property IDs must be a list of strings that contain only digits."
+
+
+def _custom_report_stream_names(config):
+    """Names of the streams built for the custom report ``R`` (default reports left out)."""
+    return sorted(stream.name for stream in get_source(config).streams(config=config) if stream.name.startswith("R"))
+
+
+@pytest.mark.parametrize("value", [[1, "x"], [0, "x"], "x", None], ids=["second_position", "first_position", "string", "null"])
+@pytest.mark.parametrize("key", ["source_config_0", "source_config_1", "source_config_2"])
+def test_reserved_report_key_rejected_whatever_its_value(key, value):
+    config = _config(custom_reports_array=[_report(**{key: value})])
+    with pytest.raises(AirbyteTracedException) as exc_info:
+        get_source(config).streams(config=config)
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == _reserved_key_message(0, key)
+
+
+@pytest.mark.parametrize("command", ["check", "discover", "read"])
+def test_reserved_report_key_fails_every_command_before_any_request(command, tmp_path):
+    config = _config(custom_reports_array=[_report(), _report(name="S", source_config_1=[1, "marker-value"])])
+    expected_message = _reserved_key_message(1, "source_config_1")
+    with requests_mock.Mocker() as http_mocker:
+        if command == "check":
+            config_path = tmp_path / "config.json"
+            config_path.write_text(json.dumps(config))
+            output = _run_command(get_source(config), ["check", "--config", str(config_path)], expecting_exception=True)
+        elif command == "discover":
+            output = discover(get_source(config), config, expecting_exception=True)
+        else:
+            catalog = CatalogBuilder().with_stream("R", SyncMode.full_refresh).build()
+            output = read(get_source(config), config, catalog, expecting_exception=True)
+        requests_sent = http_mocker.call_count
+
+    errors = [message.trace.error for message in output.errors]
+    assert [(error.failure_type, error.message) for error in errors] == [(FailureType.config_error, expected_message)]
+    assert "marker-value" not in errors[0].internal_message
+    if command == "check":
+        statuses = [message.connectionStatus for message in output.connection_status_messages]
+        assert [(status.status, status.message) for status in statuses] == [(Status.FAILED, expected_message)]
+    assert requests_sent == 0
+
+
+@pytest.mark.parametrize("key", ["source_config_", "source_config_1a", "my_source_config_1"])
+def test_report_key_outside_the_reserved_names_is_accepted(key):
+    config = _config(custom_reports_array=[_report(**{key: [1, "x"]})])
+    assert _custom_report_stream_names(config) == ["R"]
+
+
+# --- Property IDs ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    "property_ids, position",
+    [
+        (["12a"], "property_ids[0]"),
+        (["1 2"], "property_ids[0]"),
+        ([1234], "property_ids[0]"),
+        (["1234", "56-78"], "property_ids[1]"),
+        ("1234", "property_ids"),
+    ],
+    ids=["letter", "space", "number", "second_item", "not_a_list"],
+)
+def test_invalid_property_ids_rejected(property_ids, position):
+    config = _config(property_ids=property_ids, custom_reports_array=[_report()])
+    with pytest.raises(AirbyteTracedException) as exc_info:
+        get_source(config).streams(config=config)
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == _property_ids_message(position)
+
+
+@pytest.mark.parametrize(
+    "property_ids, stream_names",
+    [
+        (["1234"], ["R"]),
+        (["1234", "5678"], ["R", "RProperty5678"]),
+        ([""], ["R"]),
+    ],
+    ids=["one_id", "two_ids", "empty_string"],
+)
+def test_valid_property_ids_accepted(property_ids, stream_names):
+    config = _config(property_ids=property_ids, custom_reports_array=[_report()])
+    assert _custom_report_stream_names(config) == stream_names

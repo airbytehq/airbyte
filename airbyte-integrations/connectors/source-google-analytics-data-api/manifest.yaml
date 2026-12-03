@@ -3314,6 +3314,11 @@ spec:
         validation_strategy:
           type: CustomValidationStrategy
           class_name: source_declarative_manifest.components.CustomReportsValidationStrategy
+      - type: DpathValidator
+        field_path: ["property_ids"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.PropertyIdsValidationStrategy
 
 # GA4 Data API Core quotas (per property):
 #   Standard:       10 concurrent requests,  40,000 tokens/hour,  200,000 tokens/day
