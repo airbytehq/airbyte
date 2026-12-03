@@ -444,8 +444,13 @@ jobs:
           if [[ "$PUBLISH_PYPI" == "true" && "$RELEASE_BLOCKED" != "true" && "$CONNECTOR_LANGUAGE" == "python" ]] \
             && [[ "$(yq eval '.data.remoteRegistries.pypi.enabled' "$METADATA_FILE")" == "true" ]]; then
             publish_pypi=true
+            pypi_package_name=$(yq eval '.data.remoteRegistries.pypi.packageName' "$METADATA_FILE")
           fi
-          echo "publish-pypi=${publish_pypi}" | tee -a "$GITHUB_OUTPUT"
+          {
+            printf "publish-pypi=%s\n" "$publish_pypi"
+            printf "pypi-package-name=%s\n" "${pypi_package_name:-}"
+            printf "pypi-runbook-url=%s\n" "https://internal.airbyte.ai/docs/internal-docs/standards/security/pypi-trusted-publishing"
+          } | tee -a "$GITHUB_OUTPUT"
 
       # Exchanges the job's OIDC token for a short-lived PyPI upload token (PyPI Trusted Publishing):
       # https://docs.pypi.org/trusted-publishers/using-a-publisher/#the-manual-way
@@ -455,9 +460,10 @@ jobs:
         shell: bash
         env:
           MATRIX_CONNECTOR: ${{ matrix.connector }}
+          PYPI_PACKAGE_NAME: ${{ steps.resolve-vars.outputs.pypi-package-name }}
+          PYPI_RUNBOOK_URL: ${{ steps.resolve-vars.outputs.pypi-runbook-url }}
         run: |
           set -euo pipefail
-          package_name=$(yq eval '.data.remoteRegistries.pypi.packageName' "airbyte-integrations/connectors/${MATRIX_CONNECTOR}/metadata.yaml")
           response_file=$(mktemp)
           trap 'rm -f "$response_file"' EXIT
           endpoint=audience
@@ -466,7 +472,7 @@ jobs:
           report_mint_failure() {
             body=$(jq -c 'del(.token)' "$response_file" 2>/dev/null || cat "$response_file")
             [[ -z "$oidc_token" ]] || body=${body//"$oidc_token"/[REDACTED]}
-            message="PyPI Trusted Publishing failed for connector ${MATRIX_CONNECTOR} (package ${package_name}) at ${endpoint} (HTTP ${status}). Response: ${body}. Log in to PyPI, then check or register the Trusted Publisher in the package's Publishing settings, or for a new package at https://pypi.org/manage/account/publishing/ (pending publisher). Verify the current workflow filename and environment name, since both can change. Runbook: https://internal.airbyte.ai/docs/internal-docs/standards/security/pypi-trusted-publishing"
+            message="PyPI Trusted Publishing failed for connector ${MATRIX_CONNECTOR} (package ${PYPI_PACKAGE_NAME}) at ${endpoint} (HTTP ${status}). Response: ${body}. Log in to PyPI, then check or register the Trusted Publisher in the package's Publishing settings, or for a new package at https://pypi.org/manage/account/publishing/ (pending publisher). Verify the current workflow filename and environment name, since both can change. Runbook: ${PYPI_RUNBOOK_URL}"
             message=${message//'%'/'%25'}
             message=${message//$'\r'/'%0D'}
             message=${message//$'\n'/'%0A'}
@@ -509,12 +515,13 @@ jobs:
         env:
           MATRIX_CONNECTOR: ${{ matrix.connector }}
           PYTHON_REGISTRY_TOKEN: ${{ steps.mint-pypi-token.outputs.pypi-token }}
+          PYPI_PACKAGE_NAME: ${{ steps.resolve-vars.outputs.pypi-package-name }}
+          PYPI_RUNBOOK_URL: ${{ steps.resolve-vars.outputs.pypi-runbook-url }}
         run: |
-          package_name=$(yq eval '.data.remoteRegistries.pypi.packageName' "airbyte-integrations/connectors/${MATRIX_CONNECTOR}/metadata.yaml")
           body=$(sed -n '/HTTP Error [0-9][0-9][0-9]:/p' "$RUNNER_TEMP/pypi-publish.log")
           [[ -n "$body" ]] || body=$(sed '/^[[:space:]]*$/d' "$RUNNER_TEMP/pypi-publish.log" | tail -5)
           [[ -z "$PYTHON_REGISTRY_TOKEN" ]] || body=${body//"$PYTHON_REGISTRY_TOKEN"/[REDACTED]}
-          message="PyPI publishing failed for connector ${MATRIX_CONNECTOR} (package ${package_name}). Response: ${body}. Check publisher settings: https://internal.airbyte.ai/docs/internal-docs/standards/security/pypi-trusted-publishing"
+          message="PyPI publishing failed for connector ${MATRIX_CONNECTOR} (package ${PYPI_PACKAGE_NAME}). Response: ${body}. Check publisher settings: ${PYPI_RUNBOOK_URL}"
           message=${message//'%'/'%25'}
           message=${message//$'\r'/'%0D'}
           message=${message//$'\n'/'%0A'}
