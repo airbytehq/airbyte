@@ -5,7 +5,7 @@ sidebar_label: Security best practices
 
 # Security best practices
 
-Follow these practices to reduce credential exposure, limit network access, and control who can manage your Airbyte deployment. Apply the recommendations that match your plan and architecture, from Airbyte Cloud to Airbyte Core and Enterprise Flex.
+Follow these practices to reduce credential exposure, limit network access, and control who can manage your Airbyte deployment. Apply the recommendations that match your Airbyte plan and architecture.
 
 For an overview of Airbyte's architecture, compliance certifications, and vulnerability disclosure process, see [Security](./security.md).
 
@@ -17,9 +17,8 @@ Restrict network paths between Airbyte, your sources, and your destinations so o
 
 If your sources or destinations sit behind a firewall, restrict inbound access to Airbyte's static IP addresses instead of opening endpoints to the public internet.
 
-- **Airbyte Cloud**: allowlist the regional IP addresses listed in [IP allowlist](./ip-allowlist.md).
-- **Context Layer**: if your organization uses the Context Layer for agent access and search, allowlist the additional Context Layer IP addresses documented on the same page for those workloads.
-- **Provider-side IP restrictions**: where a SaaS provider lets you restrict an API token or OAuth app to specific IP ranges, limit it to Airbyte's published IP addresses so a leaked token can't be used from other networks.
+- **Airbyte Cloud**: see [IP allowlist](./ip-allowlist.md) for the IP addresses to allowlist for your region, Connector Builder, and Context Layer workloads.
+- **Provider-side IP restrictions**: where a SaaS provider lets you restrict an API token or OAuth app to specific IP ranges, limit it to Airbyte's published IP addresses.
 - **Airbyte Core**: deploy Airbyte inside a private network, restrict access to the Airbyte UI and API by IP or VPN, and place a reverse proxy with TLS in front of the deployment. See [Securing Airbyte Core](./security.md#securing-airbyte-open-source) for network-hardening guidance and an NGINX TLS example.
 
 ### Use AWS PrivateLink for private connectivity
@@ -28,7 +27,7 @@ On **Airbyte Cloud** (Pro and Enterprise Flex), use the [AWS PrivateLink](./priv
 
 - PrivateLink removes the need for public IP allowlisting on PrivateLink-enabled endpoints.
 - If one side of a connection uses PrivateLink and the other side connects over the public internet, keep IP allowlisting enabled on the public endpoint.
-- PrivateLink works only with sources and destinations running in AWS. Your service can be in any AWS region using AWS cross-region PrivateLink from Airbyte's `us-east-1` and `eu-west-3` endpoints, as long as you enable cross-region access on your VPC endpoint service and include Airbyte's region. Azure and GCP private connectivity aren't generally available yet.
+- PrivateLink works only with sources and destinations running in AWS. Your service can be in any AWS region using AWS cross-region PrivateLink from Airbyte's `us-east-1` and `eu-west-3` endpoints, as long as you enable cross-region access on your VPC endpoint service and include Airbyte's region.
 
 ### Require encrypted transport
 
@@ -39,26 +38,26 @@ Airbyte Cloud requires encrypted connections for database connectors (TLS, or an
 
 ## Apply least privilege to connector credentials
 
-Limit the blast radius of any single connector credential by scoping access tightly at the source and destination.
+Limit the reach of any single connector credential by scoping access tightly at the source and destination.
 
 - **Use dedicated service accounts**: create a separate database user, IAM role, or API service account for Airbyte rather than reusing personal or administrative accounts.
 - **Grant minimum required permissions**: grant the minimum permissions documented for each connector, including any CDC replication privileges, destination schema-management permissions, or staging bucket access the connector requires.
 - **Enter credentials in secret fields only**: enter tokens, keys, and passwords only in fields Airbyte masks as secrets. Never place credentials in URLs, query strings, custom headers, or plain text fields (including Connector Builder fields not marked as secret), because Airbyte stores non-secret fields as ordinary configuration.
-- **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental cursor and primary key values in the control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII).
+- **Avoid sensitive columns as cursors or primary keys**: Airbyte stores incremental cursor and primary key values in its US control plane for sync coordination and troubleshooting. Choose non-sensitive columns such as `updated_at` or surrogate IDs instead of personally identifiable information (PII), especially if you use Enterprise Flex or an EU Airbyte Cloud workspace.
 - **Weigh OAuth against scoped static keys**: OAuth lets you revoke a single grant without rotating a shared secret, and the provider controls token expiry rules. However, Airbyte stores a long-lived refresh token, so request only the scopes your streams need, and inventory, review, and revoke grants when they're no longer needed. Where a provider supports tightly scoped, IP-restricted API keys, those can be an equally strong or safer choice.
 - **Inventory, expire, and monitor credentials**: periodically review active connectors, delete unused ones, rotate static keys on a schedule, and set expiry dates on keys and personal access tokens where the provider supports it. Monitor your source and destination systems' own audit logs for unexpected queries, exports, or API calls made with Airbyte's credentials.
 - **Harden destination staging and raw tables**: configure lifecycle rules on destination staging buckets so temporary files don't persist indefinitely, and apply least-privilege access to raw and destination tables.
 
 ## Choose between Airbyte-managed and self-managed OAuth apps
 
-On **Airbyte Cloud**, supported Airbyte connectors use Airbyte-managed OAuth apps by default. You can also register your own OAuth app at the workspace or organization level using [OAuth override credentials](../using-airbyte/oauth.md). On **Airbyte Core**, and for custom or Marketplace connectors, you always supply your own OAuth app credentials.
+On **Airbyte Cloud**, supported Airbyte connectors use Airbyte-managed OAuth apps by default. Where the connector and provider support it, you can register your own OAuth app at the workspace or organization level using [OAuth override credentials](../using-airbyte/oauth.md). On **Airbyte Core**, and for custom or Marketplace connectors, you always supply your own OAuth app credentials.
 
 When a provider issues a replacement refresh token and the connector supports it, Airbyte persists the new token. That runtime refresh behavior depends on the connector and provider, not on whether you use an Airbyte-managed or self-managed OAuth app.
 
 | Consideration | Airbyte-managed OAuth app | Self-managed OAuth app (override) |
 | --- | --- | --- |
 | **Credential ownership** | Airbyte stores and injects `client_id` and `client_secret`. | You own and configure `client_id` and `client_secret` via workspace or organization overrides. |
-| **Client secret rotation** | Airbyte can rotate the shared app's `client_secret` centrally without your action. Rotating a `client_secret` typically doesn't invalidate already-issued refresh tokens. | You control when and how to rotate `client_secret` in your provider console and update the override. Rotating a `client_secret` typically doesn't invalidate already-issued refresh tokens. |
+| **Client secret rotation** | Airbyte can rotate the shared app's `client_secret` centrally. | You control when and how to rotate `client_secret` in your provider console and update the override. |
 | **Bulk revocation** | Revoking every grant at once across the shared app is Airbyte's control, not yours. | You can disable or revoke the entire OAuth app yourself in your provider console, cutting off every grant issued to it. |
 | **Access and refresh token behavior** | Connector runtime refreshes short-lived access tokens and persists replacement refresh tokens where the connector and provider support it. | Same connector and provider behavior. |
 | **App governance and isolation** | Shared Airbyte OAuth app; Airbyte manages provider app verification. | Dedicated app under your organization's governance, scopes, conditional access policies, and audit trail. |
@@ -116,9 +115,9 @@ Protect who can access Airbyte, configure connections, and invoke the Airbyte AP
 
 Credentials used by data pipelines can be exposed in many ways outside Airbyte, including phishing, compromised developer machines or CI pipelines, misconfigured storage, or accidentally pasting keys into third-party tools or AI agents. In the unlikely event that you suspect a credential used in Airbyte has been exposed, follow this order of steps to contain access cleanly:
 
-1. **Rotate at the source or destination first**: generate a new credential in the external system before changing anything in Airbyte, then update every affected secret field in Airbyte in a single update and run a connection check.
-2. **Revoke OAuth grants**: if you use a self-managed OAuth app, revoke the grant in the third-party provider's console and confirm it's removed. Rotating an OAuth app's `client_secret` typically doesn't invalidate already-issued refresh tokens. If you use an Airbyte-managed OAuth app on Airbyte Cloud, contact [Airbyte Support](https://support.airbyte.com/) to revoke it for you.
-3. **Audit provider-side activity**: review the source or destination provider's access and audit logs for unexpected activity, and compare source IP addresses against [Airbyte's published IPs](./ip-allowlist.md).
+1. **Revoke the exposed credential first**: disable or revoke the exposed credential in the external system immediately to stop unauthorized access. Then generate a new credential, update every affected secret field in Airbyte in a single update, and run a connection check.
+2. **Revoke OAuth grants**: if you use a self-managed OAuth app, revoke the grant in the third-party provider's console and confirm it's removed. Rotating an OAuth app's `client_secret` doesn't invalidate already-issued refresh tokens. If you use an Airbyte-managed OAuth app on Airbyte Cloud, contact [Airbyte Support](https://support.airbyte.com/) to revoke it for you.
+3. **Audit provider-side activity**: review the source or destination provider's access and audit logs for unexpected activity. Compare source IP addresses against [Airbyte's published IPs](./ip-allowlist.md) (or your own data plane IPs on Enterprise Flex) as a starting indicator, keeping in mind that a match with Airbyte Cloud's shared IPs doesn't by itself guarantee the activity came from your workspace.
 4. **Review Airbyte audit logs**: check [Audit logs](../access-management/audit-logs.md) for unexpected changes to users, permissions, or connectors.
 5. **Remove unused connectors**: delete connectors and connections you no longer need so their credentials are no longer stored.
 
@@ -130,12 +129,12 @@ Enterprise Flex separates the Airbyte-managed control plane from self-managed da
 
 - **Records stay in your environment**: data planes extract, process, and load all records inside your infrastructure. Sync logs can also remain in your storage.
 - **Outbound-only control-plane networking**: data planes communicate with the Airbyte control plane over outbound HTTPS requests only, so you don't need inbound firewall ports from the control plane into your private network.
-- **Your own secret storage**: self-managed data planes require an external secret manager (AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault) so connector credentials stay in your vault.
+- **Your own secret storage**: self-managed data planes require an external secret manager (AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault) so connector credentials are stored in your vault rather than Airbyte's storage. Both your data plane and the Airbyte control plane read and write that shared secret store.
 - **Regional workspace isolation**: each workspace maps to a single data plane region, keeping regulated workloads isolated.
 
 ### What metadata still reaches the control plane
 
-Even with self-managed data planes, the Airbyte control plane stores connector configuration metadata, table and column names, incremental cursor and primary key values, and job status. Connector Builder also processes test data through the control plane during development. To keep sensitive data out of the control plane, avoid using sensitive columns (such as PII) as cursors or primary keys, and use non-sensitive test data when developing in Connector Builder.
+Even with self-managed data planes, Airbyte's US control plane reads and writes your shared secret store and stores connector configuration metadata, table and column names, incremental cursor and primary key values, and job status. Connector Builder processes test data through the control plane during development, and sync logs are forwarded to the control plane if you opt in. See [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network) for the full breakdown. To keep sensitive data out of the control plane, avoid using sensitive columns (such as PII) as cursors or primary keys, and use non-sensitive test data when developing in Connector Builder.
 
 ### When to choose Enterprise Flex
 
