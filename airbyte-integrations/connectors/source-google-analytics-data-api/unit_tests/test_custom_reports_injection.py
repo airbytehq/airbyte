@@ -170,7 +170,7 @@ def test_stream_names_unchanged(name, resolved):
 
 
 def test_non_ascii_filter_value_roundtrip():
-    probe = "café \U0001F600 déjà"
+    probe = "café \U0001f600 déjà"
     stream = _stream(
         _config(
             custom_reports_array=[
