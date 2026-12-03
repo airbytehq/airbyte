@@ -14,23 +14,21 @@ APIs.
 - `manifest.yaml` -- Declarative stream definitions, authentication, pagination, error handling, and
   schemas (~7600 lines).
 - `components.py` -- Custom Python components for behaviors that cannot be expressed in YAML alone.
-- `CONTRIBUTING.md` -- **Read this first.** Documents all non-obvious connector-specific behaviors
-  including hidden API calls during extraction, dual-endpoint selection, pagination workarounds, and
-  property chunking. Understanding these behaviors is critical before making changes.
+- `CONTRIBUTING.md` -- High-level, human-facing summary of the behaviors documented in this file, one
+  entry per section below.
 
 
 ## Important Patterns
 
-- CRM search streams make additional association API calls inside the record extractor. See
-  `CONTRIBUTING.md` section 1.
-- The engagements stream dynamically selects between two different API endpoints. See `CONTRIBUTING.md`
-  section 2.
-- CRM search pagination uses `hs_object_id` keyset paging with `after` always set to 0. See
-  `CONTRIBUTING.md` section 3.
-- Contacts and custom objects use `StateDelegatingStream` to select full-refresh or incremental
-  implementations. See `CONTRIBUTING.md` section 4.
-- Many streams use character-based property chunking (15,000 char limit). See `CONTRIBUTING.md` section 5.
-- Authentication retries on 401 to handle mid-sync token expiration. See `CONTRIBUTING.md` section 8.
+- CRM search streams make additional association API calls inside the record extractor. See section 1.
+- The engagements stream dynamically selects between two different API endpoints. See section 2.
+- CRM search pagination uses `hs_object_id` keyset paging with `after` always set to 0. See section 3.
+- Contacts, deals, and custom objects use `StateDelegatingStream` to select full-refresh or incremental
+  implementations. See section 4.
+- Many streams use character-based property chunking (15,000 char limit). See section 5.
+- Authentication retries on 401 to handle mid-sync token expiration. See section 8.
+- Values that the dynamic stream resolvers write into stream definitions are typed as text, and association
+  stream settings that contain `{` or `\` are rejected. See section 10.
 
 
 This document describes the biggest non-obvious gotchas in `source-hubspot` that deviate from standard
@@ -98,10 +96,10 @@ leaves the filtered result set while the sync is running.
 
 ---
 
-## 4. StateDelegatingStream for Contacts and Custom Objects
+## 4. StateDelegatingStream for Contacts, Deals, and Custom Objects
 
 Custom HubSpot objects use `DynamicDeclarativeStream` with `StateDelegatingStream`, and the built-in
-`contacts` stream also uses `StateDelegatingStream` to select between two stream implementations
+`contacts` and `deals` streams also use `StateDelegatingStream` to select between two stream implementations
 based on whether incoming stream state exists:
 
 - **No state (full refresh):** Uses `GET /crm/v3/objects/{entity}` with property chunking and
@@ -109,10 +107,12 @@ based on whether incoming stream state exists:
 - **Has state (incremental):** Uses `POST /crm/v3/objects/{entity}/search` with the CRM search
   pagination strategy and date range filters.
 
-For contacts, the full-refresh stream fetches properties from `/crm/v3/properties/contact`, chunks
-the list endpoint's property requests, and uses the same association extraction and field
-transformations as the search stream. With state, contacts uses the CRM Search endpoint and its
-`lastmodifieddate` filters. The web analytics contacts parent also uses the search stream definition.
+For contacts and deals, the full-refresh streams fetch properties from `/crm/v3/properties/{entity}`,
+chunk the list endpoint's property requests, and use the same association extraction and field
+transformations as the search streams. With state, contacts and deals use the CRM Search endpoint with
+`lastmodifieddate` and `hs_lastmodifieddate` filters, respectively. Their web analytics parents also use
+the search stream definitions. Reading the list endpoint without state avoids losing records modified
+after the search date slices were generated.
 
 For custom objects, the split exists because HubSpot's CRM Search API requires filter parameters that
 depend on knowing a cursor position (i.e., state). On first sync with no state, the list endpoint
@@ -121,8 +121,8 @@ incremental syncs because it supports `lastmodifieddate` filters, avoiding full 
 
 **Why this matters:** These are independent stream implementations that happen to share a name. They
 have different requesters, paginators, and record selectors, so a fix applied to one sub-stream will
-not carry over to the other. Verify both full-refresh and incremental paths when changing either
-contacts or custom-object behavior.
+not carry over to the other. Verify both full-refresh and incremental paths when changing
+contacts, deals, or custom-object behavior.
 
 **State after a no-state read can be later than the sync start.** The no-state sub-stream filters
 client-side with no end bound and saves the newest `updatedAt` it emitted (the CDK does not cap it
@@ -132,8 +132,10 @@ incremental sync of a new connection and any sync after a reset or refresh; full
 state and is unaffected. Do not "fix" this with an `end_datetime` on the no-state sub-stream: the
 client-side filter would then drop records edited mid-sync, which is the full-refresh loss the list
 endpoint avoids. Until the saved cursor is capped at the sync start, users should set `lookback_window`
-to at least the duration of a no-state sync. `test_contacts_first_sync_state_overshoot_is_covered_by_lookback_window`
+to at least the duration of a no-state sync. `test_crm_first_sync_state_overshoot_is_covered_by_lookback_window`
 covers both the loss and the mitigation.
+
+When `prefix_colliding_custom_objects` is enabled, custom objects whose name matches a built-in stream are exposed as `custom_object_<name>`. It is opt-in because, with the flag off, a colliding custom object replaces the built-in stream at read time (the CDK resolves streams by name and dynamic streams come last), and some existing connections depend on that. When adding a built-in stream, update the built-in name list in `definitions.custom_object_stream_name` in `manifest.yaml`; `test_custom_objects_never_collide_with_any_builtin_stream` guards it.
 
 ---
 
@@ -250,6 +252,66 @@ two separate rate limit policies:
 The error handler uses dual backoff on 429 responses: first the `Retry-After` header, then exponential
 backoff as fallback. This dual approach is necessary because HubSpot does not always include the
 `Retry-After` header on 429 responses.
+
+---
+
+## 10. Dynamic Stream Mappings: Config and API Values Stay Text
+
+The three `dynamic_streams` resolvers write values into stream templates. `HttpComponentsResolver`
+builds one stream per custom object returned by `GET /crm/v3/schemas`, and two
+`ConfigComponentsResolver`s build one stream per entry of `association_streams` and
+`custom_object_association_streams`. Each `components_mapping` value is a Jinja template, and the CDK
+does more than render it:
+
+- The rendered text goes through `ast.literal_eval`, and for `ConfigComponentsResolver` then through
+  `yaml.safe_load`. Without `value_type`, text such as `None`, `2024`, `[a]` or `a: b` becomes a
+  non-string object. With `value_type: string` the result stays a string and the YAML step is skipped.
+- Values under the stream's `$parameters` are copied onto every component of the stream whose field of
+  the same name is empty, custom components included (`HubspotErrorHandler`,
+  `HubspotCRMSearchPaginationStrategy`).
+- Some resolved strings are rendered again at runtime: the stream name once per record (and read as a
+  literal again), and every string in `request_body_json` once per request.
+
+The mappings follow these rules, and `unit_tests/test_dynamic_stream_values.py` pins them:
+
+- **`from_object` and `to_object`** in both association resolvers use `| trim(' \\t\\r\\n')` and
+  `value_type: string`, so they always resolve to text. Keep the doubled backslashes: YAML turns each
+  pair into one and Jinja decodes the escape. The association template's `$parameters` placeholders for
+  these keys are empty, so the values do reach component fields. There is no `'%r' | format(...)`: an
+  identifier typed with quotes (`'p_my_custom_object'`) resolves without them, as it always has.
+- **Association stream names** (the `name` mappings of both association resolvers) are deliberately left
+  as they are. The literal and YAML steps normalize names (`Report #1` resolves to `Report`,
+  ` Padded name ` to `Padded name`, `"Quoted name"` to `Quoted name`), so any serializer or `value_type`
+  there would rename existing streams. Instead, `AssociationStreamsValidationStrategy`, wired as two
+  `DpathValidator`s under `spec.config_normalization_rules`, refuses these settings with a config error
+  that names the position, before any stream is built and before any request is sent:
+  - `from_object` or `to_object` containing `{` or `\`, because the default stream name is built from
+    them, or `#`: with `value_type: string` a ` #` is no longer dropped as a YAML comment, and in a request
+    path it would start the URL fragment.
+  - A `stream_name` containing `{` or `\` that does not resolve to exactly the text typed: it contains
+    `{{`, `{%` or `{#`, `ast.literal_eval` reads it, or `yaml.safe_load` returns anything other than the
+    same string. Every Jinja delimiter starts with `{`, so only a name that already holds a delimiter, or
+    that one of the parse steps changes, can resolve to a template. Names such as `Budget {FY26}` or
+    `C:\data\q1` keep resolving to themselves; quoted, padded, multi-line or ` #`-suffixed names with
+    `{` or `\` are refused.
+
+  When a config has neither array, `DpathValidator` logs `Validation skipped. Key not found` at INFO;
+  that is expected.
+- **Custom object stream names** come from HubSpot. `definitions.custom_object_stream_name` replaces the
+  `{` that opens `{{`, `{%` or `{#` with `_` (an object named `pets{{}}` becomes the stream `pets{_}}`),
+  and the three name mappings use `value_type: string` without `'%r'`. The name is read as a literal
+  again for every record, so an object named `"cars"` must keep resolving to `cars`. Objects named
+  `None`, `True` or `False` resolve to streams of that name.
+- **Custom object properties** reach the CRM search body through
+  `{{ parameters['schema_properties'] | map(attribute='name') | select('string') | list }}`. The result
+  of an expression is not rendered again, so property names are sent as they are. `$parameters.entity`
+  uses `'%r' | format(...)` with `value_type: string`; the two only work together, because the literal
+  step strips the quotes that `'%r'` adds.
+- **The custom object template's `$parameters` placeholders** (`custom_entity`,
+  `schema_properties_placeholder`) must stay non-empty. Propagation never overwrites a component field
+  that already has a value, so these placeholders keep the resolved values off component fields.
+
+**Why this matters:** An untyped mapping can turn a config value or a name from HubSpot into a list, a mapping or a number, which changes the stream definition or fails `discover` for the whole source, and a value that ends up as the text of a string the CDK renders again is evaluated as a template. Do not change the association stream name mappings, do not add `'%r'` or `tojson` to any stream name mapping (both rename streams), and do not write config or API values into request body strings: read them from `$parameters` through an expression.
 
 ## Incremental Stream Considerations
 
