@@ -47,13 +47,39 @@ Before you begin, make sure you've completed the following:
 
 ### Secrets manager requirements {#secrets-manager-requirements}
 
-Enterprise Flex data planes require an external secrets manager for connector credentials. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
+Enterprise Flex data planes require an external secrets manager for connector credentials. If Airbyte sets up the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
 
 - Use one of Airbyte's supported secrets managers: AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault. For Kubernetes secret manifests and `values.yaml` examples, see [Secret Management](/platform/deploying-airbyte/integrations/secrets).
 - Only access key authentication is supported on data planes at this time.
 - Modifying the configuration of connector secret storage causes existing connectors to fail. Use newly created workspaces with the new data plane whenever possible.
 
 See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started#self-managed-data-planes) for additional self-managed data plane considerations.
+
+#### Use secret references {#use-secret-references}
+
+Airbyte registers the secret store and sets its mode. Contact Airbyte to change the mode; changing your Helm values alone doesn't change it.
+
+- **Data Plane Environment**: You configure the store in the data plane's Helm values. The control plane can't write connector credentials to that store, so you must use secret references instead of entering credential values.
+- **Control Plane Config**: Secret references are optional. You can also enter credential values directly.
+
+To use a secret reference:
+
+1. Create the secret directly in the secret manager that serves your connector's workspace. Grant the identity your data plane uses to access the store permission to read the secret.
+2. When you create or update a source or destination, enter `secret_coordinate::<name or path>` as the entire value of the existing secret field. Use the same string in the public API's `configuration` object. The prefix is case-sensitive.
+
+   | Secret manager | Example value | How Airbyte reads the secret |
+   | --- | --- | --- |
+   | AWS Secrets Manager | `secret_coordinate::production/database/password` | Use the secret name or ARN. Airbyte reads the entire `SecretString`. |
+   | Google Secret Manager | `secret_coordinate::database-password` | For a global secret, use the secret ID, not a `projects/...` resource name. Airbyte reads the `latest` version. |
+   | Azure Key Vault | `secret_coordinate::database-password` | Use the secret name. Airbyte converts underscores in the name to hyphens. |
+
+   Each reference identifies a whole secret, not a field inside a JSON secret. Store each credential you need to reference separately.
+
+3. Save the connector, then run a connection check, discover the source schema, or run a sync. The secret field is masked by default when you read back the configuration. To see the reference rather than the mask, use `includeSecretCoordinates=true` on a [supported API endpoint](../operating-airbyte/external-secrets.md#external-secret-references).
+
+If Airbyte rejects the reference when you save, check whether the connector's schema restricts the secret field's format. A pattern in the schema can reject the prefixed string. If an operation on the saved connector fails, confirm that the data plane uses the intended store, the secret exists under the specified name, and the data plane's identity can read it.
+
+To rotate a credential, update its value in the store without changing the reference, or create a new secret and update the connector field to reference it. Verify the change on the saved connector.
 
 ### Infrastructure prerequisites
 
