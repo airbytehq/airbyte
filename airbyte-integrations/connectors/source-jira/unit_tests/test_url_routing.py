@@ -147,6 +147,45 @@ def _mock_tenant_info(payload=_TENANT_INFO_RESPONSE):
             False,
             id="oauth_software_v1_gateway_route",
         ),
+        pytest.param(
+            {
+                "auth_type": "Service Account (OAuth 2.0)",
+                "client_id": "client-id",
+                "client_secret": "client-secret",
+            },
+            "application_roles",
+            f"https://api.atlassian.com/ex/jira/{CLOUD_ID}/rest/api/3/",
+            "JiraServiceAccountOAuthAuthenticator",
+            None,
+            True,
+            id="service_account_oauth_auto_cloud_id_rest_v3",
+        ),
+        pytest.param(
+            {
+                "auth_type": "Service Account (OAuth 2.0)",
+                "client_id": "client-id",
+                "client_secret": "client-secret",
+            },
+            "boards",
+            f"https://api.atlassian.com/ex/jira/{CLOUD_ID}/rest/agile/1.0/",
+            "JiraServiceAccountOAuthAuthenticator",
+            None,
+            True,
+            id="service_account_oauth_auto_cloud_id_agile_v1",
+        ),
+        pytest.param(
+            {
+                "auth_type": "Service Account (OAuth 2.0)",
+                "client_id": "client-id",
+                "client_secret": "client-secret",
+            },
+            "sprint_issues",
+            f"https://api.atlassian.com/ex/jira/{CLOUD_ID}/rest/software/1.0/",
+            "JiraServiceAccountOAuthAuthenticator",
+            None,
+            True,
+            id="service_account_oauth_auto_cloud_id_software_v1",
+        ),
     ],
 )
 def test_url_routing_by_credential_type(

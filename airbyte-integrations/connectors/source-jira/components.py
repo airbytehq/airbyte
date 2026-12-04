@@ -1,20 +1,25 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 
+import email.utils
 import json
 import re
+import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import InitVar, dataclass
-from typing import Any, ClassVar, Iterable, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, Optional, Tuple
 
 from requests_cache import Response
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
 from airbyte_cdk.sources.declarative.validators import ValidationStrategy
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 # One or more RFC 1123 hostname labels separated by single dots, followed by
@@ -127,23 +132,141 @@ class JiraServiceAccountAuthenticator:
         creds = self.config.get("credentials", {})
         if creds.get("auth_type") != "Service Account":
             return
-        self._resolve_cloud_id()
-
-    def _resolve_cloud_id(self) -> None:
-        domain = self.config["domain"]
-        url = f"https://{domain}/_edge/tenant_info"
-        req = urllib.request.Request(url)
-        with urllib.request.urlopen(req, timeout=30) as resp:
-            tenant_info = json.load(resp)
-
-        cloud_id = tenant_info.get("cloudId")
-        if not cloud_id:
-            raise ValueError(f"Could not resolve Cloud ID from {url}. Verify the domain is a valid Jira Cloud site.")
-        self.config["credentials"]["cloud_id"] = cloud_id
+        if not creds.get("cloud_id"):
+            self.config["credentials"]["cloud_id"] = _resolve_cloud_id_from_domain(self.config["domain"])
 
     def get_auth_header(self) -> Mapping[str, str]:
         token = self.config["credentials"]["service_account_token"]
         return {"Authorization": f"Bearer {token}"}
+
+    def get_request_params(self, **kwargs) -> Mapping[str, Any]:
+        return {}
+
+    def get_request_body_data(self, **kwargs) -> Mapping[str, Any]:
+        return {}
+
+    def get_request_body_json(self, **kwargs) -> Mapping[str, Any]:
+        return {}
+
+
+def _resolve_cloud_id_from_domain(domain: str) -> str:
+    """Resolve the Jira Cloud ID via the unauthenticated `/_edge/tenant_info` endpoint."""
+    url = f"https://{domain}/_edge/tenant_info"
+    req = urllib.request.Request(url)
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        tenant_info = json.load(resp)
+
+    cloud_id = tenant_info.get("cloudId")
+    if not cloud_id:
+        raise ValueError(f"Could not resolve Cloud ID from {url}. Verify the domain is a valid Jira Cloud site.")
+    return cloud_id
+
+
+@dataclass
+class JiraServiceAccountOAuthAuthenticator:
+    """Authenticator for Atlassian Service Account OAuth 2.0 credentials.
+
+    Uses the OAuth 2.0 client credentials grant (2LO): an access token is
+    requested from Atlassian with the client ID and secret, and requested again
+    shortly before it expires. There is no refresh token. Requests are routed
+    through the Atlassian Platform API Gateway using the Cloud ID resolved from
+    the `domain`.
+    """
+
+    AUTH_TYPE: ClassVar[str] = "Service Account (OAuth 2.0)"
+    _EXPIRY_MARGIN_SECONDS: ClassVar[int] = 60
+    _TOKEN_MAX_ATTEMPTS: ClassVar[int] = 5
+    _TOKEN_RETRYABLE_STATUS_CODES: ClassVar[Tuple[int, ...]] = (429, 500, 502, 503, 504)
+    _TOKEN_MAX_RETRY_DELAY_SECONDS: ClassVar[float] = 60.0
+
+    # Shared across instances because the manifest builds one authenticator per requester/stream.
+    _token_cache: ClassVar[Dict[str, Tuple[str, float]]] = {}
+    _token_lock: ClassVar[threading.Lock] = threading.Lock()
+
+    config: Mapping[str, Any]
+    parameters: InitVar[Mapping[str, Any]]
+
+    def __post_init__(self, parameters: Mapping[str, Any]) -> None:
+        creds = self.config.get("credentials", {})
+        if creds.get("auth_type") != self.AUTH_TYPE:
+            return
+        if not creds.get("cloud_id"):
+            self.config["credentials"]["cloud_id"] = _resolve_cloud_id_from_domain(self.config["domain"])
+
+    @classmethod
+    def _token_retry_delay(cls, attempt: int, retry_after: Optional[str]) -> float:
+        """Seconds to wait before the next token request: `Retry-After` if present, else exponential backoff."""
+        if retry_after:
+            try:
+                delay = float(retry_after)
+            except ValueError:
+                try:
+                    delay = email.utils.parsedate_to_datetime(retry_after).timestamp() - time.time()
+                except (TypeError, ValueError):
+                    delay = None
+            if delay is not None:
+                return min(max(delay, 0.0), cls._TOKEN_MAX_RETRY_DELAY_SECONDS)
+        return min(float(2**attempt), cls._TOKEN_MAX_RETRY_DELAY_SECONDS)
+
+    def _request_access_token(self) -> Tuple[str, float]:
+        creds = self.config["credentials"]
+        data = urllib.parse.urlencode(
+            {
+                "grant_type": "client_credentials",
+                "client_id": creds["client_id"],
+                "client_secret": creds["client_secret"],
+            }
+        ).encode()
+
+        req = urllib.request.Request(
+            _ATLASSIAN_TOKEN_ENDPOINT,
+            data=data,
+            headers={"Content-Type": "application/x-www-form-urlencoded"},
+        )
+
+        for attempt in range(1, self._TOKEN_MAX_ATTEMPTS + 1):
+            try:
+                with urllib.request.urlopen(req, timeout=30) as resp:
+                    token_data = json.load(resp)
+                break
+            except urllib.error.HTTPError as error:
+                if error.code in (400, 401, 403):
+                    raise AirbyteTracedException(
+                        message="Failed to obtain an access token for the Atlassian Service Account. Verify the client ID and client secret.",
+                        internal_message=f"Atlassian token endpoint returned HTTP {error.code}.",
+                        failure_type=FailureType.config_error,
+                    ) from error
+                if error.code not in self._TOKEN_RETRYABLE_STATUS_CODES or attempt == self._TOKEN_MAX_ATTEMPTS:
+                    raise AirbyteTracedException(
+                        message="Failed to obtain an access token for the Atlassian Service Account.",
+                        internal_message=f"Atlassian token endpoint returned HTTP {error.code} after {attempt} attempt(s).",
+                        failure_type=FailureType.transient_error,
+                    ) from error
+                time.sleep(self._token_retry_delay(attempt, error.headers.get("Retry-After") if error.headers else None))
+            except (urllib.error.URLError, TimeoutError) as error:
+                if attempt == self._TOKEN_MAX_ATTEMPTS:
+                    raise AirbyteTracedException(
+                        message="Failed to reach the Atlassian token endpoint.",
+                        internal_message=f"Atlassian token endpoint unreachable after {attempt} attempt(s): {error}",
+                        failure_type=FailureType.transient_error,
+                    ) from error
+                time.sleep(self._token_retry_delay(attempt, None))
+
+        expires_at = time.time() + token_data.get("expires_in", 3600) - self._EXPIRY_MARGIN_SECONDS
+        return token_data["access_token"], expires_at
+
+    def _get_access_token(self) -> str:
+        client_id = self.config["credentials"]["client_id"]
+        with self._token_lock:
+            cached = self._token_cache.get(client_id)
+            if cached and time.time() < cached[1]:
+                return cached[0]
+            token, expires_at = self._request_access_token()
+            self._token_cache[client_id] = (token, expires_at)
+            return token
+
+    def get_auth_header(self) -> Mapping[str, str]:
+        return {"Authorization": f"Bearer {self._get_access_token()}"}
 
     def get_request_params(self, **kwargs) -> Mapping[str, Any]:
         return {}

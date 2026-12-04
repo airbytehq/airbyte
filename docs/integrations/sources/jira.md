@@ -13,6 +13,7 @@ This page contains the setup guide and reference information for the [Jira](http
   - OAuth 2.0 access to Jira
   - An Atlassian account email and an Atlassian API token without scopes
   - An Atlassian Service Account API token
+  - An Atlassian Service Account OAuth 2.0 credential (client ID and client secret)
 - Jira permissions for the data you want to sync. To sync all workflow records, the authenticating user needs the **Administer Jira** global permission. Project-scoped workflows require at least one of the **Administer projects** and **View (read-only) workflow** project permissions.
 
 ## Setup guide
@@ -24,6 +25,7 @@ Choose how you want Airbyte to authenticate to Jira.
 - To use OAuth 2.0, authorize Airbyte to access your Jira site. If you configure a custom OAuth app, see Atlassian's [OAuth 2.0 (3LO) documentation](https://developer.atlassian.com/cloud/oauth/getting-started/implementing-oauth-3lo/). The connector requests the scopes it needs, including `offline_access`, `read:workflow:jira`, and `manage:jira-configuration`.
 - To use an API token, create an Atlassian API token without scopes by following Atlassian's [API token instructions](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/). API token authentication uses HTTP Basic authentication with your Atlassian account email and Jira site hostname.
 - To use a Service Account token, create an Atlassian Service Account API token with scopes by following Atlassian's [Service Account API token instructions](https://support.atlassian.com/user-management/docs/manage-api-tokens-for-service-accounts/).
+- To use a Service Account OAuth 2.0 credential, create an OAuth 2.0 credential for an Atlassian service account by following Atlassian's [OAuth 2.0 credential for service accounts instructions](https://support.atlassian.com/user-management/docs/create-oauth-2-0-credential-for-service-accounts/). See [Use Atlassian Service Account OAuth 2.0 credentials](#use-atlassian-service-account-oauth-20-credentials).
 
 ### Step 2: Set up the Jira connector in Airbyte
 
@@ -35,7 +37,7 @@ Choose how you want Airbyte to authenticate to Jira.
 2. Click Sources and then click + New source.
 3. On the Set up the source page, select Jira from the Source type dropdown.
 4. Enter a name for the Jira connector.
-5. Choose an authentication method. To use OAuth 2.0, authenticate your Jira account. To use API token authentication, enter the **Email** for your Atlassian account and the **API Token** you created. To use Service Account authentication, enter the **Service Account Token**.
+5. Choose an authentication method. To use OAuth 2.0, authenticate your Jira account. To use API token authentication, enter the **Email** for your Atlassian account and the **API Token** you created. To use Service Account authentication, enter the **Service Account Token**. To use Service Account (OAuth 2.0) authentication, enter the **Client ID** and **Client Secret** of the service account's OAuth 2.0 credential.
 6. Enter the **Domain** for your Jira site, for example `airbyteio.atlassian.net`. Don't include `https://` or a path.
 7. Enter the list of **Projects (Optional)** to replicate data for, or leave it empty to replicate data for all projects the authenticated user can access.
 8. Enter the **Start Date (Optional)** from which you'd like to replicate Jira data in the format `YYYY-MM-DDTHH:MM:SSZ`. The connector uses this value only for these streams: Board Issues, Issue Changelogs, Issue Comments, Issue Worklogs, Issues, and Sprint Issues. Other streams always sync all available records.
@@ -49,7 +51,7 @@ Choose how you want Airbyte to authenticate to Jira.
 2. Click Sources and then click + New source.
 3. On the Set up the source page, select Jira from the Source type dropdown.
 4. Enter a name for the Jira connector.
-5. Choose an authentication method. To use API token authentication, enter the **Email** for your Atlassian account and the **API Token** you created. To use OAuth 2.0, enter the client ID, client secret, and refresh token from your Atlassian OAuth app. To use Service Account authentication, enter the **Service Account Token**.
+5. Choose an authentication method. To use API token authentication, enter the **Email** for your Atlassian account and the **API Token** you created. To use OAuth 2.0, enter the client ID, client secret, and refresh token from your Atlassian OAuth app. To use Service Account authentication, enter the **Service Account Token**. To use Service Account (OAuth 2.0) authentication, enter the **Client ID** and **Client Secret** of the service account's OAuth 2.0 credential.
 6. Enter the **Domain** for your Jira site, for example `airbyteio.atlassian.net`. Don't include `https://` or a path.
 7. Enter the list of **Projects (Optional)** to replicate data for, or leave it empty to replicate data for all projects the authenticated user can access.
 8. Enter the **Start Date (Optional)** from which you'd like to replicate Jira data in the format `YYYY-MM-DDTHH:MM:SSZ`. The connector uses this value only for these streams: Board Issues, Issue Changelogs, Issue Comments, Issue Worklogs, Issues, and Sprint Issues. Other streams always sync all available records.
@@ -115,6 +117,25 @@ read:jira-work,read:jql:jira,read:group:jira,read:project-role:jira,read:issue-d
 ```
 
 The service account must also have Jira app access and the project permissions required for the streams you sync. To sync all workflow records, the service account needs the **Administer Jira** global permission.
+
+### Use Atlassian Service Account OAuth 2.0 credentials
+
+Atlassian service accounts can authenticate with an OAuth 2.0 credential (a client ID and client secret) instead of an API token. To use one in Airbyte, set **Authentication** to **Service Account (OAuth 2.0)**, enter the **Client ID** and **Client Secret**, and enter the **Domain** for your Jira site.
+
+The connector uses the OAuth 2.0 client credentials flow (2LO). It requests an access token from `https://auth.atlassian.com/oauth/token` with `grant_type=client_credentials`, and requests a new one with the same client ID and secret shortly before the token expires (Atlassian access tokens are valid for 60 minutes). No refresh token is needed. Like Service Account API tokens, the connector resolves the Cloud ID from the domain and routes Jira requests through `https://api.atlassian.com/ex/jira/{cloudId}/`.
+
+To create a Service Account OAuth 2.0 credential:
+
+1. Go to [admin.atlassian.com](https://admin.atlassian.com/).
+2. Go to **Directory** > **Service accounts**.
+3. Create a service account, or choose an existing service account.
+4. Click **Create credentials**.
+5. Select **OAuth 2.0**, then click **Next**.
+6. Select the Jira scopes listed in [Use Atlassian Service Account API tokens](#use-atlassian-service-account-api-tokens), then click **Next**.
+7. Review the credential and click **Create**.
+8. Copy the client ID and client secret. You can't view the client secret again after you leave this page.
+
+The service account needs the same Jira app access and project permissions as described for Service Account API tokens.
 
 ## Supported sync modes
 
@@ -246,11 +267,11 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 
 | Field | Required | Description |
 | :--- | :---: | :--- |
-| `credentials.auth_type` | Yes | Authentication method. Valid values are `API Token`, `OAuth2.0`, and `Service Account`. |
+| `credentials.auth_type` | Yes | Authentication method. Valid values are `API Token`, `OAuth2.0`, `Service Account`, and `Service Account (OAuth 2.0)`. |
 | `credentials.email` | Required for API token authentication | Atlassian account email used with the API token. |
 | `credentials.api_token` | Required for API token authentication | Atlassian API token. Use an API token without scopes. |
-| `credentials.client_id` | Required for OAuth 2.0 authentication | Client ID of your Atlassian OAuth app. |
-| `credentials.client_secret` | Required for OAuth 2.0 authentication | Client secret of your Atlassian OAuth app. |
+| `credentials.client_id` | Required for OAuth 2.0 and Service Account (OAuth 2.0) authentication | Client ID of your Atlassian OAuth app, or of the service account's OAuth 2.0 credential. |
+| `credentials.client_secret` | Required for OAuth 2.0 and Service Account (OAuth 2.0) authentication | Client secret of your Atlassian OAuth app, or of the service account's OAuth 2.0 credential. |
 | `credentials.refresh_token` | Required for OAuth 2.0 authentication | Refresh token returned by the Atlassian OAuth flow. |
 | `credentials.service_account_token` | Required for Service Account authentication | Atlassian Service Account API token with the required Jira scopes. |
 | `domain` | Yes | Jira site hostname, for example `airbyteio.atlassian.net`. Don't include `https://` or a path. |

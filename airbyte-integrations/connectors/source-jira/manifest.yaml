@@ -16,6 +16,9 @@ definitions:
       "Service Account":
         type: CustomAuthenticator
         class_name: source_declarative_manifest.components.JiraServiceAccountAuthenticator
+      "Service Account (OAuth 2.0)":
+        type: CustomAuthenticator
+        class_name: source_declarative_manifest.components.JiraServiceAccountOAuthAuthenticator
       "OAuth2.0":
         type: CustomAuthenticator
         class_name: source_declarative_manifest.components.JiraOAuthAuthenticator
@@ -33,17 +36,17 @@ definitions:
   requester:
     type: HttpRequester
     http_method: GET
-    url_base: "{% if config.get('credentials', {}).get('auth_type') in ['OAuth2.0', 'Service Account'] %}https://api.atlassian.com/ex/jira/{{ config['credentials']['cloud_id'] }}/rest/api/3/{% else %}https://{{ config['domain'] }}/rest/api/3/{% endif %}"
+    url_base: "{% if config.get('credentials', {}).get('auth_type') in ['OAuth2.0', 'Service Account', 'Service Account (OAuth 2.0)'] %}https://api.atlassian.com/ex/jira/{{ config['credentials']['cloud_id'] }}/rest/api/3/{% else %}https://{{ config['domain'] }}/rest/api/3/{% endif %}"
     authenticator: "#/definitions/authenticator"
     error_handler: "#/definitions/error_handler"
 
   requester_v1:
     $ref: "#/definitions/requester"
-    url_base: "{% if config.get('credentials', {}).get('auth_type') in ['OAuth2.0', 'Service Account'] %}https://api.atlassian.com/ex/jira/{{ config['credentials']['cloud_id'] }}/rest/agile/1.0/{% else %}https://{{ config['domain'] }}/rest/agile/1.0/{% endif %}"
+    url_base: "{% if config.get('credentials', {}).get('auth_type') in ['OAuth2.0', 'Service Account', 'Service Account (OAuth 2.0)'] %}https://api.atlassian.com/ex/jira/{{ config['credentials']['cloud_id'] }}/rest/agile/1.0/{% else %}https://{{ config['domain'] }}/rest/agile/1.0/{% endif %}"
 
   requester_software_v1:
     $ref: "#/definitions/requester"
-    url_base: "{% if config.get('credentials', {}).get('auth_type') in ['OAuth2.0', 'Service Account'] %}https://api.atlassian.com/ex/jira/{{ config['credentials']['cloud_id'] }}/rest/software/1.0/{% else %}https://{{ config['domain'] }}/rest/software/1.0/{% endif %}"
+    url_base: "{% if config.get('credentials', {}).get('auth_type') in ['OAuth2.0', 'Service Account', 'Service Account (OAuth 2.0)'] %}https://api.atlassian.com/ex/jira/{{ config['credentials']['cloud_id'] }}/rest/software/1.0/{% else %}https://{{ config['domain'] }}/rest/software/1.0/{% endif %}"
 
   # Selector
 
@@ -14752,6 +14755,29 @@ spec:
                 description: Atlassian Service Account API token. Service account API tokens authenticate with Bearer authentication and use Atlassian's Platform API Gateway.
                 airbyte_secret: true
                 order: 1
+          - type: object
+            title: Service Account (OAuth 2.0)
+            required:
+              - auth_type
+              - client_id
+              - client_secret
+            properties:
+              auth_type:
+                type: string
+                const: "Service Account (OAuth 2.0)"
+                order: 0
+              client_id:
+                type: string
+                title: Client ID
+                description: Client ID of the OAuth 2.0 credential created for your Atlassian service account. The connector uses the OAuth 2.0 client credentials flow, so no refresh token is needed.
+                airbyte_secret: true
+                order: 1
+              client_secret:
+                type: string
+                title: Client Secret
+                description: Client secret of the OAuth 2.0 credential created for your Atlassian service account.
+                airbyte_secret: true
+                order: 2
           - type: object
             title: OAuth2.0
             required:
