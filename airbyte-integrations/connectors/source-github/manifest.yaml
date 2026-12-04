@@ -1554,6 +1554,129 @@ definitions:
                   - "null"
                   - boolean
 
+  repository_teams_stream:
+    # API docs: https://docs.github.com/en/rest/repos/repos?apiVersion=2022-11-28#list-repository-teams
+    # The same team can be granted on many repositories, so the key includes `repository`.
+    type: DeclarativeStream
+    name: repository_teams
+    primary_key:
+      - "repository"
+      - "id"
+    retriever:
+      $ref: "#/definitions/repository_scoped_retriever"
+      requester:
+        $ref: "#/definitions/repository_scoped_requester"
+        path: "repos/{{ stream_partition.repository }}/teams"
+    transformations:
+      $ref: "#/definitions/add_repository_transformation"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: https://json-schema.org/draft-07/schema#
+        type: object
+        properties:
+          repository:
+            description: Full name of the repository the team has access to.
+            type: string
+          id:
+            description: The unique identifier of the team.
+            type:
+              - "null"
+              - integer
+          node_id:
+            description: The node identifier of the team.
+            type:
+              - "null"
+              - string
+          url:
+            description: The API URL of the team.
+            type:
+              - "null"
+              - string
+          html_url:
+            description: The URL of the team on GitHub.
+            type:
+              - "null"
+              - string
+          name:
+            description: The name of the team.
+            type:
+              - "null"
+              - string
+          slug:
+            description: The unique URL-friendly name of the team.
+            type:
+              - "null"
+              - string
+          description:
+            description: The description of the team.
+            type:
+              - "null"
+              - string
+          privacy:
+            description: The privacy setting of the team.
+            type:
+              - "null"
+              - string
+          notification_setting:
+            description: The notification setting of the team.
+            type:
+              - "null"
+              - string
+          permission:
+            description: The team's permission on the repository.
+            type:
+              - "null"
+              - string
+          permissions:
+            description: The team's individual permissions on the repository.
+            type:
+              - "null"
+              - object
+            properties:
+              pull:
+                description: Whether the team can pull (read) the repository.
+                type:
+                  - "null"
+                  - boolean
+              triage:
+                description: Whether the team can triage issues and pull requests.
+                type:
+                  - "null"
+                  - boolean
+              push:
+                description: Whether the team can push to the repository.
+                type:
+                  - "null"
+                  - boolean
+              maintain:
+                description: Whether the team can maintain the repository.
+                type:
+                  - "null"
+                  - boolean
+              admin:
+                description: Whether the team has admin access to the repository.
+                type:
+                  - "null"
+                  - boolean
+          members_url:
+            description: The URL to fetch members of the team.
+            type:
+              - "null"
+              - string
+          repositories_url:
+            description: The URL to fetch repositories of the team.
+            type:
+              - "null"
+              - string
+          parent:
+            description: The parent team of the team.
+            type:
+              - "null"
+              - object
+            properties: {}
+            additionalProperties: true
+
   issue_labels_stream:
     # API docs: https://docs.github.com/en/rest/issues/labels?apiVersion=2022-11-28#list-labels-for-a-repository
     type: DeclarativeStream
@@ -7754,6 +7877,112 @@ definitions:
           pull_number:
             description: Number associated with the pull request.
             type: integer
+
+  pull_request_files_stream:
+    # API docs: https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28#list-pull-requests-files
+    # GitHub returns at most 3,000 files per pull request; files past that are not listed.
+    type: DeclarativeStream
+    name: pull_request_files
+    primary_key:
+      - "repository"
+      - "pull_number"
+      - "filename"
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/repository_scoped_requester"
+        path: "repos/{{ stream_slice.extra_fields['repository'] }}/pulls/{{ stream_partition.pull_number }}/files"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+      paginator:
+        $ref: "#/definitions/page_link_paginator"
+      partition_router:
+        type: SubstreamPartitionRouter
+        parent_stream_configs:
+          - type: ParentStreamConfig
+            stream:
+              $ref: "#/definitions/pull_requests_stream"
+            parent_key: "number"
+            partition_field: "pull_number"
+            extra_fields:
+              - ["repository"]
+    transformations:
+      - type: AddFields
+        fields:
+          - path: ["repository"]
+            value: "{{ stream_slice.extra_fields['repository'] }}"
+          - path: ["pull_number"]
+            value: "{{ stream_partition.pull_number }}"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: https://json-schema.org/draft-07/schema#
+        type: object
+        properties:
+          repository:
+            description: Full name of the repository the pull request belongs to.
+            type: string
+          pull_number:
+            description: Number of the pull request the file was changed in.
+            type: integer
+          sha:
+            description: SHA of the file blob.
+            type:
+              - "null"
+              - string
+          filename:
+            description: Path of the file in the repository.
+            type:
+              - "null"
+              - string
+          status:
+            description: Change status of the file (added, removed, modified, renamed, copied, changed or unchanged).
+            type:
+              - "null"
+              - string
+          additions:
+            description: Number of lines added to the file.
+            type:
+              - "null"
+              - integer
+          deletions:
+            description: Number of lines deleted from the file.
+            type:
+              - "null"
+              - integer
+          changes:
+            description: Total number of changed lines in the file.
+            type:
+              - "null"
+              - integer
+          blob_url:
+            description: URL to view the file blob on GitHub.
+            type:
+              - "null"
+              - string
+          raw_url:
+            description: URL to download the raw file contents.
+            type:
+              - "null"
+              - string
+          contents_url:
+            description: API URL to fetch the file contents.
+            type:
+              - "null"
+              - string
+          patch:
+            description: Unified diff of the file. Absent for binary files and very large diffs.
+            type:
+              - "null"
+              - string
+          previous_filename:
+            description: Previous path of the file when it was renamed.
+            type:
+              - "null"
+              - string
 
   project_columns_stream:
     # API docs: https://docs.github.com/en/rest/projects/columns?apiVersion=2022-11-28#list-project-columns
@@ -20015,6 +20244,7 @@ streams:
   - $ref: "#/definitions/assignees_stream"
   - $ref: "#/definitions/branches_stream"
   - $ref: "#/definitions/collaborators_stream"
+  - $ref: "#/definitions/repository_teams_stream"
   - $ref: "#/definitions/issue_labels_stream"
   - $ref: "#/definitions/tags_stream"
   - $ref: "#/definitions/organizations_stream"
@@ -20033,6 +20263,7 @@ streams:
   - $ref: "#/definitions/issues_stream"
   - $ref: "#/definitions/review_comments_stream"
   - $ref: "#/definitions/pull_request_commits_stream"
+  - $ref: "#/definitions/pull_request_files_stream"
   - $ref: "#/definitions/project_columns_stream"
   - $ref: "#/definitions/project_cards_stream"
   - $ref: "#/definitions/team_members_stream"
