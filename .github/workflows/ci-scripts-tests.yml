@@ -23,8 +23,13 @@ jobs:
           filters: |
             ci-scripts:
               - ".github/scripts/**"
+              - ".github/workflows/cdk-destination-connector-compatibility-test.yml"
+              - ".github/workflows/cdk-source-connector-compatibility-test.yml"
               - ".github/workflows/connector-ci-checks.yml"
+              - ".github/workflows/connector-tests.yml"
               - ".github/workflows/ci-scripts-tests.yml"
+              - ".github/workflows/docker-connector-base-image-test.yml"
+              - ".github/workflows/docker-connector-base-image-tests.yml"
               - "poe-tasks/detect-python-cdk.py"
               - "poe-tasks/get-modified-connectors.sh"
               - "poe-tasks/build-and-publish-java-connectors-with-tag.sh"
