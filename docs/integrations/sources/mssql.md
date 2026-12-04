@@ -600,6 +600,7 @@ Cloud without an [SSH tunnel](#connection-to-mssql-via-an-ssh-tunnel); Airbyte C
 
 | Version     | Date       | Pull Request                                                                                                      | Subject                                                                                                                                                 |
 |:------------|:-----------|:------------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.1.7 | 2026-11-30 | [84419](https://github.com/airbytehq/airbyte/pull/84419) | Match localized SQL Server Agent names without matching a database-engine instance named Agent. |
 | 5.1.6 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 5.1.5       | 2026-11-09 | [89073](https://github.com/airbytehq/airbyte/pull/89073)                                                          | Fix CDC sync failure for columns using user-defined alias types over date, time, datetime, datetime2, or smalldatetime.                                 |
 | 5.1.4       | 2026-11-02 | [73349](https://github.com/airbytehq/airbyte/pull/73349)                                                          | Escape spaces and `$` in Debezium message keys, and quote schema names in the Debezium schema include list.                                             |
