@@ -49,6 +49,7 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
         every { snowflakeConfiguration.internalTableSchema } returns "airbyte_internal"
         every { snowflakeConfiguration.legacyRawTablesOnly } returns false
         every { snowflakeConfiguration.trimSpace } returns true
+        every { snowflakeConfiguration.preserveEmptyStrings } returns false
 
         every { snowflakeColumnManager.getMetaColumns() } returns
             linkedMapOf(
@@ -307,6 +308,39 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
             |    RECORD_DELIMITER = '$CSV_LINE_DELIMITER'
             |    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
             |    TRIM_SPACE = FALSE
+            |    ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE
+            |    REPLACE_INVALID_CHARACTERS = TRUE
+            |    ESCAPE = NONE
+            |    ESCAPE_UNENCLOSED_FIELD = NONE
+            |)
+            |ON_ERROR = 'ABORT_STATEMENT'
+            |PURGE = TRUE
+            |files = ('test.csv.gz')
+        """
+                .trimMargin()
+        assertEquals(expectedSql, sql)
+    }
+
+    @Test
+    fun testGenerateCopyFromStageWithPreserveEmptyStrings() {
+        every { snowflakeConfiguration.preserveEmptyStrings } returns true
+
+        val tableName = TableName(namespace = "namespace", name = "name")
+        val targetTableName = snowflakeDirectLoadSqlGenerator.fullyQualifiedName(tableName)
+        val stagingTableName = snowflakeDirectLoadSqlGenerator.fullyQualifiedStageName(tableName)
+        val sql = snowflakeDirectLoadSqlGenerator.copyFromStage(tableName, "test.csv.gz")
+        val expectedSql =
+            """
+            |COPY INTO $targetTableName
+            |FROM '@$stagingTableName'
+            |FILE_FORMAT = (
+            |    TYPE = 'CSV'
+            |    COMPRESSION = GZIP
+            |    FIELD_DELIMITER = '$CSV_FIELD_SEPARATOR'
+            |    RECORD_DELIMITER = '$CSV_LINE_DELIMITER'
+            |    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
+            |    TRIM_SPACE = TRUE
+            |    NULL_IF = ()
             |    ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE
             |    REPLACE_INVALID_CHARACTERS = TRUE
             |    ESCAPE = NONE

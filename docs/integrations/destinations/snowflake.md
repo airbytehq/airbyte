@@ -181,6 +181,7 @@ in [Step 1](#step-1-set-up-key-pair-authentication) to authenticate, or a
 | Legacy raw tables (Optional) | Write the legacy raw tables format for backwards compatibility with older versions of this connector. See [Output schema](#output-schema). The data format in `_airbyte_data` is fairly stable but there are no guarantees that other metadata columns will remain the same in future versions. |
 | Airbyte Internal Table Dataset Name (Optional) | The schema used for Airbyte's internal tables. In legacy raw tables mode, the raw tables are stored in this schema. Defaults to `airbyte_internal`. |
 | Trim Whitespace from String Fields (Optional) | Whether Snowflake should trim leading and trailing whitespace from fields during data loading. Disable this option if leading or trailing whitespace in string fields is meaningful and should be preserved. |
+| Preserve Empty Strings (Optional) | Whether empty strings should be loaded as empty strings rather than `NULL`. Enable this option if empty strings and `NULL`s in string fields should be kept distinct. Also stops the string `\N` from being loaded as `NULL`. |
 | [Data Retention Period](https://docs.snowflake.com/en/user-guide/data-time-travel#data-retention-period) (Optional) | The number of days of Snowflake Time Travel to enable on tables. A nonzero value incurs increased storage costs in your Snowflake instance. Defaults to `1`. |
 | Decimal Data Type (Optional) | Determines which Snowflake data type Airbyte uses for columns with the Airbyte `number` type: `NUMBER(38,9)` (recommended) or `FLOAT` (default). See [Data type map](#data-type-map) for guidance on choosing between them. |
 
@@ -370,6 +371,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version         | Date       | Pull Request                                               | Subject                                                                                                                                                                                |
 |:----------------|:-----------|:-----------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.3.0           | 2026-11-30 | [94087](https://github.com/airbytehq/airbyte/pull/94087) | Add an option to load empty strings as empty strings rather than `NULL`. |
 | 5.2.4           | 2026-12-03 | [94011](https://github.com/airbytehq/airbyte/pull/94011) | Update base image to java-connector-base 2.0.6 |
 | 5.2.3           | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 5.2.2           | 2026-10-30 | [90225](https://github.com/airbytehq/airbyte/pull/90225) | Create internal stages in the internal (`raw_data_schema`) schema instead of each output schema, so the role only needs CREATE STAGE on the internal schema. |
