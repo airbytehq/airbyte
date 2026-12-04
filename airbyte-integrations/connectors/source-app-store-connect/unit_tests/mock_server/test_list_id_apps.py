@@ -26,7 +26,7 @@ class TestListIdAppsStream(TestCase):
         streams = get_source(config).streams(config=config)
 
         stream_names = {stream.name for stream in streams}
-        assert len(streams) == 29
+        assert len(streams) == len(stream_names)
         assert stream_names == fixture_names()
         assert stream_names >= {
             _STREAM_NAME,

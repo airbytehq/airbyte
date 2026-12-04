@@ -1,8 +1,8 @@
 ## 👋 Welcome to Airbyte!
 
-Thank you for your contribution from **{{ .repo_name }}**! We're excited to have you in the Airbyte community.
+Thank you for your contribution from **{{ .repo_name }}**! We're excited to have you in the Airbyte Community.
 
-If you have any questions, feel free to ask in the PR comments or join our [Slack community](https://airbytehq.slack.com/).
+If you have any questions, feel free to ask in the PR comments or join our [Slack community](https://join.slack.com/t/airbytehq/shared_invite/zt-497lmcwfo-rVj8NkG94vnVZV9H6wIkkg).
 
 <details>
 <summary><b>💡 Show Tips and Tricks</b></summary>
@@ -17,7 +17,7 @@ As needed or by request, Airbyte Maintainers can execute the following slash com
 - `/run-cat-tests` - Runs CAT tests.
 - `/run-regression-tests` - Runs regression tests for the modified connector(s).
 - `/build-connector-images` - Builds and publishes a pre-release docker image for the modified connector(s).
-- `/publish-connectors-prerelease` - Publishes pre-release connector builds (tagged as `{version}-preview.{git-sha}`) for all modified connectors in the PR.
+- `/publish-connectors-prerelease` - Publishes a pre-release build for one connector (tagged as `{version}-preview.{git-sha}`). Add `dry-run=true` to build without publishing.
 - `/ai-review` - AI-powered PR review for connector safety and quality gates.
 - `/ai-docs-review` - AI-powered documentation review for PRs with connector changes.
 - `/ai-create-docs-pr` - Creates a documentation PR for connector changes.
