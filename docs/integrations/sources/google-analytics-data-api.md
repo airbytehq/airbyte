@@ -332,6 +332,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version        | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:---------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.12.0 | 2026-12-03 | [94170](https://github.com/airbytehq/airbyte/pull/94170) | Refuse reserved keys in custom reports and validate property IDs, date ranges and boolean settings |
 | 2.11.12 | 2026-12-01 | [94121](https://github.com/airbytehq/airbyte/pull/94121) | Serialize custom report values in component mappings and validate custom report fields |
 | 2.11.11 | 2026-11-17 | [91560](https://github.com/airbytehq/airbyte/pull/91560) | Update dependencies |
 | 2.11.10 | 2026-11-03 | [90580](https://github.com/airbytehq/airbyte/pull/90580) | Update dependencies |
