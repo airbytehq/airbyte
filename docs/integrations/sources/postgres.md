@@ -61,7 +61,7 @@ To fill out the required information:
 </FieldAnchor>
 3. Enter the username you created in [Step 1](#step-1-create-a-dedicated-read-only-postgres-user). If your Postgres user authenticates with a password, enter it in the **Password** field. The password is optional — some PostgreSQL authentication methods (such as `trust`, `peer`, or certificate-based auth) do not require one.
 4. Select an SSL mode. You will most frequently choose `require` or `verify-ca`. Both of these always require encryption. `verify-ca` also requires certificates from your Postgres database. Airbyte Cloud never connects unencrypted: the unencrypted modes `disable`, `allow` and `prefer` are accepted on Airbyte Cloud only together with an SSH tunnel (see [Connecting with SSL or SSH Tunneling](#connecting-with-ssl-or-ssh-tunneling)).
-5. Select `Standard (xmin)` from available replication methods. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
+5. For **Update Method**, select **Detect Changes with Xmin System Column**. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
    1. If your database is particularly large (> 500 GB), you will benefit from [configuring your Postgres source using logical replication (CDC)](#cdc).
 
 <!-- env:cloud -->
