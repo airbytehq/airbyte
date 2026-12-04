@@ -111,6 +111,49 @@ def test_stream_filters_fields_to_configured_catalog(stream_name, selected_field
         assert requested_fields == set(selected_fields), f"Expected fields {set(selected_fields)}, got {requested_fields}"
 
 
+POST_ATTACHMENTS_FIELD = "attachments{description,description_tags,media,media_type,subattachments,target,title,type,unshimmed_url,url}"
+
+
+def test_post_stream_requests_attachment_media_type():
+    catalog = _make_catalog("post", ["id", "attachments"])
+    feed_response = {
+        "data": [
+            {
+                "id": "1_123",
+                "created_time": "2024-01-01T00:00:00+0000",
+                "attachments": {"data": [{"type": "share", "media_type": "video", "url": "https://example.com/video"}]},
+            }
+        ],
+        "paging": {},
+    }
+
+    with rm.Mocker() as m:
+        m.get(ACCESS_TOKEN_URL, json={"access_token": "access"})
+        m.get(FEED_URL, json=feed_response)
+
+        output = read(SourceFacebookPages(catalog=catalog, config=CONFIG), CONFIG, catalog)
+
+        raw_fields = _get_fields_from_request(m.request_history, "/v26.0/1/feed")
+
+    # The attachments entry contains commas itself, so compare the whole parameter.
+    assert raw_fields == f"id,{POST_ATTACHMENTS_FIELD}"
+    assert output.records[0].record.data["attachments"]["data"][0]["media_type"] == "video"
+
+
+def test_post_stream_omits_attachments_when_not_selected():
+    catalog = _make_catalog("post", ["id", "message"])
+
+    with rm.Mocker() as m:
+        m.get(ACCESS_TOKEN_URL, json={"access_token": "access"})
+        m.get(FEED_URL, json={"data": [{"id": "1_123", "message": "Hello", "created_time": "2024-01-01T00:00:00+0000"}], "paging": {}})
+
+        list(SourceFacebookPages(catalog=catalog, config=CONFIG).read(logging.getLogger("test"), CONFIG, catalog))
+
+        raw_fields = _get_fields_from_request(m.request_history, "/v26.0/1/feed")
+
+    assert raw_fields == "id,message"
+
+
 def test_without_catalog_at_init_requests_all_fields():
     with rm.Mocker() as m:
         m.get(ACCESS_TOKEN_URL, json={"access_token": "access"})

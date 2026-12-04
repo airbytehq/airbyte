@@ -274,7 +274,9 @@ definitions:
       - admin_creator
       - allowed_advertising_objects
       - application
-      - attachments
+      # `media_type` is not a default attachment field, so the subfields are listed explicitly.
+      # The others are the fields Meta returns for a bare `attachments` request.
+      - "attachments{description,description_tags,media,media_type,subattachments,target,title,type,unshimmed_url,url}"
       - backdated_time
       - call_to_action
       - can_reply_privately
@@ -315,6 +317,14 @@ definitions:
       - to
     property_selector:
       type: JsonSchemaPropertySelector
+      transformations:
+        # The selector keeps only property_list entries named like a selected schema field, and the
+        # attachments entry carries its subfields in its name. Add that name when `attachments` is selected.
+        - type: AddFields
+          condition: "{{ 'attachments' in record }}"
+          fields:
+            - path: ["attachments{description,description_tags,media,media_type,subattachments,target,title,type,unshimmed_url,url}"]
+              value: "attachments"
   page_stream:
     $ref: "#/definitions/base_stream"
     $parameters:
