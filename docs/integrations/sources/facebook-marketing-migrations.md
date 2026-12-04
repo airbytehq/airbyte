@@ -1,3 +1,5 @@
+import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
+
 # Facebook Marketing Migration Guide
 
 ## Upgrading to 7.0.0
@@ -17,28 +19,37 @@ From 7.0.0, the field is emitted as a string, exactly as Facebook returns it, an
 
 ### Who is affected?
 
-Any connection that syncs the `campaigns` stream. Values synced before this version cannot be corrected in place, because the original digits were lost in the source. They are only corrected by re-syncing the stream.
+Any connection that syncs the `campaigns` stream. Connections that don't sync `campaigns` need no action.
+
+Rows synced before this version can't be corrected in place, because the original digits were lost before the data reached your destination. A row is only corrected when the connector reads that campaign again.
+
+:::danger Risk of permanent data loss
+Don't clear the `campaigns` stream unless you have a copy of its data. Clearing a stream, or refreshing it with **Refresh and remove records**, deletes its existing destination data. The next sync only brings back campaigns that Facebook still returns, and some of your history may not come back:
+
+- If **Campaign Statuses** is empty, Facebook leaves out archived and deleted campaigns. For details, see [Missing records in Campaigns, Ad Sets, or Ads streams](/integrations/sources/facebook-marketing#missing-records-status-filtering).
+- If **Start Date** is set, the connector only reads campaigns updated after that date.
+
+Before you clear or refresh-and-remove `campaigns`, snapshot its destination table.
+:::
 
 ### Steps to upgrade
 
-1. Select **Connections** in the main navbar.
-   1. Select the connection(s) affected by the update.
-2. Select the **Schema** tab.
-   1. Select **Refresh source schema**.
-   2. Select **OK**.
-   :::note
-   Any detected schema changes will be listed for your review.
-   :::
-3. Select **Save changes** at the bottom of the page.
-   1. Ensure the **Clear affected streams** option is checked.
-4. Select **Save connection**.
-   :::note
-   This clears the `campaigns` stream in your destination and re-syncs it, so all rows get exact `source_campaign_id` values. If you skip clearing, rows synced before the upgrade keep their rounded values.
-   :::
+1. Upgrade the Facebook Marketing source connector to version 7.0.0.
+2. For each connection that syncs `campaigns`, open the **Schema** tab, select **Refresh source schema**, and review the change to `source_campaign_id`. When you save the connection, make sure **Clear affected streams** is unchecked unless you've followed the warning above.
+3. Optionally, correct `source_campaign_id` in rows synced before the upgrade. What to do depends on the sync mode of the `campaigns` stream:
+   - **Full Refresh | Overwrite:** no action is needed. Every sync replaces the table, so the first sync after the upgrade writes exact values.
+   - **Incremental | Append + Deduped:** run [**Refresh stream**](/platform/operator-guides/refreshes) on `campaigns` and choose **Refresh and retain records**. This keeps your existing rows, re-reads campaigns, and the deduplicated table keeps the newest copy of each one. Campaigns that the re-read doesn't return, such as archived campaigns or ones last updated before Start Date, keep their existing row with the rounded value.
+   - **Incremental | Append** or **Full Refresh | Append:** existing rows are never rewritten, so rows written before the upgrade keep their rounded values. Rows written from 7.0.0 onward are exact. You can run **Refresh stream** with **Refresh and retain records** to write a new, exact copy of every campaign Facebook returns, but each refreshed campaign then appears more than once, so query only the latest `_airbyte_generation_id` or deduplicate by `id` downstream.
+4. Update anything downstream that uses `source_campaign_id` (see the next section).
 
-If your downstream queries or models treat `source_campaign_id` as a number, update them to treat it as a string.
+### Update downstream queries and dashboards
 
-For more information on resetting your data in Airbyte, see [this page](/platform/operator-guides/clear).
+Check SQL queries, dbt models, and dashboards that use `campaigns.source_campaign_id`:
+
+- **Joins:** a join from `source_campaign_id` to `campaigns.id` (or to campaign IDs in other tables, such as `ad_sets.campaign_id` or `ads_insights.campaign_id`) now matches, because both sides are exact strings. Remove any casts you added to make those joins work, and expect joins that silently matched nothing before to start returning rows.
+- **Type-dependent logic:** comparisons with numeric literals (for example, `source_campaign_id = 0` or `source_campaign_id > 0`), numeric casts, and arithmetic need to change to treat the value as a string (for example, `source_campaign_id = '0'`).
+- **Dashboards:** charts or filters that format `source_campaign_id` as a number, or sum or average it, need to treat it as a text dimension.
+- **Mixed history:** in tables that keep older rows, values written before the upgrade are still rounded. Don't rely on those rows for exact IDs unless you corrected them in step 3.
 
 ## Upgrading to 6.0.0
 
@@ -262,3 +273,7 @@ Any detected schema changes will be listed for your review.
    :::
 
 For more information on resetting your data in Airbyte, see [this page](/platform/operator-guides/clear).
+
+## Connector upgrade guide
+
+<MigrationGuide />
