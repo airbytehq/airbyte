@@ -16,6 +16,7 @@ three streams reuse the same `skip_inaccessible_error_handler`, so only `comment
 budget is re-asserted here.
 """
 
+import json
 import logging
 import time
 from unittest.mock import patch
@@ -482,27 +483,34 @@ _TRUNCATED_PAGE = '[{"id": 2, "updated_at": "2022-03-02T00:0'
 @pytest.mark.parametrize("body", [_TRUNCATED_PAGE, ""], ids=["truncated_body", "empty_body"])
 def test_unparseable_page_is_retried_instead_of_ending_the_partition(sleep_mock, body, rate_limit_mock_response, requests_mock):
     """airbytehq/oncall#13264 on the REST side. The CDK reads a body it cannot parse as `{}`, so
-    `success_filter` used to accept a cut-off 200: the page yielded no records, there was no
-    `Link` header to follow, and the sync reported success with the rest of the repository missing.
-    `review_comments` is not cached, so the retry reaches GitHub and the page is read."""
+    `success_filter` used to accept a cut-off 200 and the page yielded no records. Its headers
+    arrive intact, so the `Link` header still led to page 3: that one page was dropped and the sync
+    reported success. `review_comments` is not cached, so the retry reaches GitHub and the page is
+    read."""
     config = _config("docker/compose")
     _mock_repository_resolution(requests_mock, "docker/compose")
     url = "https://api.github.com/repos/docker/compose/pulls/comments"
-    requests_mock.get(
-        url,
-        [
-            {"json": [{"id": 1, "updated_at": "2022-03-01T00:00:00Z"}], "headers": _next_link(f"{url}?page=2")},
-            {"text": body, "headers": _JSON_HEADERS},
-            {"json": [{"id": 2, "updated_at": "2022-03-02T00:00:00Z"}]},
-        ],
-    )
+    # Keyed by `page`, consumed in order: page 2 is cut off once, then served whole.
+    pages = {
+        "1": [([{"id": 1, "updated_at": "2022-03-01T00:00:00Z"}], _next_link(f"{url}?page=2"))],
+        "2": [(body, {**_JSON_HEADERS, **_next_link(f"{url}?page=3")}), ([{"id": 2, "updated_at": "2022-03-02T00:00:00Z"}], _next_link(f"{url}?page=3"))],
+        "3": [([{"id": 3, "updated_at": "2022-03-03T00:00:00Z"}], {})],
+    }
+
+    def respond(request, context):
+        queue = pages[(request.qs.get("page") or ["1"])[0]]
+        content, headers = queue.pop(0) if len(queue) > 1 else queue[0]
+        context.headers.update(headers)
+        return content if isinstance(content, str) else json.dumps(content)
+
+    requests_mock.get(url, text=respond)
 
     records, statuses, _, error = _read(config, "review_comments")
 
     assert error is None
     assert statuses[-1] == "COMPLETE"
-    assert [record["id"] for record in records] == [1, 2]
-    assert [request.qs.get("page") for request in _listings(requests_mock, "pulls/comments")] == [None, ["2"], ["2"]]
+    assert [record["id"] for record in records] == [1, 2, 3]
+    assert [request.qs.get("page") for request in _listings(requests_mock, "pulls/comments")] == [None, ["2"], ["2"], ["3"]]
 
 
 @patch("time.sleep")
@@ -524,7 +532,7 @@ def test_unparseable_page_on_a_cached_stream_fails_instead_of_ending_the_partiti
     """`issues` has `use_cache: true`, and the CDK request cache stores the cut-off 200, so every
     retry is answered with the same bad page without reaching GitHub. The filter cannot recover
     here within the attempt; what it guarantees is that the attempt fails rather than reporting
-    success with the rest of the repository missing."""
+    success with that page's records missing."""
     config = _config("docker/compose")
     _mock_repository_resolution(requests_mock, "docker/compose")
     url = "https://api.github.com/repos/docker/compose/issues"
@@ -532,8 +540,8 @@ def test_unparseable_page_on_a_cached_stream_fails_instead_of_ending_the_partiti
         url,
         [
             {"json": [{"id": 1, "updated_at": "2022-03-01T00:00:00Z"}], "headers": _next_link(f"{url}?page=2")},
-            {"text": _TRUNCATED_PAGE, "headers": _JSON_HEADERS},
-            {"json": [{"id": 2, "updated_at": "2022-03-02T00:00:00Z"}]},
+            {"text": _TRUNCATED_PAGE, "headers": {**_JSON_HEADERS, **_next_link(f"{url}?page=3")}},
+            {"json": [{"id": 3, "updated_at": "2022-03-03T00:00:00Z"}]},
         ],
     )
 

@@ -637,8 +637,8 @@ ends pagination.
   1. body predicates: rate limit first (a page-size reduction is the wrong answer to a spent
      quota), then page-size reduction (above the generic body filter, or a timed-out page is
      retried at the same size), then not-found skip, then the generic body error, then
-     `unparseable_json_body_retry_filter` (below the page-size reduction, so a 502/504 with an
-     empty body is still reduced rather than retried at the same size);
+     `graphql_unparseable_body_reduce_page_size_filter` (below the 502/504 reduction, so a
+     502/504 with an empty body keeps that filter's message);
   2. `success_filter`, which would stop the chain on every 200 but still has to run for a 200 with
      no `errors` to keep `Retry-After` on a 200 from reading as a rate limit;
   3. status-only filters, last because a 502/504 reaching one first would be retried unchanged or
@@ -652,7 +652,7 @@ ends pagination.
   50, 25, 12, 6, 3 and the sixth reduction is one past `max_attempts`, so those streams fail at 3
   and never reach the floor; no message may assume it was reached. Raising `max_attempts` to 6
   would let them reach it, but changes how long a stuck partition holds a sync open. `REDUCE_PAGE_SIZE` bypasses the error handler's retry
-  budget and backoff, so these settings are the whole GraphQL 502/504 contract, kept comparable
+  budget and backoff, so these settings are the whole GraphQL 502/504 and cut-off-body contract, kept comparable
   to other streams' (a 502/504 looks the same whether the query was too slow or GitHub had a
   passing problem). `reset_policy: NEVER` keeps the reduced size for the partition, since
   restoring it re-triggers the timeout on the next page; the size is local to one `_read_pages`
@@ -665,34 +665,47 @@ ends pagination.
 ### Unparseable response bodies
 
 - GitHub sometimes answers 200 with a body cut off in transit, or with an empty body
-  (airbytehq/oncall#13264: bodies cut off at ~215K characters). The CDK reads a body it cannot
-  parse as `{}` in two places: `HttpResponseFilter` hands `{}` to every predicate, and
-  `JsonDecoder` yields `{}` as the page. So `success_filter` accepted the page, the extractor found
-  no records and the paginator found no next page. The partition ended early and the sync
-  reported success with data missing and nothing logged. `reviews`, `issue_reactions` and
-  `pull_request_comment_reactions` crashed instead, on `response.json()` in their custom
-  paginators.
-- `unparseable_json_body_retry_filter` retries such a response: an empty mapping, a
-  `Content-Type` containing `json`, and no `Retry-After`. It sits first in every REST handler
-  (ahead of `success_filter`, which matches on status alone) and just above `success_filter` in
-  `graphql_error_handler`. Both guards exist because the predicate cannot see the status code.
-  The `Content-Type` guard keeps 204s and HTML error pages from proxies on their status filters,
-  so a GHES 404 page is still skipped. The `Retry-After` guard leaves rate limits to the
-  rate-limit filters. A literal `{}` is never a valid page on these endpoints; the only place it
-  is real is `contributor_activity`'s 202 "still computing", so
-  `contributor_activity_error_handler` does not include the filter.
-- The retry replays the same prepared request, so it is the same page and cursor. On a
-  `use_cache: true` REST requester (`issues`, `pull_requests`, `comments`, ...) the CDK request
-  cache stored the bad 200 and answers every retry with it. There the filter cannot recover
+  (airbytehq/oncall#13264: bodies cut off at a consistent ~215–219K characters, amid a run of
+  GraphQL 502/504s, plus one empty body). The CDK reads a body it cannot parse as `{}` in two
+  places: `HttpResponseFilter` hands `{}` to every predicate, and `JsonDecoder` yields `{}` as the
+  page. So `success_filter` accepted the page and the extractor found no records:
+  - GraphQL streams on the standard paginator (`releases`, `projects_v2`, `pull_request_stats`)
+    take the cursor from the body, so the paginator found no next page. The partition ended at
+    that page and the sync reported success with every later page missing and nothing logged.
+  - `reviews`, `issue_reactions` and `pull_request_comment_reactions` crashed instead, on
+    `response.json()` in their custom paginators.
+  - REST streams take the next page from the `Link` header, which arrives intact, so pagination
+    went on. Only that page's records (up to 100) were dropped, and the sync still reported
+    success. On an incremental stream the cursor then moves past them, so they are not reread.
+- Both filters claim the same responses: an empty mapping, a `Content-Type` containing `json`,
+  and no `Retry-After`. Both guards exist because the predicate cannot see the status code. The
+  `Content-Type` guard keeps 204s and HTML error pages from proxies on their status filters, so
+  a GHES 404 page is still skipped. The `Retry-After` guard leaves rate limits to the rate-limit
+  filters. A literal `{}` is never a valid page on these endpoints; the only place it is real is
+  `contributor_activity`'s 202 "still computing", so `contributor_activity_error_handler` has
+  neither filter.
+- REST: `unparseable_json_body_retry_filter` (`RETRY`) sits first in every REST handler, ahead of
+  `success_filter`, which matches on status alone. The retry replays the same prepared request,
+  so it is the same page. On a `use_cache: true` requester (`issues`, `pull_requests`,
+  `comments`, ...) the CDK request cache stored the bad 200 and answers every retry with it
+  (still with the usual exponential backoff between attempts). There the filter cannot recover
   within the attempt; it fails the attempt once the retries run out, and the next attempt starts
-  in a fresh process with an empty cache. GraphQL requests are POSTs and are never cached.
-  Recovering in place would need the CDK to evict a cached response its error handler retried.
-- A RETRY filter cannot set `failure_type` (the CDK applies it to FAIL only), so exhausted
-  retries surface as `system_error`.
-- `_graphql_response_body` in `components.py` is the fallback for the two GraphQL paginators. A
-  body the filter does not claim (no JSON `Content-Type`) fails with a `transient_error` instead
-  of an uncaught `JSONDecodeError`. It must not return "no next page", which is the silent loss
-  again.
+  in a fresh process with an empty cache. Recovering in place would need the CDK to evict a
+  cached response its error handler retried. A RETRY filter cannot set `failure_type` (the CDK
+  applies it to FAIL only), so exhausted retries surface as `system_error`.
+- GraphQL: `graphql_unparseable_body_reduce_page_size_filter` (`REDUCE_PAGE_SIZE`) sits just
+  above `success_filter` in `graphql_error_handler`. GitHub terminates queries that use too many
+  resources with partial results, and the oncall's bodies were cut at nearly the same length
+  every time, so a cut is most likely size-dependent and a same-size retry would be cut again.
+  Reducing keeps the cursor and shrinks `first`; it shares `graphql_page_size_reduction` (budget,
+  backoff, `reset_policy: NEVER`, terminal `transient_error`) with the 502/504 filter. GraphQL
+  requests are POSTs and are never cached.
+- `_graphql_response_body` in `components.py` is the fallback for the two custom GraphQL
+  paginators. A body the filter does not claim (no JSON `Content-Type`) fails with a
+  `transient_error` instead of an uncaught `JSONDecodeError`. It must not return "no next page",
+  which is the silent loss again. Known gap: on the standard-paginator GraphQL streams, such a
+  body (no JSON `Content-Type`) still ends the partition. GitHub labels its GraphQL 200s JSON, so
+  this has not been observed.
 
 ### GraphQL streams
 
