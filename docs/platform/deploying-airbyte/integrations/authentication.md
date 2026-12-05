@@ -103,6 +103,23 @@ kubectl apply -f secret.yaml -n <YOUR_NAMESPACE>
 
 You may need to restart the airbyte-server pod for the changes to take effect.
 
+## Authentication secrets in Helm chart V2
+
+The `bootloader` reads its initial credentials from a bootstrap Secret. Set `global.auth.secretName` to name that Secret. If you omit it, the chart uses `global.secretName`. If you don't set either value, Helm creates and uses `<release>-airbyte-secrets`.
+
+| Default bootstrap key | Value in `values.yaml` | Key name override in `values.yaml` |
+| --- | --- | --- |
+| `AB_INSTANCE_ADMIN_PASSWORD` | `global.auth.instanceAdmin.password` | `global.auth.instanceAdmin.passwordSecretKey` |
+| `AB_INSTANCE_ADMIN_CLIENT_ID` | `global.auth.instanceAdmin.clientId` | `global.auth.instanceAdmin.clientIdSecretKey` |
+| `AB_INSTANCE_ADMIN_CLIENT_SECRET` | `global.auth.instanceAdmin.clientSecret` | `global.auth.instanceAdmin.clientSecretSecretKey` |
+| `AB_JWT_SIGNATURE_SECRET` | `global.auth.security.jwtSignatureSecret` | `global.auth.security.jwtSignatureSecretSecretKey` |
+
+Helm writes the values under the default keys in the chart-managed Secret. If you supply a bootstrap Secret or override a key name, make sure the referenced Secret contains all four keys. Missing keys prevent the pod from starting, but their values can be empty. By default, `global.auth.secretCreationEnabled` is `true`. For each key, the `bootloader` uses the input if it isn't blank. Otherwise, it keeps the existing managed value or generates a credential if there isn't one.
+
+The `bootloader` writes the result to a separate managed Secret named `airbyte-auth-secrets` by default. To change that name, set `global.auth.managedSecretName`. Each instance administrator key name override applies to both Secrets. Without overrides, the managed keys are `instance-admin-password`, `instance-admin-client-id`, and `instance-admin-client-secret`. If you set `global.auth.secretCreationEnabled: false`, supply the managed Secret and its credentials yourself. Neither that setting nor `global.auth.enabled: false` removes the bootstrap Secret references.
+
+The default managed JWT key is `jwt-signature-secret`. If you customize it, set `global.auth.security.jwtSignatureSecretKey` and `global.auth.security.jwtSignatureSecretSecretKey` to the same name. The first sets the managed key the `bootloader` writes. The second sets the managed key workloads read and the key that must exist in the bootstrap Secret.
+
 ## Cookie Security Settings
 
 ### Disabling Secure Cookies
