@@ -11,6 +11,7 @@ import dpath
 import requests
 
 from airbyte_cdk.sources.declarative.extractors.dpath_extractor import DpathExtractor
+from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.incremental import DatetimeBasedCursor
 from airbyte_cdk.sources.declarative.interpolation import InterpolatedString
 from airbyte_cdk.sources.declarative.requesters import RequestOption
@@ -109,3 +110,15 @@ class EventsRecordExtractor(DpathExtractor):
             return [{"event_name": value} for value in events]
         else:
             return []
+
+
+@dataclass
+class ExportFileStatusExtractor(RecordExtractor):
+    def extract_records(self, response: requests.Response) -> Iterable[str]:
+        return ["completed" if response.ok else "running"]
+
+
+@dataclass
+class ResponseUrlExtractor(RecordExtractor):
+    def extract_records(self, response: requests.Response) -> Iterable[str]:
+        return [response.url]

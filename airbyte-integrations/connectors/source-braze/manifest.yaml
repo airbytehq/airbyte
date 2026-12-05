@@ -729,6 +729,125 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/segments_details"
+    users:
+      type: DeclarativeStream
+      name: users
+      primary_key:
+        - segment_id
+        - braze_id
+      retriever:
+        type: AsyncRetriever
+        partition_router:
+          type: ListPartitionRouter
+          cursor_field: segment_id
+          values: "{{ config.get('users_export_segment_ids', []) }}"
+        creation_requester:
+          $ref: "#/definitions/base_requester"
+          path: /users/export/segment
+          http_method: POST
+          request_body_json:
+            segment_id: "{{ stream_partition.segment_id }}"
+            fields_to_export:
+              - apps
+              - attributed_ad
+              - attributed_adgroup
+              - attributed_campaign
+              - attributed_source
+              - braze_id
+              - country
+              - created_at
+              - created_from
+              - custom_attributes
+              - custom_events
+              - devices
+              - dob
+              - email
+              - email_subscribe
+              - external_id
+              - first_name
+              - gender
+              - home_city
+              - language
+              - last_coordinates
+              - last_name
+              - phone
+              - purchases
+              - push_subscribe
+              - push_tokens
+              - random_bucket
+              - time_zone
+              - total_revenue
+              - uninstalled_at
+              - user_aliases
+          error_handler:
+            type: DefaultErrorHandler
+            response_filters:
+              - type: HttpResponseFilter
+                action: FAIL
+                failure_type: config_error
+                predicate: "{{ response.get('message') == 'success' and not response.get('url') }}"
+                error_message: >-
+                  Braze did not return a download URL for the users export. Exports written to your own
+                  S3/Azure/GCS bucket are not supported by this stream.
+        # Braze has no export status endpoint: the download URL answers 403/404 until the file is ready.
+        polling_requester:
+          type: HttpRequester
+          url: "{{ creation_response['url'] }}"
+          http_method: GET
+          authenticator:
+            type: NoAuth
+          request_headers:
+            Range: bytes=0-0
+          error_handler:
+            type: DefaultErrorHandler
+            response_filters:
+              - type: HttpResponseFilter
+                action: SUCCESS
+                http_codes:
+                  - 403
+                  - 404
+        status_extractor:
+          type: CustomRecordExtractor
+          class_name: source_declarative_manifest.components.ExportFileStatusExtractor
+        status_mapping:
+          type: AsyncJobStatusMap
+          running:
+            - running
+          completed:
+            - completed
+          failed: []
+          timeout: []
+        # Braze needs an hour or more for large segments, and the download URL stays valid for a few hours.
+        polling_job_timeout: 180
+        download_target_extractor:
+          type: CustomRecordExtractor
+          class_name: source_declarative_manifest.components.ResponseUrlExtractor
+        download_requester:
+          type: HttpRequester
+          url: "{{ download_target }}"
+          http_method: GET
+          authenticator:
+            type: NoAuth
+        # shortcut: ZipfileDecoder buffers each archive in memory, fine for typical segments; stream it if exports grow to GBs.
+        download_decoder:
+          type: ZipfileDecoder
+          decoder:
+            type: JsonlDecoder
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - segment_id
+              value: "{{ stream_partition.segment_id }}"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/users"
   base_requester:
     type: HttpRequester
     url_base: "{{ config['url'] }}"
@@ -753,6 +872,7 @@ streams:
   - $ref: "#/definitions/streams/segments"
   - $ref: "#/definitions/streams/segments_analytics"
   - $ref: "#/definitions/streams/segments_details"
+  - $ref: "#/definitions/streams/users"
 
 spec:
   type: Spec
@@ -781,6 +901,15 @@ spec:
         format: date
         title: Start date
         order: 2
+      users_export_segment_ids:
+        type: array
+        items:
+          type: string
+        description: >-
+          IDs of the Braze segments whose user profiles the users stream exports. Leave empty to skip the
+          users stream. The API key needs the users.export.segment permission.
+        title: Users export segment IDs
+        order: 3
     additionalProperties: true
 
 metadata:
@@ -801,6 +930,7 @@ metadata:
     segments: false
     segments_analytics: false
     segments_details: false
+    users: false
   yamlComponents:
     streams:
       campaigns_analytics:
@@ -1393,3 +1523,136 @@ schemas:
           - "null"
           - string
         format: date-time
+  users:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      segment_id:
+        type:
+          - "null"
+          - string
+      braze_id:
+        type:
+          - "null"
+          - string
+      external_id:
+        type:
+          - "null"
+          - string
+      user_aliases:
+        type:
+          - "null"
+          - array
+      created_at:
+        type:
+          - "null"
+          - string
+      created_from:
+        type:
+          - "null"
+          - string
+      first_name:
+        type:
+          - "null"
+          - string
+      last_name:
+        type:
+          - "null"
+          - string
+      email:
+        type:
+          - "null"
+          - string
+      phone:
+        type:
+          - "null"
+          - string
+      dob:
+        type:
+          - "null"
+          - string
+      gender:
+        type:
+          - "null"
+          - string
+      home_city:
+        type:
+          - "null"
+          - string
+      country:
+        type:
+          - "null"
+          - string
+      language:
+        type:
+          - "null"
+          - string
+      time_zone:
+        type:
+          - "null"
+          - string
+      last_coordinates:
+        type:
+          - "null"
+          - array
+      email_subscribe:
+        type:
+          - "null"
+          - string
+      push_subscribe:
+        type:
+          - "null"
+          - string
+      total_revenue:
+        type:
+          - "null"
+          - number
+      attributed_campaign:
+        type:
+          - "null"
+          - string
+      attributed_source:
+        type:
+          - "null"
+          - string
+      attributed_adgroup:
+        type:
+          - "null"
+          - string
+      attributed_ad:
+        type:
+          - "null"
+          - string
+      custom_attributes:
+        type:
+          - "null"
+          - object
+      custom_events:
+        type:
+          - "null"
+          - array
+      purchases:
+        type:
+          - "null"
+          - array
+      devices:
+        type:
+          - "null"
+          - array
+      push_tokens:
+        type:
+          - "null"
+          - array
+      apps:
+        type:
+          - "null"
+          - array
+      random_bucket:
+        type:
+          - "null"
+          - integer
+      uninstalled_at:
+        type:
+          - "null"
+          - string

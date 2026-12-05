@@ -40,6 +40,17 @@ The Braze source connector supports the following [ sync modes](https://docs.air
 - [cards_analytics](https://documenter.getpostman.com/view/4689407/SVYrsdsG?version=latest#9cdc3b1e-641e-4d62-b9e8-42d04ee9d4d8)
 - [segments](https://documenter.getpostman.com/view/4689407/SVYrsdsG?version=latest#1349e6f4-3ce7-4e60-b3e9-951c99c0993f)
 - [segments_analytics](https://documenter.getpostman.com/view/4689407/SVYrsdsG?version=latest#62d9d142-cdec-4aea-a287-c13efea7415e)
+- [users](https://www.braze.com/docs/api/endpoints/export/user_data/post_users_segment/) (Full Refresh only)
+
+### Users stream
+
+The `users` stream exports user profiles for each segment listed in `Users export segment IDs`. If that option is empty, the stream returns no records.
+
+- The REST API key needs the `users.export.segment` permission.
+- Each sync starts a new Braze export per segment and waits up to 3 hours for the file. Large segments can take an hour or more.
+- Each export archive is loaded into memory while it is read, so very large segments need a worker with enough memory.
+- Exports that Braze writes to your own S3, Azure or Google Cloud Storage bucket are not supported, because Braze returns no download URL in that case.
+- A user who belongs to several configured segments appears once per segment.
 
 ## Performance considerations
 
@@ -58,6 +69,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                            |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------------------------------- |
+| 0.5.0 | 2026-11-30 | [94084](https://github.com/airbytehq/airbyte/pull/94084) | Add `users` stream (export users by segment) |
 | 0.4.20 | 2025-08-16 | [65057](https://github.com/airbytehq/airbyte/pull/65057) | Update dependencies |
 | 0.4.19 | 2025-08-02 | [64411](https://github.com/airbytehq/airbyte/pull/64411) | Update dependencies |
 | 0.4.18 | 2025-07-26 | [63796](https://github.com/airbytehq/airbyte/pull/63796) | Update dependencies |
