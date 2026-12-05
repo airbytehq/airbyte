@@ -265,7 +265,7 @@ Google Sheets aren't exported when you sync records, so the connector can't pars
 
 #### Parsing via Unstructured.io Python Library
 
-This connector utilizes the open source [Unstructured](https://unstructured-io.github.io/unstructured/introduction.html#product-offerings) library to perform OCR and text extraction from PDFs and MS Word files, as well as from embedded tables and images. You can read more about the parsing logic in the [Unstructured docs](https://unstructured-io.github.io/unstructured/core/partition.html) and you can learn about other Unstructured tools and services at [www.unstructured.io](https://www.unstructured.io).
+This connector utilizes the open source [Unstructured](https://docs.unstructured.io/open-source/introduction/overview) library to perform OCR and text extraction from PDFs and MS Word files, as well as from embedded tables and images. You can read more about the parsing logic in the [Unstructured docs](https://docs.unstructured.io/open-source/core-functionality/partitioning) and you can learn about other Unstructured tools and services at [www.unstructured.io](https://www.unstructured.io).
 
 ### Copy Raw Files Configuration
 
