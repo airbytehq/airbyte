@@ -122,7 +122,7 @@ If either of your tokens expire, you can generate new ones by returning to Linke
 9. (Optional) For **Number of Workers**, enter the number of concurrent workers for syncing ad analytics streams. The default is 3. Increasing this value may improve sync speed but could also increase the risk of hitting API rate limits.
 10. (Optional) For **Custom Ad Analytics Reports**, you may optionally provide one or more custom reports to query the LinkedIn Ads API for. By defining custom reports, you can better align the data pulled from LinkedIn Ads with your particular needs. To add a custom report:
    1. Click on **Add**.
-   2. Enter a **Report Name**. This will be used as the stream name during replication and will be preceded by `custom_`.
+   2. Enter a **Report Name**. This will be used as the stream name during replication and will be preceded by `custom_`. The name cannot contain `{` or `\`.
    3. Select a **Pivot Category** from the dropdown. This defines the main dimension by which the report data will be grouped or segmented.
    4. Select a **Time Granularity** to group the data in your report by time. The options are:
       - `ALL`: Data is not grouped by time, providing a cumulative view.
@@ -131,7 +131,7 @@ If either of your tokens expire, you can generate new ones by returning to Linke
       - `YEARLY`: Returns data grouped by year. Ideal for high-level analysis of long-term trends and year-over-year comparisons.
 11. (Optional) For **Custom Ad Statistics Reports**, you may optionally provide one or more reports that use LinkedIn's **Statistics Finder**, which groups results by up to three pivot categories at once. To add a statistics report:
    1. Click on **Add**.
-   2. Enter a **Report Name**. This will be used as the stream name during replication and will be preceded by `custom_statistics_`.
+   2. Enter a **Report Name**. This will be used as the stream name during replication and will be preceded by `custom_statistics_`. The name cannot contain `{` or `\`.
    3. Select up to three **Pivot Categories**. Airbyte sends these to LinkedIn's Statistics Finder (`q=statistics`) request format.
    4. Select a **Time Granularity** (same options as above).
 
@@ -255,6 +255,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 6.2.14 | 2026-12-01 | [94131](https://github.com/airbytehq/airbyte/pull/94131) | Serialize custom report values in dynamic stream mappings and validate custom reports |
 | 6.2.13 | 2026-11-17 | [93265](https://github.com/airbytehq/airbyte/pull/93265) | Update dependencies |
 | 6.2.12 | 2026-11-13 | [92988](https://github.com/airbytehq/airbyte/pull/92988) | Run connection checks without custom connector code. |
 | 6.2.11 | 2026-11-10 | [86483](https://github.com/airbytehq/airbyte/pull/86483) | Replace YAML anchors with declarative `$ref` for the shared analytics property list (no functional change) |

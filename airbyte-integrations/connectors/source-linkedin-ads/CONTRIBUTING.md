@@ -199,6 +199,18 @@ The `accounts` check stream must stay on stock CDK components so connection chec
 **Why this matters:** Adding a custom component anywhere in the resolved check stream can prevent
 source creation and re-authentication in environments that do not trust custom code.
 
+## 10. Custom Report Values Are Stored as Exact Data and Validated
+
+Values from `ad_analytics_reports` and `ad_statistics_reports` feed the two custom-report dynamic
+streams through `components_mapping`, whose output the CDK parses into the stream definition and renders
+again at runtime. Every config-derived value in those mappings must be stored as an exact string
+(`value_type: string` when the expression sits inside fixed text, `{{ '%r' | format(x) }}` with
+`value_type: string` when it is the whole value); `| tojson` must not be used. The two report-name
+mappings are left unserialized on purpose, to preserve existing stream names, and are guarded by
+`spec.config_normalization_rules`, which re-checks each report against its spec schema and refuses `{`
+or `\` in `name`. That validation must stay on stock components (see behavior 9). See AGENTS.md for the
+full rules.
+
 ## Incremental Stream Considerations
 
 The LinkedIn Marketing API supports date-based filtering on analytics and campaign/creative endpoints, which the connector already uses for 17 incremental streams. The single remaining FR parent stream (`accounts`) is a config-style endpoint listing ad accounts, which does not support date-based filtering on its list endpoint.

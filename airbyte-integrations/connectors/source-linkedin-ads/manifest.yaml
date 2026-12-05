@@ -1921,14 +1921,17 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           field_path: ["retriever", "requester", "request_parameters", "pivot"]
           value: "(value:{{components_values['pivot_by']}})"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             ["retriever", "requester", "request_parameters", "timeGranularity"]
           value: "(value:{{components_values['time_granularity']}})"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             ["transformations","1","fields","0","value"]
-          value: "{{components_values['pivot_by']}}"
+          value: "{{ '%r' | format(components_values['pivot_by']) }}"
+          value_type: string
   - type: DynamicDeclarativeStream
     stream_template:
       $ref: "#/definitions/streams/custom_statistics_report"
@@ -1945,14 +1948,17 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           field_path: ["retriever", "requester", "request_parameters", "pivots"]
           value: "List({{ ','.join(components_values['pivots']) }})"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             ["retriever", "requester", "request_parameters", "timeGranularity"]
           value: "(value:{{components_values['time_granularity']}})"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             ["transformations","1","fields","0","value"]
-          value: "{{ ','.join(components_values['pivots']) }}"
+          value: "{{ '%r' | format(','.join(components_values['pivots'])) }}"
+          value_type: string
 
 # LinkedIn Ads does not publish their standard API rate limits.
 # https://learn.microsoft.com/en-us/linkedin/shared/api-guide/concepts/rate-limits
@@ -2234,6 +2240,31 @@ spec:
             path_in_connector_config:
               - credentials
               - client_secret
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["ad_analytics_reports", "*"]
+        validation_strategy:
+          type: ValidateAdheresToSchema
+          base_schema:
+            type: object
+            allOf:
+              - $ref: "#/spec/connection_specification/properties/ad_analytics_reports/items"
+              - properties:
+                  name:
+                    pattern: '^[^{\\]*$'
+      - type: DpathValidator
+        field_path: ["ad_statistics_reports", "*"]
+        validation_strategy:
+          type: ValidateAdheresToSchema
+          base_schema:
+            type: object
+            allOf:
+              - $ref: "#/spec/connection_specification/properties/ad_statistics_reports/items"
+              - properties:
+                  name:
+                    pattern: '^[^{\\]*$'
 metadata:
   autoImportSchema:
     accounts: false
