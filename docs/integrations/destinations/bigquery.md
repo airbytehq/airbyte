@@ -285,6 +285,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version     | Date       | Pull Request                                               | Subject                                                                                                                                                                           |
 |:------------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.2.6 | 2026-12-03 | [89610](https://github.com/airbytehq/airbyte/pull/89610) | Fix Append+Dedup syncs failing with "Column name row_number is ambiguous" when a stream has a column named `row_number`. |
 | 3.2.5 | 2026-12-03 | [94021](https://github.com/airbytehq/airbyte/pull/94021) | Update base image to java-connector-base 2.0.6 |
 | 3.2.4 | 2026-11-25 | [94066](https://github.com/airbytehq/airbyte/pull/94066) | Promote rc.1 |
 | 3.2.4-rc.1 | 2026-11-12 | [77517](https://github.com/airbytehq/airbyte/pull/77517) | Surface permission-denied errors from direct-load table status checks as config errors instead of system errors. |
