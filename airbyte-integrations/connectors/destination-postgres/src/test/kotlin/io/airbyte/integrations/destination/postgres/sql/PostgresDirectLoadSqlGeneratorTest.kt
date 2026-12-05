@@ -383,10 +383,10 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             PARTITION BY "id"
             ORDER BY
             "updatedAt" DESC NULLS LAST, "_airbyte_extracted_at" DESC
-            ) AS row_number
+            ) AS _airbyte_row_number
             FROM "test_schema"."staging_table"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
             ),
 
             deleted AS (
@@ -503,10 +503,10 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             PARTITION BY id
             ORDER BY
             updatedAt DESC NULLS LAST, "_airbyte_extracted_at" DESC
-            ) AS row_number
+            ) AS _airbyte_row_number
             FROM "test_schema"."staging_table"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
             """
 
         assertEqualsIgnoreWhitespace(expected, sql)
@@ -535,10 +535,44 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             PARTITION BY id
             ORDER BY
             "_airbyte_extracted_at" DESC
-            ) AS row_number
+            ) AS _airbyte_row_number
             FROM "test_schema"."staging_table"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
+            """
+
+        assertEqualsIgnoreWhitespace(expected, sql)
+    }
+
+    @Test
+    fun testSelectDedupedWithRowNumberColumn() {
+        // A user column named row_number must not collide with the dedup helper column
+        val primaryKeyColumns = listOf("\"id\"")
+        val cursorColumn = "\"updatedAt\""
+        val allColumns = listOf("\"id\"", "\"row_number\"", "\"updatedAt\"")
+        val sourceTable = TableName(namespace = "test_schema", name = "staging_table")
+
+        val sql =
+            postgresDirectLoadSqlGenerator.selectDeduped(
+                primaryKeyColumns,
+                cursorColumn,
+                allColumns,
+                sourceTable,
+            )
+
+        val expected =
+            """
+            SELECT "id", "row_number", "updatedAt"
+            FROM (
+            SELECT *,
+            ROW_NUMBER() OVER (
+            PARTITION BY "id"
+            ORDER BY
+            "updatedAt" DESC NULLS LAST, "_airbyte_extracted_at" DESC
+            ) AS _airbyte_row_number
+            FROM "test_schema"."staging_table"
+            ) AS deduplicated
+            WHERE _airbyte_row_number = 1
             """
 
         assertEqualsIgnoreWhitespace(expected, sql)
