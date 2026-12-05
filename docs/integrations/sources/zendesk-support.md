@@ -15,7 +15,7 @@ This page contains the setup guide and reference information for the [Zendesk Su
 
 ### Set up Zendesk Support
 
-The setup form offers one authentication method: **OAuth2.0 with Refresh Token**.
+The setup form offers two authentication methods: **OAuth2.0 with Refresh Token** and, for sources whose configuration you manage outside Airbyte, **OAuth2.0 Client Credentials**. See [Authenticate with OAuth client credentials](#authenticate-with-oauth-client-credentials).
 
 Sources that already use **API Token** or **OAuth2.0 (Legacy)** authentication keep working. See [Existing sources that use an API token or legacy OAuth](#existing-sources-that-use-an-api-token-or-legacy-oauth).
 
@@ -85,6 +85,15 @@ Zendesk refresh tokens are single-use. Every refresh returns a new refresh token
 10. (Optional) For **Tickets Search Lookback Window (days)**, enter the number of days the `tickets_search` stream re-scans on each sync. The default is 0. This setting only affects the opt-in `tickets_search` stream. See [Tickets stream: change tracking](#tickets-stream-change-tracking).
 11. Click **Set up source** and wait for the tests to complete.
 <!-- /env:oss -->
+
+### Authenticate with OAuth client credentials
+
+Use **OAuth2.0 Client Credentials** when you manage the source's configuration outside Airbyte, for example with Terraform or the Airbyte API. This option uses Zendesk's [client credentials grant](https://developer.zendesk.com/api-reference/ticketing/oauth/grant_type_tokens/#client-credentials-grant-type), which has no refresh token. The connector exchanges the client ID and secret for an access token whenever it needs one, so the stored configuration never changes and you can recreate the source from the same values.
+
+1. In Admin Center, register an OAuth client and set its kind to **Confidential**. Zendesk allows the client credentials grant for confidential clients only. If you restrict the client's allowed scopes, include `read`.
+2. Under **Authentication**, select **OAuth2.0 Client Credentials** and enter the client's **Client ID** and **Client Secret**.
+
+The connector reads with the permissions of the admin who created the OAuth client. It requests access tokens that expire after 2 hours (`expires_in=7200`) and requests a new one when a token expires.
 
 ### Existing sources that use an API token or legacy OAuth
 
@@ -294,6 +303,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                            |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.9.0 | 2026-11-30 | [94088](https://github.com/airbytehq/airbyte/pull/94088) | Add the `OAuth2.0 Client Credentials` authentication option, which uses Zendesk's client credentials grant and stores no refresh token, so sources managed with Terraform or the Airbyte API keep working when they're recreated |
 | 5.8.1 | 2026-11-25 | — | Release the OAuth-only setup form and Zendesk Marketplace header updates to the default registry |
 | 5.8.0 | 2026-11-18 | [93030](https://github.com/airbytehq/airbyte/pull/93030) | The setup form offers only `OAuth2.0 with Refresh Token`. `API Token` and `OAuth2.0 (Legacy)` are hidden from the form but still accepted, so existing sources keep syncing. Re-authenticate API token sources with OAuth before April 30, 2027, when Zendesk deactivates all API tokens |
 | 5.7.1 | 2026-11-16 | [93972](https://github.com/airbytehq/airbyte/pull/93972) | Airbyte Cloud: send the Zendesk Marketplace identification headers (`X-Zendesk-Marketplace-Name`, `X-Zendesk-Marketplace-Organization-Id`, `X-Zendesk-Marketplace-App-Id`) on every request to Zendesk, including attachment downloads and OAuth token refreshes. Self-managed Airbyte sends them only on the OAuth authorization code exchange from the setup form. No change to the data that is synced |

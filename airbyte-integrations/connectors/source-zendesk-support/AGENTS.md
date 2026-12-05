@@ -94,7 +94,7 @@ How it is built, and why:
 
 ## 9. The Spec Hides `API Token` and `OAuth2.0 (Legacy)` From the Setup Form, and Nothing Rejects Them
 
-Zendesk deactivates all API tokens on April 30, 2027, and the legacy OAuth option stores an access token that cannot be refreshed. So the `api_token` and `oauth2.0` options of `credentials` carry `airbyte_hidden: true` in `manifest.yaml`, and the setup form offers only `OAuth2.0 with Refresh Token`.
+Zendesk deactivates all API tokens on April 30, 2027, and the legacy OAuth option stores an access token that cannot be refreshed. So the `api_token` and `oauth2.0` options of `credentials` carry `airbyte_hidden: true` in `manifest.yaml`, and the setup form offers only `OAuth2.0 with Refresh Token` and `OAuth2.0 Client Credentials` (item 10).
 
 How it is built, and why:
 
@@ -106,6 +106,20 @@ How it is built, and why:
 In the web form (the platform webapp's `ConditionSection.tsx`, read at its 2026-11-17 master, not exercised in a browser), a source whose stored option is hidden renders the `Authentication` field with no option selected and without the stored option's fields. Saving other settings keeps the stored credentials, because the form's validation schema is built from every `oneOf` option, hidden or not.
 
 **Why this matters:** `unit_tests/test_spec.py` pins the option order, the hidden set and that stored configs on each option still validate and read. When Zendesk has deactivated the tokens and no source uses these options, removing them from the schema is a breaking change and needs its own release.
+
+## 10. `OAuth2.0 Client Credentials` Exists for Configs Managed Outside Airbyte
+
+Zendesk refresh tokens are single-use. A source whose config is managed by Terraform or the Airbyte API keeps the original refresh token in the user's secret store, while Airbyte saves the rotated one only in the source's own config. Recreating the source from the stored value fails with `invalid_grant` (`airbytehq/oncall#13988`). The `oauth2_client_credentials` option uses Zendesk's [client credentials grant](https://developer.zendesk.com/api-reference/ticketing/oauth/grant_type_tokens/#client-credentials-grant-type), which returns no refresh token, so the config never changes.
+
+How it is built, and why:
+
+1. **`definitions.oauth_client_credentials_authenticator`** is an `OAuthAuthenticator` with `grant_type: client_credentials` and no `refresh_token_updater`. Both `SelectiveAuthenticator` maps (the shared requester and the `article_attachments` `file_uploader`) list it.
+2. **`scope` goes in `refresh_request_body`.** Zendesk names the field `scope`; the CDK's `scopes` field sends `scopes`. The CDK leaves out the `refresh_token` key because its value is `None`.
+3. **`expires_in: 7200` is explicit.** Zendesk sets no default lifetime for clients created before April 30, 2026.
+4. **Not tied to `advanced_auth`.** The platform injects or masks Airbyte's own OAuth client only when the `advanced_auth` predicate matches (`OAuthConfigSupplier.checkOAuthPredicate`), so the customer's `client_id` and `client_secret` are left alone.
+5. **One token per stream.** Each stream builds its own authenticator, so a sync requests one token per stream. Nothing is written back, so this is safe, but it is more token requests than the refresh token option makes.
+
+**Why this matters:** the client must be confidential (Zendesk refuses the grant for public clients), and the token acts as the admin who created the client. Don't add a `refresh_token_updater` or token fields to this option: anything written back to the config brings back the Terraform problem.
 
 ## Incremental Stream Considerations
 
