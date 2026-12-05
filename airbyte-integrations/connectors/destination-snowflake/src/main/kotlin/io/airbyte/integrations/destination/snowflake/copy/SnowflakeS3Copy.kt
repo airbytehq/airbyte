@@ -9,7 +9,7 @@ import io.airbyte.cdk.fusion.FusionConfiguration
 import io.airbyte.cdk.fusion.FusionPaths
 import io.airbyte.cdk.fusion.FusionSchema
 import io.airbyte.cdk.fusion.FusionUploader
-import io.airbyte.cdk.fusion.S3FusionUploader
+import io.airbyte.cdk.fusion.GcsFusionUploader
 import io.airbyte.cdk.load.command.DestinationCatalog
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.data.ObjectType
@@ -65,7 +65,7 @@ class EnabledSnowflakeS3Copy(
     private val config: FusionConfiguration,
     private val columnManager: SnowflakeColumnManager,
     private val snowflakeConfiguration: SnowflakeConfiguration,
-    private val uploader: FusionUploader = S3FusionUploader(config),
+    private val uploader: FusionUploader = GcsFusionUploader(config),
     private val configuredCatalog: ConfiguredAirbyteCatalog? = null,
 ) : SnowflakeS3Copy {
     private val epochSeconds = Instant.now().epochSecond
