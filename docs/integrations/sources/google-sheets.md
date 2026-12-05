@@ -143,7 +143,7 @@ The Google Sheets connector allows you to optionally rename streams (sheet/tab n
 - A sheet whose name reads as a number that prints differently, such as `1.50` or `2024.10`, or as text wrapped in quotation marks, such as `"Q1"`, can't be synced under that name. A sync that includes it reports a configuration error for that stream, and the other streams still sync. Rename the sheet, or give it a `custom_stream_name`.
 - This feature only affects stream (sheet/tab) names, not field/column names.
 - If you want to rename fields or column names, you can do so using the Airbyte Mappings feature after your connection is created. See the Airbyte [documentation](https://docs.airbyte.com/platform/using-airbyte/mappings) for more details on how to use Mappings.
-- Renaming occurs before any other name conversion or sanitization options.
+- **Convert Column Names to SQL-Compliant Format** changes column names. It leaves a stream named `Monthly Sales` as `Monthly Sales`. To discover it as `monthly_sales`, add a **Stream Name Override** with `source_stream_name` set to `Monthly Sales` and `custom_stream_name` set to `monthly_sales`.
 
 #### Example
 
