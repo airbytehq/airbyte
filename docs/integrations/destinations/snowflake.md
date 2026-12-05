@@ -147,6 +147,19 @@ SHOW PARAMETERS LIKE 'network_policy' IN USER <username>;
 To read more please check official
 [Snowflake documentation](https://docs.snowflake.com/en/user-guide/network-policies.html#)
 
+#### Outbound access from Airbyte workers
+
+If your Airbyte workers run behind an outbound firewall or proxy, allow the
+[hostnames and ports required by Snowflake clients](https://docs.snowflake.com/en/user-guide/hostname-allowlist).
+The Snowflake network policy above controls inbound access to Snowflake. The
+workers also need outbound access to the cloud storage hosts that back
+Snowflake's internal stages.
+
+Run `SYSTEM$ALLOWLIST()` in Snowflake to get the hostnames and ports for your
+account, including the `STAGE` entries. If you use private connectivity to
+Snowflake, run `SYSTEM$ALLOWLIST_PRIVATELINK()` instead. Give this list to the
+network administrator who manages egress from your Airbyte workers.
+
 ### Step 4: Set up a data loading method
 
 Airbyte uses Snowflake's
