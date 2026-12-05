@@ -80,12 +80,13 @@ def _auth_types(connection_specification: Mapping[str, Any]) -> list[str]:
 
 
 @pytest.mark.parametrize("edition", EDITIONS)
-def test_setup_form_offers_only_refresh_token_oauth(monkeypatch: pytest.MonkeyPatch, edition: str | None) -> None:
+def test_setup_form_offers_only_the_oauth_options(monkeypatch: pytest.MonkeyPatch, edition: str | None) -> None:
     _set_edition(monkeypatch, edition)
 
     connection_specification = _connection_specification()
 
-    assert _auth_types(connection_specification) == ["oauth2_refresh", "api_token", "oauth2.0"]
+    # The setup form preselects the first option, so the refresh token option has to stay first.
+    assert _auth_types(connection_specification) == ["oauth2_refresh", "oauth2_client_credentials", "api_token", "oauth2.0"]
     assert _hidden_auth_types(connection_specification) == {"api_token", "oauth2.0"}
 
 

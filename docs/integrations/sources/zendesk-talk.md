@@ -6,7 +6,7 @@
 - Your Zendesk subdomain (for example, if your Zendesk URL is `https://mycompany.zendesk.com`, the subdomain is `mycompany`)
 - OAuth 2.0 credentials. In Airbyte Cloud, you authenticate from the Airbyte UI. In self-managed Airbyte, you need a Zendesk OAuth client with a client ID and client secret.
 
-The setup form offers only **OAuth2.0**. Sources that already use an API token or legacy OAuth keep working. See [Existing sources that use an API token or legacy OAuth](#existing-sources-that-use-an-api-token-or-legacy-oauth).
+The setup form offers **OAuth2.0** and, for sources whose configuration you manage outside Airbyte, **OAuth2.0 Client Credentials**. See [Authenticate with OAuth client credentials](#authenticate-with-oauth-client-credentials). Sources that already use an API token or legacy OAuth keep working. See [Existing sources that use an API token or legacy OAuth](#existing-sources-that-use-an-api-token-or-legacy-oauth).
 
 ## Setup guide
 
@@ -73,6 +73,15 @@ Enter all three values. If you leave **Access Token** or **Token Expiry Date** e
 :::
 
 <!-- /env:oss -->
+
+### Authenticate with OAuth client credentials
+
+Use **OAuth2.0 Client Credentials** when you manage the source's configuration outside Airbyte, for example with Terraform or the Airbyte API. This option uses Zendesk's [client credentials grant](https://developer.zendesk.com/api-reference/ticketing/oauth/grant_type_tokens/#client-credentials-grant-type), which has no refresh token. The connector exchanges the client ID and secret for an access token whenever it needs one, so the stored configuration never changes and you can recreate the source from the same values.
+
+1. In Admin Center, register an OAuth client and set its kind to **Confidential**. Zendesk allows the client credentials grant for confidential clients only. If you restrict the client's allowed scopes, include `read`.
+2. Under **Authentication**, select **OAuth2.0 Client Credentials** and enter the client's **Client ID** and **Client Secret**.
+
+The connector reads with the permissions of the admin who created the OAuth client. It requests access tokens that expire after 2 hours (`expires_in=7200`) and requests a new one when a token expires.
 
 ### Existing sources that use an API token or legacy OAuth
 
@@ -151,6 +160,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 |:--|:--|:--|:--|
+| 2.2.0 | 2026-12-01 | [94115](https://github.com/airbytehq/airbyte/pull/94115) | Add the `OAuth2.0 Client Credentials` authentication option, which uses Zendesk's client credentials grant and stores no refresh token, so sources managed with Terraform or the Airbyte API keep working when they're recreated |
 | 2.1.1 | 2026-11-25 | — | Republish the connector with the OAuth-only setup form and Zendesk Marketplace header updates |
 | 2.1.0 | 2026-11-16 | [93024](https://github.com/airbytehq/airbyte/pull/93024) | The setup form offers only OAuth 2.0 authentication. Sources that use an API token or legacy OAuth keep working. Re-authenticate API token sources with OAuth before April 30, 2027 |
 | 2.0.37 | 2026-11-16 | [93026](https://github.com/airbytehq/airbyte/pull/93026) | Airbyte Cloud: send the Zendesk Marketplace request headers on every request to Zendesk. Self-managed Airbyte sends them only on the OAuth authorization code exchange from the setup form |
