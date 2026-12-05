@@ -3,6 +3,7 @@
 #
 
 import math
+import re
 from dataclasses import dataclass
 from itertools import islice
 from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional
@@ -236,6 +237,9 @@ class CustomReportsValidationStrategy(ValidationStrategy):
     # Other values reach the stream unchanged and only need to be free of template syntax; a
     # filter value may legitimately contain a lone brace or backslash (for example a regex).
     _TEMPLATE_OPENERS = ("{{", "{%", "{#")
+    # The components resolver stores its own values under `source_config_<index>` keys, next to the
+    # report's keys, so a report may not use those names.
+    _RESERVED_KEY = re.compile(r"source_config_\d+")
 
     def validate(self, value: Any) -> None:
         if value is None:
@@ -246,6 +250,8 @@ class CustomReportsValidationStrategy(ValidationStrategy):
             position = f"custom_reports_array[{index}]"
             if isinstance(report, Mapping):
                 for key, field_value in report.items():
+                    if isinstance(key, str) and self._RESERVED_KEY.fullmatch(key):
+                        self._fail_reserved_key(f"{position}.{key}")
                     self._walk(field_value, f"{position}.{key}", strict=key in self._STRICT_FIELDS)
             else:
                 self._walk(report, position, strict=False)
@@ -280,3 +286,95 @@ class CustomReportsValidationStrategy(ValidationStrategy):
             internal_message=f"Disallowed characters in custom report field at {position}",
             failure_type=FailureType.config_error,
         )
+
+    def _fail_reserved_key(self, position: str) -> None:
+        raise AirbyteTracedException(
+            message=f"Invalid custom report configuration at {position}: this key is reserved and cannot be set in a custom report.",
+            internal_message=f"Reserved key in custom report at {position}",
+            failure_type=FailureType.config_error,
+        )
+
+
+@dataclass
+class PropertyIdsValidationStrategy(ValidationStrategy):
+    """
+    Validates ``property_ids`` before any stream is built.
+
+    Each property ID is written into a report stream's request path and ``property_id`` record
+    field, and into the stream name of every property after the first. The spec limits a property
+    ID to digits; this strategy applies the same rule inside the connector.
+
+    Runs through ``Spec.validate_config`` in ``_prepare_for_stream_build``, like
+    ``CustomReportsValidationStrategy``, so a rejected value fails ``check``, ``discover`` and
+    ``read`` with a config error. A config without ``property_ids`` is never passed here because
+    ``DpathValidator`` skips a missing key.
+    """
+
+    # The pattern the spec declares for a `property_ids` item, matched the way JSON Schema matches
+    # it (a search), so every value the spec accepts is accepted here.
+    _PROPERTY_ID_PATTERN = re.compile(r"^[0-9]*$")
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, list):
+            self._fail("property_ids")
+        for index, property_id in enumerate(value):
+            if not isinstance(property_id, str) or not self._PROPERTY_ID_PATTERN.search(property_id):
+                self._fail(f"property_ids[{index}]")
+
+    def _fail(self, position: str) -> None:
+        raise AirbyteTracedException(
+            message=f"Invalid configuration at {position}: property IDs must be a list of strings that contain only digits.",
+            internal_message=f"Invalid property ID at {position}",
+            failure_type=FailureType.config_error,
+        )
+
+
+@dataclass
+class BooleanFieldValidationStrategy(ValidationStrategy):
+    """
+    Validates a config field that the spec declares as a boolean.
+
+    Used for ``single_stream_per_report`` and ``keep_empty_rows``, which the component mappings
+    read while streams are built. The spec declares both as booleans; this strategy applies the
+    same rule inside the connector. ``field_name`` is set in the manifest, next to the validator's
+    ``field_path``, and names the field in the error message. A config without the field is never
+    passed here because ``DpathValidator`` skips a missing key.
+    """
+
+    field_name: str
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, bool):
+            raise AirbyteTracedException(
+                message=f"Invalid configuration at {self.field_name}: the value must be true or false.",
+                internal_message=f"Expected a boolean at {self.field_name}",
+                failure_type=FailureType.config_error,
+            )
+
+
+@dataclass
+class DateFieldValidationStrategy(ValidationStrategy):
+    """
+    Validates a config field that the spec declares as a ``YYYY-MM-DD`` date.
+
+    Used for ``date_ranges_start_date`` and ``date_ranges_end_date``, which the component mappings
+    write into the request body of reports that have no date dimension. The spec limits both to a
+    date pattern; this strategy applies the same rule inside the connector. ``field_name`` is set
+    in the manifest, next to the validator's ``field_path``, and names the field in the error
+    message. A config without the field is never passed here because ``DpathValidator`` skips a
+    missing key.
+    """
+
+    field_name: str
+
+    # The pattern the spec declares for both date fields, matched the way JSON Schema matches it
+    # (a search), so every value the spec accepts is accepted here.
+    _DATE_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, str) or not self._DATE_PATTERN.search(value):
+            raise AirbyteTracedException(
+                message=f"Invalid configuration at {self.field_name}: the value must be a date in the format YYYY-MM-DD.",
+                internal_message=f"Expected a YYYY-MM-DD date at {self.field_name}",
+                failure_type=FailureType.config_error,
+            )

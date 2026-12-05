@@ -3314,6 +3314,35 @@ spec:
         validation_strategy:
           type: CustomValidationStrategy
           class_name: source_declarative_manifest.components.CustomReportsValidationStrategy
+      - type: DpathValidator
+        field_path: ["property_ids"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.PropertyIdsValidationStrategy
+      - type: DpathValidator
+        field_path: ["single_stream_per_report"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.BooleanFieldValidationStrategy
+          field_name: single_stream_per_report
+      - type: DpathValidator
+        field_path: ["keep_empty_rows"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.BooleanFieldValidationStrategy
+          field_name: keep_empty_rows
+      - type: DpathValidator
+        field_path: ["date_ranges_start_date"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.DateFieldValidationStrategy
+          field_name: date_ranges_start_date
+      - type: DpathValidator
+        field_path: ["date_ranges_end_date"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.DateFieldValidationStrategy
+          field_name: date_ranges_end_date
 
 # GA4 Data API Core quotas (per property):
 #   Standard:       10 concurrent requests,  40,000 tokens/hour,  200,000 tokens/day
