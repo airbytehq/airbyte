@@ -27,7 +27,7 @@ import io.airbyte.cdk.load.write.StreamStateStore
 import io.airbyte.cdk.load.write.WriteOperation
 import io.airbyte.integrations.destination.bigquery.check.BigqueryCheckCleaner
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryCopyWriter
-import io.airbyte.integrations.destination.bigquery.copy.BigqueryS3Copy
+import io.airbyte.integrations.destination.bigquery.copy.BigqueryFusionCopy
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryConfiguration
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigQueryBulkOneShotUploader
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigQueryBulkOneShotUploaderStep
@@ -118,7 +118,7 @@ class BigqueryBeansFactory {
         // direct-load tables mode.
         streamStateStore: StreamStateStore<*>,
         catalog: DestinationCatalog,
-        archive: BigqueryS3Copy,
+        archive: BigqueryFusionCopy,
         syncManager: SyncManager,
     ): DestinationWriter {
         val destinationHandler =
