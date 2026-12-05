@@ -18272,6 +18272,9 @@ definitions:
 
   graphql_requester:
     $ref: "#/definitions/requester_base"
+    # GHES serves REST under /api/v3 but GraphQL at /api/graphql; GitHub.com and GHE.com use <api_url>/graphql.
+    # Only a trailing /api/v3 is rewritten. See AGENTS.md "Manifest design notes › GraphQL endpoint".
+    url_base: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') | regex_replace('/api/v3$', '/api') }}"
     http_method: POST
     path: "graphql"
     error_handler:

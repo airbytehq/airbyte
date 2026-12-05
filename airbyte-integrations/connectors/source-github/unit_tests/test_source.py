@@ -101,6 +101,55 @@ def test_api_url_slash_normalization_keeps_python_and_manifest_urls_consistent(a
 
 
 @pytest.mark.parametrize(
+    ("api_url", "rest_url_base", "graphql_url"),
+    [
+        pytest.param(None, "https://api.github.com", "https://api.github.com/graphql", id="default"),
+        pytest.param("https://api.github.com/", "https://api.github.com", "https://api.github.com/graphql", id="github_com"),
+        pytest.param(
+            "https://api.octocorp.ghe.com",
+            "https://api.octocorp.ghe.com",
+            "https://api.octocorp.ghe.com/graphql",
+            id="ghe_com_data_residency",
+        ),
+        pytest.param(
+            "https://github.example.com/api/v3",
+            "https://github.example.com/api/v3",
+            "https://github.example.com/api/graphql",
+            id="ghes",
+        ),
+        pytest.param(
+            "https://github.example.com/api/v3/",
+            "https://github.example.com/api/v3",
+            "https://github.example.com/api/graphql",
+            id="ghes_trailing_slash",
+        ),
+        pytest.param(
+            "https://proxy.example.com/github/api/v3",
+            "https://proxy.example.com/github/api/v3",
+            "https://proxy.example.com/github/api/graphql",
+            id="ghes_behind_path_prefix",
+        ),
+    ],
+)
+def test_graphql_url_is_derived_from_the_rest_api_url(api_url, rest_url_base, graphql_url):
+    """GitHub.com and GHE.com serve GraphQL at `<api_url>/graphql`; GHES serves REST under
+    `/api/v3` and GraphQL at `/api/graphql`. Only the GraphQL requester rewrites the URL."""
+    config = {"access_token": "test_token", "repositories": ["org/repo"]}
+    if api_url is not None:
+        config["api_url"] = api_url
+    source = make_source(config=dict(config))
+    config = source._config
+    definitions = source.resolved_manifest["definitions"]
+
+    def evaluate(requester):
+        return InterpolatedString.create(definitions[requester]["url_base"], parameters={}).eval(config)
+
+    assert evaluate("requester_base") == rest_url_base
+    assert evaluate("repository_scoped_requester") == rest_url_base
+    assert urljoin(evaluate("graphql_requester") + "/", definitions["graphql_requester"]["path"]) == graphql_url
+
+
+@pytest.mark.parametrize(
     "api_url_value",
     (
         pytest.param({}, id="key_absent"),

@@ -607,6 +607,25 @@ ends pagination.
   shape stays unbounded (no usable `run_attempt` plus a same-run link with a numeric segment);
   bounding it would mean stopping on a payload the connector cannot reason about.
 
+### GraphQL endpoint
+
+- GitHub.com (`https://api.github.com`) and GHE.com (`https://api.<subdomain>.ghe.com`) serve
+  GraphQL at `<api_url>/graphql`. GitHub Enterprise Server serves REST under `/api/v3` and
+  GraphQL beside it at `/api/graphql`, so `api_url` + `graphql` gives `/api/v3/graphql`, which
+  GHES answers with 404. `graphql_requester` therefore rewrites a trailing `/api/v3` to `/api`
+  in its own `url_base`, the same rule `@octokit/graphql` applies. Before 2.8.8 the legacy and
+  manifest connectors alike sent `/api/v3/graphql`, and every GraphQL stream on GHES finished
+  COMPLETE with zero records: `not_found_skip_filter` skips the 404 at INFO.
+- Only the GraphQL requester rewrites the URL. REST stays on `api_url`, and the GraphQL streams
+  still resolve their repositories through the REST `repository_partition_router`.
+- The pattern is anchored at the end (`/api/v3$`, after `rstrip('/')`), so a path prefix in front
+  of GHES (`https://proxy/gh/api/v3`) is kept and nothing else in the URL changes.
+- The shared authenticator is unaffected: the factory's cache key does not include `url_base`,
+  and the `graphql` quota pool's `/graphql` matcher is a `re.search`, so it matches `/api/graphql`.
+- `test_graphql_url_is_derived_from_the_rest_api_url` pins the mapping for GitHub.com, GHE.com
+  and GHES; `test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint` reads all six
+  GraphQL streams against a GHES host.
+
 ### GraphQL error handling
 
 - The GraphQL streams post a parameterized document and the paginator injects
