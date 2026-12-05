@@ -57,6 +57,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------ | --- | ---------------- |
+| 0.0.70 | 2026-12-05 | [94194](https://github.com/airbytehq/airbyte/pull/94194) | Fix sync failures in Groups and Groups Stories caused by an unsupported API parameter. |
 | 0.0.69 | 2026-11-17 | [93370](https://github.com/airbytehq/airbyte/pull/93370) | Update dependencies |
 | 0.0.68 | 2026-11-10 | [91716](https://github.com/airbytehq/airbyte/pull/91716) | Update dependencies |
 | 0.0.67 | 2026-11-04 | [90364](https://github.com/airbytehq/airbyte/pull/90364) | Simplify rate-limit error handling configuration with no change in retry behavior |
