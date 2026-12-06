@@ -356,6 +356,9 @@ definitions:
             - path:
                 - event_id
               value: "{{ stream_slice.event }}"
+            - path:
+                - event_name
+              value: "{{ stream_slice.event }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
