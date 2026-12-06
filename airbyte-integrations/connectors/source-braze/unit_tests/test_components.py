@@ -9,7 +9,7 @@ import yaml
 
 from airbyte_cdk.sources.declarative.requesters import RequestOption
 from airbyte_cdk.sources.declarative.requesters.request_option import RequestOptionType
-from airbyte_cdk.sources.declarative.transformations.add_fields import AddFields, AddedFieldDefinition
+from airbyte_cdk.sources.declarative.transformations.add_fields import AddedFieldDefinition, AddFields
 from airbyte_cdk.sources.types import StreamSlice
 
 
