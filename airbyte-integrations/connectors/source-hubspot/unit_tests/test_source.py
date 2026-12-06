@@ -638,10 +638,11 @@ def test_engagements_stream_since_recent_date_more_than_10k(mock_dynamic_schema_
     state = StateBuilder().with_stream_state("engagements", {"lastUpdated": recent_date}).build()
     # Mocking Request
     engagement_url = f"/engagements/v1/engagements/recent/modified?count=250&since={recent_date}"
-    requests_mock.register_uri("GET", engagement_url, responses)
+    recent_api_probe = requests_mock.register_uri("GET", engagement_url, responses)
     requests_mock.register_uri("GET", "/engagements/v1/engagements/paged?count=250", responses)
 
     output = read_from_stream(config, "engagements", SyncMode.incremental, state)
+    assert recent_api_probe.call_count == 1
     assert len(output.records) == 100
     assert int(output.state_messages[0].state.stream.stream_state.lastUpdated) == recent_date
 
