@@ -476,8 +476,7 @@ class EngagementsHttpRequester(HttpRequester):
                 params={"count": 250, "since": stream_slice["start_time"]},
                 request_kwargs={"stream": self.stream_response},
             )
-            if response.json().get("total") <= self.recent_api_total_records_limit:
-                self._use_recent_api = True
+            self._use_recent_api = response.json().get("total") <= self.recent_api_total_records_limit
         else:
             self._use_recent_api = False
 
