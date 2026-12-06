@@ -51,7 +51,7 @@ None of the incremental streams declares a primary key, so if you want to use In
 - [Message Types](https://api.iterable.com/api/docs#messageTypes_messageTypes)
 - [Metadata](https://api.iterable.com/api/docs#metadata_list_tables)
 - [Templates](https://api.iterable.com/api/docs#templates_getTemplates) \(Incremental\)
-- [Users](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
+- [Users](https://api.iterable.com/api/docs#export_startExport) \(Incremental\)
 - [PushSend](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
 - [PushSendSkip](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
 - [PushOpen](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
@@ -99,7 +99,7 @@ The Campaign Metrics stream reads the same paginated campaign list, then request
 
 Streams that support incremental sync use the following approaches:
 
-- **Users**: Splits data retrieval into 90-day intervals. Uses `profileUpdatedAt` as the cursor.
+- **Users**: Splits data retrieval into 90-day intervals and reads each interval through Iterable's asynchronous Export API: the connector starts an export job (`POST /api/export/start`), polls `GET /api/export/{jobId}/files` every 15 seconds until the job completes, then downloads the files it produced. Uses `profileUpdatedAt` as the cursor. Versions before 1.1.0 read the synchronous `GET /api/export/data.json`, which Iterable closes before a large user export finishes.
 - **Export-based event streams** (Email, Push, SMS, In-App, Web Push, Inbox, Purchase, CustomEvent, HostedUnsubscribeClick): Use adaptive date range slicing. The connector starts with a 30-day slice, then adjusts subsequent slice sizes based on how long each request takes to process. If Iterable closes the connection before the export finishes (a `ChunkedEncodingError`), the connector halves the slice size and retries. If 6 consecutive attempts for the same window fail this way, the sync fails with the error `Iterable Export API response repeatedly closed for the selected event window.` The slice size resets on the next sync, so retry the sync before investigating further.
 - **Templates**: Uses 90-day fixed intervals. Uses `updatedAt` as the cursor.
 
@@ -129,6 +129,8 @@ The List Users stream skips lists that return `500 - Generic Error` responses an
 
 For all streams, the connector retries failed requests with exponential backoff for rate limiting (HTTP 429) and server errors (HTTP 500–599), with up to 10 retries and delays ranging from 20 to 400 seconds.
 
+For the Users stream, a job that Iterable reports as `failed` or `cancelling`, or that is still running after the stream has gone four hours without a new record, fails the sync with a retryable error. The connector cancels a job it stops waiting for, so the job does not keep an export slot. If Iterable truncates a job because the export exceeds its 100 GB limit, the connector discards that job, splits its window in half, and exports each half separately. Iterable's download URLs expire after 30 minutes, so the connector lists the remaining files again before they expire. Iterable runs four export jobs at a time per organization and queues the rest, so a sync that starts while other exports run waits in that queue.
+
 ## IP allow list
 
 If you use Airbyte Cloud and your organization restricts access to specific IPs, add the [Airbyte Cloud IP addresses](https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist) to your allow list.
@@ -140,6 +142,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |:--------|:-----------|:---------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.0 | 2026-11-26 | [94078](https://github.com/airbytehq/airbyte/pull/94078) | Read the `users` stream through the asynchronous Export API (start a job, poll it, download its files) instead of the synchronous `GET /api/export/data.json`, which Iterable closes before large user exports finish. Record shape unchanged. |
 | 1.0.2 | 2026-11-11 | [85908](https://github.com/airbytehq/airbyte/pull/85908) | Paginate `GET /api/campaigns` (the `campaigns` stream and the campaign lookup used by `campaigns_metrics`) using the Iterable API's page and pageSize parameters. |
 | 1.0.1 | 2026-09-16 | [78129](https://github.com/airbytehq/airbyte/pull/78129) | Improve the error message for Iterable Export API response closures after retries. |
 | 1.0.0 | 2026-08-25 | [79635](https://github.com/airbytehq/airbyte/pull/79635) | 🚨 Breaking: Restructure `users` stream schema - standard Iterable fields stay top-level, custom fields move to a `data` object, `itblInternal` flattened to dotted keys, timestamp values (`signupDate`, `profileUpdatedAt`, `itblInternal` document timestamps) normalized to RFC3339 to match their `timestamp_with_timezone` typing, added `itblUserId`, `whatsAppPhoneNumber`, `city`, `region`. See the [migration guide](/integrations/sources/iterable-migrations). |

@@ -35,14 +35,14 @@ on:
 env:
   SENTRY_ENVIRONMENT: gitops-prod
 
-permissions:
-  contents: read
-  checks: write
-  id-token: write
+permissions: {}
 
 jobs:
   connector-tests:
     if: inputs.connector
+    permissions:
+      contents: read
+      id-token: write
     environment: ${{ !inputs.no-creds && 'Connector Testing' || '' }}
     runs-on: ${{ inputs.override-runner-type || 'ubuntu-24.04' }}
     env:
@@ -125,7 +125,7 @@ jobs:
         if: ${{ !inputs.no-creds }}
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         with:
-          workload_identity_provider: ${{ vars.CONNECTOR_CI_WIF_PROVIDER }}
+          workload_identity_provider: ${{ vars.GCP_CONNECTOR_CI_WIF_PROVIDER }}
           project_id: ${{ env.GCP_PROJECT_ID }}
 
       - name: Fetch connector secrets
@@ -210,13 +210,41 @@ jobs:
         run: |
           airbyte-cdk image test
 
+      - name: Upload Test Results
+        id: upload-test-results
+        if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
+          path: airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
+          if-no-files-found: ignore
+
+    outputs:
+      commit: ${{ steps.checkout.outputs.commit }}
+      test-results-artifact-id: ${{ steps.upload-test-results.outputs.artifact-id }}
+
+  publish-test-results:
+    name: Publish ${{ inputs.connector }} Connector Test Results
+    needs: connector-tests
+    if: >-
+      always() && !cancelled() && github.repository == 'airbytehq/airbyte' &&
+      needs.connector-tests.outputs.test-results-artifact-id != ''
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+    steps:
+      - name: Download Test Results
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.connector-tests.outputs.test-results-artifact-id }}
+          path: test-results
+
       - name: Publish Test Results
         uses: EnricoMi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6 # v2.20.0
-        # Skip if cancelled or if running from a fork.
-        if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
         with:
           check_name: "`${{ inputs.connector }}` Connector Test Results"
-          commit: ${{ steps.checkout.outputs.commit }}
+          commit: ${{ needs.connector-tests.outputs.commit }}
           large_files: true
-          files: |
-            airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
+          files: test-results/**/*.xml
