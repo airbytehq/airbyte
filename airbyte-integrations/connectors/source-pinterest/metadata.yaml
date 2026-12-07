@@ -41,11 +41,10 @@ data:
           `pin_promotion_report`, `product_group_report`, `product_item_report`, `campaign_targeting_report`,
           `advertiser_targeting_report`, `ad_group_targeting_report`, `pin_promotion_targeting_report`,
           `product_group_targeting_report`, `keyword_report`, or custom reports that selected either field.
-          The upgrade deadline has already passed because the old connector can no longer request these fields.
           Back up historical values and update downstream logic before resuming syncs. Do not clear the affected
           streams; a resync cannot restore these values. No source schema refresh is required. Other streams are not
           affected. See the [migration guide](https://docs.airbyte.com/integrations/sources/pinterest-migrations#upgrading-to-300).
-        upgradeDeadline: "2026-11-19"
+        upgradeDeadline: "2026-12-21"
         deadlineAction: disable
         scopedImpact:
           - scopeType: stream
