@@ -34,7 +34,9 @@ def thread_error_handler(manifest_path: Path) -> DefaultErrorHandler:
 
 def test_streams_use_the_shared_default_error_handler(manifest_path: Path) -> None:
     manifest = ManifestReferenceResolver().preprocess_manifest(yaml.safe_load(manifest_path.read_text()))
-    for stream in manifest["streams"]:
+    streams = [nested for entry in manifest["streams"] for nested in entry.get("streams", [entry])]
+    assert [stream["name"] for stream in streams].count("audit_logs") == 2
+    for stream in streams:
         requester = stream["retriever"]["requester"]
         if stream["name"] == "issue_threads":
             assert requester["error_handler"] == manifest["definitions"]["issue_threads_error_handler"]
@@ -61,7 +63,7 @@ def test_streams_use_the_shared_default_error_handler(manifest_path: Path) -> No
             assert {key: value for key, value in audit.items() if key != "response_filters"} == {
                 key: value for key, value in shared.items() if key != "response_filters"
             }
-            assert requester["http_method"] == "GET"
+            assert (requester["http_method"], requester["path"]) in {("GET", "audit-logs"), ("POST", "audit-logs/search")}
         else:
             assert requester["error_handler"] == manifest["definitions"]["error_handler"], stream["name"]
         assert requester["connect_timeout_in_seconds"] == 30

@@ -49,7 +49,7 @@ Select **Region** to match your Pylon tenant and API token. **US** (the default)
 
 <FieldAnchor field="start_date">
 
-Optionally, enter a **Start Date** in UTC format (`YYYY-MM-DDTHH:MM:SSZ`). The connector uses the issue's `updated_at`, not its creation date, to select Issues and the parent issues for Issue Messages and Issue Threads. If omitted, the starting point defaults to 30 days before each sync. Set an explicit date to keep a fixed history window for the child streams. Subsequent incremental Issues syncs resume from the saved cursor.
+Optionally, enter a **Start Date** in UTC format (`YYYY-MM-DDTHH:MM:SSZ`). The connector uses the issue's `updated_at`, not its creation date, to select Issues and the parent issues for Issue Messages and Issue Threads. If omitted, the starting point defaults to 30 days before each sync. Set an explicit date to keep a fixed history window for the child streams. Subsequent incremental Issues syncs resume from the saved cursor. When **Audit Logs Sync Mode** is incremental, Start Date also sets where Audit Logs begins.
 
 </FieldAnchor>
 
@@ -59,14 +59,24 @@ Optionally, set **Number of Workers** from **2** to **10** (default: **3**). At 
 
 </FieldAnchor>
 
+<FieldAnchor field="audit_logs_sync_mode">
+
+Optionally, set **Audit Logs Sync Mode** (default: **full_refresh**):
+
+- **full_refresh** reads every audit log your Pylon plan allows on every sync, using `GET /audit-logs`. This is the behavior of earlier versions.
+- **incremental_last_30_days** reads only audit logs since the last sync, using `POST /audit-logs/search`, and works on every Pylon plan. It never searches more than 30 days back, because Pylon rejects those searches on plans without full audit history. If a connection doesn't sync for more than 30 days, audit logs older than that are skipped.
+- **incremental_full_history** reads only audit logs since the last sync, starting at **Start Date**. It requires a Pylon plan with full audit log history (Enterprise).
+
+</FieldAnchor>
+
 ## Supported sync modes
 
 The Pylon source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh | Overwrite
 - Full Refresh | Append
-- Incremental Sync | Append (Issues stream only)
-- Incremental Sync | Append + Deduped (Issues stream only; recommended)
+- Incremental Sync | Append (Issues, and Audit Logs when **Audit Logs Sync Mode** is incremental)
+- Incremental Sync | Append + Deduped (Issues, and Audit Logs when **Audit Logs Sync Mode** is incremental; recommended)
 
 Issue time filters are inclusive. Each incremental sync can re-emit issues at the saved cursor, and adjacent query windows can replay records at their shared edges. **Incremental | Append** retains these replays as duplicate rows, including another copy each sync of an issue at the saved cursor. Use **Incremental | Append + Deduped**, with `id` as the primary key, to keep one row per issue.
 
@@ -78,7 +88,7 @@ An issue updated exactly at a shared window edge also generates two child partit
 | --- | --- | --- | --- | --- |
 | Accounts | [`GET /accounts`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/accounts#get-accounts) | Full Refresh | `id` | None |
 | Activity Types | [`GET /activity-types`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/accounts/activities#get-activity-types) | Full Refresh | `id` | None |
-| Audit Logs | [`GET /audit-logs`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/audit-logs#get-audit-logs) | Full Refresh | `id` | None |
+| Audit Logs | [`GET /audit-logs`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/audit-logs#get-audit-logs), or [`POST /audit-logs/search`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/audit-logs#post-audit-logs-search) when **Audit Logs Sync Mode** is incremental | Full Refresh, Incremental | `id` | None |
 | Contacts | [`GET /contacts`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/contacts#get-contacts) | Full Refresh | `id` | None |
 | Custom Fields | [`GET /custom-fields`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/custom-fields#get-custom-fields) | Full Refresh | `id` | None |
 | Issues | [`POST /issues/search`](https://docs.usepylon.com/pylon-docs/developer/api/api-reference/issues#post-issues-search) | Full Refresh, Incremental (`updated_at`) | `id` | None |
@@ -98,7 +108,7 @@ An issue updated exactly at a shared window edge also generates two child partit
 
 ### Stream notes
 
-- **Audit Logs** requires an Admin-role API token and a Pylon plan that includes audit log access. A 403 on this stream fails the sync; deselect it if the token isn't Admin. Enterprise organizations get the full audit history on every sync; other plans get a rolling window of the last 30 days. **Start Date** does not apply. Use **Full Refresh | Append**, de-duplicating on `id` downstream, to keep history beyond 30 days. Append re-writes the window's events on each sync. Overwrite modes keep only the current window (30 days on non-Enterprise plans).
+- **Audit Logs** requires an Admin-role API token and a Pylon plan that includes audit log access. A 403 on this stream fails the sync; deselect it if the token isn't Admin. With the default **Audit Logs Sync Mode**, **full_refresh**, Enterprise organizations get the full audit history on every sync; other plans get a rolling window of the last 30 days, and **Start Date** does not apply. In that mode, use **Full Refresh | Append**, de-duplicating on `id` downstream, to keep history beyond 30 days. Append re-writes the window's events on each sync. Overwrite modes keep only the current window (30 days on non-Enterprise plans). With an incremental **Audit Logs Sync Mode**, the stream uses `action_happened_at` as its cursor field and reads 7-day query windows. Each sync re-reads the hour before the saved cursor, because Pylon can write an audit log after the time of the action it records. Use **Incremental | Append + Deduped** with `id` as the primary key to keep one row per audit log.
 - **Issues** is the only incremental stream. It uses `updated_at` as its cursor field and the `POST /issues/search` endpoint, so incremental syncs capture all issue modifications, not just newly created issues. The connector chooses 30-day query windows; this is not a documented Pylon search API limit. Inclusive bounds overlap at window edges to avoid subsecond gaps. The final query can extend up to one second beyond the cursor interval's end, and its bounds remain fixed across pages.
 - **Issue Messages** and **Issue Threads** are full-refresh child streams of Issues. On every sync, they re-read all messages or threads for each issue updated since **Start Date**, independently of the Issues stream's saved incremental cursor. They do not filter on the message or thread timestamp, so child records can predate **Start Date**. Both streams include `issue_id`, which you can join to Issues on `id`.
 - **Knowledge Base Articles** is a full-refresh child stream of Knowledge Bases. It includes `knowledge_base_id`, which you can join to Knowledge Bases on `id`.
@@ -108,7 +118,7 @@ An issue updated exactly at a shared window edge also generates two child partit
 - **Macro Groups** returns macro groups only, not the macros in them. **Surveys** returns survey definitions, not survey responses. **Training Data** returns training data configurations. Pylon doesn't paginate these three endpoints, so the connector reads each in a single request.
 - **Tags** returns tags for every object type in one stream. Use `object_type` (for example `account`, `article`, or `issue`) to tell them apart.
 - **Teams** includes each team's members in a nested `users` array, plus its assignment settings. The connector has no separate team membership stream.
-- All streams other than Issues support full refresh only and do not save an incremental cursor. **Start Date** does not limit streams other than Issues, Issue Messages, and Issue Threads.
+- All streams other than Issues and Audit Logs support full refresh only and do not save an incremental cursor. **Start Date** does not limit streams other than Issues, Issue Messages, Issue Threads, and incremental Audit Logs.
 
 ## Upgrade notes
 
@@ -139,7 +149,7 @@ For other error codes, see [Pylon's error reference](https://docs.usepylon.com/p
 
 The [Pylon API rate limits](https://docs.usepylon.com/pylon-docs/developer/api/rate-limits#how-limits-apply) apply per endpoint and are shared by all API tokens in your organization:
 
-- `GET /activity-types` and `GET /issue-statuses`: 30 requests per minute each.
+- `GET /activity-types`, `GET /issue-statuses`, and `POST /audit-logs/search`: 30 requests per minute each.
 - `POST /issues/search`, `GET /issues/{id}/messages`, `GET /issues/{id}/threads`, and `GET /knowledge-bases/{id}/articles`: 120 requests per minute each.
 - Other endpoints used by this connector: 300 requests per minute each.
 
@@ -156,6 +166,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                        |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------- |
+| 1.1.0 | 2026-12-07 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | Add an optional incremental sync mode for Audit Logs, cursored on `action_happened_at` |
 | 1.0.2 | 2026-11-17 | [93332](https://github.com/airbytehq/airbyte/pull/93332) | Update dependencies |
 | 1.0.1 | 2026-11-13 | [92973](https://github.com/airbytehq/airbyte/pull/92973) | Mark the connector as certified |
 | 1.0.0 | 2026-11-12 | [92021](https://github.com/airbytehq/airbyte/pull/92021) | Type `tags` as strings and 8 timestamp fields as `date-time` |
