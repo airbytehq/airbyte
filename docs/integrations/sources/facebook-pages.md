@@ -71,7 +71,7 @@ The `page_insights` stream is full refresh by default, which asks Facebook for i
 
 ## Supported Streams
 
-The `video_insights`, `reel_insights`, `comment`, and `rating` streams were added in version 3.1.0 and need permissions that older tokens might not have. If Facebook rejects one of their requests with a permission error (error code `10`, a code from `200` to `299`, or a message that mentions a permission), the connector logs the error and skips the request instead of failing the sync, so these streams can sync zero records without an error. If one of them is empty, check that your token has the permissions listed in [Step 1](#step-1-set-up-facebook-pages). The `reels` stream, added in version 3.4.0, handles a missing permission the same way.
+The `video_insights`, `reel_insights`, `comment`, and `rating` streams were added in version 3.1.0 and need permissions that older tokens might not have. If Facebook rejects one of their requests with a permission error (error code `10`, a code from `200` to `299`, or a message that mentions a permission), the connector logs the error and skips the request instead of failing the sync, so these streams can sync zero records without an error. If one of them is empty, check that your token has the permissions listed in [Step 1](#step-1-set-up-facebook-pages). The `reels` stream, added in version 3.4.0, handles a missing permission the same way. Facebook rejects the whole `reels` request if the token can't read one of the requested fields, so if `reels` is empty, find Facebook's message in the sync logs and deselect the field it names in the **Schema** tab.
 
 | Stream | Graph API endpoint | Notes |
 | :--- | :--- | :--- |
@@ -151,7 +151,7 @@ The Graph API returns this error (error code 1, often with HTTP 500) when a resp
 
 If the error keeps recurring, reduce the size of each response:
 
-- **Deselect fields in the Schema tab.** Open your connection's **Schema** tab and deselect fields you don't need for the affected stream. The connector requests only the selected fields. Applies to the `page` and `post` streams.
+- **Deselect fields in the Schema tab.** Open your connection's **Schema** tab and deselect fields you don't need for the affected stream. The connector requests only the selected fields. Applies to the `page`, `post`, and `reels` streams.
 - **Reduce the page size.** Set **Page Size** in the source settings to a lower value, such as 25 or 50. Applies to the `post`, `post_insights`, `video_insights`, `reel_insights`, `reels`, `comment`, and `rating` streams.
 
 ### `page` stream fails for New Pages Experience Pages

@@ -530,6 +530,8 @@ definitions:
   # The reels themselves, from the same edge as reel_insights. Reels shared to the feed also appear
   # in the post stream, but not all reels are, and Video fields such as length and content_category
   # are not on the Post object. https://developers.facebook.com/docs/graph-api/reference/video/
+  # That page lists only some Video fields; the SDK has them all with their types:
+  # https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/advideo.py
   reels_query_properties:
     type: QueryProperties
     property_list:
