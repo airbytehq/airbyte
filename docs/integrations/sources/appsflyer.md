@@ -27,7 +27,7 @@ Provide the following configuration:
 | `api_token` | Yes | Your AppsFlyer API token (V2.0). |
 | `start_date` | Yes | The date to start syncing from when no previous state exists. Accepts `YYYY-MM-DD` or `YYYY-MM-DD HH:mm:ss`. Raw data reports are limited to the most recent 90 days; if the start date is more than 90 days in the past, the connector automatically uses a date 90 days ago. |
 | `timezone` | No | The time zone in which your app's data is stored, found in the app settings in the AppsFlyer console. Defaults to `UTC`. Provide a valid [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) name such as `US/Pacific`. |
-| `lookback_window_in_hours` | No | The number of hours to re-read before the saved cursor on each incremental sync. Defaults to `0`. See [Late-arriving data](#late-arriving-data). |
+| `lookback_window` | No | The number of days to look back when syncing data in incremental mode. Defaults to `0`. See [Late-arriving data](#late-arriving-data). |
 
 ## Supported sync modes
 
@@ -81,7 +81,7 @@ The following AppsFlyer report types are not currently synced by this connector:
 
 AppsFlyer can make raw events available after a sync has already moved the cursor past their event time, so records close to the end of each sync can be missed. Aggregate report figures such as cost, clicks, and sessions also keep changing for several days after the report date.
 
-Set `lookback_window_in_hours` to make each incremental sync start that many hours before the saved cursor. For example, a few hours covers late raw events, and `72` re-reads the last three days of aggregate reports. The lookback never starts earlier than the configured start date.
+Set `lookback_window` to make each incremental sync start that many days before the saved cursor. For example, `1` covers late raw events, and `3` re-reads the last three days of aggregate reports. The lookback never starts earlier than the configured start date.
 
 Re-read records are emitted again. Use the **Incremental | Append + Deduped** sync mode with a primary key so that they replace the earlier copies instead of duplicating them.
 
@@ -96,7 +96,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                           | Subject                                     |
 | :------ | :--------- | :----------------------------------------------------- | :------------------------------------------ |
-| 0.4.0 | 2026-12-07 | [94205](https://github.com/airbytehq/airbyte/pull/94205) | Add `lookback_window_in_hours` to re-read late-arriving data on incremental syncs |
+| 0.4.0 | 2026-12-07 | [94205](https://github.com/airbytehq/airbyte/pull/94205) | Add `lookback_window` to re-read late-arriving data on incremental syncs |
 | 0.3.3 | 2026-08-04 | [83360](https://github.com/airbytehq/airbyte/pull/83360) | Update dependencies |
 | 0.3.2 | 2026-07-28 | [78563](https://github.com/airbytehq/airbyte/pull/78563) | Update dependencies |
 | 0.3.1 | 2026-07-23 | [82242](https://github.com/airbytehq/airbyte/pull/82242) | Bump base image to python-connector-base 4.1.1 (Python 3.13.14) |

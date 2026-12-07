@@ -28,13 +28,13 @@
         "default": "UTC",
         "examples": ["US/Pacific", "UTC"]
       },
-      "lookback_window_in_hours": {
+      "lookback_window": {
         "type": "integer",
-        "title": "Lookback Window (Hours)",
-        "description": "Number of hours to re-read before the saved cursor on each incremental sync. AppsFlyer can make raw events available after a sync has already moved past their event time, and aggregate figures such as cost keep changing for several days. Without a lookback these records are never synced. Use a deduplicated sync mode when this is set, because re-read records are emitted again. Default is 0 (no lookback).",
-        "default": 0,
+        "title": "Lookback Window (Days)",
+        "description": "The number of days to look back when syncing data in incremental mode. This helps capture late-arriving data: raw events that AppsFlyer makes available after a sync has passed their event time, and aggregate report figures such as cost that keep changing for several days. Re-read records are emitted again, so use a deduplicated sync mode when this is set.",
         "minimum": 0,
-        "examples": [0, 2, 72]
+        "default": 0,
+        "examples": [0, 1, 3]
       }
     }
   }

@@ -34,7 +34,7 @@ class AppsflyerStream(HttpStream, ABC):
     primary_key = None
     additional_fields = ()
     maximum_rows = 1_000_000
-    lookback_window_in_hours = 0
+    lookback_window = 0
     transformer: TypeTransformer = TypeTransformer(TransformConfig.DefaultSchemaNormalization | TransformConfig.CustomSchemaNormalization)
 
     def __init__(
@@ -44,7 +44,7 @@ class AppsflyerStream(HttpStream, ABC):
         timezone: str,
         start_date: Union[date, str] = None,
         end_date: Union[date, str] = None,
-        lookback_window_in_hours: int = 0,
+        lookback_window: int = 0,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -53,7 +53,7 @@ class AppsflyerStream(HttpStream, ABC):
         self.start_date = start_date
         self.end_date = end_date
         self.timezone = pendulum.timezone(timezone)
-        self.lookback_window_in_hours = lookback_window_in_hours or 0
+        self.lookback_window = lookback_window or 0
 
     @property
     def url_base(self) -> str:
@@ -165,8 +165,8 @@ class IncrementalAppsflyerStream(AppsflyerStream, ABC):
 
     def apply_lookback_window(self, cursor_value: Optional[datetime]) -> Optional[datetime]:
         """Move the saved cursor back so late-arriving records are re-read. stream_slices keeps the result at or after start_date."""
-        if cursor_value and self.lookback_window_in_hours > 0:
-            return cursor_value - timedelta(hours=self.lookback_window_in_hours)
+        if cursor_value and self.lookback_window > 0:
+            return cursor_value - timedelta(days=self.lookback_window)
         return cursor_value
 
     def start_date_abnormal(self, start_date: datetime) -> bool:

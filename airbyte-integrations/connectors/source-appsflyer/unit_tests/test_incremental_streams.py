@@ -176,23 +176,23 @@ def test_stream_checkpoint_interval(patch_incremental_base_class, mocker):
 
 
 @pytest.mark.parametrize(
-    ("cursor_field", "state_value", "lookback_window_in_hours", "start_date", "expected_start"),
+    ("cursor_field", "state_value", "lookback_window", "start_date", "expected_start"),
     [
         ("event_time", "2021-09-10 18:00:00", 0, "2021-09-01 00:00:00", "2021-09-10 18:00:00"),
-        ("event_time", "2021-09-10 18:00:00", 2, "2021-09-01 00:00:00", "2021-09-10 16:00:00"),
-        ("date", "2021-09-10", 72, "2021-09-01 00:00:00", "2021-09-07 00:00:00"),
-        ("date", "2021-09-02", 72, "2021-09-01 00:00:00", "2021-09-01 00:00:00"),
+        ("event_time", "2021-09-10 18:00:00", 1, "2021-09-01 00:00:00", "2021-09-09 18:00:00"),
+        ("date", "2021-09-10", 3, "2021-09-01 00:00:00", "2021-09-07 00:00:00"),
+        ("date", "2021-09-02", 3, "2021-09-01 00:00:00", "2021-09-01 00:00:00"),
     ],
 )
 def test_stream_slices_lookback_window(
-    patch_incremental_base_class, mocker, cursor_field, state_value, lookback_window_in_hours, start_date, expected_start
+    patch_incremental_base_class, mocker, cursor_field, state_value, lookback_window, start_date, expected_start
 ):
     def __init__(self):
         self.api_token = "secret"
         self.timezone = pendulum.timezone("UTC")
         self.start_date = pendulum.parse(start_date)
         self.end_date = pendulum.parse("2021-09-11 00:00:00")
-        self.lookback_window_in_hours = lookback_window_in_hours
+        self.lookback_window = lookback_window
 
     mocker.patch.object(IncrementalAppsflyerStream, "__init__", __init__)
     mocker.patch.object(IncrementalAppsflyerStream, "cursor_field", cursor_field)
@@ -209,7 +209,7 @@ def test_stream_slices_without_state_ignores_lookback_window(patch_incremental_b
         self.timezone = pendulum.timezone("UTC")
         self.start_date = pendulum.parse("2021-09-05 00:00:00")
         self.end_date = pendulum.parse("2021-09-11 00:00:00")
-        self.lookback_window_in_hours = 72
+        self.lookback_window = 3
 
     mocker.patch.object(IncrementalAppsflyerStream, "__init__", __init__)
     mocker.patch.object(IncrementalAppsflyerStream, "cursor_field", "event_time")
