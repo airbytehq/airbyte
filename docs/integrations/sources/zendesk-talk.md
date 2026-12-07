@@ -84,7 +84,7 @@ Zendesk is [removing API tokens as an authentication method](https://support.zen
 
 ## Supported sync modes
 
-The **Zendesk Talk** source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The **Zendesk Talk** source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental Sync
