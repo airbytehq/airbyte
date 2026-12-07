@@ -44,7 +44,7 @@ data:
           Back up historical values and update downstream logic before resuming syncs. Do not clear the affected
           streams; a resync cannot restore these values. No source schema refresh is required. Other streams are not
           affected. See the [migration guide](https://docs.airbyte.com/integrations/sources/pinterest-migrations#upgrading-to-300).
-        upgradeDeadline: "2026-12-21"
+        upgradeDeadline: "2026-12-15"
         deadlineAction: disable
         scopedImpact:
           - scopeType: stream
