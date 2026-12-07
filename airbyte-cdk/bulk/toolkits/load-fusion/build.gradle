@@ -1,0 +1,12 @@
+plugins {
+    id 'java-test-fixtures'
+}
+
+dependencies {
+    api 'com.fasterxml.jackson.core:jackson-databind'
+    implementation platform('com.google.cloud:libraries-bom:26.57.0')
+    implementation 'com.google.cloud:google-cloud-storage'
+    implementation 'com.google.http-client:google-http-client-apache-v2'
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testImplementation 'uk.org.webcompere:system-stubs-jupiter:2.1.7'
+}

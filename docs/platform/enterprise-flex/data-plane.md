@@ -41,9 +41,19 @@ Before you begin, make sure you've completed the following:
 
 - You need a Kubernetes cluster on which your data plane can run. For example, if you want your data plane to run on eu-west-1, create an EKS cluster on eu-west-1.
 
-- You need to use a [secrets manager](https://docs.airbyte.com/platform/deploying-airbyte/integrations/secrets) for the connections on your data plane. Modifying the configuration of connector secret storage will cause all existing connectors to fail, so we recommend only using newly created workspaces on the data plane.
+- You need to use a [secrets manager](/platform/deploying-airbyte/integrations/secrets) for the connections on your data plane. See [secrets manager requirements](#secrets-manager-requirements) below for details.
 
-- If you haven't already, get access to Airbyte's API by creating an application and generating an access token. For help, see [Configuring API access](https://docs.airbyte.com/platform/using-airbyte/configuring-api-access).
+- If you haven't already, get access to Airbyte's API by creating an application and generating an access token. For help, see [Configuring API access](/platform/using-airbyte/configuring-api-access).
+
+### Secrets manager requirements {#secrets-manager-requirements}
+
+Enterprise Flex data planes require an external secrets manager for connector credentials. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
+
+- Use one of Airbyte's supported secrets managers: AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault. For Kubernetes secret manifests and `values.yaml` examples, see [Secret Management](/platform/deploying-airbyte/integrations/secrets).
+- Only access key authentication is supported on data planes at this time.
+- Modifying the configuration of connector secret storage causes existing connectors to fail. Use newly created workspaces with the new data plane whenever possible.
+
+See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started#self-managed-data-planes) for additional self-managed data plane considerations.
 
 ### Infrastructure prerequisites
 
@@ -55,7 +65,7 @@ For a production-ready deployment of self-managed data planes, you require the f
 | Component                | Recommendation                                                                                                                                                            |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kubernetes Cluster       | Amazon EKS cluster running on EC2 instances in [2 or more availability zones](https://docs.aws.amazon.com/eks/latest/userguide/disaster-recovery-resiliency.html). |
-| External Secrets Manager | [Amazon Secrets Manager](/platform/operator-guides/configuring-airbyte#secrets) for storing connector secrets, using a dedicated Airbyte role using a [policy with all required permissions](/platform/enterprise-setup/implementation-guide#aws-secret-manager-policy). |
+| External Secrets Manager | [Amazon Secrets Manager](/platform/operator-guides/configuring-airbyte#secrets) for storing connector secrets, using a dedicated Airbyte role using a [policy with all required permissions](/platform/operating-airbyte/external-secrets#step-1-configure-cloud-provider-permissions). |
 | Object Storage (Optional)| Amazon S3 bucket with a directory for log storage.                                                                         |
 
 </TabItem>
@@ -64,7 +74,7 @@ For a production-ready deployment of self-managed data planes, you require the f
 | Component                | Recommendation                                                                                                                                                            |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Kubernetes Cluster       | Azure Kubernetes Service cluster running in [2 or more availability zones](https://learn.microsoft.com/en-us/azure/aks/reliability-zone-resiliency-recommendations). |
-| External Secrets Manager | [Azure Key Vault](/platform/operator-guides/configuring-airbyte#secrets) for storing connector secrets, using a dedicated Airbyte role using a [policy with all required permissions](/platform/enterprise-setup/implementation-guide#azure-key-vault-policy). |
+| External Secrets Manager | [Azure Key Vault](/platform/operator-guides/configuring-airbyte#secrets) for storing connector secrets, using a dedicated Airbyte role using a [policy with all required permissions](/platform/operating-airbyte/external-secrets#step-1-configure-cloud-provider-permissions). |
 | Object Storage (Optional)| Azure Blob Storage with a directory for log storage.                                                                         |
 
 </TabItem>
@@ -214,10 +224,9 @@ json
 
 Your data plane relies on Kubernetes secrets to identify itself with the control plane.
 
-In step 5, you create a values.yaml file that references this Kubernetes secret store and these secret keys. Configure all required secrets before deploying your data plane.
+Create the required Kubernetes secrets before deploying your data plane. In [step 4](#step-4), you reference the secrets by name and key in `values.yaml`.
 
-
-You may apply your Kubernetes secrets by applying the example manifests below to your cluster, or using kubectl directly. Ensure that the secrets manager configurtion on your data plane matches the configuration on the control plane. At this time, only access key authentication is supported. 
+See [Secrets manager requirements](#secrets-manager-requirements) for the two ways to configure access to your secrets manager. Only access key authentication is supported.
 
 While you can set the name of the secret to whatever you prefer, you need to set that name in your values.yaml file. For this reason it's easiest to keep the name of airbyte-config-secrets unless you have a reason to change it.
 
@@ -238,9 +247,10 @@ stringData:
   DATA_PLANE_CLIENT_ID: your-data-plane-client-id
   DATA_PLANE_CLIENT_SECRET: your-data-plane-client-secret
   
-  # Only set these values if they are also set on your control plane
+  # Set these keys if your data plane Helm values reference them.
   AWS_SECRET_MANAGER_ACCESS_KEY_ID: your-aws-secret-manager-access-key
   AWS_SECRET_MANAGER_SECRET_ACCESS_KEY: your-aws-secret-manager-secret-key
+  # Set these keys if you configure a self-managed S3 bucket.
   S3_ACCESS_KEY_ID: your-s3-access-key
   S3_SECRET_ACCESS_KEY: your-s3-secret-key
 ```
@@ -264,13 +274,17 @@ kubectl create secret generic airbyte-config-secrets \
 
 <TabItem value="Azure" label="Azure" default>
 
+Create the Kubernetes Secret separately with the name and keys referenced below. Add these settings to your Helm values in [step 4](#step-4). This example isn't a Kubernetes Secret manifest.
+
 ```yaml title="values.yaml"
 airbyteUrl: https://cloud.airbyte.com # Base URL for the control plane so Airbyte knows where to authenticate
 
 dataPlane:
   # Used to render the data plane creds secret into the Helm chart.
   secretName: airbyte-config-secrets
-  id: "preview-data-plane"
+  # Optional: the dataplaneId from step 2. If the client ID is wrong, Airbyte uses it
+  # to report the failed login against this data plane. Values that aren't UUIDs are ignored.
+  id: ""
 
   # Describe secret name and key where each of the client ID and secret are stored
   clientIdSecretName: airbyte-config-secrets
@@ -279,7 +293,6 @@ dataPlane:
   clientSecretSecretKey: DATA_PLANE_CLIENT_SECRET
 
 # Secret manager secrets/config
-# Must be set to the same secrets manager as the control plane
 secretsManager:
   secretName: airbyte-config-secrets
   type: AZURE_KEY_VAULT
@@ -307,7 +320,9 @@ airbyteUrl: https://cloud.airbyte.com # Base URL for the control plane so Airbyt
 dataPlane:
   # Used to render the data plane creds secret into the Helm chart.
   secretName: airbyte-config-secrets
-  id: "preview-data-plane"
+  # Optional: the dataplaneId from step 2. If the client ID is wrong, Airbyte uses it
+  # to report the failed login against this data plane. Values that aren't UUIDs are ignored.
+  id: ""
 
   # Describe secret name and key where each of the client ID and secret are stored
   clientIdSecretName: airbyte-config-secrets
@@ -332,27 +347,34 @@ storage:
     secretAccessKeySecretKey: S3_SECRET_ACCESS_KEY
 
 # Secret manager secrets/config
-# Must be set to the same secrets manager as the control plane
 secretsManager:
   secretName: airbyte-config-secrets
   type: AWS_SECRET_MANAGER
   awsSecretManager:
     region: us-west-2 
-    authenticationType: credentials
     accessKeyIdSecretKey: AWS_SECRET_MANAGER_ACCESS_KEY_ID 
     secretAccessKeySecretKey: AWS_SECRET_MANAGER_SECRET_ACCESS_KEY
 ```
 
 ## 5. Deploy your data plane {#step-5}
 
-In your command-line tool, deploy the data plane using `helm upgrade`. The examples here may not reflect your actual Airbyte version and namespace conventions, so make sure you use the settings that are appropriate for your environment.
+First, add the Airbyte Helm chart repository and update your local index.
+
+```bash
+helm repo add airbyte https://airbytehq.github.io/charts
+helm repo update
+```
+
+The `airbyte-data-plane` chart is published to `https://airbytehq.github.io/charts`. You can browse all available chart versions on [Artifact Hub](https://artifacthub.io/packages/helm/airbyte/airbyte-data-plane).
+
+Then, deploy the data plane using `helm upgrade`. The examples here may not reflect your actual Airbyte version and namespace conventions, so make sure you use the settings that are appropriate for your environment.
 
 ```bash title="Example using the default namespace in your cluster"
-helm upgrade --install airbyte-enterprise airbyte/airbyte-data-plane --version 2.0.1 --values values.yaml
+helm upgrade --install airbyte-enterprise airbyte/airbyte-data-plane --version 2.4.0 --values values.yaml
 ```
 
 ```bash title="Example using or creating a namespace called 'airbyte-dataplane'"
-helm upgrade --install airbyte-enterprise airbyte/airbyte-data-plane --version 2.0.1 -n airbyte-dataplane --create-namespace --values values.yaml
+helm upgrade --install airbyte-enterprise airbyte/airbyte-data-plane --version 2.4.0 -n airbyte-dataplane --create-namespace --values values.yaml
 ```
 
 ## 6. Associate a region to a workspace {#step-6}
@@ -468,6 +490,10 @@ For additional request examples, see [the API reference](https://reference.airby
 </details>
   </TabItem>
 </Tabs>
+
+## Upgrade your data plane {#upgrade}
+
+Airbyte releases new versions of the `airbyte-data-plane` chart regularly, and you're responsible for upgrading your self-managed data planes. To learn which versions Airbyte supports, how often to upgrade, and how to upgrade, see the [support and upgrade policy](support-and-upgrade-policy).
 
 ## Check which region your workspaces use
 

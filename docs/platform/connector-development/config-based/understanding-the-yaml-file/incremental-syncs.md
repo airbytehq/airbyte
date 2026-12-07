@@ -24,8 +24,7 @@ During the sync, records are read from the API according to these time windows a
 
 Upon a successful sync, the final stream state will be the datetime of the last record emitted. On the subsequent sync, the connector will fetch records whose cursor value begins on that datetime and onward.
 
-Refer to the schema for both [`DatetimeBasedCursor`](reference.md#/definitions/DatetimeBasedCursor) and [`MinMaxDatetime`](reference.md#/definitions/MinMaxDatetime) in the YAML reference for more details.
-
+Refer to the schema for both [`DatetimeBasedCursor`](reference/DatetimeBasedCursor.md) and [`MinMaxDatetime`](reference/MinMaxDatetime.md) in the YAML reference for more details.
 
 Example:
 
@@ -89,7 +88,7 @@ incremental_sync:
 
 ### Nested Streams
 
-Nested streams, subresources, or streams that depend on other streams can be implemented using a [`SubstreamPartitionRouter`](#SubstreamPartitionRouter)
+Nested streams, subresources, or streams that depend on other streams can be implemented using a [`SubstreamPartitionRouter`](./partition-router.md#substreampartitionrouter)
 
 The default state format is **per partition with fallback to global**, but there are options to enhance efficiency depending on your use case: **incremental_dependency** and **global_substream_cursor**. Here's when and how to use each option, with examples:
 
