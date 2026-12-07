@@ -242,7 +242,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.10.44 | 2026-12-07 | — | Add the Cloud Storage release notes URL to connector metadata for API deprecation monitoring. |
+| 0.10.44 | 2026-12-07 | [94200](https://github.com/airbytehq/airbyte/pull/94200) | Add the Cloud Storage release notes URL to connector metadata for API deprecation monitoring. |
 | 0.10.43 | 2026-11-17 | [93194](https://github.com/airbytehq/airbyte/pull/93194) | Update dependencies |
 | 0.10.42 | 2026-11-10 | [91503](https://github.com/airbytehq/airbyte/pull/91503) | Update dependencies |
 | 0.10.41 | 2026-11-03 | [90891](https://github.com/airbytehq/airbyte/pull/90891) | Require Python 3.11 or newer for local connector development. |
