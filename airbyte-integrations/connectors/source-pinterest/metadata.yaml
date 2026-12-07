@@ -5,7 +5,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: 5cb7e5fe-38c2-11ec-8d3d-0242ac130003
-  dockerImageTag: 2.4.6
+  dockerImageTag: 3.0.0
   dockerRepository: airbyte/source-pinterest
   connectorBuildOptions:
     baseImage: docker.io/airbyte/source-declarative-manifest:7.49.0@sha256:349bbed19f7f62315db4f04d87e2b0b52f9fd4b1131d78d6a981db1681d627ad
@@ -33,6 +33,39 @@ data:
         autoPromoteStages: true
         strategy: fast
     breakingChanges:
+      3.0.0:
+        message: >-
+          Pinterest removed `CAMPAIGN_DAILY_SPEND_CAP` and `CAMPAIGN_LIFETIME_SPEND_CAP` from its reporting API on
+          November 19, 2026. These fields are no longer populated in `ad_account_analytics`, `campaign_analytics`,
+          `ad_group_analytics`, `ad_analytics`, `advertiser_report`, `ad_group_report`, `campaign_analytics_report`,
+          `pin_promotion_report`, `product_group_report`, `product_item_report`, `campaign_targeting_report`,
+          `advertiser_targeting_report`, `ad_group_targeting_report`, `pin_promotion_targeting_report`,
+          `product_group_targeting_report`, `keyword_report`, or custom reports that selected either field.
+          The upgrade deadline has already passed because the old connector can no longer request these fields.
+          Back up historical values and update downstream logic before resuming syncs. Do not clear the affected
+          streams; a resync cannot restore these values. No source schema refresh is required. Other streams are not
+          affected. See the [migration guide](https://docs.airbyte.com/integrations/sources/pinterest-migrations#upgrading-to-300).
+        upgradeDeadline: "2026-11-19"
+        deadlineAction: disable
+        scopedImpact:
+          - scopeType: stream
+            impactedScopes:
+              - ad_account_analytics
+              - campaign_analytics
+              - ad_group_analytics
+              - ad_analytics
+              - advertiser_report
+              - ad_group_report
+              - campaign_analytics_report
+              - pin_promotion_report
+              - product_group_report
+              - product_item_report
+              - campaign_targeting_report
+              - advertiser_targeting_report
+              - ad_group_targeting_report
+              - pin_promotion_targeting_report
+              - product_group_targeting_report
+              - keyword_report
       2.0.0:
         message: "This release introduces updated format of state for incremental streams. Users will need to reset affected streams after upgrading. Please see migration guide for more details."
         upgradeDeadline: "2024-06-03"
