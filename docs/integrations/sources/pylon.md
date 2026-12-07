@@ -166,7 +166,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                        |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------- |
-| 1.1.0 | 2026-12-07 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | Add an optional incremental sync mode for Audit Logs, cursored on `action_happened_at` |
+| 1.1.0 | 2026-12-07 | [94212](https://github.com/airbytehq/airbyte/pull/94212) | Add an optional incremental sync mode for Audit Logs, cursored on `action_happened_at` |
 | 1.0.2 | 2026-11-17 | [93332](https://github.com/airbytehq/airbyte/pull/93332) | Update dependencies |
 | 1.0.1 | 2026-11-13 | [92973](https://github.com/airbytehq/airbyte/pull/92973) | Mark the connector as certified |
 | 1.0.0 | 2026-11-12 | [92021](https://github.com/airbytehq/airbyte/pull/92021) | Type `tags` as strings and 8 timestamp fields as `date-time` |
