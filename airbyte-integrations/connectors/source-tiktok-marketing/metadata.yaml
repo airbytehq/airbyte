@@ -14,15 +14,15 @@ data:
   dockerRepository: airbyte/source-tiktok-marketing
   documentationUrl: https://docs.airbyte.com/integrations/sources/tiktok-marketing
   externalDocumentationUrls:
-    - title: Versioning docs
-      url: https://business-api.tiktok.com/portal/docs?id=1740029169927169
+    - title: v1.3 updates
+      url: https://business-api.tiktok.com/portal/docs/v13-updates/v1.3
       type: api_reference
-    - title: Changelog
-      url: https://business-api.tiktok.com/portal/docs?id=1740029165513730
+    - title: What's New
+      url: https://business-api.tiktok.com/portal/docs/whats-new/v1.3
       type: api_release_history
-    - title: TikTok Business API Documentation
-      url: https://business-api.tiktok.com/portal/docs?id=1740302848670722
-      type: other
+    - title: v1.3 API Reference
+      url: https://business-api.tiktok.com/portal/docs/api-reference/v1.3
+      type: api_reference
     - title: API version timelines
       url: https://business-api.tiktok.com/portal/docs/timelines/v1.3
       type: api_deprecations
