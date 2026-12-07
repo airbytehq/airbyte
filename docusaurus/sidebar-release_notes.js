@@ -75,6 +75,15 @@ export default {
         },
         {
           type: "category",
+          label: "Enterprise Flex",
+          link: {
+            type: "doc",
+            id: "enterprise-flex/readme",
+          },
+          items: ["enterprise-flex/v-2.6"],
+        },
+        {
+          type: "category",
           label: "Cloud",
           link: {
             type: "doc",
