@@ -234,7 +234,9 @@ class SnowflakeBeanFactory {
         return if (snowflakeConfiguration.legacyRawTablesOnly) {
             SnowflakeRawRecordFormatter()
         } else {
-            SnowflakeSchemaRecordFormatter()
+            SnowflakeSchemaRecordFormatter(
+                preserveEmptyStrings = snowflakeConfiguration.preserveEmptyStrings,
+            )
         }
     }
 
