@@ -138,6 +138,11 @@ def test_post_stream_requests_attachment_media_type():
     # The attachments entry contains commas itself, so compare the whole parameter.
     assert raw_fields == f"id,{POST_ATTACHMENTS_FIELD}"
     assert output.records[0].record.data["attachments"]["data"][0]["media_type"] == "video"
+    # `attachments` is an edge, so the items arrive under `data`. Typed destinations drop keys the schema does not declare.
+    post_schema = next(
+        s for s in SourceFacebookPages(config=CONFIG).discover(logging.getLogger("test"), CONFIG).streams if s.name == "post"
+    )
+    assert set(output.records[0].record.data["attachments"]) <= set(post_schema.json_schema["properties"]["attachments"]["properties"])
 
 
 def test_post_stream_omits_attachments_when_not_selected():

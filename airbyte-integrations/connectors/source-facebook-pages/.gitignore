@@ -3,3 +3,5 @@ secrets
 .idea
 *.egg-info
 */__pycache__
+# requests_cache SQLite file some environments create from the CDK in-memory URI during tests
+file::memory:*
