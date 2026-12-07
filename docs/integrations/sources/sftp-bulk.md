@@ -135,7 +135,7 @@ If your files are in a subfolder, include the folder in your glob pattern, like 
 
 ## Supported sync modes
 
-The SFTP Bulk source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The SFTP Bulk source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                        | Support | Notes |
 |:-------------------------------|:-------:|:------|

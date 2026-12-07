@@ -6,7 +6,7 @@ Airbyte's certified MSSQL connector offers the following features:
   [Change Data Capture (CDC)](https://docs.airbyte.com/understanding-airbyte/cdc) using
   [SQL Server's CDC feature](https://docs.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-data-capture-sql-server).
 - Incremental as well as Full Refresh
-  [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes), providing
+  [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing
   flexibility in how data is delivered to your destination.
 - Reliable replication at any table size with
   [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing)
@@ -557,7 +557,7 @@ Starting with version 0.4.18, `replication_method` configuration parameter is sa
 After upgrading Microsoft SQL Source connector from 0.4.17 or older version to 0.4.18 or newer
 version you need to fix source configurations in the `actor` table in Airbyte database. To do so,
 you need to run two SQL queries. Follow the instructions in
-[Airbyte documentation](https://docs.airbyte.com/operator-guides/configuring-airbyte-db/#accessing-the-default-database-located-in-docker-airbyte-db)
+[Airbyte documentation](https://docs.airbyte.com/platform/deploying-airbyte/integrations/database)
 to run SQL queries on Airbyte database.
 
 If you have connections with Microsoft SQL Source using _Standard_ replication method, run this SQL:

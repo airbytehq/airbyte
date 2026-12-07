@@ -286,7 +286,7 @@ If your SharePoint account has many files and folders, you can use this optional
 
 ### Supported sync modes
 
-The SharePoint Enterprise source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The SharePoint Enterprise source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported?\(Yes/No\) |
 |:------------------|:---------------------|
