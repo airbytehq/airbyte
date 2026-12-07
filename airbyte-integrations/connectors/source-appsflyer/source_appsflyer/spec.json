@@ -27,6 +27,14 @@
         "description": "Time zone in which date times are stored. The project timezone may be found in the App settings in the AppsFlyer console.",
         "default": "UTC",
         "examples": ["US/Pacific", "UTC"]
+      },
+      "lookback_window_in_hours": {
+        "type": "integer",
+        "title": "Lookback Window (Hours)",
+        "description": "Number of hours to re-read before the saved cursor on each incremental sync. AppsFlyer can make raw events available after a sync has already moved past their event time, and aggregate figures such as cost keep changing for several days. Without a lookback these records are never synced. Use a deduplicated sync mode when this is set, because re-read records are emitted again. Default is 0 (no lookback).",
+        "default": 0,
+        "minimum": 0,
+        "examples": [0, 2, 72]
       }
     }
   }
