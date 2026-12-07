@@ -133,6 +133,12 @@ class SuiteqlStream(HttpStream):
     def is_resumable(self) -> bool:
         return self.source_cursor_field is not None
 
+    @property
+    def state_checkpoint_interval(self) -> int | None:
+        # Records are cursor-ordered
+        # Per-page checkpoint lets interrupted syncs resume
+        return self.page_size if self.source_cursor_field else None
+
     def path(self, **kwargs) -> str:
         return self.api_path
 

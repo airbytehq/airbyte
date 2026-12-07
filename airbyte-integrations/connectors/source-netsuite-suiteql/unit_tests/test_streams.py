@@ -83,6 +83,21 @@ def test_schema_hint_lookup_ignores_table_name_case(table_name: str) -> None:
     assert "custcol_ns_can_contract" in hint["properties"]
 
 
+def test_stream_with_cursor_checkpoints_state_once_per_page() -> None:
+    assert make_stream(page_size=500).state_checkpoint_interval == 500
+
+
+def test_stream_without_cursor_does_not_checkpoint_state() -> None:
+    stream = SuiteqlStream(
+        table_name="customer",
+        base_url="https://12345.suitetalk.api.netsuite.com",
+        page_size=500,
+        auth=OAuth1("key", "secret", "token", "token-secret"),
+    )
+
+    assert stream.state_checkpoint_interval is None
+
+
 def test_incremental_stream_uses_state_for_cursor_parameter_and_deduplication() -> None:
     stream = SuiteqlStream(
         table_name="customer",
