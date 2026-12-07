@@ -29,7 +29,7 @@ const val AIRBYTE_STS_SESSION_NAME = "airbyte-sts-session"
 // Technically, we don't _need_ to actually return instances of GlueCredentialsProvider,
 // i.e. we could just return the delegate directly out of `create`,
 // but we might as well?
-class GlueCredentialsProvider private constructor(private val delegate: AwsCredentialsProvider) :
+class GlueCredentialsProvider private constructor(internal val delegate: AwsCredentialsProvider) :
     AwsCredentialsProvider by delegate {
 
     companion object {
@@ -40,33 +40,15 @@ class GlueCredentialsProvider private constructor(private val delegate: AwsCrede
             val secretKey = properties[SECRET_ACCESS_KEY]
             val provider =
                 when (mode) {
-                    AWS_CREDENTIALS_MODE_STATIC_CREDS -> {
-                        if (!accessKey.isNullOrBlank() && !secretKey.isNullOrBlank()) {
-                            StaticCredentialsProvider.create(
-                                AwsBasicCredentials.create(accessKey, secretKey),
-                            )
-                        } else {
-                            DefaultCredentialsProvider.builder().build()
-                        }
-                    }
+                    AWS_CREDENTIALS_MODE_STATIC_CREDS ->
+                        staticOrDefaultCredentials(accessKey, secretKey)
                     AWS_CREDENTIALS_MODE_ASSUME_ROLE -> {
-                        // When the deployment doesn't provide system-level static
-                        // credentials, fall back to the default credentials chain so the
-                        // STS client can use the pod's IAM identity (IRSA, instance
-                        // profile, env vars, etc.) to perform AssumeRole. This mirrors
-                        // the behavior of the AWS_CREDENTIALS_MODE_STATIC_CREDS branch.
-                        val stsCredentialsProvider =
-                            if (!accessKey.isNullOrBlank() && !secretKey.isNullOrBlank()) {
-                                StaticCredentialsProvider.create(
-                                    AwsBasicCredentials.create(accessKey, secretKey),
-                                )
-                            } else {
-                                DefaultCredentialsProvider.builder().build()
-                            }
                         StsAssumeRoleCredentialsProvider.builder()
                             .stsClient(
                                 StsClient.builder()
-                                    .credentialsProvider(stsCredentialsProvider)
+                                    .credentialsProvider(
+                                        staticOrDefaultCredentials(accessKey, secretKey),
+                                    )
                                     .region(Region.of(properties[ASSUME_ROLE_REGION]))
                                     .build(),
                             )
@@ -87,5 +69,17 @@ class GlueCredentialsProvider private constructor(private val delegate: AwsCrede
                 }
             return GlueCredentialsProvider(provider)
         }
+
+        // Without access keys, the default chain finds the deployment's own AWS identity, for
+        // example from environment variables, IRSA, EKS Pod Identity or an instance profile.
+        private fun staticOrDefaultCredentials(
+            accessKey: String?,
+            secretKey: String?,
+        ): AwsCredentialsProvider =
+            if (!accessKey.isNullOrBlank() && !secretKey.isNullOrBlank()) {
+                StaticCredentialsProvider.create(AwsBasicCredentials.create(accessKey, secretKey))
+            } else {
+                DefaultCredentialsProvider.builder().build()
+            }
     }
 }

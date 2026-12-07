@@ -6,112 +6,71 @@ package io.airbyte.integrations.destination.s3_data_lake.catalog
 
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.api.assertThrows
-import software.amazon.awssdk.auth.credentials.AwsCredentialsProvider
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 import software.amazon.awssdk.auth.credentials.DefaultCredentialsProvider
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
 import software.amazon.awssdk.services.sts.auth.StsAssumeRoleCredentialsProvider
 
 internal class GlueCredentialsProviderTest {
 
-    private fun delegateOf(provider: AwsCredentialsProvider): Any? {
-        val delegateField = GlueCredentialsProvider::class.java.getDeclaredField("delegate")
-        delegateField.isAccessible = true
-        return delegateField.get(provider)
-    }
-
-    @Test
-    fun `static creds mode returns a provider when keys are present`() {
-        val provider =
-            GlueCredentialsProvider.create(
-                mapOf(
-                    AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_STATIC_CREDS,
-                    ACCESS_KEY_ID to "key",
-                    SECRET_ACCESS_KEY to "secret",
-                ),
-            )
-        Assertions.assertInstanceOf(StaticCredentialsProvider::class.java, delegateOf(provider))
-    }
-
-    @Test
-    fun `static creds mode falls back to default chain when keys are missing`() {
-        // Building should not throw even though no access keys are present.
-        val provider = assertDoesNotThrow {
-            GlueCredentialsProvider.create(
-                mapOf(AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_STATIC_CREDS),
-            )
+    private fun propertiesFor(
+        mode: String,
+        accessKey: String?,
+        secretKey: String?,
+    ): Map<String, String> = buildMap {
+        put(AWS_CREDENTIALS_MODE, mode)
+        accessKey?.let { put(ACCESS_KEY_ID, it) }
+        secretKey?.let { put(SECRET_ACCESS_KEY, it) }
+        if (mode == AWS_CREDENTIALS_MODE_ASSUME_ROLE) {
+            put(ASSUME_ROLE_ARN, "arn:aws:iam::123456789012:role/test")
+            put(ASSUME_ROLE_REGION, "us-east-1")
         }
-        Assertions.assertInstanceOf(DefaultCredentialsProvider::class.java, delegateOf(provider))
     }
 
+    private fun delegateOf(properties: Map<String, String>) =
+        (GlueCredentialsProvider.create(properties) as GlueCredentialsProvider).delegate
+
     @Test
-    fun `assume role mode returns an STS-backed provider when system keys are present`() {
-        val provider =
+    fun `static creds mode uses the access keys`() {
+        val credentials =
             GlueCredentialsProvider.create(
-                mapOf(
-                    AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_ASSUME_ROLE,
-                    ACCESS_KEY_ID to "key",
-                    SECRET_ACCESS_KEY to "secret",
-                    ASSUME_ROLE_ARN to "arn:aws:iam::123456789012:role/test",
-                    ASSUME_ROLE_EXTERNAL_ID to "ext",
-                    ASSUME_ROLE_REGION to "us-east-1",
-                ),
-            )
+                    propertiesFor(AWS_CREDENTIALS_MODE_STATIC_CREDS, "key", "secret"),
+                )
+                .resolveCredentials()
+
+        Assertions.assertEquals("key", credentials.accessKeyId())
+        Assertions.assertEquals("secret", credentials.secretAccessKey())
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        nullValues = ["null"],
+        value = ["null, null", "'', ''", "' ', ' '", "key, null", "key, ''", "null, secret"],
+    )
+    fun `static creds mode uses the default credentials chain when an access key is missing or blank`(
+        accessKey: String?,
+        secretKey: String?,
+    ) {
         Assertions.assertInstanceOf(
-            StsAssumeRoleCredentialsProvider::class.java,
-            delegateOf(provider),
+            DefaultCredentialsProvider::class.java,
+            delegateOf(propertiesFor(AWS_CREDENTIALS_MODE_STATIC_CREDS, accessKey, secretKey)),
         )
     }
 
-    @Test
-    fun `assume role mode falls back to default chain for the STS client when system keys are missing`() {
-        // Reproduces the privatelink / IRSA scenario where the connector pod has
-        // no system-provided static keys to bootstrap the STS client. Building
-        // the provider must not NPE on AwsBasicCredentials.create(null, null);
-        // instead the STS client should be configured with the default chain so
-        // it can use the pod's IAM identity to perform AssumeRole.
-        assertDoesNotThrow {
-            GlueCredentialsProvider.create(
-                mapOf(
-                    AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_ASSUME_ROLE,
-                    ASSUME_ROLE_ARN to "arn:aws:iam::123456789012:role/test",
-                    ASSUME_ROLE_REGION to "us-east-1",
-                ),
-            )
-        }
-    }
-
-    @Test
-    fun `assume role mode falls back to default chain when system keys are blank`() {
-        // AwsBasicCredentials trims internally and rejects blanks, so an empty-string
-        // key passes a plain null check but still fails. Deployments hit this because
-        // the assume-role properties default to "" rather than being absent.
-        assertDoesNotThrow {
-            GlueCredentialsProvider.create(
-                mapOf(
-                    AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_ASSUME_ROLE,
-                    ACCESS_KEY_ID to "",
-                    SECRET_ACCESS_KEY to "",
-                    ASSUME_ROLE_ARN to "arn:aws:iam::123456789012:role/test",
-                    ASSUME_ROLE_REGION to "us-east-1",
-                ),
-            )
-        }
-    }
-
-    @Test
-    fun `static creds mode falls back to default chain when keys are blank`() {
-        val provider = assertDoesNotThrow {
-            GlueCredentialsProvider.create(
-                mapOf(
-                    AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_STATIC_CREDS,
-                    ACCESS_KEY_ID to "",
-                    SECRET_ACCESS_KEY to "",
-                ),
-            )
-        }
-        Assertions.assertInstanceOf(DefaultCredentialsProvider::class.java, delegateOf(provider))
+    // Assume role mode picks the STS client's credentials with the same logic as static creds
+    // mode, which the tests above cover. Building the provider used to fail when the keys were
+    // missing or blank.
+    @ParameterizedTest
+    @CsvSource(nullValues = ["null"], value = ["key, secret", "null, null", "'', ''"])
+    fun `assume role mode builds an STS provider with or without access keys`(
+        accessKey: String?,
+        secretKey: String?,
+    ) {
+        Assertions.assertInstanceOf(
+            StsAssumeRoleCredentialsProvider::class.java,
+            delegateOf(propertiesFor(AWS_CREDENTIALS_MODE_ASSUME_ROLE, accessKey, secretKey)),
+        )
     }
 
     @Test
@@ -121,23 +80,5 @@ internal class GlueCredentialsProviderTest {
                 GlueCredentialsProvider.create(mapOf(AWS_CREDENTIALS_MODE to "bogus"))
             }
         Assertions.assertTrue(error.message!!.contains("bogus"))
-    }
-
-    // Sanity check that the underlying STS provider type is what we expect, so
-    // future refactors that swap the implementation are caught loudly.
-    @Test
-    fun `assume role mode delegates to StsAssumeRoleCredentialsProvider`() {
-        val provider =
-            GlueCredentialsProvider.create(
-                mapOf(
-                    AWS_CREDENTIALS_MODE to AWS_CREDENTIALS_MODE_ASSUME_ROLE,
-                    ASSUME_ROLE_ARN to "arn:aws:iam::123456789012:role/test",
-                    ASSUME_ROLE_REGION to "us-east-1",
-                ),
-            )
-        Assertions.assertInstanceOf(
-            StsAssumeRoleCredentialsProvider::class.java,
-            delegateOf(provider),
-        )
     }
 }

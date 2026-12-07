@@ -241,13 +241,8 @@ class S3DataLakeUtil(
         config: S3DataLakeConfiguration,
     ): Map<String, String> {
         val region = config.s3BucketConfiguration.s3BucketRegion
-        // System-provided assume-role credentials are optional. When they are not
-        // injected (e.g. OSS / privatelink deployments that authenticate the pod
-        // via IRSA or an instance profile instead of static Airbyte-system keys),
-        // we leave the access-key / secret-key entries off the property map and
-        // let GlueCredentialsProvider fall back to the default credentials chain
-        // for the STS client that performs AssumeRole. The external id is only
-        // surfaced when we actually have a system-provided one to use.
+        // The platform only injects assume-role credentials on Airbyte Cloud. Without them,
+        // GlueCredentialsProvider assumes the role with the default AWS credentials chain.
         val accessKeyId = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
         val secretAccessKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
         val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
