@@ -30,8 +30,8 @@ dependencies {
     // Google's official, Apache-2.0 licensed BigQuery JDBC driver (java.sql.Driver via ServiceLoader).
     implementation 'com.google.cloud:google-cloud-bigquery-jdbc:1.7.0'
     // Native client, used for schema discovery (nested STRUCT/ARRAY fields and primary keys).
-    // Same version as the one the JDBC driver above pulls in transitively.
-    implementation 'com.google.cloud:google-cloud-bigquery:2.74.0'
+    // Version is resolved from google-cloud-bigquery-jdbc above.
+    implementation 'com.google.cloud:google-cloud-bigquery'
     // Storage Read API client (google-cloud-bigquerystorage 3.36.0) and Apache Arrow 17.0.0 come
     // with the JDBC driver; the read path additionally needs Arrow's buffer decompression (LZ4
     // through commons-compress, ZSTD through zstd-jni). Same Arrow version as the driver's.

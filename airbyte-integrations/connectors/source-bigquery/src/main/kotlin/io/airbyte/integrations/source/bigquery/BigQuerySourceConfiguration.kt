@@ -232,8 +232,6 @@ constructor(
             }
         }
 
-        val jdbcProperties: MutableMap<String, String> =
-            mutableMapOf("ProjectId" to jobProjectId, JDBC_DIAGNOSTIC_TELEMETRY to "0")
         val readApiState: String =
             when {
                 useStorageReadApi -> "ENABLED"
@@ -245,7 +243,8 @@ constructor(
                 "(use_storage_read_api=${pojo.useStorageReadApi})"
         }
         val jdbcUrlFmt: String
-        val realHost: String
+        val authJdbcProperties: Map<String, String>
+        val realHost: String = BigQuerySourceConfiguration.BIGQUERY_API_HOST
         if (serviceAccountKey != null) {
             // OAuthType 0: service account. The driver only reads a key *file* (OAuthPvtKeyPath)
             // or the PEM private key together with the service account email; the key JSON
@@ -254,17 +253,24 @@ constructor(
             jdbcUrlFmt =
                 "jdbc:bigquery://${BigQuerySourceConfiguration.BIGQUERY_API_URL};" +
                     "ProjectId=$jobProjectId;OAuthType=0"
-            jdbcProperties[JDBC_SERVICE_ACCOUNT_EMAIL] = serviceAccountKey.clientEmail
-            jdbcProperties[JDBC_PRIVATE_KEY] = serviceAccountKey.privateKey
-            realHost = BigQuerySourceConfiguration.BIGQUERY_API_HOST
+            authJdbcProperties =
+                mapOf(
+                    JDBC_SERVICE_ACCOUNT_EMAIL to serviceAccountKey.clientEmail,
+                    JDBC_PRIVATE_KEY to serviceAccountKey.privateKey,
+                )
         } else {
             // OAuthType 2: pre-generated token; the emulator does not authenticate requests.
             log.warn { "Connecting to the BigQuery emulator at $emulatorHost." }
             jdbcUrlFmt = "jdbc:bigquery://$emulatorHost;ProjectId=$jobProjectId;OAuthType=2"
-            jdbcProperties["OAuthAccessToken"] = BigQueryEmulator.DUMMY_ACCESS_TOKEN
-            jdbcProperties["EndpointOverrides"] = "BIGQUERY=$emulatorHost"
-            realHost = BigQuerySourceConfiguration.BIGQUERY_API_HOST
+            authJdbcProperties =
+                mapOf(
+                    "OAuthAccessToken" to BigQueryEmulator.DUMMY_ACCESS_TOKEN,
+                    "EndpointOverrides" to "BIGQUERY=$emulatorHost",
+                )
         }
+        val jdbcProperties: Map<String, String> =
+            mapOf("ProjectId" to jobProjectId, JDBC_DIAGNOSTIC_TELEMETRY to "0") +
+                authJdbcProperties
         return BigQuerySourceConfiguration(
             projectId = projectId,
             credentialsJson = credentialsJson,
