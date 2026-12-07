@@ -207,7 +207,7 @@ Configure these fields for each association stream:
 
 - **From Object**: The source object type, such as `tickets`, `deals`, or `contacts`.
 - **To Object**: The target object type, such as `companies` or `contacts`.
-- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`.
+- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`. A stream name can't contain `{{`, `{%` or `{#`. A name that contains `{` or `\`, such as `Budget {FY26}`, also can't be wrapped in quotes, start or end with a space, span more than one line or contain ` #`.
 
 For example, set **From Object** to `tickets` and **To Object** to `companies` to create the `associations_tickets_companies` stream. After you add or edit association stream settings, refresh the source schema so the generated streams appear in the catalog.
 
@@ -235,7 +235,7 @@ Configure these fields for each custom object association stream:
 
 - **From Object**: The source object name or identifier.
 - **To Object**: The target object name or identifier.
-- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`.
+- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`. A stream name can't contain `{{`, `{%` or `{#`. A name that contains `{` or `\`, such as `Budget {FY26}`, also can't be wrapped in quotes, start or end with a space, span more than one line or contain ` #`.
 
 After you add or edit custom object association stream settings, refresh the source schema so the generated streams appear in the catalog.
 
@@ -245,6 +245,8 @@ For custom objects, use either:
 - The custom object's `objectTypeId`, such as `2-12345`.
 
 You can use standard object names, such as `contacts`, `companies`, or `deals`, for the standard-object side of the relationship.
+
+Enter each object name or identifier as it is, without quotes. Object names and identifiers can't contain `{`, `\` or `#`.
 
 Custom object association streams emit the same fields as standard association streams: `from_id`, `to_id`, `association_type_id`, `category`, and `label`. Like standard association streams, they sync in Full Refresh mode.
 
@@ -256,7 +258,7 @@ If you authenticate with a Private App or Service Key, grant `crm.objects.custom
 
 ## Supported sync modes
 
-The HubSpot source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The HubSpot source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
@@ -490,7 +492,7 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
 - **Missing records** in CRM Search streams (`deals`, `companies`, `engagements_calls`, `engagements_emails`, `engagements_meetings`, `engagements_notes`, `engagements_tasks`, `contacts`, `deal_splits`, `leads`, `tickets`):
   - If you notice missing records during incremental syncs, it may be due to irregularities in HubSpot's API behavior.
   - To mitigate this, configure the **CRM Search Lookback Window** in the source settings. This re-fetches data for a specified number of minutes before the state from the previous sync, helping to capture missing records.
-  - `contacts` and custom objects read their first incremental sync (and any sync after a reset or refresh) from the list endpoint instead of CRM Search. That sync can save a cursor later than the time it started. A record that was already read and was then edited before the sync finished is not picked up by the next sync. Set the **CRM Search Lookback Window** to at least the duration of that first sync, in minutes. With **Incremental | Append + Deduped**, the records fetched again are deduplicated.
+  - `contacts`, `deals` and custom objects read their first incremental sync (and any sync after a reset or refresh) from the list endpoint instead of CRM Search. That sync can save a cursor later than the time it started. A record that was already read and was then edited before the sync finished is not picked up by the next sync. Set the **CRM Search Lookback Window** to at least the duration of that first sync, in minutes. With **Incremental | Append + Deduped**, the records fetched again are deduplicated.
 
 - **Missing records** in property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`):
   - HubSpot calculated properties (formula fields, rollup summaries, analytics properties) can emit timestamps ahead of user-initiated changes, causing the sync cursor to advance past records that have not yet been synced.
@@ -519,6 +521,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.15.0 | 2026-12-01 | [94125](https://github.com/airbytehq/airbyte/pull/94125) | Resolve association stream settings, custom object names and custom object property names as plain text, so custom objects named `None`, `True` or `False` no longer fail discovery. Association object identifiers can no longer contain `{`, `\` or `#`. Association stream names can no longer contain `{{`, `{%` or `{#`, and a name that contains `{` or `\` can't be quoted, padded, multi-line or followed by ` #`. |
+| 6.14.3 | 2026-11-17 | [91554](https://github.com/airbytehq/airbyte/pull/91554) | Update dependencies |
+| 6.14.2 | 2026-11-10 | [91806](https://github.com/airbytehq/airbyte/pull/91806) | Fix `deals` silently missing records in Full Refresh: read `deals` from the list endpoint when there is no state. |
 | 6.14.1 | 2026-11-04 | [90854](https://github.com/airbytehq/airbyte/pull/90854) | Fix `contacts` silently missing records: CRM Search now pages by record ID, and Full Refresh reads `contacts` from the list endpoint. |
 | 6.14.0 | 2026-11-04 | [88970](https://github.com/airbytehq/airbyte/pull/88970) | Add `listings` stream |
 | 6.13.3 | 2026-11-03 | [90251](https://github.com/airbytehq/airbyte/pull/90251) | Migrate `deal_pipelines` to Pipelines API 2026-09 ahead of the V1 sunset. Columns, primary key and cursor are unchanged; stages gain `writePermissions`. See [Notes on the `deal_pipelines` stream](#notes-on-the-deal_pipelines-stream) |

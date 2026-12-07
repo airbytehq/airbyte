@@ -325,10 +325,10 @@ internal class RedshiftSqlGeneratorTest {
                   PARTITION BY "id"
                   ORDER BY
                     "updated_at" DESC NULLS LAST, "_airbyte_extracted_at" DESC
-                ) AS row_number
+                ) AS _airbyte_row_number
               FROM "ns"."staging"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
             """
         assertEqualsIgnoreWhitespace(expected, sql)
     }
@@ -345,6 +345,22 @@ internal class RedshiftSqlGeneratorTest {
 
         assertTrue(sql.contains(""""_airbyte_extracted_at" DESC"""))
         assertFalse(sql.contains("NULLS LAST"))
+    }
+
+    @Test
+    fun `selectDeduped helper column does not collide with a row_number user column`() {
+        val sql =
+            sqlGenerator.selectDeduped(
+                primaryKeyTargetColumns = listOf(""""id""""),
+                cursorTargetColumn = """"updated_at"""",
+                allTargetColumns = listOf(""""id"""", """"row_number"""", """"updated_at""""),
+                sourceTableName = TableName(namespace = "ns", name = "staging"),
+            )
+
+        assertTrue(sql.contains(") AS _airbyte_row_number"))
+        assertTrue(sql.contains("WHERE _airbyte_row_number = 1"))
+        assertFalse(sql.contains("AS row_number"))
+        assertTrue(sql.contains("""SELECT "id", "row_number", "updated_at""""))
     }
 
     @Test

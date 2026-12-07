@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 import requests
-from source_iterable.components import EventsRecordExtractor, UsersRecordExtractor
+from source_iterable.components import STANDARD_USER_FIELDS, EventsRecordExtractor, standardize_user_record
 
 from airbyte_cdk.sources.declarative.decoders.json_decoder import JsonlDecoder
 
@@ -206,19 +206,7 @@ def test_events_extraction():
     ],
 )
 def test_users_extraction(input_record, expected_output):
-    mock_response = requests.Response()
-    mock_response.raw = io.BytesIO(json.dumps(input_record).encode("utf-8"))
-
-    extractor = UsersRecordExtractor(
-        field_path=[],
-        decoder=JsonlDecoder(parameters={}),
-        config={},
-        parameters={},
-    )
-    records = list(extractor.extract_records(mock_response))
-
-    assert len(records) == 1
-    assert records[0] == expected_output
+    assert standardize_user_record(input_record) == expected_output
 
 
 def test_standard_fields_match_declared_schema():
@@ -227,4 +215,4 @@ def test_standard_fields_match_declared_schema():
     dropped by destinations that materialize only declared fields."""
     schema_path = Path(__file__).parent.parent / "source_iterable" / "schemas" / "users.json"
     declared = set(json.loads(schema_path.read_text())["properties"]) - {"data"}
-    assert declared == set(UsersRecordExtractor.STANDARD_FIELDS)
+    assert declared == set(STANDARD_USER_FIELDS)
