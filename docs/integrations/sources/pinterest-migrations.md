@@ -16,7 +16,7 @@ The affected built-in streams are:
 - Analytics reports: `advertiser_report`, `ad_group_report`, `campaign_analytics_report`, `pin_promotion_report`, `product_group_report`, and `product_item_report`.
 - Targeting and keyword reports: `campaign_targeting_report`, `advertiser_targeting_report`, `ad_group_targeting_report`, `pin_promotion_targeting_report`, `product_group_targeting_report`, and `keyword_report`.
 
-Custom report streams are affected if they selected either field. Airbyte removes the retired selections from saved reports and keeps any other selected columns. Other streams, including `user_account_analytics`, are not affected.
+Custom report streams are affected if they selected either field. Airbyte removes the retired selections from saved reports and keeps any other selected columns. The upgrade notice applies to all Pinterest connections, including those that sync only custom reports.
 
 ### Before resuming syncs
 
