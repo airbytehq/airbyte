@@ -75,9 +75,13 @@ To use a secret reference:
 
    Each reference identifies a whole secret, not a field inside a JSON secret. Store each credential you need to reference separately.
 
-3. Save the connector, then run a connection check, discover the source schema, or run a sync. The secret field is masked by default when you read back the configuration. To see the reference rather than the mask, use `includeSecretCoordinates=true` on a [supported API endpoint](../operating-airbyte/external-secrets.md#external-secret-references).
+3. Save the connector. To verify the reference, run a connection check in the Airbyte UI or run a sync that uses the connector. If you save the connector through the public API or Terraform, use the UI for the connection check; the public API doesn't provide a check endpoint.
 
-If Airbyte rejects the reference when you save, check whether the connector's schema restricts the secret field's format. A pattern in the schema can reject the prefixed string. If an operation on the saved connector fails, confirm that the data plane uses the intended store, the secret exists under the specified name, and the data plane's identity can read it.
+   The secret field is masked by default when you read back the configuration. To see the reference rather than the mask, use `includeSecretCoordinates=true` on a [supported API endpoint](../operating-airbyte/external-secrets.md#external-secret-references).
+
+If saving fails, confirm that Airbyte registered a secret store for your workspace or organization. The public API can return HTTP 500 (`unexpected-problem`) if no store is registered or if you send a raw credential in Data Plane Environment mode. A pattern in the connector's schema can also reject the prefixed string.
+
+Saving a reference doesn't verify that the secret exists. If a check or sync reports `That secret was not found in the store! Coordinate: <name>`, check the job pod's `init` container logs. Confirm that the data plane uses the intended store, the secret exists under the specified name, and the `init` container has credentials with permission to read it.
 
 To rotate a credential, update its value in the store without changing the reference, or create a new secret and update the connector field to reference it. Verify the change on the saved connector.
 

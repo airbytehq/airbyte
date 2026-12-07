@@ -350,6 +350,7 @@ The internal `POST /v1/sources/get` and `POST /v1/destinations/get` endpoints al
 ### Limitations
 
 - The coordinate after `secret_coordinate::` must identify a secret in the store Airbyte uses for the connector. The prefix doesn't select a different store.
+- Airbyte rejects new references to customer-managed secrets when you save a connector without a registered secret store for its workspace or organization. The public API can return HTTP 500 (`unexpected-problem`); the internal configuration API returns HTTP 400.
 - In Enterprise Flex's **Data Plane Environment** mode, the data plane resolves references using the store configured in its Helm values, not a store configuration supplied by the control plane.
 
 ## Verification Steps
