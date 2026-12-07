@@ -382,6 +382,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                                                                                                               |
 |:--------|:-----------|:-----------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.0.27 | 2026-12-03 | [94177](https://github.com/airbytehq/airbyte/pull/94177) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 3.0.26 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.0.25 | 2026-11-25 | [94004](https://github.com/airbytehq/airbyte/pull/94004) | Update base image to java-connector-base 2.0.6 |
 | 3.0.24  | 2026-10-29 | [89654](https://github.com/airbytehq/airbyte/pull/89654) | Upgrade to Bulk CDK 1.1.9; update Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0, BouncyCastle 1.86 and PostgreSQL JDBC driver 42.7.14. |
