@@ -229,6 +229,10 @@ def test_custom_streams(test_config):
 
 
 @pytest.mark.parametrize(
+    "legacy_columns",
+    [None, "mixed", "only_removed"],
+)
+@pytest.mark.parametrize(
     "status_fields",
     [
         pytest.param({}, id="omitted"),
@@ -243,7 +247,7 @@ def test_custom_streams(test_config):
     ],
 )
 @freeze_time("2026-05-21 12:00:00+00:00")
-def test_custom_reports_status_filters(requests_mock, test_config, status_fields):
+def test_custom_reports_status_filters(requests_mock, test_config, status_fields, legacy_columns):
     report_download_url = "https://download.report/custom"
     report_request_url = "https://api.pinterest.com/v5/ad_accounts/123/reports"
     config = copy.deepcopy(test_config)
@@ -288,6 +292,14 @@ def test_custom_reports_status_filters(requests_mock, test_config, status_fields
         # StatusChunkPartitionRouter sorts status values for deterministic partition keys.
         **{field_name: sorted(values) for field_name, values in status_fields.items()},
     }
+
+    if legacy_columns is not None:
+        removed_columns = ["CAMPAIGN_DAILY_SPEND_CAP", "CAMPAIGN_LIFETIME_SPEND_CAP"]
+        if legacy_columns == "only_removed":
+            config["custom_reports"][0]["columns"] = removed_columns
+            expected_body["columns"] = []
+        else:
+            config["custom_reports"][0]["columns"].extend(removed_columns)
 
     def match_json_body(request):
         raw = request.body.decode() if isinstance(request.body, (bytes, bytearray)) else request.body
