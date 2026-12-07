@@ -25,6 +25,7 @@ definitions:
             sort_by: update_time
             sort_direction: asc
             status: "open,won,lost,deleted"
+            include_fields: source_lead_id
         record_selector:
           type: RecordSelector
           extractor:
@@ -72,6 +73,7 @@ definitions:
             sort_by: update_time
             sort_direction: asc
             status: "open,won,lost,deleted"
+            include_fields: source_lead_id
         record_selector:
           type: RecordSelector
           extractor:
