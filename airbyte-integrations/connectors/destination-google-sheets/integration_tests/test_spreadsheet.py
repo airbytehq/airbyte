@@ -42,6 +42,24 @@ def test_clean_worksheet():
     assert len(records) == 0
 
 
+def test_clean_worksheet_deletes_rows():
+    test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
+    test_wks.append_table([["1", "a"], ["2", "b"], ["3", "c"]], start="A2", dimension="ROWS")
+    TEST_SPREADSHEET.clean_worksheet(TEST_STREAM)
+    assert TEST_SPREADSHEET.open_worksheet(TEST_STREAM).rows == 2
+
+
+def test_clean_worksheet_keeps_a_row_below_frozen_rows():
+    test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
+    test_wks.resize(rows=10)
+    test_wks.frozen_rows = 2
+    try:
+        TEST_SPREADSHEET.clean_worksheet(TEST_STREAM)
+        assert TEST_SPREADSHEET.open_worksheet(TEST_STREAM).rows == 3
+    finally:
+        test_wks.frozen_rows = 0
+
+
 def test_set_headers():
     test_headers = ["id", "key"]
     TEST_SPREADSHEET.set_headers("test_stream", ["id", "key"])
