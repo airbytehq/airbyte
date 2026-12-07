@@ -65,14 +65,347 @@ streams:
       schema:
         $schema: http://json-schema.org/draft-07/schema#
         type: object
-        additionalProperties: false
-        required: [id, payload]
+        additionalProperties: true
+        required: [id]
         properties:
           id:
             type: integer
-          payload:
-            type: object
+          uuid:
+            type: ["null", "string"]
+          user_id:
+            type: ["null", "integer"]
+          user_uuid:
+            type: ["null", "string"]
+          assessment_reservation_id:
+            type: ["null", "integer"]
+          assessment_reservation_uuid:
+            type: ["null", "string"]
+          attempt:
+            type: ["null", "integer"]
+          state:
+            type: ["null", "string"]
+          has_results:
+            type: ["null", "boolean"]
+          overridden:
+            type: ["null", "boolean"]
+          duration_in_minutes:
+            type: ["null", "integer"]
+          score:
+            type: ["null", "number"]
+          score_threshold:
+            type: ["null", "number"]
+          points_awarded:
+            type: ["null", "number"]
+          points_available:
+            type: ["null", "number"]
+          corrected_points_awarded:
+            type: ["null", "number", "string"]
+          started_at:
+            type: ["null", "string"]
+            format: date-time
+          in_progress_at:
+            type: ["null", "string"]
+            format: date-time
+          completed_at:
+            type: ["null", "string"]
+            format: date-time
+          finalized_at:
+            type: ["null", "string"]
+            format: date-time
+          expires_at:
+            type: ["null", "string"]
+            format: date-time
+          exported_to_psychometrician_at:
+            type: ["null", "string"]
+            format: date-time
+          coupon:
+            type: ["null", "string"]
+          partner_coupon:
+            type: ["null", "string"]
+          provisioned_address:
+            type: ["null", "string"]
+          result_url:
+            type: ["null", "string"]
+          issued_certification_id:
+            type: ["null", "integer"]
+          issued_certification_url:
+            type: ["null", "string"]
+          vendor_completion_status:
+            type: ["null", "string"]
+          vendor_eligibility_id:
+            type: ["null", "string"]
+          vendor_reservation_id:
+            type: ["null", "string"]
+          vendor_reservation_id_scope:
+            type: ["null", "string"]
+          quiz_attempt_metadata:
+            type: ["null", "object"]
             additionalProperties: true
+          user:
+            type: ["null", "object"]
+            additionalProperties: true
+            properties:
+              id:
+                type: ["null", "integer"]
+              uuid:
+                type: ["null", "string"]
+          ability_screen:
+            type: ["null", "object"]
+            additionalProperties: true
+            properties:
+              id:
+                type: ["null", "integer"]
+              uuid:
+                type: ["null", "string"]
+              name:
+                type: ["null", "string"]
+              display_name:
+                type: ["null", "string"]
+              short_code:
+                type: ["null", "string"]
+              external_description:
+                type: ["null", "string"]
+              cutoff_score:
+                type: ["null", "number"]
+              duration:
+                type: ["null", "integer"]
+              state:
+                type: ["null", "string"]
+              pools_enabled:
+                type: ["null", "boolean"]
+              provisioning_time:
+                type: ["null", "integer"]
+              min_scheduled_hours:
+                type: ["null", "number"]
+              max_scheduled_hours:
+                type: ["null", "number"]
+              vendor_reservation_id_scope:
+                type: ["null", "string"]
+              company:
+                type: ["null", "object"]
+                additionalProperties: true
+              created_at:
+                type: ["null", "string"]
+                format: date-time
+              updated_at:
+                type: ["null", "string"]
+                format: date-time
+          ability_screen_variant:
+            type: ["null", "object"]
+            additionalProperties: true
+            properties:
+              id:
+                type: ["null", "integer"]
+              ability_screen_id:
+                type: ["null", "integer"]
+              name:
+                type: ["null", "string"]
+              active:
+                type: ["null", "boolean"]
+              cutoff_score:
+                type: ["null", "number"]
+              created_at:
+                type: ["null", "string"]
+                format: date-time
+              updated_at:
+                type: ["null", "string"]
+                format: date-time
+          user_transcript:
+            type: ["null", "object"]
+            additionalProperties: true
+            properties:
+              id:
+                type: ["null", "integer"]
+              assessment_id:
+                type: ["null", "integer"]
+              attempt:
+                type: ["null", "integer"]
+              status:
+                type: ["null", "string"]
+              manual_status:
+                type: ["null", "string"]
+              completion_status:
+                type: ["null", "string"]
+              score:
+                type: ["null", "number"]
+              score_correction:
+                type: ["null", "number"]
+              final_score:
+                type: ["null", "number"]
+              finalized_date:
+                type: ["null", "string"]
+                format: date-time
+              certification_expiry_date:
+                type: ["null", "string"]
+                format: date-time
+              vendor_eligibility_id:
+                type: ["null", "string"]
+              user_id:
+                type: ["null", "integer"]
+              summary:
+                type: ["null", "object"]
+                additionalProperties: true
+                properties:
+                  ability_screen_name:
+                    type: ["null", "string"]
+              user:
+                type: ["null", "object"]
+                additionalProperties: true
+                properties:
+                  id:
+                    type: ["null", "integer"]
+                  uuid:
+                    type: ["null", "string"]
+              ability_screen:
+                type: ["null", "object"]
+                additionalProperties: true
+              created_at:
+                type: ["null", "string"]
+                format: date-time
+              updated_at:
+                type: ["null", "string"]
+                format: date-time
+          scenario_tasks:
+            type: ["null", "array"]
+            items:
+              type: object
+              additionalProperties: true
+              properties:
+                id:
+                  type: ["null", "integer"]
+                item_id:
+                  type: ["null", "string"]
+                vendor_id:
+                  type: ["null", "string"]
+                scenario_id:
+                  type: ["null", "integer"]
+                node_assignment_id:
+                  type: ["null", "integer"]
+                node_assignment_identifier:
+                  type: ["null", "integer"]
+                title:
+                  type: ["null", "string"]
+                label:
+                  type: ["null", "string"]
+                description:
+                  type: ["null", "string"]
+                section:
+                  type: ["null", "string"]
+                blooms:
+                  type: ["null", "string"]
+                status:
+                  type: ["null", "boolean"]
+                points_awarded:
+                  type: ["null", "number"]
+                points_available:
+                  type: ["null", "number"]
+                corrected_points_awarded:
+                  type: ["null", "number", "string"]
+                section_points_awarded:
+                  type: ["null", "number"]
+                section_points_available:
+                  type: ["null", "number"]
+                section_items_correct:
+                  type: ["null", "number"]
+                section_items_incorrect:
+                  type: ["null", "number"]
+                time_spent:
+                  type: ["null", "integer"]
+                response: {}
+                response_text: {}
+                correct_response: {}
+                correct_response_text: {}
+                candidate_notes:
+                  type: ["null", "string"]
+                candidate_feedback:
+                  type: ["null", "string"]
+                note:
+                  type: ["null", "string"]
+                item_meta:
+                  type: ["null", "object"]
+                  additionalProperties: true
+                  properties:
+                    checks:
+                      type: ["null", "object"]
+                      additionalProperties: true
+                    note:
+                      type: ["null", "string"]
+                    performance_based_max_points:
+                      type: ["null", "number"]
+                    performance_based_points_awarded:
+                      type: ["null", "number"]
+                    vendor_id:
+                      type: ["null", "string"]
+                    commands:
+                      type: ["null", "array"]
+                      items:
+                        type: object
+                        additionalProperties: true
+                        properties:
+                          command:
+                            type: ["null", "string"]
+                          code:
+                            type: ["null", "integer"]
+                          status:
+                            type: ["null", "boolean"]
+                          stdout:
+                            type: ["null", "string"]
+                          stderr:
+                            type: ["null", "string"]
+                meta:
+                  type: ["null", "object"]
+                  additionalProperties: true
+                commands:
+                  type: ["null", "array"]
+                  items:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      command:
+                        type: ["null", "string"]
+                      code:
+                        type: ["null", "integer"]
+                      status:
+                        type: ["null", "boolean"]
+                      stdout:
+                        type: ["null", "string"]
+                      stderr:
+                        type: ["null", "string"]
+          assessment_files:
+            type: ["null", "array"]
+            items:
+              type: object
+              additionalProperties: true
+              properties:
+                id:
+                  type: ["null", "integer"]
+                uuid:
+                  type: ["null", "string"]
+                filename:
+                  type: ["null", "string"]
+                original_filename:
+                  type: ["null", "string"]
+                directory:
+                  type: ["null", "string"]
+                extension:
+                  type: ["null", "string"]
+                content_type:
+                  type: ["null", "string"]
+                node:
+                  type: ["null", "string"]
+                url:
+                  type: ["null", "string"]
+                created_at:
+                  type: ["null", "string"]
+                  format: date-time
+                updated_at:
+                  type: ["null", "string"]
+                  format: date-time
+          module_items:
+            type: ["null", "array"]
+            items:
+              type: object
+              additionalProperties: true
 
 spec:
   type: Spec

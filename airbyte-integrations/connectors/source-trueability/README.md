@@ -2,11 +2,7 @@
 
 Declarative Airbyte source connector for the [TrueAbility AbilityScreen API](https://app.trueability.com/api/v1/docs) (`GET /api/v1/results`).
 
-Each assessment attempt is emitted on the `results` stream with:
-- `id`: numeric TrueAbility assessment ID (primary key)
-- `payload`: raw assessment result object, including nested `scenario_tasks`, `commands`, `user_transcript`, and `assessment_files`
-
-Before emitting a record, `components.py` redacts candidate and reviewer PII as well as free-text notes (`user_id`, `user_email`, `user_first_name`, `user_full_name`, `user_last_name`, `address`, `exit_interview`, `user_transcript.finalizer`, `user_transcript.finalizer_id`, `user_transcript.notes`, `user_transcript.summary.{user,finalizer}`, and `scenario_tasks[].{candidate_notes,candidate_feedback}`) while retaining only `uuid` on `user` objects.
+Emits assessment attempts on the `results` stream (primary key: `id`). Before emitting a record, `components.py` strips direct candidate/reviewer PII, retaining only `id` and `uuid` on `user` objects.
 
 ## Configuration
 

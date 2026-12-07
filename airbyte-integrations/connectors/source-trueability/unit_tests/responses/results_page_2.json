@@ -11,7 +11,31 @@
       "ability_screen_variant": null,
       "user_transcript": null,
       "scenario_tasks": [
-        { "id": 303, "vendor_id": "example-lab-v1", "commands": null }
+        {
+          "id": 303,
+          "item_id": "example-gen2-lab",
+          "vendor_id": "example-gen2-lab-v1",
+          "commands": null,
+          "meta": {
+            "gen2": true,
+            "question_type": "performance_based",
+            "blooms": null
+          },
+          "item_meta": {
+            "checks": { "01": "PASS" },
+            "performance_based_max_points": 10.0,
+            "performance_based_points_awarded": 10.0,
+            "vendor_id": "example-gen2-lab-v1",
+            "commands": [
+              {
+                "command": "example-gen2-check-1",
+                "code": 0,
+                "stdout": "PASS\n",
+                "stderr": ""
+              }
+            ]
+          }
+        }
       ]
     }
   ],

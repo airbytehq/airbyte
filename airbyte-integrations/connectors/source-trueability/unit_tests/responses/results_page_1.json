@@ -7,6 +7,7 @@
       "user_email": "example-user@example.test",
       "user_full_name": "Example User",
       "user": {
+        "id": 90,
         "uuid": "99999999-9999-4999-8999-999999999999",
         "email": "example-user@example.test",
         "full_name": "Example User"
@@ -60,6 +61,7 @@
         },
         "user_id": 90,
         "user": {
+          "id": 90,
           "uuid": "99999999-9999-4999-8999-999999999999",
           "email": "example-user@example.test"
         }
@@ -102,7 +104,15 @@
           "response": ["A", "C"],
           "correct_response_text": "Example correct choices",
           "response_text": "Example selected choices",
-          "meta": { "meta": { "popquiz": { "type": "multiple_choice" } } },
+          "meta": {
+            "meta": {
+              "popquiz": {
+                "type": "multiple_choice",
+                "candidate_notes": "Example popquiz note",
+                "candidate_feedback": "Example popquiz feedback"
+              }
+            }
+          },
           "commands": []
         }
       ],

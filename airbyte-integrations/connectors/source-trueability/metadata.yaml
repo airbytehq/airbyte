@@ -14,8 +14,8 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: b278bf79-4fea-4d25-bbfc-d250f51267db
-  dockerImageTag: 0.1.0
-  canonicalImageTag: 0.1.0-canonical-1.0.0
+  dockerImageTag: 0.2.1
+  canonicalImageTag: 0.2.1-canonical-1.0.0
   dockerRepository: airbyte/source-trueability
   githubIssueLabel: source-trueability
   license: ELv2

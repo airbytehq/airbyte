@@ -24,15 +24,19 @@ def test_read_requests_all_pages_and_preserves_complete_payloads(config, request
     records = [message.record.data for message in output.records]
     expected = (CONNECTOR_PATH / "integration_tests" / "expected_records.jsonl").read_text().splitlines()
     assert records == [json.loads(line) for line in expected]
-    result = records[0]["payload"]
+    result = records[0]
     lab, item = result["scenario_tasks"]
     assert lab["commands"][0]["stdout"] == "PASS\n"
     assert lab["commands"][1]["stderr"] == "FAIL\n"
     assert lab["commands"][1]["status"] is False
     assert item["response"] == ["A", "C"]
+    assert result["user"] == {"id": 90, "uuid": "99999999-9999-4999-8999-999999999999"}
+    assert lab["candidate_notes"] == "Example note"
+    assert lab["candidate_feedback"] == "Example feedback"
     assert result["corrected_points_awarded"] == "3.0"
-    assert records[1]["payload"]["ability_screen_variant"] is None
-    assert records[1]["payload"]["scenario_tasks"][0]["commands"] is None
+    assert records[1].get("ability_screen_variant") is None
+    assert records[1]["scenario_tasks"][0]["commands"] is None
+    assert records[1]["scenario_tasks"][0]["item_meta"]["commands"][0]["code"] == 0
 
     assert len(requests_mock.request_history) == 2
     for page, request in enumerate(requests_mock.request_history, start=1):
@@ -52,7 +56,10 @@ def test_read_requests_all_pages_and_preserves_complete_payloads(config, request
     assert stream.name == "results"
     assert stream.source_defined_primary_key == [["id"]]
     assert stream.supported_sync_modes == [SyncMode.full_refresh]
-    assert stream.json_schema["properties"]["payload"] == {"type": "object", "additionalProperties": True}
+    assert stream.json_schema["additionalProperties"] is True
+    assert {"ability_screen", "ability_screen_variant", "user", "user_transcript", "scenario_tasks"} <= set(
+        stream.json_schema["properties"]
+    )
     validator = Draft7Validator(stream.json_schema)
     for record in records:
         validator.validate(record)
@@ -76,7 +83,7 @@ def test_no_filters_are_sent_when_none_are_configured(requests_mock, filters):
     output = read_results({"api_key": "test-api-key", "page_size": 1, **filters})
 
     assert not output.errors
-    assert [message.record.data for message in output.records] == [{"id": 101, "payload": {"id": 101}}]
+    assert [message.record.data for message in output.records] == [{"id": 101}]
     assert requests_mock.call_count == 1
     assert parse_qs(urlparse(requests_mock.last_request.url).query, keep_blank_values=True) == {
         "page": ["1"],
