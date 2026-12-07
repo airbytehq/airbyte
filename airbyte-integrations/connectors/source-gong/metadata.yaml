@@ -78,9 +78,9 @@ data:
     - title: Gong technical release notes
       url: https://help.gong.io/docs/release-notes
       type: api_release_history
-    - title: "Public API change: Deprecating Call Action Items in the extensive endpoint"
-      url: https://help.gong.io/docs/public-api-change-deprecating-call-action-items-in-the-extensive-endpoint
-      type: api_deprecations
+    - title: "Gong API reference: List calls and their details"
+      url: https://help.gong.io/apidocs/retrieve-detailed-call-data-by-various-filters
+      type: api_reference
     - title: Gong trusted IPs for OAuth integrations
       url: https://help.gong.io/docs/configure-trusted-ips-for-your-integration
       type: authentication_guide
