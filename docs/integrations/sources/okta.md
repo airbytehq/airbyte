@@ -53,7 +53,7 @@ The connector doesn't send Demonstrating Proof of Possession (DPoP) proofs. If t
 
 ## Supported sync modes
 
-The Okta source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Okta source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental

@@ -196,7 +196,7 @@ This connector does not support syncing unstructured data files such as raw text
 
 ## Supported sync modes
 
-The File (CSV, JSON, Excel, Feather, Parquet) source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The File (CSV, JSON, Excel, Feather, Parquet) source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                                  | Supported? |
 | ---------------------------------------- | ---------- |

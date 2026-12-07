@@ -35,7 +35,7 @@ PartnerStack provides separate test and production API keys. Test keys create te
 
 ## Supported sync modes
 
-The PartnerStack source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The PartnerStack source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental - Append
