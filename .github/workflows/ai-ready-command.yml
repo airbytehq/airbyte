@@ -8,10 +8,6 @@ on:
         required: false
         default: "airbytehq/airbyte"
         type: string
-      gitref:
-        description: "Git ref (passed by slash command dispatcher)"
-        required: false
-        type: string
       comment-id:
         description: "The comment-id of the slash command. Used to update the comment with status. Optional for programmatic triggers."
         required: false

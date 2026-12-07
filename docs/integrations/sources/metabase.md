@@ -37,7 +37,7 @@ authenticated query is running, which might trigger security alerts on the user'
 
 ## Supported sync modes
 
-The Metabase source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Metabase source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 
@@ -81,6 +81,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                          |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------- |
+| 2.1.67 | 2026-11-17 | [93250](https://github.com/airbytehq/airbyte/pull/93250) | Update dependencies |
 | 2.1.66 | 2026-11-10 | [91617](https://github.com/airbytehq/airbyte/pull/91617) | Update dependencies |
 | 2.1.65 | 2026-11-03 | [90648](https://github.com/airbytehq/airbyte/pull/90648) | Update dependencies |
 | 2.1.64 | 2026-10-27 | [89986](https://github.com/airbytehq/airbyte/pull/89986) | Update dependencies |

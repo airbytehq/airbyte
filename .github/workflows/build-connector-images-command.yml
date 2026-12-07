@@ -13,10 +13,6 @@ on:
         description: "The repository name"
         required: false
         type: string
-      gitref:
-        description: "The git reference (branch or tag)"
-        required: false
-        type: string
       comment-id:
         description: "The ID of the comment triggering the workflow"
         required: false
@@ -33,13 +29,26 @@ jobs:
     steps:
       - name: Get job variables
         id: job-vars
-        # Create the job run variables.
-        # We intentionally ignore `inputs.repo` because the check run will be run on the
-        # current repository, not the one with the commit being tested.
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number || inputs.pr }}
         run: |
           echo "run-url=https://github.com/${{ github.repository }}/actions/runs/$GITHUB_RUN_ID" >> $GITHUB_OUTPUT
-          echo "image-name=ghcr.io/airbytehq/${{ inputs.repo || github.repository }}:${{ inputs.gitref || github.ref_name }}" >> $GITHUB_OUTPUT
-          echo "pr-number=${{ github.event_name == 'pull_request' && github.event.pull_request.number || inputs.pr }}" >> $GITHUB_OUTPUT
+          echo "pr-number=${PR_NUMBER}" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Resolve PR head
+        if: steps.job-vars.outputs.pr-number != ''
+        id: pr-head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ steps.job-vars.outputs.pr-number }}
+        run: |
+          pr_json=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")
+          head_repo=$(jq -er '.head.repo.full_name' <<< "$pr_json")
+          head_sha=$(jq -er '.head.sha' <<< "$pr_json")
+          {
+            printf 'repo=%s\n' "$head_repo"
+            printf 'sha=%s\n' "$head_sha"
+          } | tee -a "$GITHUB_OUTPUT"
 
       - name: Append start comment
         id: append-start-comment
@@ -60,8 +69,8 @@ jobs:
       - name: Repo Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          repository: ${{ inputs.repo || github.repository }}
-          ref: ${{ inputs.gitref || '' }}
+          repository: ${{ steps.pr-head.outputs.repo || inputs.repo || github.repository }}
+          ref: ${{ steps.pr-head.outputs.sha || '' }}
           # Use fetch-depth: 0 to ensure we can access the full commit history
           fetch-depth: 0
 
@@ -75,6 +84,8 @@ jobs:
       connectors-matrix: ${{ steps.generate-matrix.outputs.connectors_matrix }}
       pr-number: ${{ steps.job-vars.outputs.pr-number }}
       comment-id: ${{ steps.append-start-comment.outputs.comment-id }}
+      head-repo: ${{ steps.pr-head.outputs.repo }}
+      head-sha: ${{ steps.pr-head.outputs.sha }}
 
   call-connector-ci-build:
     name: "Call Connector CI Build"
@@ -85,10 +96,10 @@ jobs:
       max-parallel: 5 # Limit number of parallel jobs
       fail-fast: false # Don't stop on first failure
     with:
-      repo: "${{ inputs.repo || github.repository }}"
-      gitref: "${{ inputs.gitref || '' }}"
+      repo: ${{ needs.init-workflow.outputs.head-repo || inputs.repo || github.repository }}
+      gitref: ${{ needs.init-workflow.outputs.head-sha || '' }}
       comment-id: "${{ github.event_name == 'workflow_dispatch' && inputs['comment-id'] || '' }}"
-      pr: "${{ github.event_name == 'workflow_dispatch' && inputs.pr || '' }}"
+      pr: ${{ needs.init-workflow.outputs.pr-number }}
       connector: ${{ matrix.connector }}
     secrets: inherit
 
