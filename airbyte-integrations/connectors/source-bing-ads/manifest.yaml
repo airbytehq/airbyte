@@ -6455,19 +6455,22 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["$parameters", "report_aggregation"]
-          value: "{{ components_values['report_aggregation'] }}"
+          value: "{{ '%r' | format(components_values['report_aggregation'] | trim(' \\t\\r\\n')) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["$parameters", "report_type"]
-          value: "{{ components_values['reporting_object'] }}"
+          value: "{{ '%r' | format(components_values['reporting_object']) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["$parameters", "report_name"]
-          value: "{{ components_values['reporting_object'].replace('Request', '') }}"
+          value: "{{ '%r' | format(components_values['reporting_object'].replace('Request', '')) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["$parameters", "report_columns"]
-          value: "{{ components_values['report_columns'] if 'TimePeriod' in components_values['report_columns'] else components_values['report_columns'] if components_values['report_aggregation'] == 'Summary' else components_values['report_columns'] + ['TimePeriod'] }}"
+          value: "{{ (components_values['report_columns'] | map('string') | list) + ([] if 'TimePeriod' in components_values['report_columns'] or components_values['report_aggregation'] == 'Summary' else ['TimePeriod']) }}"
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["$parameters", "end_date_time_format"]
@@ -6491,11 +6494,12 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["schema_loader", "reporting_columns"]
-          value: "{{ components_values['report_columns'] }}"
+          value: "{{ components_values['report_columns'] | map('string') | list }}"
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["transformations", "0", "report_aggregation"]
-          value: "{{ components_values['report_aggregation'] }}"
+          value: "{{ '%r' | format(components_values['report_aggregation'] | trim(' \\t\\r\\n')) }}"
+          value_type: string
 
 streams:
   - $ref: "#/definitions/accounts_stream"
@@ -17998,3 +18002,11 @@ spec:
             type: string
             path_in_connector_config:
               - tenant_id
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["custom_reports"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.CustomReportsValidationStrategy
