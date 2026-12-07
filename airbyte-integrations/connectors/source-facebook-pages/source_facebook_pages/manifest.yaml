@@ -526,6 +526,49 @@ definitions:
               'post_video_social_actions',
               ])
             }}
+
+  # The reels themselves, from the same edge as reel_insights. Reels shared to the feed also appear
+  # in the post stream, but not all reels are, and Video fields such as length and content_category
+  # are not on the Post object. https://developers.facebook.com/docs/graph-api/reference/video/
+  # That page lists only some Video fields; the SDK has them all with their types:
+  # https://github.com/facebook/facebook-python-business-sdk/blob/main/facebook_business/adobjects/advideo.py
+  reels_query_properties:
+    type: QueryProperties
+    property_list:
+      - id
+      - created_time
+      - updated_time
+      - description
+      - content_category
+      - icon
+      - length
+      - permalink_url
+      - source
+      - title
+      - published
+      - is_instagram_eligible
+      - backdated_time
+      - backdated_time_granularity
+      - universal_video_id
+      - live_status
+      - from
+    property_selector:
+      type: JsonSchemaPropertySelector
+  reels_stream:
+    $ref: "#/definitions/base_stream"
+    $parameters:
+      name: "reels"
+      optional_permissions: true
+      primary_key: "id"
+      endpoint: "/video_reels"
+    retriever:
+      $ref: "#/definitions/retriever"
+      paginator:
+        $ref: "#/definitions/facebook_post_paginator"
+      requester:
+        $ref: "#/definitions/requester"
+        request_parameters:
+          fields: "#/definitions/reels_query_properties"
   # Parent for the comment stream: post ids only, so the per-post comment requests are not
   # preceded by a full ~60-field post read. Not exposed in `streams`.
   post_id_stream:
@@ -607,6 +650,7 @@ streams:
   - "#/definitions/page_insights_stream"
   - "#/definitions/video_insights_stream"
   - "#/definitions/reel_insights_stream"
+  - "#/definitions/reels_stream"
   - "#/definitions/comment_stream"
   - "#/definitions/rating_stream"
 
