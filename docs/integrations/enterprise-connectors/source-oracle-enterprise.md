@@ -7,7 +7,7 @@ enterprise-connector: true
 Airbyte's Oracle enterprise source connector offers the following features:
 
 - Incremental as well as Full Refresh
-  [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes), providing
+  [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing
   flexibility in how data is delivered to your destination.
 - Reliable replication at any table size with
   [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing)
