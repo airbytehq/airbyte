@@ -25,15 +25,15 @@ Follow these steps to set up your S3 storage and Iceberg catalog permissions.
 
 ### S3 setup and permissions
 
-S3 setup consists of creating a bucket policy and authenticating.
+S3 setup consists of creating an IAM policy and authenticating.
 
 :::note
 If you use S3-compatible storage instead of Amazon S3, set the **S3 Endpoint** field to your storage endpoint, for example `http://localhost:9000`. Leave this field empty for Amazon S3.
 :::
 
-#### Create a bucket policy
+#### Create an IAM policy
 
-Create a bucket policy.
+Create an IAM policy that grants access to your bucket. Later, you attach this policy to the IAM user or role that the connector authenticates as.
 
 1. Open the [IAM console](https://console.aws.amazon.com/iam/home#home).
 2. In the IAM dashboard, select **Policies** > **Create Policy**.
@@ -46,7 +46,6 @@ Create a bucket policy.
         {
           "Effect": "Allow",
           "Action": [
-            "s3:ListAllMyBuckets",
             "s3:GetObject*",
             "s3:PutObject",
             "s3:PutObjectAcl",
@@ -72,7 +71,7 @@ Create a bucket policy.
 
 #### Authenticate {#authentication-s3}
 
-In most cases, you authenticate with an IAM user. If you're using Airbyte Cloud with the Glue catalog, you can authenticate with an IAM role.
+In most cases, you authenticate with an IAM user. With the Glue catalog, you can authenticate with an IAM role instead. On Self-Managed, the Glue catalog can also use the AWS identity that your connector pods already have.
 
 <details>
   <summary>Authenticate with an IAM user (Self-Managed or Cloud, with any catalog)</summary>
@@ -103,9 +102,7 @@ To use S3 authentication with an IAM role, an Airbyte team member must enable it
 
 1. In the IAM dashboard, click **Roles**, then **Create role**.
 
-2. Choose the **AWS account** trusted entity type.
-
-3. Set up a trust relationship for the role. This allows the Airbyte instance's AWS account to assume this role. You also need to specify an external ID, which is a secret key that the trusting service (Airbyte) and the trusted role (the role you're creating) both know. This ID prevents the "confused deputy" problem. The External ID should be your Airbyte workspace ID, which you can find in the URL of your workspace page. Edit the trust relationship policy to include the external ID:
+2. Choose the **Custom trust policy** trusted entity type, and paste in the following trust policy. It allows Airbyte's AWS user to assume this role, but only when Airbyte sends your Airbyte workspace ID as the external ID. You can find your workspace ID in the URL of your workspace page. Airbyte always sends the ID of the workspace that runs the sync, which prevents the "confused deputy" problem: other Airbyte workspaces can't use your role, even if they know its ARN.
 
     ```json
     {
@@ -127,15 +124,77 @@ To use S3 authentication with an IAM role, an Airbyte team member must enable it
     }
     ```
 
-4. Complete the role creation and save the Role ARN for later.
+3. Click **Next**. On the **Add permissions** step, check the box for the policy you created earlier, then click **Next**.
 
-5. Select **Attach policies directly**, then find and check the box for your new policy. Click **Next**, then **Add permissions**.
+4. Enter a name for the role, then click **Create role**. Open the role and take note of its ARN.
 
-6. In Airbyte, select **Glue** as the catalog and enter the Role ARN into the **Role ARN** field.
+5. In Airbyte, select **Glue** as the catalog and enter the role's ARN into the **Role ARN** field.
 
 </details>
 
 <!-- /env:cloud -->
+
+<!-- env:oss -->
+<details>
+<summary>Authenticate with your connector pods' AWS identity (Self-Managed with Glue catalog only)</summary>
+
+If your connector pods already have an AWS identity, the connector can use it instead of access keys. This identity can come from [IAM roles for service accounts (IRSA)](https://docs.aws.amazon.com/eks/latest/userguide/iam-roles-for-service-accounts.html) or [EKS Pod Identity](https://docs.aws.amazon.com/eks/latest/userguide/pod-identities.html) on Amazon EKS, or from an EC2 instance profile. The connector finds it through the [default AWS credentials provider chain](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials-chain.html).
+
+1. Attach the policy you created to the IAM role that your connector pods use.
+
+2. In Airbyte, select **Glue** as the catalog. Leave the **AWS Access Key ID**, **AWS Secret Access Key**, and **Role ARN** fields empty.
+
+</details>
+
+<details>
+<summary>Authenticate with an IAM role (Self-Managed with Glue catalog only)</summary>
+
+The connector can also use your connector pods' AWS identity to assume a separate IAM role, for example a role in the AWS account that owns your bucket and Glue catalog.
+
+1. Give your connector pods an AWS identity, as described in the previous option. That identity only needs permission to assume the role that you create in the next steps:
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Action": "sts:AssumeRole",
+          // highlight-next-line
+          "Resource": "arn:aws:iam::{account-id}:role/{role-name}"
+        }
+      ]
+    }
+    ```
+
+2. In the IAM dashboard, click **Roles**, then **Create role**.
+
+3. Choose the **Custom trust policy** trusted entity type, and paste in the following trust policy. Replace the principal with the ARN of the IAM role that your connector pods use. The connector doesn't send an external ID in this setup, so don't add an `sts:ExternalId` condition.
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Effect": "Allow",
+          "Principal": {
+            // highlight-next-line
+            "AWS": "arn:aws:iam::{account-id}:role/{connector-pod-role-name}"
+          },
+          "Action": "sts:AssumeRole"
+        }
+      ]
+    }
+    ```
+
+4. Click **Next**. On the **Add permissions** step, check the box for the policy you created earlier, then click **Next**.
+
+5. Enter a name for the role, then click **Create role**. Open the role and take note of its ARN.
+
+6. In Airbyte, select **Glue** as the catalog and enter the role's ARN into the **Role ARN** field. Leave the **AWS Access Key ID** and **AWS Secret Access Key** fields empty.
+
+</details>
+<!-- /env:oss -->
 
 ### Iceberg catalog setup and permissions
 
@@ -147,7 +206,7 @@ Enter the URI of your REST catalog. You may also need to enter the default names
 
 #### AWS Glue
 
-1. Update your S3 policy, created previously, to add a second statement granting Glue permissions. Glue actions require Glue resource ARNs, not S3 ARNs, so they must be in a separate statement.
+1. Update the IAM policy you created previously to add a second statement granting Glue permissions. Glue actions require Glue resource ARNs, not S3 ARNs, so they must be in a separate statement.
 
     ```json
     {
@@ -156,7 +215,6 @@ Enter the URI of your REST catalog. You may also need to enter the default names
         {
           "Effect": "Allow",
           "Action": [
-            "s3:ListAllMyBuckets",
             "s3:GetObject*",
             "s3:PutObject",
             "s3:PutObjectAcl",
@@ -209,7 +267,7 @@ Enter the URI of your REST catalog. You may also need to enter the default names
 
 2. Set the **warehouse location** option to `s3://<bucket name>/path/within/bucket`.
 
-3. If you're using Airbyte Cloud and authenticating with an IAM role, set the **Role ARN** option to the value you noted earlier while [setting up authentication](#authentication-s3) on S3.
+3. If you're authenticating with an IAM role, set the **Role ARN** option to the role's ARN, which you noted while [setting up authentication](#authentication-s3) on S3.
 
 4. If you have an existing Glue table, and you want to replace that table with an Airbyte-managed Iceberg table, drop the Glue table. If you don't, you'll encounter the error `Input Glue table is not an iceberg table: <your table name>`.
 
