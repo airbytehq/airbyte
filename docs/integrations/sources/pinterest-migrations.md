@@ -22,7 +22,7 @@ Custom report streams are affected if they selected either field. Airbyte remove
 
 1. Back up the affected destination tables if you need old spend-cap values. **Full Refresh | Overwrite** rebuilds the table without those values. **Full Refresh | Append** and **Incremental | Append** retain existing rows and add rows without the values. The connector does not define primary keys for these streams. If you configured keys for **Incremental | Append + Deduped**, re-synced rows can replace historical rows with matching keys.
 2. Update SQL views, dbt models, dashboards, and exports that use either spend-cap field in the affected streams. Treat missing values as unavailable, not as zero. Use your backed-up data for historical analysis.
-3. [Update the connector version](#update-the-connector-version). If a custom report selected only the retired fields, the connector reports a configuration error. Edit the source and select at least one supported column for that report before resuming syncs.
+3. [Update the connector version](#update-the-connector-version). Syncing a custom report that selected only the retired fields fails with a configuration error. Edit the source and select at least one supported column before syncing that report again.
 4. Skip the shared guide's **Clear data from affected streams** step for this upgrade. Do not refresh the schema, clear, or reset the affected streams. Clearing erases historical values that a resync cannot restore. Resume syncs without clearing the data.
 
 ## Upgrading to 2.0.0

@@ -481,6 +481,8 @@ definitions:
           ad_group_statuses: []
           ad_statuses: []
           level: null
+          report_name: ""
+          columns: null
       creation_requester:
         $ref: "#/definitions/basic_async_retriever/creation_requester"
         request_body:
@@ -630,6 +632,13 @@ definitions:
             [retriever, partition_router, "1", level]
           value: "{{ components_values['level'] }}"
           create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path: [retriever, partition_router, "1", report_name]
+          value: "{{ components_values['name'] }}"
+          value_type: string
+        - type: ComponentMappingDefinition
+          field_path: [retriever, partition_router, "1", columns]
+          value: "{{ components_values['columns'] }}"
         - type: ComponentMappingDefinition
           field_path:
             [state_migrations, "0", campaign_statuses]
@@ -5216,12 +5225,6 @@ spec:
                   {%- endfor -%}
                   {{- migrated_reports -}}
             condition: "{{ config.get('custom_reports', False) }}"
-    validations:
-      - type: DpathValidator
-        field_path: ["custom_reports", "*"]
-        validation_strategy:
-          type: CustomValidationStrategy
-          class_name: source_declarative_manifest.components.ValidateCustomReportColumns
 streams:
   # Full refresh streams
   - "#/definitions/boards_stream"

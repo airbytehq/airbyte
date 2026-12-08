@@ -332,13 +332,26 @@ def test_custom_reports_reject_empty_columns(requests_mock, test_config, columns
 
     output = read_from_stream(config, "custom_ad_performance_report", SyncMode.incremental, expecting_exception=True)
 
-    [error] = output.errors
-    assert error.trace.error.failure_type == FailureType.config_error
-    assert error.trace.error.message == (
+    [error] = [entry.trace.error for entry in output.errors if entry.trace.error.stream_descriptor is not None]
+    assert error.stream_descriptor.name == "custom_ad_performance_report"
+    assert error.failure_type == FailureType.config_error
+    assert error.message == (
         "Custom report 'ad_performance_report' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
         "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
     )
     assert not requests_mock.request_history
+
+
+def test_builtin_stream_reads_with_an_unselected_empty_custom_report(requests_mock, test_config):
+    config = {
+        **test_config,
+        "custom_reports": [{"name": "ad_performance_report", "level": "PIN_PROMOTION", "granularity": "DAY", "columns": []}],
+    }
+    requests_mock.get("https://api.pinterest.com/v5/ad_accounts", json={"items": [{"id": "123"}]})
+
+    output = read_from_stream(config, "ad_accounts", SyncMode.full_refresh)
+
+    assert [record.record.data for record in output.records] == [{"id": "123"}]
 
 
 @freeze_time("2026-05-21 12:00:00+00:00")

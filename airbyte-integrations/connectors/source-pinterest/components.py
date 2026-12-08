@@ -14,7 +14,6 @@ from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordEx
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.partition_router import PartitionRouter
 from airbyte_cdk.sources.declarative.types import Record
-from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.sources.types import Config, StreamSlice, StreamState
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
@@ -117,6 +116,8 @@ class StatusChunkPartitionRouter(PartitionRouter):
     ad_group_statuses: Optional[List[str]] = field(default=None)
     ad_statuses: Optional[List[str]] = field(default=None)
     level: Optional[str] = field(default=None)
+    report_name: Optional[str] = field(default=None)
+    columns: Optional[List[str]] = field(default=None)
 
     @staticmethod
     def _chunk(values: Optional[List[str]]) -> List[Optional[List[str]]]:
@@ -148,6 +149,17 @@ class StatusChunkPartitionRouter(PartitionRouter):
                 raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
 
     def stream_slices(self) -> Iterable[StreamSlice]:
+        if self.columns == []:
+            raise AirbyteTracedException(
+                message=(
+                    f"Custom report '{self.report_name}' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
+                    "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
+                ),
+                failure_type=FailureType.config_error,
+            )
+        return self._status_chunk_slices()
+
+    def _status_chunk_slices(self) -> Iterable[StreamSlice]:
         self._validate_chunkable_levels()
         for campaign_chunk, ad_group_chunk, ad_chunk in itertools.product(
             self._chunk(self.campaign_statuses),
@@ -201,18 +213,6 @@ class StatusChunkPartitionRouter(PartitionRouter):
 
     def get_stream_state(self) -> Optional[Mapping[str, StreamState]]:
         return None
-
-
-class ValidateCustomReportColumns(ValidationStrategy):
-    def validate(self, report: Mapping[str, Any]) -> None:
-        if report.get("columns") == []:
-            raise AirbyteTracedException(
-                message=(
-                    f"Custom report '{report['name']}' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
-                    "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
-                ),
-                failure_type=FailureType.config_error,
-            )
 
 
 @dataclass
