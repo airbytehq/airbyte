@@ -415,8 +415,9 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
+| Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
 | 6.2.0 | 2026-12-01 | [94123](https://github.com/airbytehq/airbyte/pull/94123) | Serialize custom query values in component mappings and validate custom query fields |
 | 6.1.12 | 2026-11-17 | [93206](https://github.com/airbytehq/airbyte/pull/93206) | Update dependencies |
