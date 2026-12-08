@@ -206,22 +206,39 @@ final class CloudSecurity {
   }
 
   /**
-   * Covers the non-public ranges that the InetAddress predicates do not report.
+   * Covers the special-use ranges that the InetAddress predicates do not report.
    */
   private static boolean isReserved(final InetAddress address) {
     final byte[] bytes = address.getAddress();
-    final int first = bytes[0] & 0xff;
-    final int second = bytes[1] & 0xff;
+    final int b0 = bytes[0] & 0xff;
+    final int b1 = bytes[1] & 0xff;
+    final int b2 = bytes[2] & 0xff;
+    final int b3 = bytes[3] & 0xff;
     if (address instanceof Inet6Address) {
-      final boolean uniqueLocal = (first & 0xfe) == 0xfc; // fc00::/7
-      final boolean nat64 = first == 0x00 && second == 0x64 && (bytes[2] & 0xff) == 0xff && (bytes[3] & 0xff) == 0x9b; // 64:ff9b::/96 and
-                                                                                                                       // 64:ff9b:1::/48
-      return uniqueLocal || nat64;
+      return (b0 & 0xfe) == 0xfc // fc00::/7, unique local
+          || (b0 == 0x00 && b1 == 0x64 && b2 == 0xff && b3 == 0x9b) // 64:ff9b::/96 and 64:ff9b:1::/48, IPv4 translation
+          || (b0 == 0x20 && b1 == 0x01 && b2 == 0x0d && b3 == 0xb8) // 2001:db8::/32, documentation
+          || (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x02 && bytes[4] == 0 && bytes[5] == 0) // 2001:2::/48, benchmarking
+          || (b0 == 0x01 && b1 == 0x00 && allZero(bytes, 2, 8)); // 100::/64, discard only
     }
-    return first == 0 // 0.0.0.0/8, this network
-        || (first == 100 && (second & 0xc0) == 64) // 100.64.0.0/10, shared address space
-        || (first == 198 && (second & 0xfe) == 18) // 198.18.0.0/15, benchmarking
-        || first >= 240; // 240.0.0.0/4, reserved, and the broadcast address
+    return b0 == 0 // 0.0.0.0/8, this network
+        || (b0 == 100 && (b1 & 0xc0) == 64) // 100.64.0.0/10, shared address space
+        || (b0 == 192 && b1 == 0 && b2 == 0) // 192.0.0.0/24, protocol assignments
+        || (b0 == 192 && b1 == 0 && b2 == 2) // 192.0.2.0/24, documentation
+        || (b0 == 192 && b1 == 88 && b2 == 99) // 192.88.99.0/24, deprecated relay anycast
+        || (b0 == 198 && (b1 & 0xfe) == 18) // 198.18.0.0/15, benchmarking
+        || (b0 == 198 && b1 == 51 && b2 == 100) // 198.51.100.0/24, documentation
+        || (b0 == 203 && b1 == 0 && b2 == 113) // 203.0.113.0/24, documentation
+        || b0 >= 240; // 240.0.0.0/4, reserved, and the broadcast address
+  }
+
+  private static boolean allZero(final byte[] bytes, final int from, final int to) {
+    for (int i = from; i < to; i++) {
+      if (bytes[i] != 0) {
+        return false;
+      }
+    }
+    return true;
   }
 
 }

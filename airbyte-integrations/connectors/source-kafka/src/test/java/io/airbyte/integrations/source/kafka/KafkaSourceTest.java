@@ -58,9 +58,9 @@ public class KafkaSourceTest {
    */
   private static InetAddress[] resolve(final String host) throws UnknownHostException {
     return switch (host) {
-      case "schema-registry.example", "other.example" -> new InetAddress[] {InetAddress.getByName("203.0.113.10")};
+      case "schema-registry.example", "other.example" -> new InetAddress[] {InetAddress.getByName("8.8.4.4")};
       case "private.example" -> new InetAddress[] {InetAddress.getByName("10.0.0.1")};
-      case "mixed.example" -> new InetAddress[] {InetAddress.getByName("203.0.113.10"), InetAddress.getByName("169.254.169.254")};
+      case "mixed.example" -> new InetAddress[] {InetAddress.getByName("8.8.4.4"), InetAddress.getByName("169.254.169.254")};
       case "no-address.example" -> new InetAddress[0];
       case "localhost" -> new InetAddress[] {InetAddress.getLoopbackAddress()};
       default -> {
@@ -381,6 +381,14 @@ public class KafkaSourceTest {
     "https://240.0.0.1",
     "https://255.255.255.255",
     "https://[64:ff9b::a9fe:a9fe]",
+    "https://192.0.0.1",
+    "https://192.0.2.1",
+    "https://192.88.99.1",
+    "https://198.51.100.1",
+    "https://203.0.113.10",
+    "https://[2001:db8::1]",
+    "https://[2001:2::1]",
+    "https://[100::1]",
     "https://schema-registry.example,https://unknown.example",
     "https://schema-registry.example,http://other.example",
     "https://schema-registry.example , https://10.0.0.1",
@@ -406,6 +414,10 @@ public class KafkaSourceTest {
                "CLOUD|https://schema-registry.example:8081/path?query=1",
                "CLOUD|HTTPS://8.8.8.8",
                "CLOUD|https://[2001:4860:4860::8888]",
+               "CLOUD|https://192.0.1.1",
+               "CLOUD|https://198.51.101.1",
+               "CLOUD|https://[2001:db9::1]",
+               "CLOUD|https://[2001:3::1]",
                "CLOUD|https://schema-registry.example , https://other.example",
                "CLOUD|https://schema-registry.example,https://other.example",
                "OSS|http://localhost:8081",
