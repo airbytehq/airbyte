@@ -4,13 +4,16 @@
 
 package io.airbyte.integrations.destination.gcs_data_lake.spec
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.auth.oauth2.ServiceAccountCredentials
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
+import io.airbyte.cdk.util.Jsons
 import io.micronaut.context.annotation.Factory
 import jakarta.inject.Singleton
-import java.io.ByteArrayInputStream
+import java.io.IOException
 
 const val DEFAULT_CATALOG_NAME = "airbyte"
 const val DEFAULT_STAGING_BRANCH = "airbyte_staging"
@@ -28,8 +31,30 @@ data class GcsDataLakeConfiguration(
 
     // Lazy-loaded credentials from service account JSON with proper OAuth scopes
     val googleCredentials: GoogleCredentials by lazy {
-        val credentialsStream = ByteArrayInputStream(serviceAccountJson.toByteArray())
-        val baseCredentials = GoogleCredentials.fromStream(credentialsStream)
+        val errorMessage =
+            "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'."
+        val credentialsBytes = serviceAccountJson.toByteArray()
+        val baseCredentials =
+            try {
+                val credentialType =
+                    Jsons.reader()
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readTree(credentialsBytes)
+                        ?.path("type")
+                        ?.asText()
+                if (credentialType != "service_account") {
+                    throw ConfigErrorException(errorMessage)
+                }
+                credentialsBytes.inputStream().use {
+                    ServiceAccountCredentials.fromStream(it)
+                }
+            } catch (_: IOException) {
+                throw ConfigErrorException(errorMessage)
+            } catch (_: ClassCastException) {
+                throw ConfigErrorException(errorMessage)
+            } catch (_: IllegalArgumentException) {
+                throw ConfigErrorException(errorMessage)
+            }
 
         // Create scoped credentials for GCS and BigQuery access
         baseCredentials.createScoped(

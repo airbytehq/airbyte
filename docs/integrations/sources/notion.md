@@ -89,7 +89,7 @@ If you are authenticating via OAuth2.0 for **Airbyte Open Source**, you will nee
 
 ## Supported sync modes
 
-The Notion source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Notion source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Stream       | Full Refresh (Overwrite/Append) | Incremental (Append/Append + Deduped) |
 |--------------|:-------------------------------:|:-------------------------------------:|

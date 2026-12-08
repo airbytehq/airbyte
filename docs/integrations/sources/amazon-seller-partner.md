@@ -134,7 +134,7 @@ To pass the check for Seller and Vendor accounts, you must have access to the [O
 
 ## Supported sync modes
 
-The Amazon Seller Partner source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Amazon Seller Partner source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
