@@ -2017,6 +2017,7 @@ spec:
       domain:
         type: string
         title: Okta domain
+        # Unlike $, this end assertion also rejects a final newline.
         pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?![\s\S])'
         description: >-
           The Okta tenant name, without .okta.com or a URL. See the <a

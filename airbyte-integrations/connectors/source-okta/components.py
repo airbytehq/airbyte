@@ -9,6 +9,11 @@ from airbyte_cdk.utils import AirbyteTracedException
 
 
 class OktaDomainValidation(ValidationStrategy):
+    """Validates the tenant label used in Okta request hosts.
+
+    URL templates append `.okta.com`, so the domain pattern in manifest.yaml must enforce the same label rule.
+    """
+
     def validate(self, value: Any) -> None:
         if not isinstance(value, str) or not re.fullmatch(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?", value):
             raise AirbyteTracedException(
