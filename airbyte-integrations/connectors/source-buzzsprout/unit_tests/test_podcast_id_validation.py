@@ -4,12 +4,12 @@ import logging
 from unittest.mock import patch
 
 import pytest
-from requests_mock import Mocker
 from unit_tests.conftest import get_source
 
 from airbyte_cdk.models import FailureType, Status, SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import ExpectedOutcome, read
+from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 
 
 _CONFIG = {"api_key": "key", "podcast_id": "123", "start_date": "2024-01-01T00:00:00Z"}
@@ -35,10 +35,12 @@ def test_read_rejects_invalid_podcast_id_before_http(podcast_id: str) -> None:
     )
 
 
-def test_check_accepts_numeric_podcast_id(requests_mock: Mocker) -> None:
-    request = requests_mock.get("https://www.buzzsprout.com/api/123/episodes.json", json=[])
+def test_check_accepts_numeric_podcast_id() -> None:
+    request = HttpRequest("https://www.buzzsprout.com/api/123/episodes.json")
+    with HttpMocker() as http_mocker:
+        http_mocker.get(request, HttpResponse(body="[]"))
 
-    status = get_source(_CONFIG).check(logging.getLogger(__name__), _CONFIG)
+        status = get_source(_CONFIG).check(logging.getLogger(__name__), _CONFIG)
 
-    assert status.status == Status.SUCCEEDED
-    assert request.call_count == 1
+        assert status.status == Status.SUCCEEDED
+        http_mocker.assert_number_of_calls(request, 1)
