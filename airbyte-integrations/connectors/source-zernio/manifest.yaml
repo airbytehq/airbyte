@@ -16,9 +16,11 @@
 #     expired), 403, 404, 409, 412, 422, 424            (wrong platform, too few
 #                                                       followers for demographics,
 #                                                       missing scope, post gone)
+#   * 402 billing gate (e.g. no analytics access),   -> FAIL (config_error)
+#     follower-stats 403 requiresAddon Analytics
 #   * any other 4xx on a team-wide list              -> FAIL
 
-version: 7.48.0
+version: 7.49.0
 type: DeclarativeSource
 
 check:
@@ -61,6 +63,18 @@ definitions:
     predicate: "{{ response.get('details') is mapping and response['details'].get('quotaExhausted') }}"
     error_message: YouTube Analytics daily quota exhausted on Zernio's side; skipped for this sync.
 
+  # 402 = a billing gate; on analytics endpoints, no analytics access (legacy
+  # plans need the Analytics add-on). follower-stats says the same with a 403.
+  no_analytics_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [402]
+    predicate: "{{ response.get('requiresAddon') is sameas true and 'Analytics' in (response.get('error') or '') }}"
+    error_message: >-
+      Zernio refused the request: {{ response.get('error') or response.get('message') or 'payment or add-on required' }}.
+      Analytics streams need analytics access (legacy plans need the Analytics add-on); deselect them if your plan doesn't include it.
+
   per_item_filter:
     type: HttpResponseFilter
     action: IGNORE
@@ -75,6 +89,7 @@ definitions:
     response_filters:
       - $ref: "#/definitions/auth_failure_filter"
       - $ref: "#/definitions/youtube_quota_filter"
+      - $ref: "#/definitions/no_analytics_filter"
 
   per_item_error_handler:
     type: DefaultErrorHandler
@@ -84,6 +99,7 @@ definitions:
     response_filters:
       - $ref: "#/definitions/auth_failure_filter"
       - $ref: "#/definitions/youtube_quota_filter"
+      - $ref: "#/definitions/no_analytics_filter"
       - $ref: "#/definitions/per_item_filter"
 
   requester:
@@ -549,8 +565,17 @@ definitions:
           extractor:
             type: DpathExtractor
             field_path: [posts]
+        # source=external has no nextCursor: page/limit walks the history.
         paginator:
-          $ref: "#/definitions/next_cursor_paginator"
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: page
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 500
+            start_from_page: 1
         partition_router:
           $ref: "#/definitions/all_accounts_router"
       transformations:

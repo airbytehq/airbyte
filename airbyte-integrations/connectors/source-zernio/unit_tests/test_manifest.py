@@ -117,6 +117,22 @@ def test_external_posts_per_account_and_bad_account_skipped(requests_mock):
     assert {c.qs["source"][0] for c in _sent(requests_mock, "/posts")} == {"external"}
 
 
+def test_external_posts_pages_past_the_first_500(requests_mock):
+    """source=external returns no nextCursor; the docs page it with page/limit."""
+    _mock_accounts(requests_mock, [ACCOUNTS[0]])
+
+    def posts(request, context):
+        if request.qs.get("page", ["1"]) == ["1"]:
+            return {"posts": [{"_id": f"x{i}"} for i in range(500)], "pagination": {"page": 1, "limit": 500, "total": 501, "pages": 2}}
+        return {"posts": [{"_id": "x500"}], "pagination": {"page": 2, "limit": 500, "total": 501, "pages": 2}}
+
+    requests_mock.get(f"{API}/posts", json=posts)
+    output = _read("external_posts")
+
+    assert len(_records(output)) == 501
+    assert [c.qs.get("page") for c in _sent(requests_mock, "/posts")] == [None, ["2"]]
+
+
 def test_post_analytics_year_windows_paging_and_account_id(requests_mock):
     _mock_accounts(requests_mock, [ACCOUNTS[0]])
 
@@ -333,3 +349,32 @@ def test_creator_campaigns_skip_paging(requests_mock):
     assert len(_records(output)) == 101
     calls = _sent(requests_mock, "/creator-campaigns")
     assert calls[0].qs["limit"] == ["100"] and "skip" not in calls[0].qs and calls[1].qs["skip"] == ["100"]
+
+
+def test_no_analytics_access_402_fails_fast_as_config_error(requests_mock, monkeypatch):
+    """Analytics endpoints answer 402 without the Analytics add-on; retrying can't help."""
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    _mock_accounts(requests_mock, [ACCOUNTS[0]])
+    requests_mock.get(f"{API}/analytics/daily-metrics", status_code=402, json={"error": "Analytics add-on required", "requiresAddon": True})
+    output = _read("daily_metrics", expecting_exception=True)
+
+    assert output.errors[0].trace.error.failure_type.value == "config_error"
+    assert "Analytics add-on required" in output.errors[0].trace.error.message
+    assert len(_sent(requests_mock, "/analytics/daily-metrics")) == 2  # one per attribution, no retries
+
+
+def test_follower_stats_without_analytics_access_fails_instead_of_skipping(requests_mock):
+    """follower-stats answers 403 requiresAddon (not 402); the per-item 403 skip must not hide it."""
+    _mock_accounts(requests_mock, [ACCOUNTS[0]])
+    requests_mock.get(
+        f"{API}/accounts/follower-stats",
+        status_code=403,
+        json={
+            "error": "Analytics add-on required",
+            "message": "Follower stats tracking requires the Analytics add-on.",
+            "requiresAddon": True,
+        },
+    )
+    output = _read("follower_stats", expecting_exception=True)
+
+    assert output.errors[0].trace.error.failure_type.value == "config_error"

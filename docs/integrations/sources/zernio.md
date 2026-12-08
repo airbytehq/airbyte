@@ -25,7 +25,7 @@
 | users | `GET /users` | _id | No pagination | ✅ | ❌ |
 | usage | `GET /usage-stats` | | No pagination | ✅ | ❌ |
 | posts | `GET /posts?source=zernio` | _id | Cursor | ✅ | ❌ |
-| external_posts | `GET /posts?source=external` per account | _id | Cursor | ✅ | ❌ |
+| external_posts | `GET /posts?source=external` per account | _id | Page | ✅ | ❌ |
 | post_analytics | `GET /analytics` per account and calendar year | _id | Page | ✅ | ❌ |
 | post_timeline | `GET /analytics/post-timeline` per `post_analytics` post | post_id, platform, date | No pagination | ✅ | ❌ |
 | follower_stats | `GET /accounts/follower-stats` per account and calendar year | account_id, date | No pagination | ✅ | ❌ |
@@ -61,6 +61,7 @@ Account-scoped streams carry `account_id`, so rows join to `accounts`.
 ### Error handling
 
 - A bad, revoked or expired API key fails the sync as a configuration error.
+- A team without analytics access fails the analytics streams (post_analytics, post_timeline, daily_metrics, the insight streams, instagram_daily_totals, audience_demographics and follower_stats) as a configuration error. Legacy plans need the Analytics add-on; usage-based plans include it. Deselect those streams if your plan doesn't include analytics. Other billing errors (HTTP 402) also fail the sync.
 - 429 and 5xx are retried, honouring `Retry-After`, then with exponential backoff.
 - YouTube analytics run on Zernio's own daily Google quota. When it's used up, the API returns 429 with `details.quotaExhausted` until midnight Pacific time. Those requests are skipped instead of retried, so **youtube_channel_insights** and YouTube demographics can be empty for a sync; the next sync fills in the 89-day window.
 - Per-account and per-post 400, 401, 403, 404, 409, 412, 422 and 424 responses are skipped: a network that doesn't serve the endpoint, a missing scope, too few followers for demographics, an expired social token or a deleted post. Team-wide lists still fail on any 4xx.
@@ -68,6 +69,7 @@ Account-scoped streams carry `account_id`, so rows join to `accounts`.
 ## Limitations
 
 - Zernio only returns data it has synced since each account was connected.
+- The connector uses Zernio API v1, which Zernio now calls legacy. Zernio supports v1 until March 7, 2027, and it keeps working after that without support.
 - Account insights are read for Facebook, Instagram, TikTok and YouTube. Posts, analytics and comments from other networks are included in the generic streams.
 - Not included: direct messages, ads, API request logs, and derived aggregates such as best posting times, which can be computed from the synced data.
 
@@ -82,6 +84,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-11-15 | [93007](https://github.com/airbytehq/airbyte/pull/93007) | New Source: Zernio |
+| 0.1.0 | 2026-12-08 | [93007](https://github.com/airbytehq/airbyte/pull/93007) | New Source: Zernio |
 
 </details>
