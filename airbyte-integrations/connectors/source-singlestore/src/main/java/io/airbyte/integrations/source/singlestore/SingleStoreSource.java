@@ -26,6 +26,7 @@ import io.airbyte.cdk.integrations.source.jdbc.JdbcSSLConnectionUtils;
 import io.airbyte.cdk.integrations.source.relationaldb.RelationalDbReadUtil;
 import io.airbyte.cdk.integrations.source.relationaldb.TableInfo;
 import io.airbyte.cdk.integrations.source.relationaldb.state.StateManager;
+import io.airbyte.commons.exceptions.ConfigErrorException;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.commons.util.AutoCloseableIterator;
 import io.airbyte.integrations.source.singlestore.cursor_based.SingleStoreCursorBasedStateManager;
@@ -64,9 +65,18 @@ public class SingleStoreSource extends AbstractJdbcSource<SingleStoreType> imple
 
   @Override
   public JsonNode toDatabaseConfig(final JsonNode config) {
+    final String host = config.get(JdbcUtils.HOST_KEY).asText();
+    SingleStoreHost.rejectUnsupportedHost(host);
+    final JsonNode port = config.get(JdbcUtils.PORT_KEY);
+    if (!port.isIntegralNumber() || !port.canConvertToInt() || port.asInt() < 0 || port.asInt() > 65536) {
+      throw new ConfigErrorException("Enter a valid number in Port.");
+    }
+    SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
+    SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path("connection_properties").asText(null));
+    final String urlHost = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
     final String encodedDatabaseName = URLEncoder.encode(config.get(JdbcUtils.DATABASE_KEY).asText(), StandardCharsets.UTF_8);
     final StringBuilder jdbcUrl = new StringBuilder(
-        String.format("jdbc:singlestore://%s:%s/%s", config.get(JdbcUtils.HOST_KEY).asText(), config.get(JdbcUtils.PORT_KEY).asText(),
+        String.format("jdbc:singlestore://%s:%s/%s", urlHost, port.asInt(),
             encodedDatabaseName));
     jdbcUrl.append("?yearIsDateType=false");
     jdbcUrl.append("&tinyInt1isBit=false");
