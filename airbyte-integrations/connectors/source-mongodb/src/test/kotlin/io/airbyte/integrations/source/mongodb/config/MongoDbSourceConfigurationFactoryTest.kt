@@ -6,6 +6,8 @@ import io.airbyte.cdk.util.Jsons
 import java.time.Duration
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class MongoDbSourceConfigurationFactoryTest {
 
@@ -210,6 +212,44 @@ class MongoDbSourceConfigurationFactoryTest {
                 )
         Assertions.assertEquals("::1", config.realHost)
         Assertions.assertEquals(27017, config.realPort)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:k8s",
+                "mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:gcp,TOKEN_RESOURCE:resource",
+                "mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:azure,TOKEN_RESOURCE:resource",
+                "mongodb://localhost:27017/?authmechanism=MONGODB-OIDC&authmechanismproperties=ENVIRONMENT:k8s",
+            ],
+    )
+    fun testOidcAuthenticationMechanismIsRejected(connectionString: String) {
+        val exception: ConfigErrorException =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(selfManagedWithConnectionString(connectionString))
+            }
+        Assertions.assertEquals(
+            "The authentication mechanism 'MONGODB-OIDC' is not supported. " +
+                "Remove authMechanism from the connection string.",
+            exception.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "mongodb://localhost:27017/",
+                "mongodb://user:secret@localhost:27017/?authMechanism=SCRAM-SHA-256",
+                "mongodb://user:secret@localhost:27017/?authMechanism=SCRAM-SHA-1&authSource=admin",
+                "mongodb://user:secret@localhost:27017/?authMechanism=PLAIN",
+            ],
+    )
+    fun testOtherAuthenticationMechanismsAreAccepted(connectionString: String) {
+        val config: MongoDbSourceConfiguration =
+            make(selfManagedWithConnectionString(connectionString))
+        Assertions.assertEquals(connectionString, config.connectionString)
     }
 
     private fun selfManagedWithConnectionString(connectionString: String): String =

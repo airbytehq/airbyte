@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.source.mongodb.config
 
+import com.mongodb.AuthenticationMechanism
 import com.mongodb.ConnectionString
 import com.mongodb.ServerAddress
 import io.airbyte.cdk.ConfigErrorException
@@ -129,6 +130,7 @@ constructor(
             } catch (e: IllegalArgumentException) {
                 throw ConfigErrorException("Invalid connection string: ${e.message}", e)
             }
+        rejectUnsupportedAuthenticationMechanism(parsed)
         val firstHost = ServerAddress(parsed.hosts.first())
 
         val maxConcurrency: Int =
@@ -184,5 +186,23 @@ constructor(
         /** Trims whitespace, stray quotes and the Atlas `<username>:<password>@` placeholder. */
         fun sanitizeConnectionString(raw: String): String =
             raw.trim().replace("\"", "").replace(CREDENTIALS_PLACEHOLDER, "")
+
+        /**
+         * Rejects a connection string that selects the `MONGODB-OIDC` authentication mechanism.
+         *
+         * With that mechanism the driver signs in with a token of the environment the connector
+         * runs in, not with credentials from the configuration.
+         */
+        fun rejectUnsupportedAuthenticationMechanism(connectionString: ConnectionString) {
+            if (
+                connectionString.credential?.authenticationMechanism ==
+                    AuthenticationMechanism.MONGODB_OIDC
+            ) {
+                throw ConfigErrorException(
+                    "The authentication mechanism 'MONGODB-OIDC' is not supported. " +
+                        "Remove authMechanism from the connection string.",
+                )
+            }
+        }
     }
 }
