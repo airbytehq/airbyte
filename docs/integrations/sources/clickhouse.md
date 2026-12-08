@@ -96,6 +96,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                   |
 |:--------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------|
+| 0.4.2   | 2026-12-08 | [94273](https://github.com/airbytehq/airbyte/pull/94273) | Validate Host, Database Name and the names in JDBC URL Params.                                            |
 | 0.4.1   | 2026-11-20 | [94023](https://github.com/airbytehq/airbyte/pull/94023) | Update base image to java-connector-base 2.0.6                                                            |
 | 0.4.0   | 2026-07-10 | [81633](https://github.com/airbytehq/airbyte/pull/81633)   | **Breaking**: Declare temporal column typing as breaking. Connections with schema evolution errors must follow the [migration guide](/integrations/sources/clickhouse-migrations)    |
 | 0.3.1   | 2026-06-29 | [72484](https://github.com/airbytehq/airbyte/pull/72484)   | Add JSON Schema format hints for temporal types (DateTime, Date) and fix documentation URL                |
