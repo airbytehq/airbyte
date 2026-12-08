@@ -6,6 +6,7 @@ package io.airbyte.integrations.source.kafka;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.airbyte.cdk.integrations.BaseConnector;
 import io.airbyte.cdk.integrations.base.IntegrationRunner;
 import io.airbyte.cdk.integrations.base.Source;
@@ -21,30 +22,14 @@ import io.airbyte.protocol.models.v0.AirbyteMessage;
 import io.airbyte.protocol.models.v0.AirbyteStream;
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog;
 import io.airbyte.protocol.models.v0.ConnectorSpecification;
-import java.net.URI;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import javax.security.auth.login.AppConfigurationEntry;
-import org.apache.kafka.common.config.SaslConfigs;
-import org.apache.kafka.common.config.types.Password;
-import org.apache.kafka.common.security.JaasContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 public class KafkaSource extends BaseConnector implements Source {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(KafkaSource.class);
-  private static final Set<String> CLOUD_LOGIN_MODULES = Set.of(
-      "org.apache.kafka.common.security.plain.PlainLoginModule",
-      "org.apache.kafka.common.security.scram.ScramLoginModule",
-      "org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule",
-      "com.sun.security.auth.module.Krb5LoginModule",
-      "software.amazon.msk.auth.iam.IAMLoginModule");
-  private static final String CLOUD_JAAS_ERROR = "Airbyte Cloud requires one supported Kafka SASL JAAS login module. "
-      + "Set SASL JAAS Config to use PlainLoginModule, ScramLoginModule, OAuthBearerLoginModule, Krb5LoginModule, or IAMLoginModule.";
-
   private final FeatureFlags featureFlags;
 
   public KafkaSource() {
@@ -74,44 +59,36 @@ public class KafkaSource extends BaseConnector implements Source {
     return "CLOUD".equalsIgnoreCase(featureFlags.deploymentMode());
   }
 
-  private void validateCloudSecurity(final JsonNode config) {
+  /**
+   * Returns the config to connect with. On Airbyte Cloud it rejects settings that Cloud does not
+   * accept and returns the config with the validated SASL JAAS config.
+   */
+  private JsonNode validateCloudSecurity(final JsonNode config) {
     if (!isCloud()) {
-      return;
+      return config;
     }
-    if (!"SASL_SSL".equalsIgnoreCase(config.path("protocol").path("security_protocol").asText())) {
+    final JsonNode protocol = config.path("protocol");
+    if (!"SASL_SSL".equalsIgnoreCase(protocol.path("security_protocol").asText())) {
       throw new ConfigErrorException("Airbyte Cloud requires TLS for Kafka connections. Set Security Protocol to SASL_SSL.");
     }
-    final List<AppConfigurationEntry> entries;
-    try {
-      entries = JaasContext.loadClientContext(Map.of(SaslConfigs.SASL_JAAS_CONFIG,
-          new Password(config.path("protocol").path("sasl_jaas_config").asText()))).configurationEntries();
-    } catch (final IllegalArgumentException e) {
-      throw new ConfigErrorException(CLOUD_JAAS_ERROR);
-    }
-    if (entries.size() != 1 || !CLOUD_LOGIN_MODULES.contains(entries.get(0).getLoginModuleName())) {
-      throw new ConfigErrorException(CLOUD_JAAS_ERROR);
-    }
-    if ("OAUTHBEARER".equals(config.path("protocol").path("sasl_mechanism").asText())
-        && !isHttpsTokenEndpoint(config.path("protocol").path("oauthbearer_token_endpoint_url").asText())) {
+    final String mechanism = protocol.path("sasl_mechanism").asText();
+    final String jaasConfig = CloudSecurity.saslJaasConfig(mechanism, protocol.path("sasl_jaas_config").asText());
+    if ("OAUTHBEARER".equals(mechanism) && !CloudSecurity.isHttpsUrl(protocol.path("oauthbearer_token_endpoint_url").asText())) {
       throw new ConfigErrorException(
           "Airbyte Cloud requires an HTTPS OAuth token endpoint. Set OAuth Bearer Token Endpoint URL to a valid HTTPS URL without credentials or a fragment.");
     }
-  }
-
-  private static boolean isHttpsTokenEndpoint(final String value) {
-    try {
-      final URI endpoint = URI.create(value);
-      return "https".equalsIgnoreCase(endpoint.getScheme()) && endpoint.getHost() != null
-          && endpoint.getRawUserInfo() == null && endpoint.getRawFragment() == null;
-    } catch (final IllegalArgumentException e) {
-      return false;
+    final JsonNode messageFormat = config.path("MessageFormat");
+    if (MessageFormat.AVRO.name().equalsIgnoreCase(messageFormat.path("deserialization_type").asText())) {
+      CloudSecurity.validateSchemaRegistryUrls(messageFormat.path("schema_registry_url").asText());
     }
+    final JsonNode validated = config.deepCopy();
+    ((ObjectNode) validated.get("protocol")).put("sasl_jaas_config", jaasConfig);
+    return validated;
   }
 
   @Override
   public AirbyteConnectionStatus check(final JsonNode config) {
-    validateCloudSecurity(config);
-    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(config);
+    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(validateCloudSecurity(config));
     if (kafkaFormat.isAccessible()) {
       return new AirbyteConnectionStatus().withStatus(Status.SUCCEEDED);
     }
@@ -122,8 +99,7 @@ public class KafkaSource extends BaseConnector implements Source {
 
   @Override
   public AirbyteCatalog discover(final JsonNode config) {
-    validateCloudSecurity(config);
-    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(config);
+    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(validateCloudSecurity(config));
     final List<AirbyteStream> streams = kafkaFormat.getStreams();
     return new AirbyteCatalog().withStreams(streams);
   }
@@ -131,12 +107,12 @@ public class KafkaSource extends BaseConnector implements Source {
   @Override
   public AutoCloseableIterator<AirbyteMessage> read(final JsonNode config, final ConfiguredAirbyteCatalog catalog, final JsonNode state)
       throws Exception {
-    validateCloudSecurity(config);
+    final JsonNode validated = validateCloudSecurity(config);
     final AirbyteConnectionStatus check = check(config);
     if (check.getStatus().equals(AirbyteConnectionStatus.Status.FAILED)) {
       throw new RuntimeException("Unable establish a connection: " + check.getMessage());
     }
-    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(config);
+    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(validated);
     return kafkaFormat.read();
   }
 

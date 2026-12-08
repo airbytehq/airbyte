@@ -43,15 +43,24 @@ Some optional fields that are recommended to set according to your use
 
 Airbyte Cloud requires TLS encryption for Kafka broker connections. The **Protocol** field offers only **SASL SSL** (`SASL_SSL`). Connection checks, discovery, and reads reject other protocols before connecting to Kafka, including configurations submitted through the API. The Kafka client uses TLS for the broker connection and does not fall back to plaintext if the TLS handshake fails.
 
-On Airbyte Cloud, **SASL JAAS Config** must contain exactly one of these supported login modules:
+On Airbyte Cloud, **SASL JAAS Config** must contain exactly one of these login modules, with only the options listed for it:
 
-- `org.apache.kafka.common.security.plain.PlainLoginModule`
-- `org.apache.kafka.common.security.scram.ScramLoginModule`
-- `org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule`
-- `com.sun.security.auth.module.Krb5LoginModule`
-- `software.amazon.msk.auth.iam.IAMLoginModule`
+| Login module | Accepted options |
+| :--- | :--- |
+| `org.apache.kafka.common.security.plain.PlainLoginModule` | `username`, `password` |
+| `org.apache.kafka.common.security.scram.ScramLoginModule` | `username`, `password`, `tokenauth` |
+| `org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule` | `clientId`, `clientSecret`, `scope`, and options that start with `extension_` |
+| `software.amazon.msk.auth.iam.IAMLoginModule` | Required: `awsRoleArn`, `awsRoleAccessKeyId`, `awsRoleSecretAccessKey`. Optional: `awsRoleSessionToken`, `awsRoleSessionName`, `awsRoleExternalId`, `awsStsRegion`, `awsShouldUseFips`, `awsMaxRetries`, `awsMaxBackOffTimeMs` |
 
 Use a login module that matches your selected **SASL Mechanism**. Missing, malformed, or unsupported JAAS configurations are rejected before connecting to Kafka.
+
+To authenticate to Amazon MSK with IAM on Airbyte Cloud, select the `AWS_MSK_IAM` mechanism and give `IAMLoginModule` the role to assume and the access keys of an IAM user that is allowed to assume it. The connector uses only these credentials:
+
+```text
+software.amazon.msk.auth.iam.IAMLoginModule required awsRoleArn="<ROLE_ARN>" awsRoleAccessKeyId="<ACCESS_KEY_ID>" awsRoleSecretAccessKey="<SECRET_ACCESS_KEY>";
+```
+
+When **MessageFormat** is AVRO on Airbyte Cloud, every URL in `schema_registry_url` must be an HTTPS URL of a public host, without embedded credentials or a fragment. Use `schema_registry_username` and `schema_registry_password` for credentials.
 
 When using `OAUTHBEARER` on Airbyte Cloud, set **OAUTHBEARER token endpoint URL** to an HTTPS URL without embedded credentials or a fragment. HTTP URLs, local-file URLs, and missing endpoints are rejected before connecting. Any OAuth endpoint allowlist configured by the operator remains enforced.
 
