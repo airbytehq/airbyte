@@ -39,9 +39,9 @@ def raw_table_identifier(stream_name: str) -> str:
     The stream name comes from the catalog and can hold spaces, quotes, semicolons and other characters
     that end an unquoted name, so it is written as a quoted identifier: inside double quotes, with each
     double quote doubled. DuckDB refuses a quoted identifier that holds a NUL character, so the
-    statement fails for such a name. DuckDB matches identifiers
-    without regard to letter case whether they are quoted or not, so a stream that wrote to
-    `_airbyte_raw_<name>` before keeps the same table.
+    statement fails for such a name. DuckDB matches identifiers without regard to letter case
+    whether they are quoted or not, so a stream that wrote to `_airbyte_raw_<name>` before keeps
+    the same table.
     """
     table_name = f"_airbyte_raw_{stream_name}"
     return '"' + table_name.replace('"', '""') + '"'
