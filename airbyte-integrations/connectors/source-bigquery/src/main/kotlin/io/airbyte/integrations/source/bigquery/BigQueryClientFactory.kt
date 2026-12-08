@@ -8,6 +8,7 @@ import com.google.cloud.bigquery.BigQuery
 import com.google.cloud.bigquery.BigQueryOptions
 import io.airbyte.cdk.ConfigErrorException
 import java.io.IOException
+import java.net.URI
 
 /**
  * Builds the native [BigQuery] client used for schema discovery, from the same credentials as the
@@ -32,10 +33,14 @@ object BigQueryClientFactory {
             val credentials: ServiceAccountCredentials =
                 try {
                     ServiceAccountCredentials.fromStream(config.credentialsJson.byteInputStream())
-                } catch (e: IOException) {
+                        .toBuilder()
+                        .setTokenServerUri(
+                            URI.create(BigQuerySourceConfigurationFactory.GOOGLE_TOKEN_ENDPOINT),
+                        )
+                        .build()
+                } catch (_: IOException) {
                     throw ConfigErrorException(
-                        "Unable to parse 'credentials_json' as a service account key: ${e.message}",
-                        e,
+                        "Unable to parse 'credentials_json' as a service account key.",
                     )
                 }
             builder.setCredentials(credentials)
