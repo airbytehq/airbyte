@@ -14,11 +14,13 @@ internal object MssqlConnectionValidation {
             "trustmanagerclass",
             "accesstokencallbackclass",
             "accessTokenCallback",
+            "gsscredential",
             "failoverPartner",
             "enclaveAttestationUrl",
             "enclaveAttestationProtocol",
         )
-    private val hostnameLabel = "[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?".toRegex()
+    private val hostnameLabel =
+        "[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_-]{0,61}[\\p{L}\\p{N}_])?".toRegex()
     private val parameterKey = "[A-Za-z][A-Za-z0-9]*".toRegex()
     private val instanceName = "[A-Za-z0-9_.-]{1,128}".toRegex()
     private val authenticationModes =

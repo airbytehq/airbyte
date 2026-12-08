@@ -94,7 +94,8 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                         !key.equals("trustStorePassword", ignoreCase = true) &&
                             !key.equals("keyStoreSecret", ignoreCase = true) &&
                             !key.equals("clientKeyPassword", ignoreCase = true) &&
-                            !key.equals("keyVaultProviderClientKey", ignoreCase = true)
+                            !key.equals("keyVaultProviderClientKey", ignoreCase = true) &&
+                            !key.equals("accessToken", ignoreCase = true)
                     ) {
                         append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
                     }
@@ -118,6 +119,8 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
         parameters.entries
             .lastOrNull { (key, _) -> key.equals("keyVaultProviderClientKey", true) }
             ?.value
+    val accessToken =
+        parameters.entries.lastOrNull { (key, _) -> key.equals("accessToken", true) }?.value
     return SQLServerDataSource().also {
         it.url = connectionString
         it.serverName = hostAndPort.host
@@ -128,6 +131,7 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
         keyStoreSecret?.let(it::setKeyStoreSecret)
         clientKeyPassword?.let(it::setClientKeyPassword)
         keyVaultProviderClientKey?.let(it::setKeyVaultProviderClientKey)
+        accessToken?.let(it::setAccessToken)
         it.user = user
         password?.let(it::setPassword)
     }

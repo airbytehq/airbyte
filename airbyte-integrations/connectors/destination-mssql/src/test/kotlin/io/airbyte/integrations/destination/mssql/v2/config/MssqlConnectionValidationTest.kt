@@ -432,7 +432,7 @@ class MssqlConnectionValidationTest {
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
                 sslMethod = EncryptedVerify(trustStorePassword = "literal;password}"),
                 jdbcUrlParams =
-                    "keyStoreSecret={literal;secret}}};clientKeyPassword={literal;client}}};keyVaultProviderClientKey={literal;vault}}}",
+                    "keyStoreSecret={literal;secret}}};clientKeyPassword={literal;client}}};keyVaultProviderClientKey={literal;vault}}};accessToken={literal;token}}}",
             )
         val dataSource = config.toSQLServerDataSource()
         val records = mutableListOf<String>()
@@ -475,6 +475,10 @@ class MssqlConnectionValidationTest {
                 records.any {
                     it.contains("keyVaultProviderClientKey", true) || it.contains("literal;vault}")
                 },
+                records.toString(),
+            )
+            assertFalse(
+                records.any { it.contains("accessToken", true) || it.contains("literal;token}") },
                 records.toString(),
             )
         } finally {
@@ -633,6 +637,21 @@ class MssqlConnectionValidationTest {
     }
 
     @Test
+    fun `keeps a non-ASCII hostname accepted by the pinned URL parser`() {
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo("jdbc:sqlserver://café.example:1433", java.util.Properties())
+                .associate { it.name to it.value }
+        val source =
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(host = "café.example")
+                .toSQLServerDataSource()
+        assertEquals("café.example", properties["serverName"])
+        assertEquals(properties["serverName"], source.serverName)
+    }
+
+    @Test
     fun `keeps the named instance separate from the connection host`() {
         val dataSource =
             DataSourceFactoryTest.Fixtures.defaultConfig
@@ -709,6 +728,7 @@ class MssqlConnectionValidationTest {
             [
                 "failoverPartner=other",
                 "accessTokenCallback=callback",
+                "gsscredential=credential",
                 "enclaveAttestationUrl=https://example.com",
                 "enclaveAttestationProtocol=HGS",
                 "fips=true",
@@ -721,6 +741,19 @@ class MssqlConnectionValidationTest {
                 .copy(jdbcUrlParams = parameters)
                 .toSQLServerDataSource()
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "literal;token}", "R&D"])
+    fun `keeps explicit access tokens out of the URL`(value: String) {
+        val dataSource =
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(
+                    jdbcUrlParams = "ACCESSTOKEN=${MssqlConnectionValidation.jdbcUrlValue(value)}",
+                )
+                .toSQLServerDataSource()
+        assertEquals(value, dataSource.accessToken)
+        assertFalse(dataSource.url.contains("accessToken", true), dataSource.url)
     }
 
     @Test
@@ -902,7 +935,6 @@ class MssqlConnectionValidationTest {
                 "01.2.3.4",
                 "db\nname",
                 "db\tname",
-                "café.example",
                 "db%20name",
                 "a".repeat(64),
                 List(5) { "a".repeat(63) }.joinToString("."),
@@ -914,6 +946,7 @@ class MssqlConnectionValidationTest {
                 "localhost",
                 "sql_server",
                 "my_db.internal.example.com",
+                "café.example",
                 "db.example.com",
                 "DB-1.example.com",
                 "1db.example.com",
