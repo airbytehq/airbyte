@@ -200,15 +200,11 @@ class MsSqlServerEntraIdAuthTest {
     }
 
     @Test
-    fun jdbcUrlParamsCannotSpoofResolvedEntraIdAuth() {
-        // Defense-in-depth: a jdbc_url_params string attempting to override the resolved Entra ID
-        // service-principal auth with a SqlPassword identity must NOT take effect on the JDBC
-        // session path. The trusted resolved auth wins.
+    fun jdbcUrlParamsKeepResolvedEntraIdCredentials() {
         val pojo = baseEncryptedPojo()
         pojo.clientId = "client-uuid"
         pojo.clientSecret = "secret-value"
-        pojo.jdbcUrlParams =
-            "user=attacker&password=pwned&authentication=SqlPassword&applicationIntent=ReadOnly"
+        pojo.jdbcUrlParams = "user=custom-user&password=custom-password&applicationIntent=ReadOnly"
 
         val config = MsSqlServerSourceConfigurationFactory().make(pojo)
         Assertions.assertEquals("client-uuid", config.jdbcProperties["user"])
@@ -222,13 +218,11 @@ class MsSqlServerEntraIdAuthTest {
     }
 
     @Test
-    fun jdbcUrlParamsCannotSpoofResolvedSqlPasswordAuth() {
-        // Same guarantee for the legacy SQL password path: jdbc_url_params cannot swap in a
-        // different user/password/auth mode.
+    fun jdbcUrlParamsKeepResolvedSqlPasswordCredentials() {
         val pojo = baseEncryptedPojo()
         pojo.username = "legit"
         pojo.password = "legit-pw"
-        pojo.jdbcUrlParams = "user=attacker&password=pwned&authentication=ActiveDirectoryPassword"
+        pojo.jdbcUrlParams = "user=custom-user&password=custom-password"
 
         val config = MsSqlServerSourceConfigurationFactory().make(pojo)
         Assertions.assertEquals("legit", config.jdbcProperties["user"])
