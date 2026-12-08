@@ -20,6 +20,8 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.idTokenFile,
         PropertyKey.ociConfigFile,
         PropertyKey.serverRSAPublicKeyFile,
+        PropertyKey.xdevapiSslKeyStoreUrl,
+        PropertyKey.xdevapiSslTrustStoreUrl,
         // A named set of driver properties, which the check cannot read.
         PropertyKey.useConfigs,
         // Named pipe connection: the driver opens the path as a local file.
@@ -43,6 +45,7 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.queryInterceptors,
         PropertyKey.serverConfigCacheFactory,
         PropertyKey.socketFactory,
+        PropertyKey.xdevapiCompressionExtensions,
     )
 
 // Change data capture hands the same parameters to Debezium under this prefix.
