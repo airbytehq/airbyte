@@ -4,10 +4,12 @@
 
 package io.airbyte.integrations.destination.bigquery
 
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.auth.oauth2.ServiceAccountCredentials
 import com.sun.net.httpserver.HttpServer
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.load.util.Jsons
 import io.airbyte.integrations.destination.bigquery.spec.BatchedStandardInsertConfiguration
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryConfiguration
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryRegion
@@ -27,10 +29,12 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertNull
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class BigqueryServiceAccountCredentialsTest {
     private val requestCount = AtomicInteger()
@@ -57,9 +61,10 @@ class BigqueryServiceAccountCredentialsTest {
         server.stop(0)
     }
 
-    @Test
-    fun `a service account key is accepted`() {
-        val credentials = serviceAccountCredentials(serviceAccountKey())
+    @ParameterizedTest
+    @ValueSource(strings = ["", "\uFEFF"])
+    fun `a service account key is accepted`(prefix: String) {
+        val credentials = serviceAccountCredentials(prefix + serviceAccountKey())
 
         assertEquals("writer@project.iam.gserviceaccount.com", credentials.clientEmail)
     }
@@ -112,6 +117,32 @@ class BigqueryServiceAccountCredentialsTest {
         val e = assertThrows<ConfigErrorException> { serviceAccountCredentials(credentialsJson) }
 
         assertEquals(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE, e.message)
+        assertNull(e.cause)
+        assertEquals(0, requestCount.get(), "requests received by the local server")
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "client_id",
+                "client_email",
+                "private_key",
+                "private_key_id",
+                "project_id",
+                "token_uri",
+                "quota_project_id",
+                "universe_domain",
+            ],
+    )
+    fun `a service account key with a field of the wrong type is rejected`(field: String) {
+        val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
+        key.put(field, 123)
+
+        val e = assertThrows<ConfigErrorException> { serviceAccountCredentials(key.toString()) }
+
+        assertEquals(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE, e.message)
+        assertNull(e.cause)
         assertEquals(0, requestCount.get(), "requests received by the local server")
     }
 

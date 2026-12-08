@@ -4,7 +4,6 @@
 
 package io.airbyte.integrations.destination.bigquery
 
-import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.DeserializationFeature
 import com.google.auth.oauth2.ServiceAccountCredentials
 import io.airbyte.cdk.ConfigErrorException
@@ -37,10 +36,13 @@ private val singleValueReader = Jsons.reader().with(DeserializationFeature.FAIL_
  * on the Google auth library.
  */
 internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountCredentials {
+    // Both readers get the same bytes, so they detect the encoding and a byte-order mark alike.
+    val keyBytes = credentialsJson.toByteArray(StandardCharsets.UTF_8)
+
     val key =
         try {
-            singleValueReader.readTree(credentialsJson)
-        } catch (_: JsonProcessingException) {
+            singleValueReader.readTree(keyBytes)
+        } catch (_: IOException) {
             // The parser message can quote the key, so it is not attached.
             throw ConfigErrorException(NOT_A_SERVICE_ACCOUNT_KEY_MESSAGE)
         }
@@ -51,11 +53,15 @@ internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountC
     }
 
     return try {
-        ServiceAccountCredentials.fromStream(
-            ByteArrayInputStream(credentialsJson.toByteArray(StandardCharsets.UTF_8)),
-        )
+        ServiceAccountCredentials.fromStream(ByteArrayInputStream(keyBytes))
     } catch (_: IOException) {
         // The stream is in memory, so this can only be a key the library cannot read.
+        throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
+    } catch (_: ClassCastException) {
+        // A field that holds a value of another JSON type.
+        throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
+    } catch (_: IllegalArgumentException) {
+        // A field value that the library refuses, such as a private key it cannot decode.
         throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
     }
 }
