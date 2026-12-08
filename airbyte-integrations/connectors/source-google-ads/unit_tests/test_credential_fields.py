@@ -73,3 +73,11 @@ def test_normal_credentials_keep_spec_fields_and_enable_proto_plus(credentials, 
     assert CustomGAQuerySchemaLoader.get_credentials(config) == {**original, "use_proto_plus": True}
     assert config["credentials"]["use_proto_plus"] is False
     assert credentials == original
+
+
+def test_credential_allowlist_matches_spec():
+    schema = json.loads((Path(__file__).parents[1] / "source_google_ads/spec.json").read_text())["connectionSpecification"]
+    fields = schema["properties"]["credentials"]["properties"]
+    config = {"credentials": {field: f"test-{field}" for field in fields}}
+
+    assert set(CustomGAQuerySchemaLoader.get_credentials(config)) == set(fields) | {"use_proto_plus"}
