@@ -28,7 +28,7 @@ class AbstractJdbcSourceConnectionParametersTest {
         val source = TestSource(allowed = setOf("loginTimeout", "ApplicationName"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&applicationname=x&"))
         assertEquals(
-            mapOf("loginTimeout" to "5", "applicationname" to "x"),
+            mapOf("loginTimeout" to "5", "ApplicationName" to "x"),
             source.dataSourceProperties(),
         )
     }
@@ -74,10 +74,8 @@ class AbstractJdbcSourceConnectionParametersTest {
                 "$SECRET_NAME=$SECRET_VALUE",
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE",
                 "$SECRET_NAME=$SECRET_VALUE&loginTimeout=5",
-                "loginTimeout=5&&$SECRET_NAME=$SECRET_VALUE",
                 " loginTimeout=5",
                 "=$SECRET_VALUE",
-                "$SECRET_NAME",
             ],
     )
     fun aNameOutsideTheAllowedNamesIsRejected(jdbcUrlParams: String) {
@@ -100,6 +98,9 @@ class AbstractJdbcSourceConnectionParametersTest {
             [
                 "loginTimeout",
                 "loginTimeout=",
+                "loginTimeout=5&&loginTimeout=6",
+                "&loginTimeout=5",
+                "$SECRET_NAME",
                 "loginTimeout=5=$SECRET_VALUE",
                 "loginTimeout=5;$SECRET_NAME=$SECRET_VALUE",
             ],
@@ -115,6 +116,13 @@ class AbstractJdbcSourceConnectionParametersTest {
             error.message,
         )
         assertTrue(source.dataSources.isEmpty())
+    }
+
+    @Test
+    fun twoSpellingsOfOneNameGiveOneEntryWithTheLastValue() {
+        val source = TestSource(allowed = setOf("loginTimeout"))
+        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&LOGINTIMEOUT=100"))
+        assertEquals(mapOf("loginTimeout" to "100"), source.dataSourceProperties())
     }
 
     @Test

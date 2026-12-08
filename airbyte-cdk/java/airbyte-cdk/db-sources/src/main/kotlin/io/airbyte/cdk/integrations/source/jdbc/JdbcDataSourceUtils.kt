@@ -57,9 +57,11 @@ object JdbcDataSourceUtils {
     /**
      * Returns the `jdbc_url_params` pairs of [config].
      *
+     * - Rejects the config when a pair is not `name=value`.
      * - Rejects the config when a parameter name is not in [allowedNames]. Names match without
      *   regard to case.
-     * - Rejects the config when a pair is not `name=value`.
+     * - Returns each name in the spelling of [allowedNames]. When a name repeats, the last value
+     *   replaces the earlier one.
      * - Ignores every other key of [config].
      *
      * The error messages never contain text from the config, because a parameter value can be a
@@ -75,29 +77,31 @@ object JdbcDataSourceUtils {
         if (jdbcUrlParams.isBlank()) {
             return emptyMap()
         }
-        val allowed = allowedNames.map { it.lowercase(Locale.ROOT) }.toSet()
+        val allowedByLowercase = allowedNames.associateBy { it.lowercase(Locale.ROOT) }
         val parameters = HashMap<String, String>()
         // Splits the same way as JdbcUtils.parseJdbcParameters, so both accept the same strings.
         for (pair in
             jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=").dropLastWhile { it.isEmpty() }
-            if (nameAndValue.firstOrNull()?.lowercase(Locale.ROOT) !in allowed) {
-                throw ConfigErrorException(
-                    if (allowedNames.isEmpty()) {
-                        "This connector does not accept JDBC URL parameters."
-                    } else {
-                        "JDBC URL parameters contain a name that this connector does not " +
-                            "accept. Accepted names: ${allowedNames.sorted().joinToString(", ")}."
-                    },
-                )
-            }
             if (nameAndValue.size != 2) {
                 throw ConfigErrorException(
                     "JDBC URL parameters must be 'name=value' pairs separated by " +
                         "'$parameterDelimiter'.",
                 )
             }
-            parameters[nameAndValue[0]] = nameAndValue[1]
+            val allowedName =
+                allowedByLowercase[nameAndValue[0].lowercase(Locale.ROOT)]
+                    ?: throw ConfigErrorException(
+                        if (allowedNames.isEmpty()) {
+                            "This connector does not accept JDBC URL parameters."
+                        } else {
+                            "JDBC URL parameters contain a name that this connector does not " +
+                                "accept. Accepted names: " +
+                                "${allowedNames.sorted().joinToString(", ")}."
+                        },
+                    )
+            // The connector's spelling is the key, so two spellings of one name give one entry.
+            parameters[allowedName] = nameAndValue[1]
         }
         return parameters
     }
