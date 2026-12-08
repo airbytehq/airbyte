@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.s3_v2
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationCatalog
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
@@ -58,10 +60,27 @@ data class S3V2Configuration<T : OutputStream>(
     ObjectStorageUploadConfigurationProvider,
     ObjectStorageCompressionConfigurationProvider<T>
 
+const val CLOUD_CREDENTIALS_REQUIRED_MESSAGE =
+    "On Airbyte Cloud, provide an Access Key ID and a Secret Access Key, or a Role ARN."
+
 @Singleton
-class S3V2ConfigurationFactory(private val destinationCatalog: DestinationCatalog) :
-    DestinationConfigurationFactory<S3V2Specification, S3V2Configuration<*>> {
+class S3V2ConfigurationFactory(
+    private val destinationCatalog: DestinationCatalog,
+    private val featureFlags: Set<FeatureFlag>,
+) : DestinationConfigurationFactory<S3V2Specification, S3V2Configuration<*>> {
     override fun makeWithoutExceptionHandling(pojo: S3V2Specification): S3V2Configuration<*> {
+        // Without an access key or a role, the S3 client uses the AWS default credential chain,
+        // which belongs to whoever operates the deployment. On Airbyte Cloud that is not the user.
+        val hasAccessKey =
+            !pojo.accessKeyId.isNullOrBlank() && !pojo.secretAccessKey.isNullOrBlank()
+        val hasRole = !pojo.roleArn.isNullOrBlank()
+        if (
+            featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT) &&
+                !hasAccessKey &&
+                !hasRole
+        ) {
+            throw ConfigErrorException(CLOUD_CREDENTIALS_REQUIRED_MESSAGE)
+        }
         return S3V2Configuration(
             awsAccessKeyConfiguration = pojo.toAWSAccessKeyConfiguration(),
             awsArnRoleConfiguration = pojo.toAWSArnRoleConfiguration(),

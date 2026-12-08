@@ -39,3 +39,7 @@ application {
 configurations.all {
         exclude group: "org.slf4j", module: "slf4j-reload4j"
 }
+
+dependencies {
+    testImplementation("io.mockk:mockk:1.14.11")
+}
