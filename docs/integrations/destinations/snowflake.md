@@ -210,6 +210,21 @@ Keep the following in mind when you use a PAT:
 - **Network policy.** By default, Snowflake requires a [network policy](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens#label-pat-prerequisites-network) on the user to generate or use a PAT. If you're using Airbyte Cloud, make sure that policy allows Airbyte's [IP addresses](/platform/operating-airbyte/ip-allowlist). See [Step 3](#step-3-configure-network-policies).
 - **Service users.** For users with `TYPE = SERVICE`, Snowflake requires `ROLE_RESTRICTION` when you create the token. If an authentication policy restricts the allowed methods, include `PROGRAMMATIC_ACCESS_TOKEN` in `AUTHENTICATION_METHODS`.
 
+### JDBC URL Params on Airbyte Cloud
+
+On Airbyte Cloud, the connector checks the name of each parameter in **JDBC URL Params** before it connects. Names are not case-sensitive.
+
+- Snowflake session parameters, such as `TIMEZONE`, `QUERY_TAG` or `CLIENT_SESSION_KEEP_ALIVE`, are accepted.
+- These driver connection parameters are accepted: `application`, `loginTimeout`, `networkTimeout`, `queryTimeout`, `retryTimeout`, `maxHttpRetries`, `HTTP_CLIENT_CONNECTION_TIMEOUT`, `HTTP_CLIENT_SOCKET_TIMEOUT`, `passcode`, `passcodeInPassword`, `insecureMode`, `stringsQuotedForColumnDef`, `enablePatternSearch`, `ENABLE_EXACT_SCHEMA_SEARCH_ENABLED`, `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS`, `JDBC_ARROW_TREAT_DECIMAL_AS_INT`, `JDBC_DEFAULT_FORMAT_DATE_WITH_TIMEZONE`, `JDBC_GET_DATE_USE_NULL_TIMEZONE`, `CLIENT_TREAT_TIME_AS_WALL_CLOCK_TIME`, `IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT`, `CLEAR_BATCH_ONLY_AFTER_SUCCESSFUL_EXECUTION`, `disableQueryContextCache` and `gzipDisabled`.
+- `user`, `password`, `db`, `database`, `warehouse`, `schema` and `role` are accepted but have no effect, because the connector options set these values.
+- `authenticator` is accepted with the values `snowflake`, `snowflake_jwt`, `username_password_mfa` and `programmatic_access_token`.
+- Every other driver connection parameter gives a configuration error that names the parameter. Use the connector options for the sign-in method, and remove the parameter.
+- **Host** must not contain a query string (`?`) or a fragment (`#`).
+
+Self-managed deployments accept every parameter.
+
+In all deployments, the connector URL-encodes each name and value of **JDBC URL Params** when it builds the JDBC URL.
+
 ## Output schema
 
 Airbyte outputs each stream into its own raw table in `airbyte_internal` schema by default (you can
@@ -371,6 +386,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 | Version         | Date       | Pull Request                                               | Subject                                                                                                                                                                                |
 |:----------------|:-----------|:-----------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | 5.2.6           | 2026-12-03 | [94082](https://github.com/airbytehq/airbyte/pull/94082) | Upgrade Snowflake JDBC driver from 3.26.1 to 4.4.1 to fix [CVE-2026-86597](https://nvd.nist.gov/vuln/detail/CVE-2026-86597) (driver logs could contain tokens, encryption keys, and pre-signed URLs; fixed in JDBC 4.3.4). |
+| 5.2.6           | 2026-12-08 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | On Airbyte Cloud, accept only supported parameter names in JDBC URL Params. URL-encode JDBC URL Params names and values. |
 | 5.2.5           | 2026-12-03 | [94176](https://github.com/airbytehq/airbyte/pull/94176) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 5.2.4           | 2026-12-03 | [94011](https://github.com/airbytehq/airbyte/pull/94011) | Update base image to java-connector-base 2.0.6 |
 | 5.2.3           | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
