@@ -5,6 +5,7 @@
 package io.airbyte.integrations.destination.mssql.v2
 
 import com.microsoft.sqlserver.jdbc.SQLServerException
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.ValidatedJsonUtils
 import io.airbyte.cdk.util.Jsons
 import io.airbyte.integrations.destination.mssql.v2.config.EncryptedVerify
@@ -14,11 +15,9 @@ import io.airbyte.integrations.destination.mssql.v2.config.MSSQLConfigurationFac
 import io.airbyte.integrations.destination.mssql.v2.config.MSSQLLoadTypeConfiguration
 import io.airbyte.integrations.destination.mssql.v2.config.MSSQLSpecification
 import io.airbyte.integrations.destination.mssql.v2.config.toSQLServerDataSource
-import java.io.ByteArrayInputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.KeyStore
-import java.security.cert.CertificateFactory
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 import org.junit.jupiter.api.AfterAll
@@ -87,48 +86,9 @@ class MssqlCertificateVerificationIntegrationTest {
         assertEquals("TRUE", encryptOption(configuration))
     }
 
-    /** Deprecated, and still working: the trust store is a file that JDBC URL Params name. */
+    /** The data source settings win over the URL, so the driver opens the generated store. */
     @Test
-    fun `verifies the server with a trust store from JDBC URL Params`() {
-        val store = trustStoreFile(STORE_PASSWORD)
-        assertEquals(
-            "TRUE",
-            encryptOption(
-                EncryptedVerify(hostNameInCertificate = HOST_NAME),
-                "loginTimeout=30;trustStore={$store};trustStorePassword=$STORE_PASSWORD;trustStoreType=PKCS12",
-            ),
-        )
-    }
-
-    @Test
-    fun `opens a trust store from JDBC URL Params with the saved trust store password`() {
-        val store = trustStoreFile(STORE_PASSWORD)
-        val sslMethod =
-            EncryptedVerify(
-                trustStoreName = "saved-name",
-                trustStorePassword = STORE_PASSWORD,
-                hostNameInCertificate = HOST_NAME,
-            )
-        assertEquals(
-            "TRUE",
-            encryptOption(sslMethod, "loginTimeout=30;trustStore={$store};trustStoreType=PKCS12"),
-        )
-    }
-
-    /** The driver reads no certificate from this store unless it gets the empty password. */
-    @Test
-    fun `opens a trust store from JDBC URL Params with an empty saved password`() {
-        val store = trustStoreFile("")
-        val parameters = "loginTimeout=30;trustStore={$store};trustStoreType=PKCS12"
-        val sslMethod = EncryptedVerify(trustStorePassword = "", hostNameInCertificate = HOST_NAME)
-        assertEquals("TRUE", encryptOption(sslMethod, parameters))
-        assertThrows<SQLServerException> {
-            encryptOption(EncryptedVerify(hostNameInCertificate = HOST_NAME), parameters)
-        }
-    }
-
-    @Test
-    fun `the certificate wins over a trust store from JDBC URL Params`() {
+    fun `the certificate wins over trust store settings in JDBC URL Params`() {
         val sslMethod =
             EncryptedVerify(
                 trustStorePassword = "saved-password",
@@ -137,11 +97,61 @@ class MssqlCertificateVerificationIntegrationTest {
             )
         assertEquals(
             "TRUE",
-            encryptOption(
-                sslMethod,
-                "loginTimeout=30;trustStore=/no/such/store.jks;trustStoreType=JKS;trustStorePassword=x",
-            ),
+            encryptOption(sslMethod, "loginTimeout=30;trustStoreType=JKS;trustStorePassword=x"),
         )
+    }
+
+    @Test
+    fun `rejects JDBC URL Params that name a file`() {
+        val parameters =
+            listOf(
+                "trustStore=/tmp/store.p12",
+                "TRUSTSTORE=/tmp/store.p12",
+                "serverCertificate=/tmp/server.pem",
+                "clientCertificate=/tmp/client.pem",
+                "clientKey=/tmp/client.key",
+                "keyStoreLocation=/tmp/keys.jks",
+            )
+        for (parameter in parameters) {
+            for (sslMethod in verifyMethodsWithAndWithoutCertificate()) {
+                val error =
+                    assertThrows<ConfigErrorException> {
+                        encryptOption(sslMethod, "loginTimeout=30;$parameter")
+                    }
+                val key = parameter.substringBefore('=')
+                val expected =
+                    "JDBC parameter '$key' is not supported, because it names a file on the " +
+                        "connector's file system."
+                if (key.equals("trustStore", ignoreCase = true)) {
+                    assertEquals(
+                        "$expected To verify the server with your own certificate, set SSL " +
+                            "Method to Encrypted (verify certificate) and paste the certificate " +
+                            "into Certificate.",
+                        error.message,
+                    )
+                } else {
+                    assertEquals(expected, error.message)
+                }
+            }
+        }
+    }
+
+    /** This key store authentication reads a key store file. */
+    @Test
+    fun `rejects the key store authentication that needs a key store file`() {
+        for (sslMethod in verifyMethodsWithAndWithoutCertificate()) {
+            val error =
+                assertThrows<ConfigErrorException> {
+                    encryptOption(
+                        sslMethod,
+                        "loginTimeout=30;keyStoreAuthentication=JavaKeyStorePassword;keyStoreSecret=x",
+                    )
+                }
+            assertEquals(
+                "JDBC parameter 'keyStoreAuthentication' has an unsupported value.",
+                error.message,
+            )
+        }
     }
 
     /** The saved password does not reach Java's own trust store, which it could not open. */
@@ -188,6 +198,12 @@ class MssqlCertificateVerificationIntegrationTest {
     private fun EncryptedVerify(hostName: String, certificate: String) =
         EncryptedVerify(hostNameInCertificate = hostName, certificate = certificate)
 
+    private fun verifyMethodsWithAndWithoutCertificate() =
+        listOf(
+            EncryptedVerify(HOST_NAME, serverCertificate),
+            EncryptedVerify(hostNameInCertificate = HOST_NAME),
+        )
+
     private fun encryptOption(
         sslMethod: EncryptedVerify,
         jdbcUrlParams: String = "loginTimeout=30",
@@ -224,23 +240,8 @@ class MssqlCertificateVerificationIntegrationTest {
         }
     }
 
-    /** A PKCS12 trust store that holds the server certificate, and no key. */
-    private fun trustStoreFile(password: String): Path {
-        val certificate =
-            CertificateFactory.getInstance("X.509")
-                .generateCertificate(ByteArrayInputStream(serverCertificate.toByteArray()))
-        val keyStore = KeyStore.getInstance("PKCS12")
-        keyStore.load(null, null)
-        keyStore.setCertificateEntry("server", certificate)
-        val file = Files.createTempFile("mssql-trust", ".p12")
-        file.toFile().deleteOnExit()
-        Files.newOutputStream(file).use { keyStore.store(it, password.toCharArray()) }
-        return file
-    }
-
     companion object {
         private const val HOST_NAME = "db.test.example"
-        private const val STORE_PASSWORD = "test-only-trust-store"
         private const val TLS_DIRECTORY = "/var/opt/mssql/tls"
 
         private lateinit var serverCertificate: String

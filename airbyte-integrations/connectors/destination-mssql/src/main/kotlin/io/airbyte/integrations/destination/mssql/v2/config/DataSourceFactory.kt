@@ -10,32 +10,11 @@ import io.airbyte.cdk.ssh.SshConnectionOptions
 import io.airbyte.cdk.ssh.SshKeyAuthTunnelMethod
 import io.airbyte.cdk.ssh.SshPasswordAuthTunnelMethod
 import io.airbyte.cdk.ssh.createTunnelSession
-import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.annotation.Factory
 import jakarta.inject.Singleton
 import javax.sql.DataSource
 import org.apache.sshd.common.util.net.SshdSocketAddress
-
-private val log = KotlinLogging.logger {}
-
-/** JDBC parameters that name a file or a trust store in the connector's container. */
-private val deprecatedFileParameters =
-    listOf(
-        "trustStore",
-        "trustStoreType",
-        "trustStorePassword",
-        "serverCertificate",
-        "clientCertificate",
-        "clientKey",
-        "keyStoreLocation",
-    )
-
-/** The names of the deprecated parameters in [parameters]. Never their values. */
-internal fun deprecatedFileParameterNames(parameters: Map<String, String>): List<String> =
-    deprecatedFileParameters.filter { name ->
-        parameters.keys.any { it.equals(name, ignoreCase = true) }
-    }
 
 @Factory
 class DataSourceFactory {
@@ -61,14 +40,6 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
     val parameters = MssqlConnectionValidation.jdbcParameters(jdbcUrlParams)
     MssqlConnectionValidation.validateDatabaseOverride(parameters, database)
     MssqlConnectionValidation.validateEndpointOverrides(parameters, validatedHost, port)
-    val deprecatedParameters = deprecatedFileParameterNames(parameters)
-    if (deprecatedParameters.isNotEmpty()) {
-        log.warn {
-            "JDBC URL Params that depend on a file in the connector's container are deprecated. " +
-                "Found: ${deprecatedParameters.joinToString()}. To verify the server with your " +
-                "own certificate, use the Certificate setting of Encrypted (verify certificate)."
-        }
-    }
     val serverHost = validatedHost.substringBefore('\\')
     // Read the certificate before any tunnel opens, so a bad value fails fast.
     val trustStore =
@@ -135,15 +106,12 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
             }
             .toString()
 
-    // The configured password applies only to a trust store that the JDBC parameters name. Without
-    // one the driver would use it to open Java's own trust store, and fail on any other value.
+    // The hidden Trust Store Password setting is not used. JDBC URL Params cannot name a trust
+    // store, so the driver would apply it to Java's own trust store and fail on any other value.
     val trustStorePassword =
         parameters.entries
             .lastOrNull { (key, _) -> key.equals("trustStorePassword", ignoreCase = true) }
             ?.value
-            ?: (sslMethod as? EncryptedVerify)?.trustStorePassword?.takeIf {
-                parameters.keys.any { key -> key.equals("trustStore", ignoreCase = true) }
-            }
     val keyStoreSecret =
         parameters.entries
             .lastOrNull { (key, _) -> key.equals("keyStoreSecret", ignoreCase = true) }
@@ -167,7 +135,7 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
         clientKeyPassword?.let(it::setClientKeyPassword)
         keyVaultProviderClientKey?.let(it::setKeyVaultProviderClientKey)
         accessToken?.let(it::setAccessToken)
-        // The generated store and its password replace any trust store JDBC parameters.
+        // JDBC URL Params cannot name a trust store, so this is the only one the driver gets.
         trustStore?.let { store ->
             it.trustStore = store.path
             it.trustStoreType = MssqlTrustStore.TYPE

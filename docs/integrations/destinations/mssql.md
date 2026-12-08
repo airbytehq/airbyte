@@ -72,7 +72,7 @@ You'll need the following information to configure the MSSQL destination:
 - **Password**
   - The password associated with this username.
 - **JDBC URL Parameters**
-  - Additional properties to pass to the JDBC URL string when connecting to the database formatted as 'key=value' pairs separated by the symbol '&'. (example: key1=value1&key2=value2&key3=value3). These parameters, which name a file or a trust store in the connector's container, still work but are deprecated: `trustStore`, `trustStoreType`, `trustStorePassword`, `serverCertificate`, `clientCertificate`, `clientKey`, and `keyStoreLocation`. To verify the server with your own certificate, use **Certificate** under **SSL Method**.
+  - Additional properties to pass to the JDBC URL string when connecting to the database formatted as 'key=value' pairs separated by the symbol '&'. (example: key1=value1&key2=value2&key3=value3). Parameters that name a file on the connector's file system aren't supported: `trustStore`, `serverCertificate`, `clientCertificate`, `clientKey`, and `keyStoreLocation`. The `keyStoreAuthentication` value `JavaKeyStorePassword`, which reads a key store file, isn't supported either. To verify the server with your own certificate, use **Certificate** under **SSL Method**.
 - **SSL Method**
   - The SSL configuration supports three modes: Unencrypted, Encrypted (trust server certificate), and Encrypted (verify certificate).
     - **Unencrypted**: Data transfer is not encrypted.
@@ -195,7 +195,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                   |
 |:-----------|:-----------|:-----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------|
-| 2.3.0      | 2026-12-08 | [94257](https://github.com/airbytehq/airbyte/pull/94257)   | Add a Certificate setting to Encrypted (verify certificate). Hide the deprecated Trust Store Name and Password settings.  |
+| 2.3.0      | 2026-12-08 | [94257](https://github.com/airbytehq/airbyte/pull/94257)   | Add a Certificate setting to Encrypted (verify certificate). Hide the trust store settings. Reject JDBC file parameters.  |
 | 2.2.27     | 2026-12-08 | [94231](https://github.com/airbytehq/airbyte/pull/94231)   | Validate host and reject unsupported JDBC parameters.                                                                     |
 | 2.2.26 | 2026-12-02 | [94030](https://github.com/airbytehq/airbyte/pull/94030) | Update base image to java-connector-base 2.0.6. Keep the TLS cipher suites and handshake signature algorithms the connector accepted on the previous base. |
 | 2.2.25 | 2026-11-16 | [93022](https://github.com/airbytehq/airbyte/pull/93022) | Upgrade to Bulk CDK 1.1.11: fix speed mode (SOCKET) syncs failing when records arrive before the stream finishes initializing. |

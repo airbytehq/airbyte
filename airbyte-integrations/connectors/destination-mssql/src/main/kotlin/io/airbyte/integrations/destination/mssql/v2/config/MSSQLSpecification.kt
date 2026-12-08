@@ -142,8 +142,8 @@ class EncryptedTrust : EncryptionMethod {
 @JsonSchemaTitle("Encrypted (verify certificate)")
 @JsonSchemaDescription("Verify and use the certificate provided by the server.")
 class EncryptedVerify(
-    // The two trust store settings are hidden and kept so saved configurations keep working. The
-    // name is not used. The password applies to a trust store named in JDBC URL Params.
+    // The two trust store settings are hidden and kept so that saved configurations stay valid.
+    // Neither is used.
     @get:JsonSchemaTitle("Trust Store Name")
     @get:JsonPropertyDescription("Deprecated. Use Certificate instead.")
     @get:JsonProperty("trustStoreName")

@@ -198,10 +198,9 @@ class MssqlTrustStoreTest {
                         trustStorePassword = "saved-password",
                         certificate = firstCertificate,
                     ),
-                jdbcUrlParams = "trustStore=/other;trustStoreType=JKS;trustStorePassword=x",
+                jdbcUrlParams = "trustStoreType=JKS;trustStorePassword=x",
             )
         val dataSource = config.toSQLServerDataSource()
-        assertNotEquals("/other", dataSource.trustStore)
         assertTrue(Files.exists(Path.of(dataSource.trustStore)), dataSource.trustStore)
         assertEquals("PKCS12", dataSource.trustStoreType)
         val password = trustStorePassword(dataSource)!!
@@ -259,21 +258,48 @@ class MssqlTrustStoreTest {
     }
 
     @Test
-    fun `a saved configuration keeps its JDBC trust store and its saved password`() {
-        val config =
-            savedConfiguration(
-                mapOf(
-                    "name" to "encrypted_verify_certificate",
-                    "trustStoreName" to "saved-name",
-                    "trustStorePassword" to "saved-password",
-                ),
-                jdbcUrlParams = "trustStore=/saved/store.jks;trustStoreType=JKS",
+    fun `rejects a saved configuration with a JDBC trust store without its values`() {
+        for (certificate in listOf(null, firstCertificate)) {
+            val config =
+                savedConfiguration(
+                    mapOf(
+                        "name" to "encrypted_verify_certificate",
+                        "trustStoreName" to "saved-name",
+                        "trustStorePassword" to "saved-password",
+                        "certificate" to certificate,
+                    ),
+                    jdbcUrlParams = "trustStore=/saved/store.jks;trustStoreType=JKS",
+                )
+            val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+            assertEquals(
+                "JDBC parameter 'trustStore' is not supported, because it names a file on the " +
+                    "connector's file system. To verify the server with your own certificate, " +
+                    "set SSL Method to Encrypted (verify certificate) and paste the certificate " +
+                    "into Certificate.",
+                error.message,
             )
-        val dataSource = config.toSQLServerDataSource()
-        assertEquals("saved-password", trustStorePassword(dataSource))
-        assertTrue(dataSource.url.contains(";trustStore={/saved/store.jks}"), dataSource.url)
-        assertTrue(dataSource.url.contains(";trustStoreType={JKS}"), dataSource.url)
-        assertFalse(dataSource.url.contains("saved-", ignoreCase = true), dataSource.url)
+            assertNull(error.cause)
+        }
+    }
+
+    /** JDBC URL Params cannot name a trust store, so the saved password has no store to open. */
+    @Test
+    fun `never sends the saved trust store password`() {
+        for (parameters in listOf(null, "loginTimeout=30", "trustStoreType=JKS")) {
+            val config =
+                savedConfiguration(
+                    mapOf(
+                        "name" to "encrypted_verify_certificate",
+                        "trustStoreName" to "saved-name",
+                        "trustStorePassword" to "saved-password",
+                    ),
+                    jdbcUrlParams = parameters,
+                )
+            val dataSource = config.toSQLServerDataSource()
+            assertNull(trustStorePassword(dataSource))
+            assertTrue(dataSource.trustStore.isNullOrEmpty(), dataSource.trustStore)
+            assertFalse(dataSource.url.contains("saved-", ignoreCase = true), dataSource.url)
+        }
     }
 
     @ParameterizedTest
