@@ -128,31 +128,37 @@ constructor(
             SnowflakeJdbcUrlParams.validateForCloud(userPairs)
         }
         for ((key, value) in userPairs) {
-            jdbcProperties[key] = value
+            jdbcProperties.setReplacingSameProperty(key, value)
         }
 
         // After the JDBC URL params, so that the sign-in of the Authorization Method option is
         // the one the driver uses.
         when (val credentials = pojo.credentials) {
             is UsernamePasswordCredentialsSpecification -> {
-                jdbcProperties.setSignIn("user", credentials.username)
-                jdbcProperties.setSignIn("password", credentials.password)
+                jdbcProperties.setReplacingSameProperty("user", credentials.username)
+                jdbcProperties.setReplacingSameProperty("password", credentials.password)
             }
             is KeyPairCredentialsSpecification -> {
-                jdbcProperties.setSignIn("user", credentials.username)
-                jdbcProperties.setSignIn(
+                jdbcProperties.setReplacingSameProperty("user", credentials.username)
+                jdbcProperties.setReplacingSameProperty(
                     "private_key_file",
                     createPrivateKeyFile(credentials.privateKey),
                 )
                 credentials.privateKeyPassword?.let {
-                    jdbcProperties.setSignIn("private_key_file_pwd", it)
+                    jdbcProperties.setReplacingSameProperty("private_key_file_pwd", it)
                 }
             }
             is ProgrammaticAccessTokenCredentialsSpecification -> {
                 // The Snowflake JDBC driver does not require (or use) a username for the
                 // programmatic_access_token authenticator; the token identifies the user.
-                jdbcProperties.setSignIn("token", credentials.programmaticAccessToken)
-                jdbcProperties.setSignIn("authenticator", "programmatic_access_token")
+                jdbcProperties.setReplacingSameProperty(
+                    "token",
+                    credentials.programmaticAccessToken,
+                )
+                jdbcProperties.setReplacingSameProperty(
+                    "authenticator",
+                    "programmatic_access_token",
+                )
             }
             else ->
                 throw ConfigErrorException(
@@ -205,8 +211,13 @@ constructor(
     }
 }
 
-/** Sets a sign-in property and removes any entry with the same name in another letter case. */
-private fun MutableMap<String, String>.setSignIn(name: String, value: String) {
-    keys.removeAll { it.equals(name, ignoreCase = true) }
+/**
+ * Sets a property and removes any entry that the driver reads as the same property: the same name
+ * in another letter case, or its alias. The driver rejects a connection that has both.
+ */
+private fun MutableMap<String, String>.setReplacingSameProperty(name: String, value: String) {
+    keys.removeAll {
+        SnowflakeJdbcUrlParams.canonical(it) == SnowflakeJdbcUrlParams.canonical(name)
+    }
     this[name] = value
 }

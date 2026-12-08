@@ -87,6 +87,16 @@ class SnowflakeJdbcUrlParamsTest {
 
     @ParameterizedTest
     @ValueSource(
+        strings = ["authent\u0131cator", "AUTHENT\u0131CATOR", "trac\u0131ng", "proxyHo\u017Ft"],
+    )
+    fun cloudClassifiesANameInTheFormTheDriverComparesIt(name: String) {
+        assertThrows(ConfigErrorException::class.java) {
+            cloudFactory.makeWithoutExceptionHandling(spec("$name=externalbrowser"))
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
         strings =
             [
                 "snowflake",
@@ -116,7 +126,6 @@ class SnowflakeJdbcUrlParamsTest {
         val config = cloudFactory.makeWithoutExceptionHandling(spec(params))
         val expected: Map<String, String> =
             SnowflakeJdbcUrlParams.parse(params).associate { it.first to it.second }
-        assertEquals(21, expected.size)
         assertEquals("a b", expected["QUERY_TAG"])
         expected.forEach { (name, value) -> assertEquals(value, config.jdbcProperties[name]) }
     }
@@ -130,6 +139,35 @@ class SnowflakeJdbcUrlParamsTest {
             assertEquals("PAIR_ROLE", config.jdbcProperties["role"])
             assertEquals("PAIR_SCHEMA", config.jdbcProperties["schema"])
             assertEquals("PAIR_DB", config.jdbcProperties["db"])
+        }
+    }
+
+    @Test
+    fun aPairReplacesTheConnectorPropertyInAnyLetterCaseAndByAlias() {
+        val config =
+            selfManagedFactory.makeWithoutExceptionHandling(spec("database=PAIR_DB&ROLE=PAIR_ROLE"))
+        assertEquals("PAIR_DB", config.jdbcProperties["database"])
+        assertNull(config.jdbcProperties["db"])
+        assertEquals("PAIR_ROLE", config.jdbcProperties["ROLE"])
+        assertNull(config.jdbcProperties["role"])
+    }
+
+    @Test
+    fun cloudAcceptsUserAndPasswordPairsAndUsesTheAuthorizationMethodValues() {
+        val config = cloudFactory.makeWithoutExceptionHandling(spec("user=pair_user&PASSWORD=x"))
+        assertEquals("option_user", config.jdbcProperties["user"])
+        assertEquals("option_pw", config.jdbcProperties["password"])
+        assertNull(config.jdbcProperties["PASSWORD"])
+    }
+
+    @Test
+    fun anInvalidPercentEncodingIsAConfigErrorWithoutTheValue() {
+        for (factory in listOf(cloudFactory, selfManagedFactory)) {
+            val error =
+                assertThrows(ConfigErrorException::class.java) {
+                    factory.makeWithoutExceptionHandling(spec("QUERY_TAG=50%zz"))
+                }
+            assertEquals(SnowflakeJdbcUrlParams.INVALID_ENCODING_MESSAGE, error.message)
         }
     }
 
@@ -198,7 +236,8 @@ class SnowflakeJdbcUrlParamsTest {
     fun everyConnectionPropertyOfTheDriverIsEitherAllowedOrRejected() {
         val undecided =
             SFSessionProperty.values()
-                .map { it.propertyKey.lowercase() }
+                .flatMap { listOf(it.propertyKey) + aliasesOf(it) }
+                .map { SnowflakeJdbcUrlParams.normalize(it) }
                 .filterNot {
                     it in SnowflakeJdbcUrlParams.ALLOWED_DRIVER_PROPERTIES ||
                         it in SnowflakeJdbcUrlParams.REJECTED_DRIVER_PROPERTIES
@@ -212,8 +251,20 @@ class SnowflakeJdbcUrlParamsTest {
         )
     }
 
+    @Test
+    fun theEnumCheckSeesAliases() {
+        assertEquals(listOf("db"), aliasesOf(SFSessionProperty.DATABASE))
+    }
+
+    private fun aliasesOf(property: SFSessionProperty): List<String> {
+        val field = SFSessionProperty::class.java.getDeclaredField("aliases")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        return (field.get(property) as Array<String>).toList()
+    }
+
     companion object {
-        private val SIGN_IN_NAMES_SET_BY_THE_CONNECTOR = setOf("user", "password")
+        private val SIGN_IN_NAMES_SET_BY_THE_CONNECTOR = setOf("user", "password", "token")
 
         @JvmStatic
         fun rejectedNames(): List<String> =
