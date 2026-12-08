@@ -31,7 +31,7 @@ class MssqlConnectionValidationIntegrationTest {
         MSSQLContainerHelper.start()
         val configuration =
             MSSQLConfiguration(
-                host = MSSQLContainerHelper.getHost(),
+                host = MSSQLContainerHelper.getHost() + "\\SQLEXPRESS",
                 port = requireNotNull(MSSQLContainerHelper.getPort()),
                 database = "master",
                 schema = "dbo",

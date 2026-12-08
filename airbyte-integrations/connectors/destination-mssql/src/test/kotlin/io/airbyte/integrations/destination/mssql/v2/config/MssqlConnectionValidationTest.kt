@@ -35,13 +35,18 @@ class MssqlConnectionValidationTest {
                 jdbcUrlParams = "$key=value-must-stay-private",
             )
         val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
-        assertEquals("JDBC parameter '${key.trim()}' is not supported.", error.message)
+        val expected =
+            if (key.trim().matches("[A-Za-z][A-Za-z0-9]*".toRegex()))
+                "JDBC parameter '${key.trim()}' is not supported."
+            else
+                "JDBC parameter names must start with an ASCII letter and contain only ASCII letters and digits."
+        assertEquals(expected, error.message)
         assertNull(error.cause)
     }
 
     @ParameterizedTest
     @ValueSource(
-        strings = ["database", "databaseName", "DATABASE", " DatabaseName ", "databa\u017feName"],
+        strings = ["database", "databaseName", "DATABASE", " DatabaseName "],
     )
     fun `rejects conflicting database settings before creating a tunnel`(key: String) {
         val config =
@@ -65,7 +70,7 @@ class MssqlConnectionValidationTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = ["database", "databaseName", "DATABASE", " DatabaseName ", "databa\u017feName"],
+        strings = ["database", "databaseName", "DATABASE", " DatabaseName "],
     )
     fun `accepts matching database settings`(key: String) {
         val config =
@@ -260,15 +265,15 @@ class MssqlConnectionValidationTest {
     @ValueSource(
         strings =
             [
-                "applicationName=R&D;authentication=SqlPassword",
-                "applicationName={R&D}&authentication=SqlPassword",
-                "applicationName=R&D&authentication=SqlPassword",
+                "applicationName=R&D;authentication=ActiveDirectoryManagedIdentity",
+                "applicationName={R&D}&authentication=ActiveDirectoryManagedIdentity",
+                "applicationName=R&D&authentication=ActiveDirectoryManagedIdentity",
             ],
     )
     fun `rejects restricted keys after application names`(parameters: String) {
         val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
         val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
-        assertEquals("JDBC parameter 'authentication' is not supported.", error.message)
+        assertEquals("JDBC parameter 'authentication' has an unsupported value.", error.message)
     }
 
     @Test
@@ -338,7 +343,7 @@ class MssqlConnectionValidationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["trustStorePassword", "TRUSTSTOREPASSWORD", "tru\u017ftStorePassword"])
+    @ValueSource(strings = ["trustStorePassword", "TRUSTSTOREPASSWORD"])
     fun `keeps saved trust store passwords in the data source`(key: String) {
         val config =
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
@@ -370,7 +375,7 @@ class MssqlConnectionValidationTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = ["keyStoreSecret", "KEYSTORESECRET", " keyStoreSecret ", "keyStore\u017fecret"],
+        strings = ["keyStoreSecret", "KEYSTORESECRET", " keyStoreSecret "],
     )
     fun `keeps saved key store secrets out of the URL`(key: String) {
         val config =
@@ -426,7 +431,8 @@ class MssqlConnectionValidationTest {
         val config =
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
                 sslMethod = EncryptedVerify(trustStorePassword = "literal;password}"),
-                jdbcUrlParams = "keyStoreSecret={literal;secret}}}",
+                jdbcUrlParams =
+                    "keyStoreSecret={literal;secret}}};clientKeyPassword={literal;client}}};keyVaultProviderClientKey={literal;vault}}}",
             )
         val dataSource = config.toSQLServerDataSource()
         val records = mutableListOf<String>()
@@ -459,6 +465,18 @@ class MssqlConnectionValidationTest {
                 records.toString(),
             )
             assertFalse(records.any { it.contains("literal;secret}") }, records.toString())
+            assertFalse(
+                records.any {
+                    it.contains("clientKeyPassword", true) || it.contains("literal;client}")
+                },
+                records.toString(),
+            )
+            assertFalse(
+                records.any {
+                    it.contains("keyVaultProviderClientKey", true) || it.contains("literal;vault}")
+                },
+                records.toString(),
+            )
         } finally {
             logger.removeHandler(handler)
             logger.level = previousLevel
@@ -495,11 +513,347 @@ class MssqlConnectionValidationTest {
         assertNull(error.cause)
     }
 
+    @ParameterizedTest
+    @MethodSource("controlCharacterKeys")
+    fun `rejects control characters around parameter keys`(key: String) {
+        for (separator in listOf('&', ';')) {
+            val config =
+                DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                    jdbcUrlParams =
+                        "applicationName=Reports${separator}${key}=ActiveDirectoryManagedIdentity",
+                )
+            assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "authentication",
+                "socketFactoryClass",
+                "trustManagerClass",
+                "accessTokenCallbackClass",
+            ],
+    )
+    fun `rejects restricted settings after an embedded equals and brace`(key: String) {
+        val input = "a=x={&;$key=ActiveDirectoryManagedIdentity&z=}"
+        assertThrows<ConfigErrorException> {
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(jdbcUrlParams = input)
+                .toSQLServerDataSource()
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "databa\u017feName",
+                "tru\u017ftStorePassword",
+                "keyStore\u017fecret",
+                "key{name",
+                "key.name",
+            ],
+    )
+    fun `rejects parameter names outside ASCII letters and digits`(key: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                DataSourceFactoryTest.Fixtures.defaultConfig
+                    .copy(jdbcUrlParams = "$key=value")
+                    .toSQLServerDataSource()
+            }
+        assertEquals(
+            "JDBC parameter names must start with an ASCII letter and contain only ASCII letters and digits.",
+            error.message,
+        )
+    }
+
+    @Test
+    fun `keeps an unbraced embedded equals and brace literal`() {
+        val dataSource =
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(
+                    jdbcUrlParams = "applicationName=x={&;socketTimeout=12",
+                )
+                .toSQLServerDataSource()
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(dataSource.url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals("x={&", properties["applicationName"])
+        assertEquals("12", properties["socketTimeout"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "NotSpecified",
+                "SqlPassword",
+                "ActiveDirectoryPassword",
+                "ActiveDirectoryServicePrincipal",
+                "sqlpassword",
+            ],
+    )
+    fun `accepts authentication with supplied credentials`(mode: String) {
+        val dataSource =
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(jdbcUrlParams = "authentication=$mode")
+                .toSQLServerDataSource()
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(dataSource.url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals(mode, properties["authentication"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "ActiveDirectoryManagedIdentity",
+                "ActiveDirectoryDefault",
+                "ActiveDirectoryIntegrated",
+                "ActiveDirectoryInteractive",
+                "ActiveDirectoryServicePrincipalCertificate",
+                "",
+            ],
+    )
+    fun `rejects other custom authentication modes`(mode: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                DataSourceFactoryTest.Fixtures.defaultConfig
+                    .copy(jdbcUrlParams = "authentication=$mode")
+                    .toSQLServerDataSource()
+            }
+        assertEquals("JDBC parameter 'authentication' has an unsupported value.", error.message)
+    }
+
+    @Test
+    fun `keeps the named instance separate from the connection host`() {
+        val dataSource =
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(host = "my_host\\SQLEXPRESS")
+                .toSQLServerDataSource()
+        assertEquals("my_host", dataSource.serverName)
+        assertEquals("SQLEXPRESS", dataSource.instanceName)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["server", "serverName", "port", "portNumber", "SERVERNAME", "PORTNUMBER"],
+    )
+    fun `rejects endpoint conflicts before opening a tunnel`(key: String) {
+        val value = if (key.startsWith("port", true)) "9999" else "other.example.com"
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "$key=$value",
+                ssh = SshPasswordAuthTunnelMethod("ssh.example.com", 22, "user", "password"),
+            )
+        mockkStatic(::createTunnelSession) {
+            val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+            val field = if (key.startsWith("port", true)) "Port" else "Host"
+            assertEquals(
+                "JDBC parameter '$key' conflicts with $field. Update or remove it in JDBC URL Params.",
+                error.message,
+            )
+            verify(exactly = 0) { createTunnelSession(any(), any(), any()) }
+        }
+    }
+
+    @Test
+    fun `accepts matching endpoint aliases`() {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig
+        val source =
+            config
+                .copy(jdbcUrlParams = "server=${config.host};port=${config.port}")
+                .toSQLServerDataSource()
+        assertEquals(config.host, source.serverName)
+        assertEquals(config.port, source.portNumber)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "literal;password}", "R&D"])
+    fun `keeps custom key credentials out of the URL`(value: String) {
+        val dataSource =
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(
+                    jdbcUrlParams =
+                        "CLIENTKEYPASSWORD=${MssqlConnectionValidation.jdbcUrlValue(value)};keyVaultProviderClientKey=${MssqlConnectionValidation.jdbcUrlValue(value)}",
+                )
+                .toSQLServerDataSource()
+        assertFalse(dataSource.url.contains("clientKeyPassword", true), dataSource.url)
+        assertFalse(dataSource.url.contains("keyVaultProviderClientKey", true), dataSource.url)
+        val field =
+            SQLServerDataSource::class.java.getDeclaredField("connectionProps").apply {
+                isAccessible = true
+            }
+        assertEquals(
+            value,
+            (field.get(dataSource) as java.util.Properties).getProperty("clientKeyPassword"),
+        )
+        assertEquals(
+            value,
+            (field.get(dataSource) as java.util.Properties).getProperty(
+                "keyVaultProviderClientKey",
+            ),
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "failoverPartner=other",
+                "accessTokenCallback=callback",
+                "enclaveAttestationUrl=https://example.com",
+                "enclaveAttestationProtocol=HGS",
+                "fips=true",
+                "keyStoreAuthentication=KeyVaultManagedIdentity",
+            ],
+    )
+    fun `rejects additional unsupported driver settings`(parameters: String) {
+        assertThrows<ConfigErrorException> {
+            DataSourceFactoryTest.Fixtures.defaultConfig
+                .copy(jdbcUrlParams = parameters)
+                .toSQLServerDataSource()
+        }
+    }
+
+    @Test
+    fun `preserves explicit key vault credentials and session defaults`() {
+        DataSourceFactoryTest.Fixtures.defaultConfig
+            .copy(
+                jdbcUrlParams =
+                    "keyStoreAuthentication=KeyVaultClientSecret;keyStorePrincipalId=id;keyStoreSecret=secret;keyVaultProviderClientId=id;keyVaultProviderClientKey=secret;fips=false",
+            )
+            .toSQLServerDataSource()
+    }
+
+    @Test
+    fun `driver catalog changes require an explicit review`() {
+        val expected =
+            listOf(
+                    "AADSecurePrincipalId",
+                    "AADSecurePrincipalSecret",
+                    "TransparentNetworkIPResolution",
+                    "accessTokenCallback",
+                    "accessTokenCallbackClass",
+                    "applicationIntent",
+                    "applicationName",
+                    "authentication",
+                    "authenticationScheme",
+                    "bulkCopyForBatchInsertAllowEncryptedValueModifications",
+                    "bulkCopyForBatchInsertBatchSize",
+                    "bulkCopyForBatchInsertCheckConstraints",
+                    "bulkCopyForBatchInsertFireTriggers",
+                    "bulkCopyForBatchInsertKeepIdentity",
+                    "bulkCopyForBatchInsertKeepNulls",
+                    "bulkCopyForBatchInsertTableLock",
+                    "cacheBulkCopyMetadata",
+                    "calcBigDecimalPrecision",
+                    "cancelQueryTimeout",
+                    "clientCertificate",
+                    "clientKey",
+                    "clientKeyPassword",
+                    "columnEncryptionSetting",
+                    "connectRetryCount",
+                    "connectRetryInterval",
+                    "databaseName",
+                    "datetimeParameterType",
+                    "delayLoadingLobs",
+                    "disableStatementPooling",
+                    "domain",
+                    "enablePrepareOnFirstPreparedStatementCall",
+                    "enclaveAttestationProtocol",
+                    "enclaveAttestationUrl",
+                    "encrypt",
+                    "failoverPartner",
+                    "fips",
+                    "hostNameInCertificate",
+                    "iPAddressPreference",
+                    "instanceName",
+                    "integratedSecurity",
+                    "jaasConfigurationName",
+                    "keyStoreAuthentication",
+                    "keyStoreLocation",
+                    "keyStorePrincipalId",
+                    "keyStoreSecret",
+                    "keyVaultProviderClientId",
+                    "keyVaultProviderClientKey",
+                    "lastUpdateCount",
+                    "lockTimeout",
+                    "loginTimeout",
+                    "maxResultBuffer",
+                    "msiClientId",
+                    "multiSubnetFailover",
+                    "packetSize",
+                    "password",
+                    "portNumber",
+                    "prepareMethod",
+                    "queryTimeout",
+                    "realm",
+                    "replication",
+                    "responseBuffering",
+                    "retryConn",
+                    "retryExec",
+                    "selectMethod",
+                    "sendStringParametersAsUnicode",
+                    "sendTemporalDataTypesAsStringForBulkCopy",
+                    "sendTimeAsDatetime",
+                    "serverCertificate",
+                    "serverName",
+                    "serverNameAsACE",
+                    "serverPreparedStatementDiscardThreshold",
+                    "serverSpn",
+                    "socketFactoryClass",
+                    "socketFactoryConstructorArg",
+                    "socketTimeout",
+                    "sslProtocol",
+                    "statementPoolingCacheSize",
+                    "trustManagerClass",
+                    "trustManagerConstructorArg",
+                    "trustServerCertificate",
+                    "trustStore",
+                    "trustStorePassword",
+                    "trustStoreType",
+                    "useBulkCopyForBatchInsert",
+                    "useDefaultGSSCredential",
+                    "useDefaultJaasConfig",
+                    "useFmtOnly",
+                    "user",
+                    "workstationID",
+                    "xopenStates",
+                )
+                .sorted()
+        val actual =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo("jdbc:sqlserver://", java.util.Properties())
+                .map { it.name }
+                .sorted()
+        assertEquals(expected, actual)
+    }
+
     companion object {
+        @JvmStatic
+        fun controlCharacterKeys(): List<String> =
+            ((0..8) + (14..27)).flatMap { code ->
+                listOf(
+                        "authentication",
+                        "socketFactoryClass",
+                        "trustManagerClass",
+                        "accessTokenCallbackClass",
+                    )
+                    .flatMap { key -> listOf("${code.toChar()}$key", "$key${code.toChar()}") }
+            }
+
         @JvmStatic
         fun unsupportedKeys(): List<String> =
             listOf(
-                    "authentication",
                     "socketFactoryClass",
                     "trustManagerClass",
                     "accessTokenCallbackClass",
@@ -528,7 +882,6 @@ class MssqlConnectionValidationTest {
                 " ",
                 "db name",
                 "db.example.com:1433",
-                "db\\instance",
                 "db1,db2",
                 "db;applicationName=example",
                 "db/path",
@@ -538,7 +891,6 @@ class MssqlConnectionValidationTest {
                 "-db",
                 "db-",
                 "db..example",
-                "db_name",
                 "[127.0.0.1]",
                 "[::1]:1433",
                 "2001:db8:::1",
@@ -560,6 +912,8 @@ class MssqlConnectionValidationTest {
         fun validHosts(): List<String> =
             listOf(
                 "localhost",
+                "sql_server",
+                "my_db.internal.example.com",
                 "db.example.com",
                 "DB-1.example.com",
                 "1db.example.com",

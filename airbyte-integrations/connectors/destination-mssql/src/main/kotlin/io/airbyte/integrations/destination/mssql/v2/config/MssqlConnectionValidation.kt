@@ -10,24 +10,42 @@ import io.airbyte.cdk.ConfigErrorException
 internal object MssqlConnectionValidation {
     private val unsupportedParameters =
         setOf(
-            "authentication",
             "socketfactoryclass",
             "trustmanagerclass",
             "accesstokencallbackclass",
+            "accessTokenCallback",
+            "failoverPartner",
+            "enclaveAttestationUrl",
+            "enclaveAttestationProtocol",
         )
-    private val hostnameLabel = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?".toRegex()
+    private val hostnameLabel = "[A-Za-z0-9_](?:[A-Za-z0-9_-]{0,61}[A-Za-z0-9_])?".toRegex()
+    private val parameterKey = "[A-Za-z][A-Za-z0-9]*".toRegex()
+    private val instanceName = "[A-Za-z0-9_.-]{1,128}".toRegex()
+    private val authenticationModes =
+        setOf(
+            "NotSpecified",
+            "SqlPassword",
+            "ActiveDirectoryPassword",
+            "ActiveDirectoryServicePrincipal",
+        )
 
     fun host(value: String): String {
         val host = value.trim()
-        val address = host.removeSurrounding("[", "]")
+        val server = host.substringBefore('\\')
+        if ('\\' in host && !instanceName.matches(host.substringAfter('\\'))) {
+            throw ConfigErrorException(
+                "Host must contain one hostname and an optional instance name.",
+            )
+        }
+        val address = server.removeSurrounding("[", "]")
         if (':' in address && '%' !in address && InetAddresses.isInetAddress(address)) {
             return address
         }
-        if (':' !in host && InetAddresses.isInetAddress(host)) {
+        if (':' !in server && InetAddresses.isInetAddress(server)) {
             return host
         }
 
-        val name = host.removeSuffix(".")
+        val name = server.removeSuffix(".")
         if (
             name.length in 1..253 &&
                 !name.all { it in '0'..'9' || it == '.' } &&
@@ -61,10 +79,60 @@ internal object MssqlConnectionValidation {
 
     fun parameterName(value: String): String {
         val key = value.trim()
+        if (!parameterKey.matches(key)) {
+            throw ConfigErrorException(
+                "JDBC parameter names must start with an ASCII letter and contain only ASCII letters and digits.",
+            )
+        }
         if (unsupportedParameters.any { it.equals(key, ignoreCase = true) }) {
             throw ConfigErrorException("JDBC parameter '$key' is not supported.")
         }
         return key
+    }
+
+    fun parameterValue(key: String, value: String) {
+        val allowed =
+            when {
+                key.equals("authentication", ignoreCase = true) ->
+                    authenticationModes.any { it.equals(value, ignoreCase = true) }
+                key.equals("fips", ignoreCase = true) -> value.equals("false", ignoreCase = true)
+                key.equals("keyStoreAuthentication", ignoreCase = true) ->
+                    value.equals("KeyVaultClientSecret", ignoreCase = true) ||
+                        value.equals("JavaKeyStorePassword", ignoreCase = true)
+                else -> true
+            }
+        if (!allowed) throw ConfigErrorException("JDBC parameter '$key' has an unsupported value.")
+    }
+
+    fun validateEndpointOverrides(
+        parameters: Map<String, String>,
+        configuredHost: String,
+        configuredPort: Int,
+    ) {
+        parameters.entries
+            .lastOrNull { (key, _) -> key.equals("server", true) || key.equals("serverName", true) }
+            ?.let { (key, value) ->
+                val saved = host(value)
+                val expected = host(configuredHost)
+                val matches =
+                    if (
+                        InetAddresses.isInetAddress(saved) && InetAddresses.isInetAddress(expected)
+                    ) {
+                        InetAddresses.forString(saved) == InetAddresses.forString(expected)
+                    } else saved.removeSuffix(".").equals(expected.removeSuffix("."), true)
+                if (!matches)
+                    throw ConfigErrorException(
+                        "JDBC parameter '$key' conflicts with Host. Update or remove it in JDBC URL Params.",
+                    )
+            }
+        parameters.entries
+            .lastOrNull { (key, _) -> key.equals("port", true) || key.equals("portNumber", true) }
+            ?.let { (key, value) ->
+                if (value.trim().toIntOrNull() != configuredPort)
+                    throw ConfigErrorException(
+                        "JDBC parameter '$key' conflicts with Port. Update or remove it in JDBC URL Params.",
+                    )
+            }
     }
 
     fun jdbcParameters(value: String?): Map<String, String> {
@@ -87,10 +155,11 @@ internal object MssqlConnectionValidation {
             ) {
                 position++
             }
-            val key = parameterName(input.substring(keyStart, position))
-            if (key.isEmpty() || position == input.length || input[position] != '=') {
+            val rawKey = input.substring(keyStart, position)
+            if (rawKey.isBlank() || position == input.length || input[position] != '=') {
                 throw invalidParameters()
             }
+            val key = parameterName(rawKey)
             position++
             while (position < input.length && input[position].isWhitespace()) position++
 
@@ -121,6 +190,7 @@ internal object MssqlConnectionValidation {
                 }
                 parameterValue.append(input.substring(valueStart, position).trim())
             }
+            this.parameterValue(key, parameterValue.toString())
             properties.remove(key)
             properties[key] = parameterValue.toString()
         }
@@ -142,6 +212,7 @@ internal object MssqlConnectionValidation {
         var position = 0
         var braced = false
         var valueStart = false
+        var readingKey = true
         while (position < input.length) {
             val character = input[position]
             if (braced) {
@@ -154,8 +225,12 @@ internal object MssqlConnectionValidation {
                 }
             } else if (character == ';') {
                 return ';'
-            } else if (character == '=') {
+            } else if (character == '&') {
+                readingKey = true
+                valueStart = false
+            } else if (character == '=' && readingKey) {
                 valueStart = true
+                readingKey = false
             } else if (valueStart && !character.isWhitespace()) {
                 braced = character == '{'
                 valueStart = false

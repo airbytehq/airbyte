@@ -39,6 +39,8 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
     MssqlConnectionValidation.database(database)
     val parameters = MssqlConnectionValidation.jdbcParameters(jdbcUrlParams)
     MssqlConnectionValidation.validateDatabaseOverride(parameters, database)
+    MssqlConnectionValidation.validateEndpointOverrides(parameters, validatedHost, port)
+    val serverHost = validatedHost.substringBefore('\\')
     data class HostAndPort(
         val host: String,
         val port: Int,
@@ -49,18 +51,18 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
             when (ssh) {
                 is SshKeyAuthTunnelMethod,
                 is SshPasswordAuthTunnelMethod -> {
-                    val remote = SshdSocketAddress(validatedHost, port)
+                    val remote = SshdSocketAddress(serverHost, port)
                     val sshConnectionOptions: SshConnectionOptions =
                         SshConnectionOptions.fromAdditionalProperties(emptyMap())
                     val tunnel = createTunnelSession(remote, ssh, sshConnectionOptions)
                     HostAndPort(tunnel.address.hostName, tunnel.address.port)
                 }
                 else -> {
-                    HostAndPort(validatedHost, port)
+                    HostAndPort(serverHost, port)
                 }
             }
         } else {
-            HostAndPort(validatedHost, port)
+            HostAndPort(serverHost, port)
         }
     val connectionString =
         StringBuilder()
@@ -90,7 +92,9 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                 parameters.forEach { (key, value) ->
                     if (
                         !key.equals("trustStorePassword", ignoreCase = true) &&
-                            !key.equals("keyStoreSecret", ignoreCase = true)
+                            !key.equals("keyStoreSecret", ignoreCase = true) &&
+                            !key.equals("clientKeyPassword", ignoreCase = true) &&
+                            !key.equals("keyVaultProviderClientKey", ignoreCase = true)
                     ) {
                         append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
                     }
@@ -108,13 +112,22 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
         parameters.entries
             .lastOrNull { (key, _) -> key.equals("keyStoreSecret", ignoreCase = true) }
             ?.value
+    val clientKeyPassword =
+        parameters.entries.lastOrNull { (key, _) -> key.equals("clientKeyPassword", true) }?.value
+    val keyVaultProviderClientKey =
+        parameters.entries
+            .lastOrNull { (key, _) -> key.equals("keyVaultProviderClientKey", true) }
+            ?.value
     return SQLServerDataSource().also {
         it.url = connectionString
         it.serverName = hostAndPort.host
+        if ('\\' in validatedHost) it.instanceName = validatedHost.substringAfter('\\')
         it.portNumber = hostAndPort.port
         it.databaseName = database
         trustStorePassword?.let(it::setTrustStorePassword)
         keyStoreSecret?.let(it::setKeyStoreSecret)
+        clientKeyPassword?.let(it::setClientKeyPassword)
+        keyVaultProviderClientKey?.let(it::setKeyVaultProviderClientKey)
         it.user = user
         password?.let(it::setPassword)
     }
