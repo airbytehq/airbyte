@@ -2,6 +2,7 @@
 
 import json
 from typing import Any, Mapping, Optional
+from urllib.parse import urlencode
 
 import pytest
 import yaml
@@ -22,6 +23,7 @@ STATE_EPOCH = 1706745600  # 2024-02-01T00:00:00Z
 ONE_DAY = 24 * 60 * 60
 NOW = "2024-03-01T00:00:00Z"
 BASE_URL = "https://api2.frontapp.com"
+COMPANY_URL = "https://acme.api.frontapp.com"
 
 API_FILTERED_STREAMS = [
     pytest.param("events", "emitted_at", "q[after]", id="events"),
@@ -81,12 +83,16 @@ def test_sync_with_state_filters_from_state_minus_lookback_window(
 
 
 @freeze_time(NOW)
+@pytest.mark.parametrize("next_url_has_filter", [False, True], ids=["next_url_without_filter", "next_url_with_filter"])
 @pytest.mark.parametrize("stream_name, cursor_field, filter_param", API_FILTERED_STREAMS)
-def test_next_pages_keep_the_filter(stream_name: str, cursor_field: str, filter_param: str) -> None:
+def test_next_pages_keep_the_filter(stream_name: str, cursor_field: str, filter_param: str, next_url_has_filter: bool) -> None:
     state = StateBuilder().with_stream_state(stream_name, {cursor_field: str(STATE_EPOCH)}).build()
     filter_value = str(STATE_EPOCH - ONE_DAY)
     first_page = _request(stream_name, {"limit": "50", filter_param: filter_value})
-    second_page = _request(stream_name, {"limit": "50", "page_token": "page_2", filter_param: filter_value})
+    second_page_params = {"limit": "50", "page_token": "page_2", filter_param: filter_value}
+    # Front's next URL is on the company host and can carry the original query; the filter must still be sent only once.
+    next_query = second_page_params if next_url_has_filter else {"limit": "50", "page_token": "page_2"}
+    second_page = HttpRequest(url=f"{COMPANY_URL}/{stream_name}", query_params=second_page_params)
     with HttpMocker() as http_mocker:
         http_mocker.get(
             first_page,
@@ -94,7 +100,7 @@ def test_next_pages_keep_the_filter(stream_name: str, cursor_field: str, filter_
                 body=json.dumps(
                     {
                         "_results": [{"id": "rec_1", cursor_field: STATE_EPOCH + ONE_DAY}],
-                        "_pagination": {"next": f"{BASE_URL}/{stream_name}?limit=50&page_token=page_2"},
+                        "_pagination": {"next": f"{COMPANY_URL}/{stream_name}?{urlencode(next_query)}"},
                     }
                 ),
                 status_code=200,
