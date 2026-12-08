@@ -203,12 +203,25 @@ spec:
                 path: ["projects_list"]
                 value: "{{ config.get('projects').split(' ') if config.get('projects') else [] }}"
             condition: "{{ not config.get('projects_list', False) }}"
+    transformations:
+      # A validation reads one field. This in-memory field joins the sign-in method and the API URL,
+      # and holds the API URL only when the connection signs in with OAuth.
+      - type: ConfigAddFields
+        fields:
+          - type: AddedFieldDefinition
+            path: ["oauth_api_url"]
+            value: "{{ config.get('api_url', 'gitlab.com') if config.get('credentials', {}).get('auth_type') == 'oauth2.0' else 'gitlab.com' }}"
     validations:
       - type: DpathValidator
         field_path: ["api_url"]
         validation_strategy:
           type: CustomValidationStrategy
           class_name: source_declarative_manifest.components.ValidateApiUrl
+      - type: DpathValidator
+        field_path: ["oauth_api_url"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.ValidateOAuthApiUrl
 
 definitions:
   # Authenticators
@@ -220,7 +233,7 @@ definitions:
     client_id: "{{ config['credentials']['client_id'] }}"
     client_secret: "{{ config['credentials']['client_secret'] }}"
     refresh_token: "{{ config['credentials']['refresh_token'] }}"
-    token_refresh_endpoint: "https://{{ config.get('api_url', 'gitlab.com') }}/oauth/token"
+    token_refresh_endpoint: "https://gitlab.com/oauth/token"
     refresh_token_updater:
       refresh_token_error_status_codes: [400, 401]
       refresh_token_error_key: "error"
