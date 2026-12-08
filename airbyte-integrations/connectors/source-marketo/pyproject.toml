@@ -18,6 +18,7 @@ include = "source_marketo"
 [tool.poetry.dependencies]
 python = "^3.11,<3.12"
 airbyte-cdk = "^7.50.5"
+pendulum = "2.1.2"
 
 [tool.poetry.scripts]
 source-marketo = "source_marketo.run:run"

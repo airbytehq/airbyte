@@ -6,17 +6,29 @@ import logging
 import os
 import tracemalloc
 from functools import partial
-from unittest.mock import ANY, MagicMock, Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import pendulum
 import pytest
 import requests
 from source_marketo.source import Activities, IncrementalMarketoStream, Leads, MarketoExportCreate, MarketoStream, SourceMarketo
 
-from airbyte_cdk.models.airbyte_protocol import SyncMode
-from airbyte_cdk.sources.declarative.declarative_stream import DeclarativeStream
+from airbyte_cdk.models import (
+    AirbyteStateBlob,
+    AirbyteStateMessage,
+    AirbyteStateType,
+    AirbyteStream,
+    AirbyteStreamState,
+    ConfiguredAirbyteCatalog,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    FailureType,
+    StreamDescriptor,
+    SyncMode,
+)
+from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
+from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils import AirbyteTracedException
-from airbyte_protocol.models import FailureType
 
 from .conftest import START_DATE, get_stream_by_name
 
@@ -66,19 +78,20 @@ def test_create_export_job(mocker, send_email_stream, caplog):
 
 
 def test_should_retry_quota_exceeded(config, requests_mock):
-    create_job_url = "https://602-euo-598.mktorest.com/rest/v1/leads/export/create.json?batchSize=300"
+    create_job_url = "https://602-euo-598.mktorest.com/bulk/v1/leads/export/create.json?batchSize=300"
     response_json = {
         "requestId": "d2ca#18c0b9833bf",
         "success": False,
         "errors": [{"code": "1029", "message": "Export daily quota 500MB exceeded."}],
     }
-    requests_mock.register_uri("GET", create_job_url, status_code=200, json=response_json)
+    request = requests_mock.post(create_job_url, status_code=200, json=response_json)
 
-    response = requests.get(create_job_url)
     with pytest.raises(AirbyteTracedException) as e:
-        MarketoExportCreate(config).should_retry(response)
+        list(MarketoExportCreate(config, stream_name="leads").read_records(sync_mode=SyncMode.full_refresh))
 
     assert e.value.message == "Daily limit for job extractions has been reached (resets daily at 12:00AM CST)."
+    assert e.value.failure_type == FailureType.config_error
+    assert request.call_count == 1
 
 
 @pytest.mark.parametrize(
@@ -270,23 +283,55 @@ def test_next_page_token(config, next_page_token):
 
 
 def test_parse_response_incremental(config, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
     created_at_record_1 = START_DATE.add(days=1).strftime("%Y-%m-%dT%H:%M:%SZ")
     created_at_record_2 = START_DATE.add(days=3).strftime("%Y-%m-%dT%H:%M:%SZ")
     current_state = START_DATE.add(days=2).strftime("%Y-%m-%dT%H:%M:%SZ")
+    config["end_date"] = created_at_record_2
     response = {"result": [{"id": "1", "createdAt": created_at_record_1}, {"id": "2", "createdAt": created_at_record_2}]}
     requests_mock.get("/rest/v1/campaigns.json", json=response)
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": []})
+    requests_mock.get("/rest/v1/leads/describe.json", json={"result": []})
+    export = requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text=f"id,updatedAt\n3,{created_at_record_2}\n")
 
-    stream = get_stream_by_name("campaigns", config)
-    stream.state = {"createdAt": current_state}
-    records = []
-    for stream_slice in stream.stream_slices(sync_mode=SyncMode.incremental):
-        for record in stream.read_records(sync_mode=SyncMode.incremental, stream_slice=stream_slice):
-            records.append(dict(record))
-    assert records == [{"id": "2", "createdAt": created_at_record_2}]
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in [("campaigns", "createdAt"), ("leads", "updatedAt")]
+        ]
+    )
+    state = [
+        AirbyteStateMessage(
+            type=AirbyteStateType.STREAM,
+            stream=AirbyteStreamState(
+                stream_descriptor=StreamDescriptor(name=name), stream_state=AirbyteStateBlob(**{cursor: current_state})
+            ),
+        )
+        for name, cursor in [("campaigns", "createdAt"), ("leads", "updatedAt")]
+    ]
+    output = read(SourceMarketo(catalog, config, state), config, catalog, state)
+    assert {message.record.stream: message.record.data for message in output.records} == {
+        "campaigns": {"id": "2", "createdAt": created_at_record_2},
+        "leads": {"id": 3, "updatedAt": created_at_record_2},
+    }
+    assert len(output.records) == 2
+    states = {message.state.stream.stream_descriptor.name: message.state.stream.stream_state for message in output.state_messages}
+    assert states["campaigns"].createdAt == created_at_record_2
+    assert states["leads"].updatedAt == created_at_record_2
+    assert [call.json()["filter"] for call in export.request_history] == [
+        {"updatedAt": {"startAt": current_state, "endAt": created_at_record_2}}
+    ]
 
 
 def test_source_streams(config, activity, requests_mock):
-    source = SourceMarketo()
+    source = SourceMarketo(config=config)
     requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
     streams = source.streams(config)
 
@@ -294,7 +339,7 @@ def test_source_streams(config, activity, requests_mock):
     # 1 python stream (leads)
     # 1 dynamically created (activities_send_email)
     assert len(streams) == 9
-    assert all(isinstance(stream, (MarketoStream, DeclarativeStream)) for stream in streams)
+    assert all(isinstance(stream, (MarketoStream, AbstractStream)) for stream in streams)
 
 
 def test_programs_normalize_datetime(config, requests_mock):
@@ -306,30 +351,22 @@ def test_programs_normalize_datetime(config, requests_mock):
     )
 
     stream = get_stream_by_name("programs", config)
-    stream_slice = stream.stream_slices(sync_mode=SyncMode.full_refresh)[0]
-    record = next(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice))
+    record = next(next(stream.generate_partitions()).read())
 
-    assert dict(record) == {"createdAt": created_at, "updatedAt": updated_at}
+    assert record.data == {"createdAt": created_at, "updatedAt": updated_at}
 
 
-def test_programs_next_page_token(config):
+@pytest.mark.parametrize("stream_name, path", [("programs", "programs"), ("segmentations", "segmentation")])
+def test_next_offset(config, requests_mock, stream_name, path):
     page_size = 200
     records = [{"id": i} for i in range(page_size)]
-    last_record = {"id": page_size - 1}
-    mocked_response = MagicMock()
-    mocked_response.json.return_value = {"result": records}
-    stream = get_stream_by_name("programs", config)
-    assert stream.retriever.paginator.pagination_strategy.next_page_token(mocked_response, len(records), last_record) == page_size
-
-
-def test_segmentations_next_page_token(config):
-    page_size = 200
-    records = [{"id": i} for i in range(page_size)]
-    last_record = {"id": page_size - 1}
-    mocked_response = MagicMock()
-    mocked_response.json.return_value = {"result": records}
-    stream = get_stream_by_name("segmentations", config)
-    assert stream.retriever.paginator.pagination_strategy.next_page_token(mocked_response, len(records), last_record) == page_size
+    if stream_name == "programs":
+        for record in records:
+            record.update(createdAt=config["start_date"], updatedAt=config["start_date"])
+    request = requests_mock.get(f"/rest/asset/v1/{path}.json", [{"json": {"result": records}}, {"json": {"result": []}}])
+    stream = get_stream_by_name(stream_name, config)
+    assert [record.data for record in next(stream.generate_partitions()).read()] == records
+    assert [call.qs.get("offset") for call in request.request_history] == [None, [str(page_size)]]
 
 
 today = pendulum.now()
