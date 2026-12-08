@@ -10,11 +10,23 @@ import io.airbyte.integrations.destination.mssql.v2.config.MSSQLLoadTypeConfigur
 import io.airbyte.integrations.destination.mssql.v2.config.Unencrypted
 import io.airbyte.integrations.destination.mssql.v2.config.toSQLServerDataSource
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class MssqlConnectionValidationIntegrationTest {
-    @Test
-    fun `connects with configured database and literal custom parameters`() {
+    @ParameterizedTest
+    @CsvSource(
+        value =
+            [
+                "applicationName={Connection validation;test}&loginTimeout=30|Connection validation;test",
+                "applicationName=R&D;loginTimeout=30;databaseName=master|R&D",
+            ],
+        delimiter = '|',
+    )
+    fun `connects with configured database and literal custom parameters`(
+        parameters: String,
+        applicationName: String,
+    ) {
         MSSQLContainerHelper.start()
         val configuration =
             MSSQLConfiguration(
@@ -24,7 +36,7 @@ class MssqlConnectionValidationIntegrationTest {
                 schema = "dbo",
                 user = MSSQLContainerHelper.getUsername(),
                 password = MSSQLContainerHelper.getPassword(),
-                jdbcUrlParams = "applicationName={Connection validation;test}&loginTimeout=30",
+                jdbcUrlParams = parameters,
                 sslMethod = Unencrypted(),
                 ssh = null,
                 mssqlLoadTypeConfiguration =
@@ -35,7 +47,7 @@ class MssqlConnectionValidationIntegrationTest {
                 statement.executeQuery("SELECT DB_NAME(), APP_NAME()").use { result ->
                     check(result.next())
                     assertEquals("master", result.getString(1))
-                    assertEquals("Connection validation;test", result.getString(2))
+                    assertEquals(applicationName, result.getString(2))
                 }
             }
         }

@@ -194,6 +194,74 @@ class MssqlConnectionValidationTest {
     @ParameterizedTest
     @ValueSource(
         strings =
+            [
+                "applicationName=R&D;loginTimeout=30",
+                "applicationName={R&D};loginTimeout=30",
+                "applicationName=R&D;loginTimeout=30;",
+            ],
+    )
+    fun `preserves literal ampersands in legacy settings`(parameters: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
+        val driver = com.microsoft.sqlserver.jdbc.SQLServerDriver()
+        val original =
+            driver
+                .getPropertyInfo("jdbc:sqlserver://;$parameters", java.util.Properties())
+                .associate { it.name to it.value }
+        val parsed =
+            driver
+                .getPropertyInfo(config.toSQLServerDataSource().url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals("R&D", original["applicationName"])
+        assertEquals(original["applicationName"], parsed["applicationName"])
+        assertEquals("30", parsed["loginTimeout"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            ["applicationName={R&D}&loginTimeout=30", "applicationName={R;D}&loginTimeout=30"],
+    )
+    fun `keeps braced values with ampersand separators`(parameters: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
+        val parsed =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(config.toSQLServerDataSource().url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals(if ("R&D" in parameters) "R&D" else "R;D", parsed["applicationName"])
+        assertEquals("30", parsed["loginTimeout"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "applicationName=R&D;authentication=SqlPassword",
+                "applicationName={R&D}&authentication=SqlPassword",
+            ],
+    )
+    fun `rejects restricted keys after application names`(parameters: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals("JDBC parameter 'authentication' is not supported.", error.message)
+    }
+
+    @Test
+    fun `rejects a database conflict after a legacy application name`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "applicationName=R&D;database=saved-db",
+            )
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals(
+            "JDBC parameter 'database' conflicts with DB Name. Update or remove it in JDBC URL Params.",
+            error.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
             ["encrypt=true;Encrypt=false;encrypt=true", "encrypt=true&Encrypt=false&encrypt=true"],
     )
     fun `preserves the last assignment for repeated parameter names`(parameters: String) {
@@ -326,6 +394,7 @@ class MssqlConnectionValidationTest {
             [
                 "applicationName={unclosed",
                 "applicationName={closed}extra",
+                "applicationName={R&D}extra;loginTimeout=30",
                 "=value",
                 "missing-value",
             ],

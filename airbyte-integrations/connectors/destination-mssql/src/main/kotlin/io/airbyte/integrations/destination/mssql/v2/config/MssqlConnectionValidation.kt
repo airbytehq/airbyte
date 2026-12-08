@@ -69,19 +69,22 @@ internal object MssqlConnectionValidation {
 
     fun jdbcParameters(value: String?): Map<String, String> {
         val input = value.orEmpty()
+        val separator = parameterSeparator(input)
         val properties = linkedMapOf<String, String>()
         var position = 0
         while (position < input.length) {
             while (
                 position < input.length &&
-                    (input[position].isWhitespace() || input[position] in "&;")
+                    (input[position].isWhitespace() || input[position] == separator)
             ) {
                 position++
             }
             if (position == input.length) break
 
             val keyStart = position
-            while (position < input.length && input[position] != '=' && input[position] !in "&;") {
+            while (
+                position < input.length && input[position] != '=' && input[position] != separator
+            ) {
                 position++
             }
             val key = parameterName(input.substring(keyStart, position))
@@ -109,16 +112,45 @@ internal object MssqlConnectionValidation {
                 }
                 if (!closed) throw invalidParameters()
                 while (position < input.length && input[position].isWhitespace()) position++
-                if (position < input.length && input[position] !in "&;") throw invalidParameters()
+                if (position < input.length && input[position] != separator)
+                    throw invalidParameters()
             } else {
                 val valueStart = position
-                while (position < input.length && input[position] !in "&;") position++
+                while (position < input.length && input[position] != separator) position++
                 parameterValue.append(input.substring(valueStart, position).trim())
             }
             properties.remove(key)
             properties[key] = parameterValue.toString()
         }
         return properties
+    }
+
+    private fun parameterSeparator(input: String): Char {
+        // Unescaped semicolons identify legacy settings, whose values can contain ampersands.
+        var position = 0
+        var braced = false
+        var valueStart = false
+        while (position < input.length) {
+            val character = input[position]
+            if (braced) {
+                if (character == '}') {
+                    if (position + 1 < input.length && input[position + 1] == '}') {
+                        position++
+                    } else {
+                        braced = false
+                    }
+                }
+            } else if (character == ';') {
+                return ';'
+            } else if (character == '=') {
+                valueStart = true
+            } else if (valueStart && !character.isWhitespace()) {
+                braced = character == '{'
+                valueStart = false
+            }
+            position++
+        }
+        return '&'
     }
 
     fun jdbcUrlValue(value: String): String = "{" + value.replace("}", "}}") + "}"
