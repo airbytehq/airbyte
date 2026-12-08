@@ -21,6 +21,18 @@ class MySqlJdbcUrlParamsTest {
                 "idTokenFile",
                 "ociConfigFile",
                 "serverRSAPublicKeyFile",
+                "useConfigs",
+                // Names that Debezium reads as binlog client SSL properties.
+                "ssl.mode",
+                "ssl.truststore",
+                "ssl.truststore.password",
+                "ssl.keystore",
+                "ssl.keystore.password",
+                "protocol",
+                "PROTOCOL",
+                "path",
+                "PATH",
+                "namedPipePath",
                 "authenticationPlugins",
                 "defaultAuthenticationPlugin",
                 "authenticationOpenidConnectCallbackHandler",
@@ -42,8 +54,8 @@ class MySqlJdbcUrlParamsTest {
                 "parseInfoCacheFactory",
             ],
     )
-    fun `a parameter that reads files or loads classes is rejected`(name: String) {
-        val e = assertThrows<ConfigErrorException> { requireSupportedJdbcUrlParam(name) }
+    fun `a restricted parameter is rejected`(name: String) {
+        val e = assertThrows<ConfigErrorException> { rejectRestrictedJdbcUrlParam(name) }
 
         assertEquals(
             "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params.",
@@ -71,6 +83,6 @@ class MySqlJdbcUrlParamsTest {
             ],
     )
     fun `other parameters are accepted`(name: String) {
-        assertDoesNotThrow { requireSupportedJdbcUrlParam(name) }
+        assertDoesNotThrow { rejectRestrictedJdbcUrlParam(name) }
     }
 }

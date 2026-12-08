@@ -20,6 +20,11 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.idTokenFile,
         PropertyKey.ociConfigFile,
         PropertyKey.serverRSAPublicKeyFile,
+        // A named set of driver properties, which the check cannot read.
+        PropertyKey.useConfigs,
+        // Named pipe connection: the driver opens the path as a local file.
+        PropertyKey.PROTOCOL,
+        PropertyKey.PATH,
         // Classes that the driver loads by name.
         PropertyKey.authenticationPlugins,
         PropertyKey.defaultAuthenticationPlugin,
@@ -39,16 +44,32 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.socketFactory,
     )
 
+// Change data capture hands the same parameters to Debezium under this prefix, where the
+// connector sets the SSL properties of the binlog client itself.
+private const val DEBEZIUM_DATABASE_PREFIX = "database."
+private val debeziumSslProperties: Set<String> =
+    setOf(
+        MySqlSourceConfigurationFactory.DEBEZIUM_SSL_MODE,
+        MySqlSourceConfigurationFactory.DEBEZIUM_SSL_TRUSTSTORE,
+        MySqlSourceConfigurationFactory.DEBEZIUM_SSL_TRUSTSTORE_PASS,
+        MySqlSourceConfigurationFactory.DEBEZIUM_SSL_KEYSTORE,
+        MySqlSourceConfigurationFactory.DEBEZIUM_SSL_KEYSTORE_PASS,
+    )
+
 /**
- * Rejects a JDBC URL param that the connector does not pass to the driver.
- *
- * The name is resolved with the driver's own lookup, so an alias of a rejected property is rejected
- * too, and the check follows the driver's rule for letter case.
+ * Rejects a JDBC URL param in the restricted set. Every other name is accepted, including a name
+ * that the driver does not know.
+ * - A driver property in [rejectedProperties] is rejected. The name is resolved with the driver's
+ *   own lookup, so an alias is rejected too, and the check follows the driver's rule for letter
+ *   case.
+ * - A name that Debezium reads as one of the binlog client SSL properties is rejected.
  */
-internal fun requireSupportedJdbcUrlParam(name: String) {
+internal fun rejectRestrictedJdbcUrlParam(name: String) {
     // fromValue comes from Java and returns null for a name the driver does not know.
     val property: PropertyKey? = PropertyKey.fromValue(name)
-    if (property in rejectedProperties) {
+    if (
+        property in rejectedProperties || DEBEZIUM_DATABASE_PREFIX + name in debeziumSslProperties
+    ) {
         throw ConfigErrorException(
             "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params.",
         )
