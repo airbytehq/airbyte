@@ -1,4 +1,4 @@
-version: 5.10.2
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -598,6 +598,15 @@ spec:
         pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
         order: 2
     additionalProperties: true
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["region"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "api|[a-z]{2}[0-9]{1,2}(?:\\.api)?"
+          error_message: Enter the Segment region as 'api' for US or 'eu1' for EU, without a domain or scheme.
 
 metadata:
   autoImportSchema:
