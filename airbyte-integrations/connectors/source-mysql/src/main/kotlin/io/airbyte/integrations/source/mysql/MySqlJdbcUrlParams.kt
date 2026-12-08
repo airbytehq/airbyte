@@ -54,8 +54,9 @@ private val rejectedDebeziumNames: Set<String> =
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_TRUSTSTORE_PASS,
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_KEYSTORE,
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_KEYSTORE_PASS,
-        // The JDBC driver class that Debezium loads by name.
+        // Classes that Debezium loads by name.
         "database.jdbc.driver",
+        "database.connection.factory.class",
     )
 
 /**
