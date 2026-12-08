@@ -222,6 +222,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                                 | Subject                                                                               |
 |:--------|:-----------|:-------------------------------------------------------------|:--------------------------------------------------------------------------------------|
+| 1.0.17  | 2026-12-08 | [94230](https://github.com/airbytehq/airbyte/pull/94230)     | Use Google's token endpoint for service account keys.                                 |
 | 1.0.16  | 2026-12-08 | [94222](https://github.com/airbytehq/airbyte/pull/94222)     | Accept only service account keys.                                                     |
 | 1.0.15 | 2026-11-20 | [94016](https://github.com/airbytehq/airbyte/pull/94016) | Update base image to java-connector-base 2.0.6. |
 | 1.0.14 | 2026-10-22 | [89651](https://github.com/airbytehq/airbyte/pull/89651) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139, Hadoop 3.4.3, Parquet 1.18.1; drop Jetty from the Hadoop client. |
