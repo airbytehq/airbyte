@@ -48,7 +48,7 @@ internal object MssqlConnectionValidation {
 
     fun parameterName(value: String): String {
         val key = value.trim()
-        if (key.lowercase() in unsupportedParameters) {
+        if (unsupportedParameters.any { it.equals(key, ignoreCase = true) }) {
             throw ConfigErrorException("JDBC parameter '$key' is not supported.")
         }
         return key

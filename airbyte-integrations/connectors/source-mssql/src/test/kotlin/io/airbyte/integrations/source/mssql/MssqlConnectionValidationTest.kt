@@ -117,15 +117,19 @@ class MssqlConnectionValidationTest {
                 )
                 .flatMap { key ->
                     listOf(
-                        key.lowercase(),
-                        key.uppercase(),
-                        key.mapIndexed { index, character ->
-                                if (index % 2 == 0) character.uppercaseChar()
-                                else character.lowercaseChar()
-                            }
-                            .joinToString(""),
-                        "  $key  ",
-                    )
+                            key.lowercase(),
+                            key.uppercase(),
+                            key.mapIndexed { index, character ->
+                                    if (index % 2 == 0) character.uppercaseChar()
+                                    else character.lowercaseChar()
+                                }
+                                .joinToString(""),
+                            "  $key  ",
+                            key.replace("i", "\u0130", ignoreCase = true),
+                            key.replace("i", "\u0131", ignoreCase = true),
+                            key.replace("s", "\u017f", ignoreCase = true),
+                        )
+                        .distinct()
                 }
 
         @JvmStatic
