@@ -46,6 +46,7 @@ class MySqlJdbcUrlParamsTest {
                 "exceptionInterceptors",
                 "ha.loadBalanceStrategy",
                 "loadBalanceExceptionChecker",
+                "loadBalanceSQLExceptionSubclassFailover",
                 "logger",
                 "profilerEventHandler",
                 "propertiesTransform",

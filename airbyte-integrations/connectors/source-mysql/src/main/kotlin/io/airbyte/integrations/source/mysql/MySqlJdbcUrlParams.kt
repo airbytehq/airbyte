@@ -35,6 +35,7 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.exceptionInterceptors,
         PropertyKey.ha_loadBalanceStrategy,
         PropertyKey.loadBalanceExceptionChecker,
+        PropertyKey.loadBalanceSQLExceptionSubclassFailover,
         PropertyKey.logger,
         PropertyKey.profilerEventHandler,
         PropertyKey.propertiesTransform,
