@@ -406,6 +406,15 @@ def test_s3_client_keeps_the_configured_keys_for_iam_user_on_cloud(boto3_client_
     boto3_client_mock.assert_called_once_with("s3", aws_access_key_id="test", aws_secret_access_key="test")
 
 
+def test_s3_client_rejects_an_unknown_credentials_type():
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials=_iam_user_credentials(), streams=[])
+    reader.config.credentials = object()
+
+    with pytest.raises(ValueError, match="Unsupported credentials type"):
+        reader.s3_client
+
+
 class _EmptyListingBody:
     def stream(self, *args, **kwargs):
         return iter(

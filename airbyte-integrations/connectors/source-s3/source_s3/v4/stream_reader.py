@@ -29,7 +29,7 @@ from airbyte_cdk.sources.file_based.exceptions import CustomFileBasedException, 
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
 from airbyte_cdk.sources.file_based.file_record_data import FileRecordData
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
-from source_s3.v4.config import Config, IAMRoleCredentials, IAMUserCredentials
+from source_s3.v4.config import Config, DefaultCredentials, IAMRoleCredentials, IAMUserCredentials
 from source_s3.v4.zip_reader import DecompressedStream, RemoteFileInsideArchive, ZipContentReader, ZipFileHandler
 
 
@@ -85,7 +85,7 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
                     aws_secret_access_key=credentials.aws_secret_access_key,
                     **client_kv_args,
                 )
-            else:
+            elif isinstance(credentials, DefaultCredentials):
                 if is_cloud_environment():
                     # The default credential chain belongs to whoever operates the deployment. On Airbyte Cloud that is not
                     # the user, so this option means anonymous access there.
@@ -93,6 +93,8 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
                     client_config = client_kv_args.get("config")
                     client_kv_args["config"] = client_config.merge(unsigned) if client_config else unsigned
                 self._s3_client = boto3.client("s3", **client_kv_args)
+            else:
+                raise ValueError("Unsupported credentials type; cannot create the S3 client.")
 
         return self._s3_client
 
