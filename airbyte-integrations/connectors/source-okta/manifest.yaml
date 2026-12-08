@@ -191,7 +191,24 @@ definitions:
                 type:
                   - string
                   - "null"
+              googleExternalId:
+                type:
+                  - string
+                  - "null"
+              googleGroupEmail:
+                type:
+                  - string
+                  - "null"
               name:
+                type:
+                  - string
+                  - "null"
+            type:
+              - object
+              - "null"
+          source:
+            properties:
+              id:
                 type:
                   - string
                   - "null"
