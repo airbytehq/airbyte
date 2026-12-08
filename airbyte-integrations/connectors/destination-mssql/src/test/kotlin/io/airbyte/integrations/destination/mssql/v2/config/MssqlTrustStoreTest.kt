@@ -107,7 +107,10 @@ class MssqlTrustStoreTest {
             ),
         )
         assertTrue(dataSource.url.contains(";encrypt=true"), dataSource.url)
-        assertTrue(dataSource.url.contains(";hostNameInCertificate=db.example.com"), dataSource.url)
+        assertTrue(
+            dataSource.url.contains(";hostNameInCertificate={db.example.com}"),
+            dataSource.url,
+        )
         assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
     }
 
@@ -127,6 +130,26 @@ class MssqlTrustStoreTest {
         assertNotEquals("saved-password", trustStorePassword(dataSource))
         assertTrue(Files.exists(Path.of(dataSource.trustStore)))
         assertFalse(dataSource.url.contains("saved-", ignoreCase = true), dataSource.url)
+    }
+
+    @Test
+    fun `opens the generated trust store when JDBC parameters carry a trust store password`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod = EncryptedVerify(certificate = firstCertificate),
+                jdbcUrlParams = "trustStorePassword=other-password",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals(
+            listOf("CN=airbyte-test-ca-1"),
+            subjects(
+                MssqlTrustStore.TrustStore(dataSource.trustStore, trustStorePassword(dataSource)!!),
+            ),
+        )
+        assertFalse(
+            dataSource.url.contains("trustStorePassword", ignoreCase = true),
+            dataSource.url,
+        )
     }
 
     @ParameterizedTest
