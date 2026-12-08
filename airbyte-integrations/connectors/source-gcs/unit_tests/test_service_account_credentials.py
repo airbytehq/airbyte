@@ -13,6 +13,7 @@ from source_gcs.config import Config, ServiceAccountCredentials
 from source_gcs.helpers import (
     GOOGLE_TOKEN_URI,
     GOOGLE_UNIVERSE_DOMAIN,
+    INVALID_SERVICE_ACCOUNT_MESSAGE,
     get_gcs_client,
     load_service_account_credentials,
 )
@@ -295,3 +296,93 @@ def test_legacy_get_gcs_client_validates_before_google_auth(private_key_pem):
     assert exc_info.value.failure_type == FailureType.config_error
     assert exc_info.value.__cause__ is None
     assert "evil.example" not in (exc_info.value.message or "")
+
+
+def test_malformed_private_key_returns_constant_config_error(private_key_pem):
+    payload = _base_key(private_key_pem, private_key="not-a-valid-pem-marker")
+
+    with pytest.raises(AirbyteTracedException) as exc_info:
+        load_service_account_credentials(json.dumps(payload))
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == INVALID_SERVICE_ACCOUNT_MESSAGE
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__suppress_context__ is True
+    for text in (exc_info.value.message or "", exc_info.value.internal_message or ""):
+        assert "not-a-valid-pem-marker" not in text
+        assert "Could not deserialize" not in text
+        assert "PEM" not in text
+
+
+def test_missing_client_email_returns_constant_config_error(private_key_pem):
+    payload = _base_key(private_key_pem)
+    payload.pop("client_email")
+
+    with pytest.raises(AirbyteTracedException) as exc_info:
+        load_service_account_credentials(json.dumps(payload))
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == INVALID_SERVICE_ACCOUNT_MESSAGE
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__suppress_context__ is True
+    for text in (exc_info.value.message or "", exc_info.value.internal_message or ""):
+        assert "client_email" not in text
+        assert "missing fields" not in text
+
+
+def test_missing_private_key_returns_constant_config_error(private_key_pem):
+    payload = _base_key(private_key_pem)
+    payload.pop("private_key")
+
+    with pytest.raises(AirbyteTracedException) as exc_info:
+        load_service_account_credentials(json.dumps(payload))
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == INVALID_SERVICE_ACCOUNT_MESSAGE
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__suppress_context__ is True
+    for text in (exc_info.value.message or "", exc_info.value.internal_message or ""):
+        assert "private_key" not in text
+
+
+@pytest.mark.parametrize(
+    "loader_error",
+    [
+        ValueError("library-value-error-marker"),
+        TypeError("library-type-error-marker"),
+        KeyError("library-key-error-marker"),
+    ],
+)
+def test_wraps_google_auth_load_errors_without_library_message(private_key_pem, loader_error):
+    payload = _base_key(private_key_pem)
+
+    with patch.object(service_account.Credentials, "from_service_account_info", side_effect=loader_error):
+        with pytest.raises(AirbyteTracedException) as exc_info:
+            load_service_account_credentials(json.dumps(payload))
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == INVALID_SERVICE_ACCOUNT_MESSAGE
+    assert exc_info.value.__cause__ is None
+    assert exc_info.value.__suppress_context__ is True
+    for text in (exc_info.value.message or "", exc_info.value.internal_message or ""):
+        assert "marker" not in text
+
+
+def test_stream_reader_get_matching_files_surfaces_config_error_for_malformed_private_key(private_key_pem):
+    payload = _base_key(private_key_pem, private_key="malformed-key-marker")
+    reader = SourceGCSStreamReader()
+    reader.config = Config(
+        credentials=ServiceAccountCredentials(service_account=json.dumps(payload), auth_type="Service"),
+        bucket="test_bucket",
+        streams=[],
+    )
+
+    with pytest.raises(AirbyteTracedException) as exc_info:
+        list(reader.get_matching_files(["**/*.csv"], None, logging.getLogger("airbyte")))
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == INVALID_SERVICE_ACCOUNT_MESSAGE
+    assert exc_info.value.__cause__ is None
+    for text in (exc_info.value.message or "", exc_info.value.internal_message or ""):
+        assert "malformed-key-marker" not in text
+        assert "Could not deserialize" not in text
