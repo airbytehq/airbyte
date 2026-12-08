@@ -58,7 +58,10 @@ object PostgresSslConnectionParams {
             is SslModeVerifyFull -> {
                 installTrustStore(
                     caCertificates = parseCaCertificates(sslMode.caCertificate),
-                    clientCertificates = parseCertificatesOrEmpty(sslMode.clientCertificate),
+                    // Only the first certificate of the field becomes a trust anchor. The issuers
+                    // of a client certificate chain must not extend the set of trusted CAs.
+                    clientCertificates =
+                        parseCertificatesOrEmpty(sslMode.clientCertificate).take(1),
                     password = sslMode.clientKeyPassword,
                 )
                 verifiedConnectionParams(sslMode)

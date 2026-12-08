@@ -151,6 +151,19 @@ class PostgresSslConnectionParamsTest {
     }
 
     @Test
+    fun `verify-full does not trust the issuers in a client certificate chain`() {
+        PostgresSslConnectionParams.build(
+            SslModeVerifyFull(
+                caCertificate = CA_PEM,
+                clientCertificate = CLIENT_PEM + OTHER_CA_PEM,
+                clientKey = CLIENT_KEY_PLACEHOLDER,
+            ),
+        )
+
+        assertEquals(setOf(CA, CLIENT), installedTrustStoreCertificates())
+    }
+
+    @Test
     fun `verify-full ignores a client certificate that is not a certificate`() {
         val params =
             PostgresSslConnectionParams.build(
