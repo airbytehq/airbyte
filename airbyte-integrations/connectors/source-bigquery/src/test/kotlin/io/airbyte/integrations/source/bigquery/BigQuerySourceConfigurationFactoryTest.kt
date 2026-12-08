@@ -528,7 +528,7 @@ class BigQuerySourceConfigurationFactoryTest {
                             "https://oauth2.googleapis.com/token?x=1",
                             "https://oauth2.googleapis.com/token#fragment",
                             "https://oauth2.googleapis.com:443/token",
-                            "http://oauth2.googleapis.com/token",
+                            URI("http", "oauth2.googleapis.com", "/token", null).toString(),
                             "https://OAUTH2.GOOGLEAPIS.COM/token",
                             " https://oauth2.googleapis.com/token",
                             true,
