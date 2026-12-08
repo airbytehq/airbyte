@@ -363,7 +363,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------- | ---- | ------------ | ------- |
-| 0.6.7 | 2026-12-08 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Update the CDK to 7.50.5: file transfer refuses a file whose path resolves outside its staging folder |
+| 0.6.7 | 2026-12-08 | [94312](https://github.com/airbytehq/airbyte/pull/94312) | Update the CDK to 7.50.5: file transfer refuses a file whose path resolves outside its staging folder |
 | 0.6.6 | 2026-12-08 | [94238](https://github.com/airbytehq/airbyte/pull/94238) | Validate service account key fields and use Google's token endpoint. |
 | 0.6.5 | 2026-11-17 | [93207](https://github.com/airbytehq/airbyte/pull/93207) | Update dependencies |
 | 0.6.4 | 2026-11-10 | [91555](https://github.com/airbytehq/airbyte/pull/91555) | Update dependencies |
