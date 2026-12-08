@@ -417,6 +417,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.2 | 2026-12-08 | [94226](https://github.com/airbytehq/airbyte/pull/94226) | Report a permission error when all Google Ads report requests for a stream return HTTP 403. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
 | 6.2.0 | 2026-12-01 | [94123](https://github.com/airbytehq/airbyte/pull/94123) | Serialize custom query values in component mappings and validate custom query fields |
 | 6.1.12 | 2026-11-17 | [93206](https://github.com/airbytehq/airbyte/pull/93206) | Update dependencies |

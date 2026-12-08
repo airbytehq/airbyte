@@ -383,10 +383,7 @@ def test_full_refresh_denied_stream_does_not_fail_other_streams():
         )
 
         catalog = (
-            CatalogBuilder()
-            .with_stream(denied_stream, SyncMode.full_refresh)
-            .with_stream(readable_stream, SyncMode.full_refresh)
-            .build()
+            CatalogBuilder().with_stream(denied_stream, SyncMode.full_refresh).with_stream(readable_stream, SyncMode.full_refresh).build()
         )
         source = create_source(config=config, catalog=catalog)
         output = read(source, config=config, catalog=catalog)
