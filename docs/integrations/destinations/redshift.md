@@ -297,7 +297,7 @@ This is by design for performance reasons.
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                          |
 |:--------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 4.0.17 | 2026-12-08 | []() | Allow custom hostnames (load balancer, CNAME, VPC endpoint) in the Host field. |
+| 4.0.17 | 2026-12-08 | [94250](https://github.com/airbytehq/airbyte/pull/94250) | Allow custom hostnames (load balancer, CNAME, VPC endpoint) in the Host field. |
 | 4.0.16 | 2026-12-03 | [94178](https://github.com/airbytehq/airbyte/pull/94178) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 4.0.15 | 2026-12-03 | [94012](https://github.com/airbytehq/airbyte/pull/94012) | Update base image to java-connector-base 2.0.6 |
 | 4.0.14 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
