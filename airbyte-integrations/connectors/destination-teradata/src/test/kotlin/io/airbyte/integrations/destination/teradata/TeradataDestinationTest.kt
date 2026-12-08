@@ -105,12 +105,6 @@ class TeradataDestinationTest {
         return additionalParameters
     }
 
-    private fun getBrowserAuthParams(): Map<String, Any> {
-        return ImmutableMap.builder<String, Any>()
-            .put(TeradataConstants.AUTH_TYPE, "BROWSER")
-            .build()
-    }
-
     private fun getLDAPAuthParams(): Map<String, Any> {
         return ImmutableMap.builder<String, Any>()
             .put(TeradataConstants.AUTH_TYPE, "LDAP")
@@ -155,17 +149,6 @@ class TeradataDestinationTest {
                 getHostName(),
                 TeradataConstants.LOG_MECH,
                 getLDAPAuthParams(),
-            ),
-        )
-    }
-
-    private fun buildConfigForBrowserAuth(): JsonNode {
-        return Jsons.jsonNode(
-            ImmutableMap.of(
-                JdbcUtils.HOST_KEY,
-                getHostName(),
-                TeradataConstants.LOG_MECH,
-                getBrowserAuthParams(),
             ),
         )
     }
@@ -265,19 +248,25 @@ class TeradataDestinationTest {
         assertEquals("verysecure", jdbcConfig.get(JdbcUtils.PASSWORD_KEY).asText())
     }
 
-    /**
-     * Tests that the JDBC configuration is constructed correctly using browser-based
-     * authentication.
-     */
-    @Test
-    fun testAuthTypeBrowserConnection() {
-        val rawConfig = buildConfigForBrowserAuth()
-        val jdbcConfig = destination.toJdbcConfig(rawConfig)
-        val connProps: Map<String, String> = destination.getConnectionProperties(rawConfig)
-        assertEquals(EXPECTED_JDBC_URL, jdbcConfig.get(JdbcUtils.JDBC_URL_KEY).asText())
-        assertEquals("BROWSER", connProps[TeradataConstants.LOG_MECH])
-        assertNull(jdbcConfig.get(JdbcUtils.USERNAME_KEY))
-        assertNull(jdbcConfig.get(JdbcUtils.PASSWORD_KEY))
+    @ParameterizedTest
+    @ValueSource(strings = ["BROWSER", "browser", "JWT", "ldap", ""])
+    fun testAuthTypeOutsideTheSpecificationIsRejected(authType: String) {
+        val rawConfig =
+            Jsons.jsonNode(
+                ImmutableMap.of(
+                    JdbcUtils.HOST_KEY,
+                    getHostName(),
+                    TeradataConstants.LOG_MECH,
+                    ImmutableMap.of(TeradataConstants.AUTH_TYPE, authType),
+                ),
+            )
+
+        val e =
+            assertThrows(ConfigErrorException::class.java) {
+                destination.getConnectionProperties(rawConfig)
+            }
+
+        assertEquals("The Authorization Mechanism is not supported. Select TD2 or LDAP.", e.message)
     }
 
     @ParameterizedTest
@@ -288,6 +277,8 @@ class TeradataDestinationTest {
                 "browser=value",
                 "Browser=value",
                 "ELICIT_FILE_PATH=value",
+                "CODE_APPEND_FILE=value",
+                "code_append_file=value",
                 "elicit_file_path=value",
                 "LOGMECH=BROWSER",
                 "logmech=browser",

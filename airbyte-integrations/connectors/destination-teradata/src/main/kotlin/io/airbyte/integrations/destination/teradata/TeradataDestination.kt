@@ -17,6 +17,7 @@ import io.airbyte.cdk.integrations.destination.jdbc.JdbcGenerationHandler
 import io.airbyte.cdk.integrations.destination.jdbc.SqlOperations
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcDestinationHandler
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcSqlGenerator
+import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.json.Jsons
 import io.airbyte.commons.map.MoreMaps
 import io.airbyte.integrations.base.destination.typing_deduping.DestinationHandler
@@ -77,9 +78,22 @@ class TeradataDestination :
         return MoreMaps.merge(appendLogMech(config), super.getConnectionProperties(config))
     }
 
-    /** Appends Logging Mechanism to JDBC URL */
+    /**
+     * Appends Logging Mechanism to JDBC URL. Rejects an Authorization Mechanism that the connector
+     * specification does not list.
+     */
     private fun appendLogMech(config: JsonNode): Map<String, String> {
         val logmechParams: MutableMap<String, String> = HashMap()
+        if (
+            config.has(TeradataConstants.LOG_MECH) &&
+                config.get(TeradataConstants.LOG_MECH).has(TeradataConstants.AUTH_TYPE) &&
+                config.get(TeradataConstants.LOG_MECH).get(TeradataConstants.AUTH_TYPE).asText() !in
+                    TeradataConstants.SUPPORTED_LOG_MECHS
+        ) {
+            throw ConfigErrorException(
+                "The Authorization Mechanism is not supported. Select TD2 or LDAP.",
+            )
+        }
         if (
             config.has(TeradataConstants.LOG_MECH) &&
                 config.get(TeradataConstants.LOG_MECH).has(TeradataConstants.AUTH_TYPE) &&
