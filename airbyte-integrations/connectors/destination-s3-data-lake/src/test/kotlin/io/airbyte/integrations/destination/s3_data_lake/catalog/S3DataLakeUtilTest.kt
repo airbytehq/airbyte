@@ -410,6 +410,34 @@ internal class S3DataLakeUtilTest {
     }
 
     @Test
+    fun `a Glue catalog without a key pair selects the default credential chain`() {
+        listOf<Pair<String?, String?>>(null to null, "access-key" to null, null to "secret-key")
+            .forEach { (accessKeyId, secretAccessKey) ->
+                val config =
+                    createGlueTestConfiguration(
+                        roleArn = null,
+                        accessKeyId = accessKeyId,
+                        secretAccessKey = secretAccessKey,
+                    )
+
+                val catalogProperties = s3DataLakeUtil.toCatalogProperties(config)
+
+                Assertions.assertEquals(
+                    "aws-creds-default-chain",
+                    catalogProperties["client.credentials-provider.aws-creds-mode"],
+                )
+                Assertions.assertNull(catalogProperties["s3.access-key-id"])
+                Assertions.assertNull(catalogProperties["s3.secret-access-key"])
+                Assertions.assertNull(
+                    catalogProperties["client.credentials-provider.access-key-id"]
+                )
+                Assertions.assertNull(
+                    catalogProperties["client.credentials-provider.secret-access-key"],
+                )
+            }
+    }
+
+    @Test
     fun testConversionToIcebergSchemaWithMetadataAndWithoutPrimaryKey() {
         val objectSchema =
             ObjectType(

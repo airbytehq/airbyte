@@ -16,6 +16,7 @@ import software.amazon.awssdk.services.sts.model.AssumeRoleRequest
 const val AWS_CREDENTIALS_MODE = "aws-creds-mode"
 const val AWS_CREDENTIALS_MODE_STATIC_CREDS = "aws-creds-static-creds"
 const val AWS_CREDENTIALS_MODE_ASSUME_ROLE = "aws-creds-assume-role"
+const val AWS_CREDENTIALS_MODE_DEFAULT_CHAIN = "aws-creds-default-chain"
 
 const val ACCESS_KEY_ID = "access-key-id"
 const val SECRET_ACCESS_KEY = "secret-access-key"
@@ -41,14 +42,14 @@ class GlueCredentialsProvider private constructor(private val delegate: AwsCrede
             val provider =
                 when (mode) {
                     AWS_CREDENTIALS_MODE_STATIC_CREDS -> {
-                        if (accessKey != null && secretKey != null) {
-                            StaticCredentialsProvider.create(
-                                AwsBasicCredentials.create(accessKey, secretKey),
-                            )
-                        } else {
-                            DefaultCredentialsProvider.builder().build()
+                        require(accessKey != null && secretKey != null) {
+                            "GlueCredentialsProvider mode $mode requires an access key and a secret key"
                         }
+                        StaticCredentialsProvider.create(
+                            AwsBasicCredentials.create(accessKey, secretKey),
+                        )
                     }
+                    AWS_CREDENTIALS_MODE_DEFAULT_CHAIN -> DefaultCredentialsProvider.builder().build()
                     AWS_CREDENTIALS_MODE_ASSUME_ROLE -> {
                         StsAssumeRoleCredentialsProvider.builder()
                             .stsClient(

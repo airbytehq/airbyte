@@ -4,11 +4,14 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.spec
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfiguration
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
+import io.airbyte.cdk.load.command.iceberg.parquet.GlueCatalogConfiguration
 import io.airbyte.cdk.load.command.iceberg.parquet.IcebergCatalogConfiguration
 import io.airbyte.cdk.load.command.iceberg.parquet.IcebergCatalogConfigurationProvider
 import io.micronaut.context.annotation.Factory
@@ -67,20 +70,50 @@ data class S3DataLakeConfiguration(
         }
 }
 
+internal const val GLUE_CREDENTIALS_REQUIRED_MESSAGE =
+    "The Glue catalog on Airbyte Cloud requires AWS credentials. Enter both the AWS Access Key " +
+        "ID and the AWS Secret Access Key, or enter a Role ARN."
+
 @Singleton
-class S3DataLakeConfigurationFactory :
+class S3DataLakeConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
     DestinationConfigurationFactory<S3DataLakeSpecification, S3DataLakeConfiguration> {
 
+    constructor() : this(emptySet())
+
+    /**
+     * Builds the configuration from the connector config.
+     *
+     * - On Airbyte Cloud, rejects a Glue catalog that has no Role ARN and lacks the AWS Access Key
+     *   ID or the AWS Secret Access Key. Without them the AWS clients use the default credential
+     *   chain of the environment, which only a self-managed deployment provides to the connector.
+     */
     override fun makeWithoutExceptionHandling(
         pojo: S3DataLakeSpecification,
     ): S3DataLakeConfiguration {
-        return S3DataLakeConfiguration(
-            awsAccessKeyConfiguration = pojo.toAWSAccessKeyConfiguration(),
-            s3BucketConfiguration = pojo.toS3BucketConfiguration(),
-            icebergCatalogConfiguration = pojo.toIcebergCatalogConfiguration(),
-            flushBatchSizeMb = pojo.flushBatchSizeMb,
-            normalizeColumnNames = pojo.normalizeColumnNames ?: false,
-        )
+        val config =
+            S3DataLakeConfiguration(
+                awsAccessKeyConfiguration = pojo.toAWSAccessKeyConfiguration(),
+                s3BucketConfiguration = pojo.toS3BucketConfiguration(),
+                icebergCatalogConfiguration = pojo.toIcebergCatalogConfiguration(),
+                flushBatchSizeMb = pojo.flushBatchSizeMb,
+                normalizeColumnNames = pojo.normalizeColumnNames ?: false,
+            )
+        if (
+            featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT) &&
+                config.usesDefaultCredentialChainForGlue()
+        ) {
+            throw ConfigErrorException(GLUE_CREDENTIALS_REQUIRED_MESSAGE)
+        }
+        return config
+    }
+
+    private fun S3DataLakeConfiguration.usesDefaultCredentialChainForGlue(): Boolean {
+        val glue =
+            icebergCatalogConfiguration.catalogConfiguration as? GlueCatalogConfiguration
+                ?: return false
+        return glue.awsArnRoleConfiguration.roleArn.isNullOrBlank() &&
+            (awsAccessKeyConfiguration.accessKeyId.isNullOrBlank() ||
+                awsAccessKeyConfiguration.secretAccessKey.isNullOrBlank())
     }
 }
 

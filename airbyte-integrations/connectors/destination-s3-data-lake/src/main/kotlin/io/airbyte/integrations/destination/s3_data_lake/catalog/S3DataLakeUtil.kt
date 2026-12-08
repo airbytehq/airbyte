@@ -287,19 +287,23 @@ class S3DataLakeUtil(
     ): Map<String, String> {
         val clientCredentialsProviderPrefix = "${AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER}."
 
+        // Without both keys, the AWS clients use the default credential chain of the environment,
+        // such as an instance profile of a self-managed deployment. The configuration factory
+        // rejects that case on Airbyte Cloud.
+        val awsAccessKeyId = config.awsAccessKeyConfiguration.accessKeyId
+        val awsSecretAccessKey = config.awsAccessKeyConfiguration.secretAccessKey
+        val hasKeys = awsAccessKeyId != null && awsSecretAccessKey != null
+
         val properties =
             mapOfNotNull(
                 AwsClientProperties.CLIENT_REGION to config.s3BucketConfiguration.s3BucketRegion,
                 AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER to
                     GlueCredentialsProvider::class.java.name,
                 "${AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER}.$AWS_CREDENTIALS_MODE" to
-                    AWS_CREDENTIALS_MODE_STATIC_CREDS,
+                    if (hasKeys) AWS_CREDENTIALS_MODE_STATIC_CREDS
+                    else AWS_CREDENTIALS_MODE_DEFAULT_CHAIN,
             )
 
-        // If we don't have explicit S3 creds, fall back to the default creds provider chain.
-        // For example, this should allow us to use AWS instance profiles.
-        val awsAccessKeyId = config.awsAccessKeyConfiguration.accessKeyId
-        val awsSecretAccessKey = config.awsAccessKeyConfiguration.secretAccessKey
         val credentialProperties =
             if (awsAccessKeyId != null && awsSecretAccessKey != null) {
                 mapOf(
