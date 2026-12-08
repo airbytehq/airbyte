@@ -493,7 +493,10 @@ def test_unparseable_page_is_retried_instead_of_ending_the_partition(sleep_mock,
     # Keyed by `page`, consumed in order: page 2 is cut off once, then served whole.
     pages = {
         "1": [([{"id": 1, "updated_at": "2022-03-01T00:00:00Z"}], _next_link(f"{url}?page=2"))],
-        "2": [(body, {**_JSON_HEADERS, **_next_link(f"{url}?page=3")}), ([{"id": 2, "updated_at": "2022-03-02T00:00:00Z"}], _next_link(f"{url}?page=3"))],
+        "2": [
+            (body, {**_JSON_HEADERS, **_next_link(f"{url}?page=3")}),
+            ([{"id": 2, "updated_at": "2022-03-02T00:00:00Z"}], _next_link(f"{url}?page=3")),
+        ],
         "3": [([{"id": 3, "updated_at": "2022-03-03T00:00:00Z"}], {})],
     }
 
