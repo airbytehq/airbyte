@@ -283,8 +283,8 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                               | Subject                                                                                                                                                                           |
-|:------------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 3.2.7 | 2026-12-08 | [94221](https://github.com/airbytehq/airbyte/pull/94221) | Accept only service account keys in **Service Account Key JSON**. Other Google credential types are rejected with a configuration error. |
 | 3.2.6 | 2026-12-03 | [89610](https://github.com/airbytehq/airbyte/pull/89610) | Fix Append+Dedup syncs failing with "Column name row_number is ambiguous" when a stream has a column named `row_number`. |
 | 3.2.5 | 2026-12-03 | [94021](https://github.com/airbytehq/airbyte/pull/94021) | Update base image to java-connector-base 2.0.6 |

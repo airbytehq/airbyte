@@ -18,6 +18,7 @@ import io.mockk.verify
 import java.io.InputStream
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import java.net.URI
 import java.security.KeyPairGenerator
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
@@ -45,7 +46,7 @@ class BigqueryServiceAccountCredentialsTest {
             exchange.close()
         }
         server.start()
-        serverUrl = "http://127.0.0.1:${server.address.port}"
+        serverUrl = URI("http", null, "127.0.0.1", server.address.port, null, null, null).toString()
 
         mockkStatic(GoogleCredentials::class, ServiceAccountCredentials::class)
     }
