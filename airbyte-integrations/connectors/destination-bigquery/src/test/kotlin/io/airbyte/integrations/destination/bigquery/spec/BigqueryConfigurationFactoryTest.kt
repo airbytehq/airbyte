@@ -10,6 +10,7 @@ import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.util.Jsons
 import io.airbyte.integrations.destination.bigquery.BigqueryBeansFactory
+import io.airbyte.integrations.destination.bigquery.GOOGLE_CREDENTIALS_STATIC_MOCK
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkStatic
@@ -21,9 +22,11 @@ import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
+@ResourceLock(GOOGLE_CREDENTIALS_STATIC_MOCK)
 class BigqueryConfigurationFactoryTest {
     private val cloud = BigqueryConfigurationFactory(setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
     private val selfManaged = BigqueryConfigurationFactory(emptySet())
