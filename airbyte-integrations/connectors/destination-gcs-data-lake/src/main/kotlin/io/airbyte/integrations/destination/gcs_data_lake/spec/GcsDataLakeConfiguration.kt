@@ -14,10 +14,15 @@ import io.airbyte.cdk.util.Jsons
 import io.micronaut.context.annotation.Factory
 import jakarta.inject.Singleton
 import java.io.IOException
+import java.net.URI
 
 const val DEFAULT_CATALOG_NAME = "airbyte"
 const val DEFAULT_STAGING_BRANCH = "airbyte_staging"
 const val TEST_TABLE = "airbyte_test_table"
+
+private val GOOGLE_TOKEN_SERVER_URI = URI.create("https://oauth2.googleapis.com/token")
+private val ALLOWED_TOKEN_URIS =
+    setOf(GOOGLE_TOKEN_SERVER_URI.toString(), "https://accounts.google.com/o/oauth2/token")
 
 data class GcsDataLakeConfiguration(
     val gcsBucketName: String,
@@ -36,17 +41,32 @@ data class GcsDataLakeConfiguration(
         val credentialsBytes = serviceAccountJson.toByteArray()
         val baseCredentials =
             try {
-                val credentialType =
+                val key =
                     Jsons.reader()
                         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                        .readTree(credentialsBytes)
-                        ?.path("type")
-                        ?.asText()
-                if (credentialType != "service_account") {
+                        .readTree(credentialsBytes) ?: throw ConfigErrorException(errorMessage)
+                if (key.path("type").asText() != "service_account") {
+                    throw ConfigErrorException(errorMessage)
+                }
+                val tokenUri = key.path("token_uri")
+                if (
+                    !tokenUri.isMissingNode &&
+                        (!tokenUri.isTextual || tokenUri.asText() !in ALLOWED_TOKEN_URIS)
+                ) {
+                    throw ConfigErrorException(errorMessage)
+                }
+                val universeDomain = key.path("universe_domain")
+                if (
+                    !universeDomain.isMissingNode &&
+                        (!universeDomain.isTextual || universeDomain.asText() != "googleapis.com")
+                ) {
                     throw ConfigErrorException(errorMessage)
                 }
                 credentialsBytes.inputStream().use {
                     ServiceAccountCredentials.fromStream(it)
+                        .toBuilder()
+                        .setTokenServerUri(GOOGLE_TOKEN_SERVER_URI)
+                        .build()
                 }
             } catch (_: IOException) {
                 throw ConfigErrorException(errorMessage)
