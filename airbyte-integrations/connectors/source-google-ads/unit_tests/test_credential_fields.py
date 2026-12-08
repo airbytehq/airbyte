@@ -9,7 +9,7 @@ import pytest
 from google.ads.googleads.client import GoogleAdsClient
 from jsonschema import validate
 from source_google_ads.components import CustomGAQuerySchemaLoader
-from source_google_ads.google_ads import GoogleAds
+from source_google_ads.google_ads import API_VERSION, GoogleAds
 
 
 @pytest.fixture
@@ -81,3 +81,23 @@ def test_credential_allowlist_matches_spec():
     config = {"credentials": {field: f"test-{field}" for field in fields}}
 
     assert set(CustomGAQuerySchemaLoader.get_credentials(config)) == set(fields) | {"use_proto_plus"}
+
+
+def test_combined_client_options_are_removed_before_load_from_dict(credentials, monkeypatch):
+    config = {
+        "credentials": {
+            **credentials,
+            "logging": {"version": 1},
+            "endpoint": "example.com:443",
+            "http_proxy": "https://example.com/proxy",
+            "json_key_file_path": "/nonexistent/key.json",
+            "use_application_default_credentials": True,
+        }
+    }
+    original = copy.deepcopy(config)
+    monkeypatch.setattr(CustomGAQuerySchemaLoader, "_google_ads_client", None)
+    with patch("source_google_ads.google_ads.GoogleAdsClient.load_from_dict") as load_client:
+        CustomGAQuerySchemaLoader.google_ads_client(config)
+
+    load_client.assert_called_once_with({**credentials, "use_proto_plus": True}, version=API_VERSION)
+    assert config == original
