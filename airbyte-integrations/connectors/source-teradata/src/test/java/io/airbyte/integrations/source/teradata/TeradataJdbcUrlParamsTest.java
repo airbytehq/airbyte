@@ -34,11 +34,12 @@ class TeradataJdbcUrlParamsTest {
     "logmech=browser",
     "TMODE=ANSI&ELICIT_FILE_PATH=/tmp",
     " BROWSER =/usr/bin/true",
-    "BROWSER"
+    "LOGMECH=BROWSER=",
+    "LOGMECH=BROWSER=="
   })
   void rejectsRestrictedParameter(final String jdbcUrlParams) {
-    final ConfigErrorException error =
-        assertThrows(ConfigErrorException.class, () -> TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(jdbcUrlParams));
+    final ConfigErrorException error = assertThrows(ConfigErrorException.class,
+        () -> TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(JdbcUtils.parseJdbcParameters(jdbcUrlParams)));
 
     assertEquals(MESSAGE, error.getMessage());
   }
@@ -53,12 +54,38 @@ class TeradataJdbcUrlParamsTest {
     "CHARSET=UTF8"
   })
   void acceptsOtherParameters(final String jdbcUrlParams) {
-    assertDoesNotThrow(() -> TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(jdbcUrlParams));
+    assertDoesNotThrow(() -> TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(JdbcUtils.parseJdbcParameters(jdbcUrlParams)));
   }
 
-  @Test
-  void acceptsMissingParameters() {
-    assertDoesNotThrow(() -> TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(null));
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "127.0.0.1/BROWSER=/usr/bin/true,X=",
+    "td.example.com/LOGMECH=BROWSER",
+    "td.example.com,BROWSER=/usr/bin/true",
+    "td example.com",
+    "[::1]/BROWSER=/usr/bin/true",
+    ""
+  })
+  void rejectsHostThatIsNotAHostnameOrAddress(final String host) {
+    final ConfigErrorException error = assertThrows(ConfigErrorException.class, () -> new TeradataSource().toDatabaseConfig(Jsons.jsonNode(Map.of(
+        JdbcUtils.HOST_KEY, host,
+        JdbcUtils.PORT_KEY, 1025,
+        JdbcUtils.DATABASE_KEY, "db",
+        JdbcUtils.USERNAME_KEY, "user"))));
+
+    assertEquals("Enter only a hostname or an IP address in Host.", error.getMessage());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"td.example.com", "td-1.example.com", "td_host", "localhost", "10.0.0.5", "::1", "[2001:db8::1]"})
+  void acceptsHostnameOrAddress(final String host) {
+    final String jdbcUrl = new TeradataSource().toDatabaseConfig(Jsons.jsonNode(Map.of(
+        JdbcUtils.HOST_KEY, host,
+        JdbcUtils.PORT_KEY, 1025,
+        JdbcUtils.DATABASE_KEY, "db",
+        JdbcUtils.USERNAME_KEY, "user"))).get(JdbcUtils.JDBC_URL_KEY).asText();
+
+    assertEquals("jdbc:teradata://" + host + "/DBS_PORT=1025", jdbcUrl);
   }
 
   @Test

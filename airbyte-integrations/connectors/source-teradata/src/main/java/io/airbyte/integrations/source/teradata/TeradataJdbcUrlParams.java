@@ -6,6 +6,7 @@ package io.airbyte.integrations.source.teradata;
 
 import io.airbyte.commons.exceptions.ConfigErrorException;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 final class TeradataJdbcUrlParams {
@@ -30,7 +31,8 @@ final class TeradataJdbcUrlParams {
   private TeradataJdbcUrlParams() {}
 
   /**
-   * Rejects the restricted JDBC URL Params. Every other name and value is accepted.
+   * Rejects the restricted JDBC URL Params, as parsed into the connection properties that the driver
+   * receives. Every other name and value is accepted.
    * <ul>
    * <li>A name in {@link #REJECTED_PARAMETERS} is rejected.</li>
    * <li>{@code LOGMECH=BROWSER} is rejected. Other values of {@code LOGMECH} are accepted.</li>
@@ -38,14 +40,10 @@ final class TeradataJdbcUrlParams {
    * The driver matches parameter names and the logon mechanism without regard to letter case, so the
    * check does too.
    */
-  static void rejectRestrictedJdbcUrlParams(final String jdbcUrlParams) {
-    if (jdbcUrlParams == null) {
-      return;
-    }
-    for (final String pair : jdbcUrlParams.split("&")) {
-      final int equals = pair.indexOf('=');
-      final String name = (equals < 0 ? pair : pair.substring(0, equals)).trim();
-      final String value = equals < 0 ? "" : pair.substring(equals + 1).trim();
+  static void rejectRestrictedJdbcUrlParams(final Map<String, String> connectionProperties) {
+    for (final Map.Entry<String, String> property : connectionProperties.entrySet()) {
+      final String name = property.getKey().trim();
+      final String value = property.getValue() == null ? "" : property.getValue().trim();
       final boolean isBrowserLogon = name.equalsIgnoreCase(LOGON_MECHANISM_PARAMETER) && value.equalsIgnoreCase(BROWSER_LOGON_MECHANISM);
       if (REJECTED_PARAMETERS.contains(name.toUpperCase(Locale.ROOT)) || isBrowserLogon) {
         throw new ConfigErrorException("A parameter in JDBC URL Params is not supported. Remove it and try again.");

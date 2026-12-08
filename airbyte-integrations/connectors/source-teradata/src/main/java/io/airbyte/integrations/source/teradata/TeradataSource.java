@@ -66,6 +66,7 @@ public class TeradataSource extends AbstractJdbcSource<JDBCType> implements Sour
     final String schema = config.get(JdbcUtils.DATABASE_KEY).asText();
 
     final String host = config.get(JdbcUtils.HOST_KEY).asText();
+    TeradataHost.rejectUnsupportedHost(host);
 
     // Teradata JDBC URL format: jdbc:teradata://host/PARAM=value[,PARAM=value]. The port is a DBS_PORT
     // connection parameter, not part of the host, and no trailing slash is allowed after a parameter.
@@ -108,8 +109,8 @@ public class TeradataSource extends AbstractJdbcSource<JDBCType> implements Sour
 
   @Override
   public JdbcDatabase createDatabase(JsonNode sourceConfig) throws SQLException {
-    TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(sourceConfig.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
     final Map<String, String> customProperties = JdbcUtils.parseJdbcParameters(sourceConfig, JdbcUtils.JDBC_URL_PARAMS_KEY);
+    TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(customProperties);
     final Map<String, String> sslConnectionProperties = getSslConnectionProperties(sourceConfig);
     JdbcDataSourceUtils.assertCustomParametersDontOverwriteDefaultParameters(customProperties, sslConnectionProperties);
 
