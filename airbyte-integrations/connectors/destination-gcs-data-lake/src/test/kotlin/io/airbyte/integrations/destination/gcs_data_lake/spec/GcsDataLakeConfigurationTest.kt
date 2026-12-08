@@ -21,6 +21,7 @@ import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -144,6 +145,7 @@ internal class GcsDataLakeConfigurationTest {
                         "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'.",
                         exception.message,
                     )
+                    assertNull(exception.cause)
                 }
                 verify(exactly = 0) { GoogleCredentials.fromStream(any<InputStream>()) }
                 verify(exactly = 0) { ServiceAccountCredentials.fromStream(any<InputStream>()) }
@@ -161,6 +163,7 @@ internal class GcsDataLakeConfigurationTest {
                 configuration("""{"type":"service_account"}""").googleCredentials
             }
         assertTrue(exception.message.orEmpty().contains("service_account_json"), exception.message)
+        assertNull(exception.cause)
     }
 
     private fun configuration(

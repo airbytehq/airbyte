@@ -42,8 +42,8 @@ data class GcsDataLakeConfiguration(
                 serviceAccountJson.byteInputStream().use {
                     ServiceAccountCredentials.fromStream(it)
                 }
-            } catch (e: IOException) {
-                throw ConfigErrorException(errorMessage, e)
+            } catch (_: IOException) {
+                throw ConfigErrorException(errorMessage)
             }
 
         // Create scoped credentials for GCS and BigQuery access
