@@ -383,7 +383,7 @@ spec:
         field_path: ["domain"]
         validation_strategy:
           type: ValidateRegex
-          pattern: '(?ai)(?:[a-z]{3}[0-9]\.sh\.)?basespace\.illumina\.com'
+          pattern: '(?ai)(?!api\.)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){0,3}basespace\.illumina\.com'
           error_message: >-
             Invalid BaseSpace domain. Enter a domain such as basespace.illumina.com
             or euw2.sh.basespace.illumina.com without a URL scheme, api. prefix, or path.
