@@ -10,7 +10,7 @@ import pytest
 from freezegun import freeze_time
 from jsonschema import ValidationError, validate
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.test.state_builder import StateBuilder
 from unit_tests.conftest import get_analytics_columns, get_source, read_from_stream
 
@@ -230,7 +230,7 @@ def test_custom_streams(test_config):
 
 @pytest.mark.parametrize(
     "legacy_columns",
-    [None, "mixed", "only_removed"],
+    [None, "mixed"],
 )
 @pytest.mark.parametrize(
     "status_fields",
@@ -295,11 +295,7 @@ def test_custom_reports_status_filters(requests_mock, test_config, status_fields
 
     if legacy_columns is not None:
         removed_columns = ["CAMPAIGN_DAILY_SPEND_CAP", "CAMPAIGN_LIFETIME_SPEND_CAP"]
-        if legacy_columns == "only_removed":
-            config["custom_reports"][0]["columns"] = removed_columns
-            expected_body["columns"] = []
-        else:
-            config["custom_reports"][0]["columns"].extend(removed_columns)
+        config["custom_reports"][0]["columns"].extend(removed_columns)
 
     def match_json_body(request):
         raw = request.body.decode() if isinstance(request.body, (bytes, bytearray)) else request.body
@@ -319,6 +315,30 @@ def test_custom_reports_status_filters(requests_mock, test_config, status_fields
     records = [record.record.data for record in read_from_stream(config, "custom_ad_performance_report", SyncMode.incremental).records]
 
     assert records == [{"spend": 1}]
+
+
+@pytest.mark.parametrize(
+    "columns",
+    [
+        pytest.param([], id="empty"),
+        pytest.param(["CAMPAIGN_DAILY_SPEND_CAP", "CAMPAIGN_LIFETIME_SPEND_CAP"], id="retired-only"),
+    ],
+)
+def test_custom_reports_reject_empty_columns(requests_mock, test_config, columns):
+    config = {
+        **test_config,
+        "custom_reports": [{"name": "ad_performance_report", "level": "PIN_PROMOTION", "granularity": "DAY", "columns": columns}],
+    }
+
+    output = read_from_stream(config, "custom_ad_performance_report", SyncMode.incremental, expecting_exception=True)
+
+    [error] = output.errors
+    assert error.trace.error.failure_type == FailureType.config_error
+    assert error.trace.error.message == (
+        "Custom report 'ad_performance_report' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
+        "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
+    )
+    assert not requests_mock.request_history
 
 
 @freeze_time("2026-05-21 12:00:00+00:00")

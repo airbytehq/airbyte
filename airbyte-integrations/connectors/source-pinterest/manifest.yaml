@@ -5216,6 +5216,12 @@ spec:
                   {%- endfor -%}
                   {{- migrated_reports -}}
             condition: "{{ config.get('custom_reports', False) }}"
+    validations:
+      - type: DpathValidator
+        field_path: ["custom_reports", "*"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.ValidateCustomReportColumns
 streams:
   # Full refresh streams
   - "#/definitions/boards_stream"

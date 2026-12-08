@@ -14,6 +14,7 @@ from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordEx
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.partition_router import PartitionRouter
 from airbyte_cdk.sources.declarative.types import Record
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.sources.types import Config, StreamSlice, StreamState
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
@@ -202,6 +203,19 @@ class StatusChunkPartitionRouter(PartitionRouter):
         return None
 
 
+class ValidateCustomReportColumns(ValidationStrategy):
+    def validate(self, report: Mapping[str, Any]) -> None:
+        if report.get("columns") == []:
+            raise AirbyteTracedException(
+                message=(
+                    f"Custom report '{report['name']}' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
+                    "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
+                ),
+                failure_type=FailureType.config_error,
+            )
+
+
+@dataclass
 class CustomReportStatusChunkStateMigration(StateMigration):
     """Copy pre-chunking per-account cursors onto the new status-chunk partitions.
 
