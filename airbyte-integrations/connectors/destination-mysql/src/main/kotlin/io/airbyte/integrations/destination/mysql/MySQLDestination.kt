@@ -105,11 +105,14 @@ class MySQLDestination :
     }
 
     public override fun getDefaultConnectionProperties(config: JsonNode): Map<String, String> {
-        return if (JdbcUtils.useSsl(config)) {
-            DEFAULT_SSL_JDBC_PARAMETERS
-        } else {
-            DEFAULT_JDBC_PARAMETERS
-        }
+        val defaults =
+            if (JdbcUtils.useSsl(config)) {
+                DEFAULT_SSL_JDBC_PARAMETERS
+            } else {
+                DEFAULT_JDBC_PARAMETERS
+            }
+        // LOAD DATA LOCAL INFILE may send files from the connector's load directory only.
+        return defaults + (LOAD_DIRECTORY_PARAMETER to MySQLLoadFiles.directory.toString())
     }
 
     override fun toJdbcConfig(config: JsonNode): JsonNode {
@@ -177,6 +180,7 @@ class MySQLDestination :
     companion object {
         private val LOGGER: Logger = LoggerFactory.getLogger(MySQLDestination::class.java)
         val DRIVER_CLASS: String = DatabaseDriver.MYSQL.driverClassName
+        const val LOAD_DIRECTORY_PARAMETER: String = "allowLoadLocalInfileInPath"
 
         @JvmField
         val DEFAULT_JDBC_PARAMETERS: Map<String, String> =
@@ -186,10 +190,8 @@ class MySQLDestination :
                 // they don't own the database and can't remove zero date values. since zero dates
                 // are placeholders, we convert them to null by default
                 "zeroDateTimeBehavior" to "convertToNull",
-                // LOAD DATA LOCAL INFILE may send files from the connector's load directory only.
-                // The two `false` values are the driver defaults, set here so that JDBC URL Params
-                // cannot change them.
-                "allowLoadLocalInfileInPath" to MySQLLoadFiles.directory.toString(),
+                // The driver defaults, set here so that JDBC URL Params cannot change them. The
+                // load directory is added per connection, see getDefaultConnectionProperties.
                 "allowLoadLocalInfile" to "false",
                 "allowUrlInLocalInfile" to "false",
                 // _airbyte_extracted_at is written as a JVM-local wall-clock string (LOAD DATA)

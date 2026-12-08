@@ -90,7 +90,10 @@ class MySQLDestinationTest {
         val defaultProperties =
             MySQLDestination()
                 .getDefaultConnectionProperties(buildConfigNoExtraJdbcParametersWithoutSsl())
-        Assertions.assertEquals(MySQLDestination.DEFAULT_JDBC_PARAMETERS, defaultProperties)
+        Assertions.assertEquals(
+            MySQLDestination.DEFAULT_JDBC_PARAMETERS + loadDirectoryParameter(),
+            defaultProperties,
+        )
         Assertions.assertEquals("LOCAL", defaultProperties["connectionTimeZone"])
     }
 
@@ -98,7 +101,10 @@ class MySQLDestinationTest {
     fun testDefaultParamsWithSSL() {
         val defaultProperties =
             MySQLDestination().getDefaultConnectionProperties(buildConfigNoJdbcParameters())
-        Assertions.assertEquals(MySQLDestination.DEFAULT_SSL_JDBC_PARAMETERS, defaultProperties)
+        Assertions.assertEquals(
+            MySQLDestination.DEFAULT_SSL_JDBC_PARAMETERS + loadDirectoryParameter(),
+            defaultProperties,
+        )
         Assertions.assertEquals("LOCAL", defaultProperties["connectionTimeZone"])
     }
 
@@ -110,7 +116,7 @@ class MySQLDestinationTest {
 
         Assertions.assertEquals(
             MySQLLoadFiles.directory.toString(),
-            defaultProperties["allowLoadLocalInfileInPath"],
+            defaultProperties[MySQLDestination.LOAD_DIRECTORY_PARAMETER],
         )
         Assertions.assertEquals("false", defaultProperties["allowLoadLocalInfile"])
         Assertions.assertEquals("false", defaultProperties["allowUrlInLocalInfile"])
@@ -127,23 +133,46 @@ class MySQLDestinationTest {
     @ValueSource(
         strings =
             [
-                "allowLoadLocalInfile=true",
-                "allowLoadLocalInfileInPath=/",
-                "allowUrlInLocalInfile=true",
-                "key1=value1&socketFactory=com.example.Factory",
-                "queryInterceptors=com.example.Interceptor",
-                "parseInfoCacheFactory=com.example.Factory",
-                "PROTOCOL=pipe",
-                "namedPipePath=/tmp/pipe",
-                "useConfigs=maxPerformance",
+                "allowLoadLocalInfile",
+                "allowLoadLocalInfileInPath",
+                "allowUrlInLocalInfile",
+                "clientCertificateKeyStoreUrl",
+                "trustCertificateKeyStoreUrl",
+                "idTokenFile",
+                "ociConfigFile",
+                "serverRSAPublicKeyFile",
+                "protocol",
+                "PROTOCOL",
+                "path",
+                "PATH",
+                "namedPipePath",
+                "useConfigs",
+                "authenticationPlugins",
+                "defaultAuthenticationPlugin",
+                "authenticationOpenidConnectCallbackHandler",
+                "authenticationWebAuthnCallbackHandler",
+                "clientInfoProvider",
+                "connectionLifecycleInterceptors",
+                "exceptionInterceptors",
+                "haLoadBalanceStrategy",
+                "ha.loadBalanceStrategy",
+                "loadBalanceExceptionChecker",
+                "loadBalanceSQLExceptionSubclassFailover",
+                "logger",
+                "profilerEventHandler",
+                "propertiesTransform",
+                "queryInfoCacheFactory",
+                "parseInfoCacheFactory",
+                "queryInterceptors",
+                "serverConfigCacheFactory",
+                "socketFactory",
             ],
     )
-    fun testUnsupportedExtraParamsAreRejected(extraParam: String) {
-        val name = extraParam.split("&").last().substringBefore("=")
-
+    fun testRestrictedExtraParamIsRejected(name: String) {
         val e =
             Assertions.assertThrows(ConfigErrorException::class.java) {
-                MySQLDestination().toJdbcConfig(buildConfigWithExtraJdbcParameters(extraParam))
+                MySQLDestination()
+                    .toJdbcConfig(buildConfigWithExtraJdbcParameters("key1=value1&$name=value"))
             }
 
         Assertions.assertEquals(
@@ -151,6 +180,9 @@ class MySQLDestinationTest {
             e.message,
         )
     }
+
+    private fun loadDirectoryParameter(): Pair<String, String> =
+        MySQLDestination.LOAD_DIRECTORY_PARAMETER to MySQLLoadFiles.directory.toString()
 
     companion object {
         const val JDBC_URL: String = "jdbc:mysql://localhost:1337"

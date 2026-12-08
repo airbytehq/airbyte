@@ -66,7 +66,7 @@ The following JDBC URL parameters are set by Airbyte and cannot be overridden by
 - `requireSSL=true` (unless `ssl` is set to false)
 - `verifyServerCertificate=false` (unless `ssl` is set to false)
 - `zeroDateTimeBehavior=convertToNull`
-- `allowLoadLocalInfile=true`
+- `allowLoadLocalInfile=false`, `allowUrlInLocalInfile=false` and `allowLoadLocalInfileInPath` (the connector loads data with `LOAD DATA LOCAL INFILE` from its own load directory only)
 - `connectionTimeZone=LOCAL` (the connector writes and reads `_airbyte_extracted_at` in the connector's own time zone; do not set `connectionTimeZone` or its alias `serverTimezone` in `jdbc_url_params`)
 
 ## Known Limitations
