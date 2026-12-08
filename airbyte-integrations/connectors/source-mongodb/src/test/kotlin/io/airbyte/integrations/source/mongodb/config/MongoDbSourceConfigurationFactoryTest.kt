@@ -6,6 +6,9 @@ import io.airbyte.cdk.util.Jsons
 import java.time.Duration
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
+import org.junit.jupiter.params.provider.ValueSource
 
 class MongoDbSourceConfigurationFactoryTest {
 
@@ -210,6 +213,114 @@ class MongoDbSourceConfigurationFactoryTest {
                 )
         Assertions.assertEquals("::1", config.realHost)
         Assertions.assertEquals(27017, config.realPort)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value =
+            [
+                "MONGODB-OIDC|mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:k8s",
+                "MONGODB-OIDC|mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:gcp,TOKEN_RESOURCE:resource",
+                "MONGODB-OIDC|mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:azure,TOKEN_RESOURCE:resource",
+                "MONGODB-OIDC|mongodb://localhost:27017/?authmechanism=MONGODB-OIDC&authmechanismproperties=ENVIRONMENT:k8s",
+                "GSSAPI|mongodb://user%40EXAMPLE.COM@localhost:27017/?authMechanism=GSSAPI",
+                "GSSAPI|mongodb://user%40EXAMPLE.COM@localhost:27017/?authMechanism=GSSAPI&authMechanismProperties=SERVICE_NAME:other",
+                "MONGODB-X509|mongodb://localhost:27017/?authMechanism=MONGODB-X509&tls=true",
+                "MONGODB-X509|mongodb://CN%3Dclient@localhost:27017/?authMechanism=MONGODB-X509&tls=true",
+                "GSSAPI|mongodb://user:secret@localhost:27017/?authMechanism=SCRAM-SHA-256&authMechanism=GSSAPI",
+                "MONGODB-X509|mongodb://localhost:27017/?authMechanism=MONGODB-AWS&authmechanism=MONGODB-X509",
+            ],
+    )
+    fun testAuthenticationMechanismWithoutConfiguredCredentialsIsRejected(
+        mechanism: String,
+        connectionString: String,
+    ) {
+        val exception: ConfigErrorException =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(selfManagedWithConnectionString(connectionString))
+            }
+        Assertions.assertEquals(
+            "The authentication mechanism '$mechanism' is not supported. " +
+                "Remove authMechanism from the connection string.",
+            exception.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "mongodb://localhost:27017/?authMechanism=MONGODB-AWS",
+                "mongodb://localhost:27017/?authmechanism=MONGODB-AWS",
+                "mongodb://localhost:27017/?authMechanism=MONGODB-AWS&authMechanismProperties=AWS_SESSION_TOKEN:token",
+                "mongodb://localhost:27017/?authMechanism=SCRAM-SHA-256&authMechanism=MONGODB-AWS",
+            ],
+    )
+    fun testAwsAuthenticationMechanismWithoutBothKeysIsRejected(connectionString: String) {
+        val exception: ConfigErrorException =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(selfManagedWithConnectionString(connectionString))
+            }
+
+        Assertions.assertEquals(
+            "The authentication mechanism 'MONGODB-AWS' needs an access key ID and a " +
+                "secret access key in the connection string.",
+            exception.message,
+        )
+    }
+
+    @Test
+    fun testAwsAccessKeyIdWithoutSecretAccessKeyIsRejected() {
+        val exception: ConfigErrorException =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(
+                    selfManagedWithConnectionString(
+                        "mongodb://accessKeyId@localhost:27017/?authMechanism=MONGODB-AWS",
+                    ),
+                )
+            }
+        Assertions.assertTrue(
+            exception.message!!.startsWith("Invalid connection string: Password can not be null"),
+            exception.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["mongodb-aws", "Mongodb-Oidc", "gssapi", "mongodb-x509", "OTHER"])
+    fun testAuthenticationMechanismThatTheDriverDoesNotKnowIsRejected(mechanism: String) {
+        val exception: ConfigErrorException =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(
+                    selfManagedWithConnectionString(
+                        "mongodb://localhost:27017/?authMechanism=$mechanism",
+                    ),
+                )
+            }
+        Assertions.assertEquals(
+            "Invalid connection string: Unsupported authMechanism: $mechanism",
+            exception.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "mongodb://localhost:27017/",
+                "mongodb://user:secret@localhost:27017/",
+                "mongodb://user:secret@localhost:27017/?authMechanism=SCRAM-SHA-256",
+                "mongodb://user:secret@localhost:27017/?authMechanism=SCRAM-SHA-1&authSource=admin",
+                "mongodb://user:secret@localhost:27017/?authMechanism=PLAIN",
+                "mongodb://user:secret@localhost:27017/?authMechanism=GSSAPI&authMechanism=SCRAM-SHA-256",
+                "mongodb://accessKeyId:secretAccessKey@localhost:27017/?authMechanism=MONGODB-AWS",
+                "mongodb://accessKeyId:secretAccessKey@localhost:27017/?authMechanism=MONGODB-AWS&authMechanismProperties=AWS_SESSION_TOKEN:token",
+            ],
+    )
+    fun testAuthenticationMechanismWithConfiguredCredentialsIsAccepted(connectionString: String) {
+        val config: MongoDbSourceConfiguration =
+            make(selfManagedWithConnectionString(connectionString))
+        Assertions.assertEquals(connectionString, config.connectionString)
     }
 
     private fun selfManagedWithConnectionString(connectionString: String): String =
