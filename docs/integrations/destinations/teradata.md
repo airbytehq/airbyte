@@ -121,6 +121,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                     | Subject                                                  |
 |:--------|:-----------|:-------------------------------------------------|:---------------------------------------------------------|
+| 1.0.1   | 2026-12-08 | https://github.com/airbytehq/airbyte/pull/PRNUM  | Validate Host and reject the BROWSER JDBC URL parameter  |
 | 1.0.0   | 2025-04-03 | https://github.com/airbytehq/airbyte/pull/56985  | Upgrade to DV2 output format                             |
 | 0.2.1   | 2025-03-26 | https://github.com/airbytehq/airbyte/pull/56414  | Migrated unit and integration tests to Kotlin            |
 | 0.2.0   | 2025-03-24 | https://github.com/airbytehq/airbyte/pull/56362  | Added LDAP and SSO authentication mechanism              |

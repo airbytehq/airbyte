@@ -5,8 +5,10 @@
 package io.airbyte.integrations.destination.teradata
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.jdbc.JdbcUtils
+import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.json.Jsons
 import io.airbyte.commons.map.MoreMaps
 import io.airbyte.integrations.destination.teradata.util.TeradataConstants
@@ -14,11 +16,13 @@ import java.util.stream.Stream
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * Unit tests for the {@link TeradataDestination} class. These tests verify the correct construction
@@ -274,6 +278,43 @@ class TeradataDestinationTest {
         assertEquals("BROWSER", connProps[TeradataConstants.LOG_MECH])
         assertNull(jdbcConfig.get(JdbcUtils.USERNAME_KEY))
         assertNull(jdbcConfig.get(JdbcUtils.PASSWORD_KEY))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["BROWSER", "browser", "Browser"])
+    fun testBrowserJdbcUrlParamIsRejected(name: String) {
+        val rawConfig = buildConfigWithExtraJdbcParameters("key1=value1&$name=value")
+
+        val fromJdbcConfig =
+            assertThrows(ConfigErrorException::class.java) { destination.toJdbcConfig(rawConfig) }
+        val fromConnectionProperties =
+            assertThrows(ConfigErrorException::class.java) {
+                destination.getConnectionProperties(rawConfig)
+            }
+
+        val expected =
+            "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params."
+        assertEquals(expected, fromJdbcConfig.message)
+        assertEquals(expected, fromConnectionProperties.message)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["BROWSER_TIMEOUT=30", "LOGMECH=LDAP", "TMODE=ANSI&CHARSET=UTF8"])
+    fun testOtherJdbcUrlParamsAreAccepted(extraParam: String) {
+        val jdbcConfig = destination.toJdbcConfig(buildConfigWithExtraJdbcParameters(extraParam))
+
+        assertEquals(extraParam, jdbcConfig.get(JdbcUtils.JDBC_URL_PARAMS_KEY).asText())
+    }
+
+    @Test
+    fun testHostThatIsNotOneHostnameOrIpAddressIsRejected() {
+        val rawConfig = buildConfigNoJdbcParameters() as ObjectNode
+        rawConfig.put(JdbcUtils.HOST_KEY, "localhost/TMODE=ANSI")
+
+        val e =
+            assertThrows(ConfigErrorException::class.java) { destination.toJdbcConfig(rawConfig) }
+
+        assertEquals("Enter only a hostname or an IP address in Host.", e.message)
     }
 
     /**

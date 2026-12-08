@@ -73,6 +73,7 @@ class TeradataDestination :
     }
 
     public override fun getConnectionProperties(config: JsonNode): Map<String, String> {
+        config[JdbcUtils.JDBC_URL_PARAMS_KEY]?.asText()?.let { rejectRestrictedJdbcUrlParams(it) }
         return MoreMaps.merge(appendLogMech(config), super.getConnectionProperties(config))
     }
 
@@ -337,7 +338,9 @@ class TeradataDestination :
      */
     override fun toJdbcConfig(config: JsonNode): JsonNode {
         val schema = config[JdbcUtils.SCHEMA_KEY]?.asText() ?: TeradataConstants.DEFAULT_SCHEMA_NAME
-        val jdbcUrl = String.format("jdbc:teradata://%s/", config[JdbcUtils.HOST_KEY].asText())
+        val host = config[JdbcUtils.HOST_KEY].asText()
+        rejectUnsupportedHost(host)
+        val jdbcUrl = String.format("jdbc:teradata://%s/", host)
         val userName = config[TeradataConstants.LOG_MECH]?.get(JdbcUtils.USERNAME_KEY)?.asText()
         val password = config[TeradataConstants.LOG_MECH]?.get(JdbcUtils.PASSWORD_KEY)?.asText()
         val configBuilder =
@@ -347,6 +350,7 @@ class TeradataDestination :
         userName?.let { configBuilder.put(JdbcUtils.USERNAME_KEY, it) }
         password?.let { configBuilder.put(JdbcUtils.PASSWORD_KEY, it) }
         config[JdbcUtils.JDBC_URL_PARAMS_KEY]?.asText()?.let {
+            rejectRestrictedJdbcUrlParams(it)
             configBuilder.put(JdbcUtils.JDBC_URL_PARAMS_KEY, it)
         }
         return Jsons.jsonNode(configBuilder.build())
