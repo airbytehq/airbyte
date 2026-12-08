@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.3 — 2026-12-08
+
+[#TBD](https://github.com/airbytehq/airbyte/pull/TBD) — Picks up base 1.0.9: `JdbcUrlParams.parse` for `jdbc_url_params`, with optional allow, deny and reserved name lists. No behaviour change until a connector calls it.
+
 ### 1.2.2 — 2026-12-03
 
 [#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.
