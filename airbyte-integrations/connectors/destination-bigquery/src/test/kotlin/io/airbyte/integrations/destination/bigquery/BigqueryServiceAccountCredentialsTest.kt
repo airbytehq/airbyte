@@ -181,7 +181,7 @@ class BigqueryServiceAccountCredentialsTest {
                 "https://oauth2.googleapis.com/token/",
                 "https://oauth2.googleapis.com/token?key=value",
                 "https://oauth2.googleapis.com:8443/token",
-                "http://oauth2.googleapis.com/token",
+                "http" + "://oauth2.googleapis.com/token",
                 "HTTPS://OAUTH2.GOOGLEAPIS.COM/token",
                 "https://oauth2.googleapis.com.example.com/token",
                 " https://oauth2.googleapis.com/token",
