@@ -101,7 +101,7 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 
 | Version | Date | Pull Request | Subject |
 | :------ | :---------------- | :------------------------------------------------------- | :--------------------------------------------------------- |
-| 0.2.4 | 2026-12-08 | TBD | Restrict Google service account key fields and use the Google token endpoint. |
+| 0.2.4 | 2026-12-08 | [94243](https://github.com/airbytehq/airbyte/pull/94243) | Restrict Google service account key fields and use the Google token endpoint. |
 | 0.2.3 | 2025-03-24 | [56355](https://github.com/airbytehq/airbyte/pull/56355) | Upgrade to airbyte/java-connector-base:2.0.1 to be M4 compatible. |
 | 0.2.2 | 2025-01-10 | [51481](https://github.com/airbytehq/airbyte/pull/51481) | Use a non root base image |
 | 0.2.1 | 2024-12-18 | [49878](https://github.com/airbytehq/airbyte/pull/49878) | Use a base image: airbyte/java-connector-base:1.0.0 |
