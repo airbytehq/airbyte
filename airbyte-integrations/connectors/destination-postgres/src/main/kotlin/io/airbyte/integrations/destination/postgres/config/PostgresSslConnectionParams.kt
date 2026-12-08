@@ -8,7 +8,6 @@ import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.integrations.destination.postgres.spec.SslMode
 import io.airbyte.integrations.destination.postgres.spec.SslModeVerifyCa
 import io.airbyte.integrations.destination.postgres.spec.SslModeVerifyFull
-import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.security.GeneralSecurityException
@@ -104,9 +103,7 @@ object PostgresSslConnectionParams {
             System.setProperty(TRUST_STORE_PASSWORD_PROPERTY, storePassword)
             System.setProperty(TRUST_STORE_TYPE_PROPERTY, TRUST_STORE_TYPE)
         } catch (e: GeneralSecurityException) {
-            throw ConfigErrorException(TRUST_STORE_FAILURE_MESSAGE)
-        } catch (e: IOException) {
-            throw ConfigErrorException(TRUST_STORE_FAILURE_MESSAGE)
+            throw ConfigErrorException(TRUST_STORE_FAILURE_MESSAGE, e)
         }
     }
 

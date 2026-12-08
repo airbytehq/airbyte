@@ -93,7 +93,7 @@ class PostgresSslConnectionParamsTest {
     }
 
     @Test
-    fun `the JVM trust managers accept only the configured CA`() {
+    fun `trust managers built from the stored trust store accept only the configured CA`() {
         PostgresSslConnectionParams.build(
             SslModeVerifyCa(caCertificate = CA_PEM, clientKeyPassword = "two words"),
         )
