@@ -66,6 +66,10 @@ public class PubsubDestinationConfig {
     return new PubsubDestinationConfig(topic, credentials, orderingEnabled, batchingSetting);
   }
 
+  /**
+   * Loads a service account key with Google's fixed token endpoint. Parser errors omit their causes
+   * because they can include key contents.
+   */
   private static ServiceAccountCredentials serviceAccountCredentials(final JsonNode configuredKey) {
     final JsonNode key;
     try {
