@@ -3,6 +3,7 @@ package io.airbyte.integrations.source.mongodb.config
 
 import com.mongodb.AuthenticationMechanism
 import com.mongodb.ConnectionString
+import com.mongodb.MongoCredential
 import com.mongodb.ServerAddress
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
@@ -187,22 +188,59 @@ constructor(
         fun sanitizeConnectionString(raw: String): String =
             raw.trim().replace("\"", "").replace(CREDENTIALS_PLACEHOLDER, "")
 
+        /** Mechanisms that sign in with the username and password of the connection string. */
+        private val passwordMechanisms: Set<AuthenticationMechanism> =
+            setOf(
+                AuthenticationMechanism.SCRAM_SHA_1,
+                AuthenticationMechanism.SCRAM_SHA_256,
+                AuthenticationMechanism.PLAIN,
+            )
+
         /**
-         * Rejects a connection string that selects the `MONGODB-OIDC` authentication mechanism.
+         * Rejects a connection string whose authentication mechanism does not sign in with
+         * credentials from the connection string.
+         * - No `authMechanism`, or one of [passwordMechanisms], is accepted.
+         * - `MONGODB-AWS` is accepted only with an access key ID and a secret access key in the
+         *   connection string. Without them the driver takes AWS credentials from the environment
+         *   that runs the connector.
+         * - Every other mechanism is rejected. `GSSAPI`, `MONGODB-X509` and `MONGODB-OIDC` sign in
+         *   with a Kerberos login, a client certificate or a token of that environment.
          *
-         * With that mechanism the driver signs in with a token of the environment the connector
-         * runs in, not with credentials from the configuration.
+         * ```
+         * authMechanism set? --no--> accepted
+         *   | yes
+         * password mechanism? --yes--> accepted
+         *   | no
+         * MONGODB-AWS with both keys? --yes--> accepted
+         *   | no
+         * rejected
+         * ```
          */
         fun rejectUnsupportedAuthenticationMechanism(connectionString: ConnectionString) {
-            if (
-                connectionString.credential?.authenticationMechanism ==
-                    AuthenticationMechanism.MONGODB_OIDC
-            ) {
+            // The driver returns null for a connection string without credentials or mechanism.
+            val credential: MongoCredential? = connectionString.credential
+            val mechanism: AuthenticationMechanism? = credential?.authenticationMechanism
+            if (credential == null || mechanism == null || mechanism in passwordMechanisms) {
+                return
+            }
+
+            if (mechanism == AuthenticationMechanism.MONGODB_AWS) {
+                // The driver rejects an access key ID without a secret access key when it parses
+                // the connection string, so the access key ID alone shows that both are present.
+                val accessKeyId: String? = credential.userName
+                if (accessKeyId != null) {
+                    return
+                }
                 throw ConfigErrorException(
-                    "The authentication mechanism 'MONGODB-OIDC' is not supported. " +
-                        "Remove authMechanism from the connection string.",
+                    "The authentication mechanism 'MONGODB-AWS' needs an access key ID and a " +
+                        "secret access key in the connection string.",
                 )
             }
+
+            throw ConfigErrorException(
+                "The authentication mechanism '${mechanism.mechanismName}' is not supported. " +
+                    "Remove authMechanism from the connection string.",
+            )
         }
     }
 }
