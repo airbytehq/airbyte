@@ -4,6 +4,7 @@
 package io.airbyte.integrations.destination.mysql
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.commons.exceptions.ConfigErrorException
@@ -185,6 +186,35 @@ class MySQLDestinationTest {
             "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params.",
             e.message,
         )
+    }
+
+    @Test
+    fun testHostThatIsNotOneHostnameOrIpAddressIsRejected() {
+        val config = buildConfigNoJdbcParameters() as ObjectNode
+        config.put(JdbcUtils.HOST_KEY, "localhost,replica")
+
+        val e =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                MySQLDestination().toJdbcConfig(config)
+            }
+
+        Assertions.assertEquals(
+            "Enter only the hostname in Host; put the port in the Port field.",
+            e.message,
+        )
+    }
+
+    @Test
+    fun testPortThatIsNotANumberIsRejected() {
+        val config = buildConfigNoJdbcParameters() as ObjectNode
+        config.put(JdbcUtils.PORT_KEY, "1337/db")
+
+        val e =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                MySQLDestination().toJdbcConfig(config)
+            }
+
+        Assertions.assertEquals("Port must be a number.", e.message)
     }
 
     private fun loadDirectoryParameter(): Pair<String, String> =

@@ -116,12 +116,12 @@ class MySQLDestination :
     }
 
     override fun toJdbcConfig(config: JsonNode): JsonNode {
-        val jdbcUrl =
-            String.format(
-                "jdbc:mysql://%s:%s",
-                config[JdbcUtils.HOST_KEY].asText(),
-                config[JdbcUtils.PORT_KEY].asText(),
-            )
+        val host = config[JdbcUtils.HOST_KEY].asText()
+        rejectUnsupportedHost(host)
+        val port = config[JdbcUtils.PORT_KEY].asText()
+        rejectUnsupportedPort(port)
+
+        val jdbcUrl = String.format("jdbc:mysql://%s:%s", host, port)
 
         val configBuilder =
             ImmutableMap.builder<Any, Any>()
