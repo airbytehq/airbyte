@@ -295,69 +295,70 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
         ],
     )
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage/properties", json=engage_properties)
-    requests_mock.register_uri(
-        "POST",
-        MIXPANEL_BASE_URL + "engage",
-        [
-            {  # initial request for 71000 cohort
-                "status_code": 200,
-                "json": {"page": 0, "page_size": 1000, "session_id": "1234567890", "status": "ok", "total": 0, "results": []},
-            },
-            {  # initial request for 71111 cohort and further pagination
-                "status_code": 200,
-                "json": {
-                    "page": 0,
-                    "page_size": 1000,
-                    "session_id": "1234567890",
-                    "status": "ok",
-                    "total": 2002,
-                    "results": [
-                        {
-                            "$distinct_id": "71111_1",
-                            "$properties": {
-                                "$created": "2024-03-01T11:20:47",
-                                "$last_seen": "2024-03-01T11:20:47",
-                            },
+
+    def matches_cohort(cohort_id):
+        return lambda request: json.loads(request.json()["filter_by_cohort"])["id"] == cohort_id
+
+    for cohort_id in (71000, 73333):
+        requests_mock.post(
+            MIXPANEL_BASE_URL + "engage",
+            additional_matcher=matches_cohort(cohort_id),
+            json={"page": 0, "page_size": 1000, "session_id": "1234567890", "status": "ok", "total": 0, "results": []},
+        )
+    first_pages = {
+        71111: {
+            "status_code": 200,
+            "json": {
+                "page": 0,
+                "page_size": 1000,
+                "session_id": "1234567890",
+                "status": "ok",
+                "total": 2002,
+                "results": [
+                    {
+                        "$distinct_id": "71111_1",
+                        "$properties": {
+                            "$created": "2024-03-01T11:20:47",
+                            "$last_seen": "2024-03-01T11:20:47",
                         },
-                        {
-                            "$distinct_id": "71111_2",
-                            "$properties": {
-                                "$created": "2024-02-01T11:20:47",
-                                "$last_seen": "2024-02-01T11:20:47",
-                            },
+                    },
+                    {
+                        "$distinct_id": "71111_2",
+                        "$properties": {
+                            "$created": "2024-02-01T11:20:47",
+                            "$last_seen": "2024-02-01T11:20:47",
                         },
-                    ],
-                },
+                    },
+                ],
             },
-            {  # initial request for 72222 cohort without further pagination
-                "status_code": 200,
-                "json": {
-                    "page": 0,
-                    "page_size": 1000,
-                    "session_id": "1234567890",
-                    "status": "ok",
-                    "total": 1,
-                    "results": [
-                        {
-                            "$distinct_id": "72222_1",
-                            "$properties": {
-                                "$created": "2024-02-01T11:20:47",
-                                "$last_seen": "2024-02-01T11:20:47",
-                            },
-                        }
-                    ],
-                },
+        },
+        72222: {
+            "status_code": 200,
+            "json": {
+                "page": 0,
+                "page_size": 1000,
+                "session_id": "1234567890",
+                "status": "ok",
+                "total": 1,
+                "results": [
+                    {
+                        "$distinct_id": "72222_1",
+                        "$properties": {
+                            "$created": "2024-02-01T11:20:47",
+                            "$last_seen": "2024-02-01T11:20:47",
+                        },
+                    }
+                ],
             },
-            {  # initial request for 73333 cohort
-                "status_code": 200,
-                "json": {"page": 0, "page_size": 1000, "session_id": "1234567890", "status": "ok", "total": 0, "results": []},
-            },
-        ],
-    )
+        },
+    }
+    for cohort_id, response in first_pages.items():
+        requests_mock.post(MIXPANEL_BASE_URL + "engage", additional_matcher=matches_cohort(cohort_id), **response)
     # request for 1 page for 71111 cohort
     requests_mock.register_uri(
         "POST",
         MIXPANEL_BASE_URL + "engage?page_size=1000&session_id=1234567890&page=1",
+        additional_matcher=matches_cohort(71111),
         json={
             "page": 1,
             "session_id": "1234567890",
@@ -377,6 +378,7 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
     requests_mock.register_uri(
         "POST",
         MIXPANEL_BASE_URL + "engage?page_size=1000&session_id=1234567890&page=2",
+        additional_matcher=matches_cohort(71111),
         json={
             "page": 2,
             "session_id": "1234567890",
