@@ -59,7 +59,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-11-15 | [90128](https://github.com/airbytehq/airbyte/pull/90128) | Support syncing multiple ad accounts in one connection |
+| 0.1.0 | 2026-12-08 | [90128](https://github.com/airbytehq/airbyte/pull/90128) | Support syncing multiple ad accounts in one connection |
 | 0.0.49 | 2026-11-10 | [91740](https://github.com/airbytehq/airbyte/pull/91740) | Update dependencies |
 | 0.0.48 | 2026-11-03 | [90767](https://github.com/airbytehq/airbyte/pull/90767) | Update dependencies |
 | 0.0.47 | 2026-10-20 | [89436](https://github.com/airbytehq/airbyte/pull/89436) | Update dependencies |

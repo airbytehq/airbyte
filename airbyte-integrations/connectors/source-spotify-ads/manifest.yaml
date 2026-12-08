@@ -131,6 +131,8 @@ definitions:
             entity_ids: "{{ stream_slice.campaign_id }}"
             entity_ids_type: CAMPAIGN
             fields: "{{ ','.join(config['fields']) }}"
+            report_start: "{{ stream_interval.start_time[:10] }}T00:00:00Z"
+            report_end: "{{ stream_interval.end_time[:10] }}T00:00:00Z"
         record_selector:
           type: RecordSelector
           extractor:
@@ -165,14 +167,6 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ config['start_date'] }}"
           datetime_format: "%Y-%m-%d"
-        start_time_option:
-          type: RequestOption
-          inject_into: request_parameter
-          field_name: report_start
-        end_time_option:
-          type: RequestOption
-          inject_into: request_parameter
-          field_name: report_end
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ now_utc().strftime('%Y-%m-%d') }}"
@@ -540,7 +534,9 @@ spec:
         type: array
         description: >-
           The IDs of the Spotify Ad Accounts to sync data from. Every account
-          must be accessible with the credentials above.
+          must be accessible with the credentials above. Accounts added to an
+          existing connection sync Campaign Performance only from the last
+          synced day; refresh that stream to backfill them.
         title: Ad Account IDs
         items:
           type: string
