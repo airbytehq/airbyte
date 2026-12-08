@@ -1,4 +1,4 @@
-version: 7.47.0
+version: 7.50.5
 type: DeclarativeSource
 
 definitions:
@@ -1878,8 +1878,9 @@ spec:
       - type: DpathValidator
         field_path: ["domain"]
         validation_strategy:
-          type: CustomValidationStrategy
-          class_name: source_declarative_manifest.components.OktaDomainValidation
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Enter a single Okta tenant name with letters, digits, and internal hyphens.
     config_migrations:
       - type: ConfigMigration
         description: Derive `domain` from the legacy `base_url` (https://<domain>.okta.com).
