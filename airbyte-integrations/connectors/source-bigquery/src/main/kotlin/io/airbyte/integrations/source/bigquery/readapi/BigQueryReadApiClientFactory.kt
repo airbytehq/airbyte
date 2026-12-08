@@ -6,12 +6,9 @@ import com.google.api.gax.rpc.FixedHeaderProvider
 import com.google.auth.oauth2.ServiceAccountCredentials
 import com.google.cloud.bigquery.storage.v1.BigQueryReadClient
 import com.google.cloud.bigquery.storage.v1.BigQueryReadSettings
-import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.integrations.source.bigquery.BigQueryClientFactory
 import io.airbyte.integrations.source.bigquery.BigQuerySourceConfiguration
-import io.airbyte.integrations.source.bigquery.BigQuerySourceConfigurationFactory
-import java.io.IOException
-import java.net.URI
+import io.airbyte.integrations.source.bigquery.serviceAccountCredentials
 
 /**
  * Builds the Storage Read API client from the same service account key as the JDBC connection and
@@ -22,19 +19,7 @@ object BigQueryReadApiClientFactory {
 
     fun create(config: BigQuerySourceConfiguration): BigQueryReadClient {
         val credentials: ServiceAccountCredentials =
-            try {
-                ServiceAccountCredentials.fromStream(config.credentialsJson.byteInputStream())
-                    .toBuilder()
-                    .setTokenServerUri(
-                        URI.create(BigQuerySourceConfigurationFactory.GOOGLE_TOKEN_ENDPOINT),
-                    )
-                    .setUniverseDomain("googleapis.com")
-                    .build()
-            } catch (_: IOException) {
-                throw ConfigErrorException(
-                    "Unable to parse 'credentials_json' as a service account key.",
-                )
-            }
+            serviceAccountCredentials(config.credentialsJson)
         val settings: BigQueryReadSettings =
             BigQueryReadSettings.newBuilder()
                 .setHeaderProvider(

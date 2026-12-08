@@ -2,13 +2,9 @@
 package io.airbyte.integrations.source.bigquery
 
 import com.google.api.gax.rpc.FixedHeaderProvider
-import com.google.auth.oauth2.ServiceAccountCredentials
 import com.google.cloud.NoCredentials
 import com.google.cloud.bigquery.BigQuery
 import com.google.cloud.bigquery.BigQueryOptions
-import io.airbyte.cdk.ConfigErrorException
-import java.io.IOException
-import java.net.URI
 
 /**
  * Builds the native [BigQuery] client used for schema discovery, from the same credentials as the
@@ -30,21 +26,7 @@ object BigQueryClientFactory {
         if (config.emulatorHost != null) {
             builder.setHost(config.emulatorHost).setCredentials(NoCredentials.getInstance())
         } else {
-            val credentials: ServiceAccountCredentials =
-                try {
-                    ServiceAccountCredentials.fromStream(config.credentialsJson.byteInputStream())
-                        .toBuilder()
-                        .setTokenServerUri(
-                            URI.create(BigQuerySourceConfigurationFactory.GOOGLE_TOKEN_ENDPOINT),
-                        )
-                        .setUniverseDomain("googleapis.com")
-                        .build()
-                } catch (_: IOException) {
-                    throw ConfigErrorException(
-                        "Unable to parse 'credentials_json' as a service account key.",
-                    )
-                }
-            builder.setCredentials(credentials)
+            builder.setCredentials(serviceAccountCredentials(config.credentialsJson))
         }
         return builder.build().service
     }

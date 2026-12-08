@@ -452,13 +452,19 @@ class BigQuerySourceConfigurationFactoryTest {
             field,
             Jsons.readTree(Jsons.writeValueAsString(value)),
         )
-        val error =
-            Assertions.assertThrows(ConfigErrorException::class.java) {
-                make(configJson(credentialsJson = key.toString()))
-            }
-        Assertions.assertTrue(error.message!!.contains("'$field'"), error.message)
-        Assertions.assertNull(error.cause)
-        Assertions.assertFalse(error.message!!.contains("example.com"))
+        val directConfig = make(configJson()).copy(credentialsJson = key.toString())
+        val loadPaths =
+            listOf<() -> Any>(
+                { make(configJson(credentialsJson = key.toString())) },
+                { BigQueryClientFactory.create(directConfig) },
+                { BigQueryReadApiClientFactory.create(directConfig) },
+            )
+        for (load in loadPaths) {
+            val error = Assertions.assertThrows(ConfigErrorException::class.java) { load() }
+            Assertions.assertTrue(error.message!!.contains("'$field'"), error.message)
+            Assertions.assertNull(error.cause)
+            Assertions.assertFalse(error.message!!.contains("example.com"))
+        }
     }
 
     @ParameterizedTest
@@ -471,7 +477,7 @@ class BigQuerySourceConfigurationFactoryTest {
         val nativeCredentials =
             BigQueryClientFactory.create(config).options.credentials as ServiceAccountCredentials
         Assertions.assertEquals(
-            URI.create(BigQuerySourceConfigurationFactory.GOOGLE_TOKEN_ENDPOINT),
+            URI.create(GOOGLE_TOKEN_ENDPOINT),
             nativeCredentials.tokenServerUri,
         )
         Assertions.assertEquals("googleapis.com", nativeCredentials.universeDomain)
@@ -479,7 +485,7 @@ class BigQuerySourceConfigurationFactoryTest {
             val credentials =
                 client.settings.credentialsProvider.credentials as ServiceAccountCredentials
             Assertions.assertEquals(
-                URI.create(BigQuerySourceConfigurationFactory.GOOGLE_TOKEN_ENDPOINT),
+                URI.create(GOOGLE_TOKEN_ENDPOINT),
                 credentials.tokenServerUri,
             )
             Assertions.assertEquals("googleapis.com", credentials.universeDomain)

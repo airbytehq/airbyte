@@ -1,8 +1,6 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.source.bigquery
 
-import com.fasterxml.jackson.databind.DeserializationFeature
-import com.fasterxml.jackson.databind.JsonNode
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
@@ -20,10 +18,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
-import java.security.KeyFactory
-import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Duration
-import java.util.Base64
 
 private val log = KotlinLogging.logger {}
 
@@ -291,8 +286,6 @@ constructor(
     data class ServiceAccountKey(val clientEmail: String, val privateKey: String)
 
     companion object {
-        const val SERVICE_ACCOUNT_TYPE = "service_account"
-        const val GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 
         /** JDBC property holding the service account email (`client_email`). */
         const val JDBC_SERVICE_ACCOUNT_EMAIL = "OAuthServiceAcctEmail"
@@ -301,77 +294,14 @@ constructor(
         /** Driver 1.7.0+ sends anonymous usage telemetry to Google unless this is "0". */
         const val JDBC_DIAGNOSTIC_TELEMETRY = "EnableDiagnosticTelemetry"
 
-        /** Fails fast, with a precise message, on credentials the driver could not use. */
+        /** Extracts the JDBC key fields after the shared credential validation. */
         fun parseServiceAccountKey(credentialsJson: String): ServiceAccountKey {
-            val node: JsonNode =
-                try {
-                    Jsons.reader()
-                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                        .readTree(credentialsJson)
-                } catch (_: Exception) {
-                    throw ConfigErrorException("'credentials_json' is not valid JSON.")
-                }
-
-            if (!node.isObject) {
-                throw ConfigErrorException("'credentials_json' must be a JSON object.")
-            }
-            if (
-                node.get("type")?.isTextual != true ||
-                    node.get("type").asText() != SERVICE_ACCOUNT_TYPE
-            ) {
-                throw ConfigErrorException("'credentials_json' has an invalid 'type'.")
-            }
-            val tokenUri = node.get("token_uri")
-            if (
-                tokenUri != null &&
-                    (!tokenUri.isTextual ||
-                        tokenUri.asText() !in
-                            setOf(
-                                GOOGLE_TOKEN_ENDPOINT,
-                                "https://accounts.google.com/o/oauth2/token",
-                            ))
-            ) {
-                throw ConfigErrorException("'credentials_json' has an invalid 'token_uri'.")
-            }
-            val universeDomain = node.get("universe_domain")
-            // Google Auth uses Java String.trim(), which removes only characters up to U+0020.
-            if (
-                universeDomain != null &&
-                    (!universeDomain.isTextual ||
-                        (universeDomain.asText() != "googleapis.com" &&
-                            universeDomain.asText().any { it > ' ' }))
-            ) {
-                throw ConfigErrorException("'credentials_json' has an invalid 'universe_domain'.")
-            }
-            fun required(property: String): String =
-                node.get(property)?.asText()?.takeIf { it.isNotBlank() }
-                    ?: throw ConfigErrorException(
-                        "'credentials_json' is missing the '$property' property of a service account key.",
-                    )
-            val privateKey: String = required("private_key")
-            validatePrivateKey(privateKey)
+            val credentials = serviceAccountCredentials(credentialsJson)
+            val key = Jsons.readTree(credentialsJson.toByteArray())
             return ServiceAccountKey(
-                clientEmail = required("client_email"),
-                privateKey = privateKey,
+                clientEmail = credentials.clientEmail,
+                privateKey = key.get("private_key").asText(),
             )
-        }
-
-        /**
-         * The JDBC driver reports any unusable key as "No valid credentials provided."; parsing the
-         * PEM-encoded PKCS#8 key here gives the user a precise message instead.
-         */
-        fun validatePrivateKey(privateKeyPem: String) {
-            val base64: String =
-                privateKeyPem
-                    .replace("-----BEGIN PRIVATE KEY-----", "")
-                    .replace("-----END PRIVATE KEY-----", "")
-                    .filterNot { it.isWhitespace() }
-            try {
-                val der: ByteArray = Base64.getDecoder().decode(base64)
-                KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(der))
-            } catch (_: Exception) {
-                throw ConfigErrorException("'credentials_json' has an invalid 'private_key'.")
-            }
         }
     }
 }
