@@ -59,6 +59,14 @@ You can limit this grant down to specific tables instead of the whole database. 
 
 Your database user should now be ready for use with Airbyte.
 
+## JDBC URL Params
+
+The optional **JDBC URL Params** field takes `key=value` pairs separated by `&`. The connector accepts only the parameter names in this list, and compares them without regard to case. A check or a sync fails with a configuration error when the field has another name, a pair that is not `key=value`, or a value with whitespace or one of the characters `/ ? # \`.
+
+`buffer_size`, `compress`, `compress_alogrithm`, `compress_level`, `connect_timeout`, `connection_timeout`, `decompress`, `decompress_alogrithm`, `decompress_level`, `failover`, `http_connection_provider`, `http_keep_alive`, `jdbc_ignore_unsupported_values`, `loginTimeout`, `max_block_size`, `max_buffer_size`, `max_bytes_before_external_group_by`, `max_bytes_before_external_sort`, `max_bytes_ratio_before_external_group_by`, `max_bytes_ratio_before_external_sort`, `max_execution_time`, `max_memory_usage`, `max_queued_buffers`, `max_result_rows`, `max_threads`, `preferred_block_size_bytes`, `read_buffer_size`, `read_only`, `retry`, `session_timeout`, `socket_keepalive`, `socket_timeout`, `ssl`, `sslmode`, `tls_config`, `use_server_time_zone`, `use_server_time_zone_for_dates`, `use_time_zone`, `write_buffer_size`
+
+The **Host** field must be one hostname, IPv4 address, or IPv6 address in square brackets. The **Database Name** field cannot contain whitespace or the characters `/ ? # & % \`.
+
 ## Connection via SSH Tunnel
 
 Airbyte has the ability to connect to a Clickhouse instance via an SSH Tunnel. The reason you might want to do this because it is not possible \(or against security policy\) to connect to the database directly \(e.g. it does not have a public IP address\).
