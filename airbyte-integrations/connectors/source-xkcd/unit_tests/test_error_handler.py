@@ -84,15 +84,17 @@ class TestXkcdComicNumberValidation(TestCase):
                 send.assert_not_called()
 
     @HttpMocker()
-    def test_default_comic_number_passes_check(self, http_mocker: HttpMocker) -> None:
-        config = {"comic_number": "2960"}
-        request = HttpRequest(f"{_URL_BASE}/2960/info.0.json")
-        http_mocker.get(request, _comic_response(2960))
+    def test_valid_comic_numbers_pass_check(self, http_mocker: HttpMocker) -> None:
+        for value, expected_comic in (("2960", 2960), ("", 1)):
+            with self.subTest(value=value):
+                config = {"comic_number": value}
+                request = HttpRequest(f"{_URL_BASE}/{expected_comic}/info.0.json")
+                http_mocker.get(request, _comic_response(expected_comic))
 
-        status = get_source(config).check(Mock(), config)
+                status = get_source(config).check(Mock(), config)
 
-        assert status.status == Status.SUCCEEDED
-        http_mocker.assert_number_of_calls(request, 1)
+                assert status.status == Status.SUCCEEDED
+                http_mocker.assert_number_of_calls(request, 1)
 
 
 @patch("time.sleep", lambda _: None)

@@ -65,7 +65,7 @@ spec:
         field_path: ["comic_number"]
         validation_strategy:
           type: ValidateRegex
-          pattern: "[0-9]+"
+          pattern: "[0-9]*"
           error_message: Enter only the digits of the xkcd comic number, not a URL.
   connection_specification:
     type: object
