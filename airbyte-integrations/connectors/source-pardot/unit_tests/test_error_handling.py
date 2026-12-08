@@ -32,7 +32,7 @@ _CONFIG = {
 _TOKEN_REQUEST = HttpRequest(
     url="https://login.salesforce.com/services/oauth2/token",
     query_params=ANY_QUERY_PARAMS,
-    body="client_id=client_id&grant_type=refresh_token&client_secret=client_secret&refresh_token=refresh_token",
+    body="grant_type=refresh_token&client_id=client_id&client_secret=client_secret&refresh_token=refresh_token",
 )
 _CAMPAIGNS_REQUEST = HttpRequest(
     url="https://pi.pardot.com/api/v5/objects/campaigns",
