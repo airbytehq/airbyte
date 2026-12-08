@@ -186,8 +186,9 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                    |
-|---------| ---------- | -------------------------------------------------------- | ---------------------------------------------------------- |
+| Version | Date | Pull Request | Subject |
+| ------- | ---------- | -------------------------------------------------------- | ---------------------------------------------------------- |
+| 0.3.6 | 2026-12-08 | [94237](https://github.com/airbytehq/airbyte/pull/94237) | Validate service account key fields and use Google's token endpoint. |
 | 0.3.5 | 2025-04-30 | [59647](https://github.com/airbytehq/airbyte/pull/59647) | Truncate cell values exceeding 50,000 characters with warning |
 | 0.3.4 | 2025-04-26 | [58280](https://github.com/airbytehq/airbyte/pull/58280) | Update dependencies |
 | 0.3.3 | 2025-04-12 | [57636](https://github.com/airbytehq/airbyte/pull/57636) | Update dependencies |
