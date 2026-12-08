@@ -22,6 +22,28 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 public class SingleStoreSourceTest {
 
+  private static final String CA_CERTIFICATE = """
+                                               -----BEGIN CERTIFICATE-----\\n" +
+                                               "MIIDAzCCAeugAwIBAgIBATANBgkqhkiG9w0BAQsFADA8MTowOAYDVQQDDDFNeVNR\\n" +
+                                               "TF9TZXJ2ZXJfOC4wLjMwX0F1dG9fR2VuZXJhdGVkX0NBX0NlcnRpZmljYXRlMB4X\\n" +
+                                               "DTIyMDgwODA1NDMwOFoXDTMyMDgwNTA1NDMwOFowPDE6MDgGA1UEAwwxTXlTUUxf\\n" +
+                                               "U2VydmVyXzguMC4zMF9BdXRvX0dlbmVyYXRlZF9DQV9DZXJ0aWZpY2F0ZTCCASIw\\n" +
+                                               "DQYJKoZIhvcNAQEBBQADggEPADCCAQoCggEBAKb2tDaE4TO/4xKRZ0QqpB4ho3cy\\n" +
+                                               "daw85Sn8VNLa42EJgZVpSr0WCFl11Go7r0O2TMvceaWsnJU7FLhYHSR+Dlm62yVO\\n" +
+                                               "0DsnMOC0kUoDnjSE/PmponWnoC79fgXV7AwKxSW4LLxYlPHQb4Kb7rv+UJ3KbxZz\\n" +
+                                               "zB7JEm9WQCJ/byn1/jxQtoPGvWL2csX3RFr9QNh8UgpOBQsbebeLWNgxdYda2sz3\\n" +
+                                               "kJcwk754Vj1mx6iszjLP0oHZu+RuoM+xIrpDmpPNMW/0rQl6q+vCymNxaxX8+MuW\\n" +
+                                               "czRJ1hjh4cVjArp8YhJCEMVaLajVkhbzYaPRsdW1NGjh+C3eZnOm5fRi35kCAwEA\\n" +
+                                               "AaMQMA4wDAYDVR0TBAUwAwEB/zANBgkqhkiG9w0BAQsFAAOCAQEAWKlbtUosXVy7\\n" +
+                                               "LbFEuL3c2Igs023v0mQNvtZVBl5Qpsxpc3+ybmQfksEQoPxPKmWpsnWv5Bsvt335\\n" +
+                                               "/NHv1wSajHEpoyDBtF1QT2rR/kjezFpiH9AY3xwtBdZhTDlc5UBrpyv+Issn1CZF\\n" +
+                                               "edcIk54Gzxifn+Et5WP8b6HV/ehdE0qQPtHDmendEaIHXg12/NE+hj3DocSVm8w/\\n" +
+                                               "LUNeYd9wXefwMrEWwDn0DZSsShZmgJoppA15qOnq+FVW/bhZwRv5L4l3AJv0SGoA\\n" +
+                                               "o7DXxD0VGHDA6aC4tJssZbrnoDCBPzYmt9s9GwVupuEroJHZ0Wks4pt4Wx50DUgA\\n" +
+                                               "KC3v0Mo/gg==\\n" +
+                                               "-----END CERTIFICATE-----
+                                               """;
+
   private static final String EXPECTED_JDBC_ESCAPED_URL = "jdbc:singlestore://localhost:1111/db%2Ffoo?";
 
   public SingleStoreSource source() {
@@ -105,6 +127,29 @@ public class SingleStoreSourceTest {
         "clientCertificateKeyStoreUrl", "file:/generated-client.p12", "trustCertificateKeyStoreUrl", "file:/generated-ca.p12"));
     assertTrue(parameters.contains("keyStore=file:/generated-client.p12"));
     assertTrue(parameters.contains("trustStore=file:/generated-ca.p12"));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"allowLocalInfile=true", "socketFactory=unused"})
+  void testSslPasswordCannotAddJdbcParameters(String option) throws Exception {
+    ObjectNode config = (ObjectNode) buildConfigEscapingNeeded();
+    config.set(JdbcUtils.SSL_MODE_KEY, Jsons.jsonNode(ImmutableMap.of("mode", "verify-ca", "ca_certificate", CA_CERTIFICATE,
+        "client_key_password", "value-must-not-appear&" + option)));
+    ConfigErrorException error = assertThrows(ConfigErrorException.class, () -> source().toDatabaseConfig(config));
+    assertEquals("The client_key_password field must not contain '&'.", error.getMessage());
+    assertNull(error.getCause());
+    var status = source().check(config);
+    assertEquals(Status.FAILED, status.getStatus());
+    assertFalse(status.getMessage().contains("value-must-not-appear"));
+    assertThrows(ConfigErrorException.class,
+        () -> source().read(config, new ConfiguredAirbyteCatalog().withStreams(List.of()), null));
+  }
+
+  @Test
+  void testSslPasswordPreservesOtherCharacters() throws Exception {
+    String parameters = source().toJDBCQueryParams(ImmutableMap.of("clientCertificateKeyStorePassword", "test pass=word"));
+    var parsed = Configuration.parse("jdbc:singlestore://localhost:3306/db?" + parameters);
+    assertEquals("test pass=word", parsed.keyStorePassword());
   }
 
   private JsonNode buildConfigEscapingNeeded() {

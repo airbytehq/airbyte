@@ -72,7 +72,11 @@ public class SingleStoreSource extends AbstractJdbcSource<SingleStoreType> imple
       throw new ConfigErrorException("Enter a valid number in Port.");
     }
     SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
-    SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path("connection_properties").asText(null));
+    SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.CONNECTION_PROPERTIES_KEY).asText(null));
+    // The driver splits URL values on '&' without decoding, so this password cannot be URL-encoded.
+    if (config.path(JdbcUtils.SSL_MODE_KEY).path(JdbcSSLConnectionUtils.PARAM_CLIENT_KEY_PASSWORD).asText().contains("&")) {
+      throw new ConfigErrorException("The client_key_password field must not contain '&'.");
+    }
     final String urlHost = host.contains(":") && !host.startsWith("[") ? "[" + host + "]" : host;
     final String encodedDatabaseName = URLEncoder.encode(config.get(JdbcUtils.DATABASE_KEY).asText(), StandardCharsets.UTF_8);
     final StringBuilder jdbcUrl = new StringBuilder(
