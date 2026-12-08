@@ -3,12 +3,11 @@ requires = [ "poetry-core>=1.0.0",]
 build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
-version = "0.3.6"
+version = "0.3.7"
 name = "destination-google-sheets"
 description = "Destination implementation for Google Sheets."
 authors = [ "Airbyte <contact@airbyte.io>",]
 license = "ELv2"
-readme = "README.md"
 documentation = "https://docs.airbyte.com/integrations/destinations/google-sheets"
 homepage = "https://airbyte.com"
 repository = "https://github.com/airbytehq/airbyte"

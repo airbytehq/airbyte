@@ -77,7 +77,14 @@ class GoogleSheetsClient:
                     failure_type=FailureType.config_error,
                 )
             service_account_info = dict(service_account_info, token_uri=GOOGLE_TOKEN_URI, universe_domain="googleapis.com")
-            auth_creds = service_account.Credentials.from_service_account_info(service_account_info, scopes=SCOPES)
+            try:
+                auth_creds = service_account.Credentials.from_service_account_info(service_account_info, scopes=SCOPES)
+            except (ValueError, TypeError, KeyError):
+                raise AirbyteTracedException(
+                    internal_message="Invalid service_account_info.",
+                    message="Invalid service_account_info.",
+                    failure_type=FailureType.config_error,
+                ) from None
         else:
             input_creds = self.config.get("credentials")
             auth_creds = client_account.Credentials.from_authorized_user_info(info=input_creds)

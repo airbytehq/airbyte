@@ -165,3 +165,65 @@ def test_check_and_write_reject_invalid_fields_before_network(operation, as_json
     loader.assert_not_called()
     authorize.assert_not_called()
     assert requests_mock.call_count == 0
+
+
+@pytest.fixture(params=["malformed_private_key", "missing_client_email"])
+def malformed_service_account_key(request, service_account_key):
+    key = dict(service_account_key)
+    if request.param == "malformed_private_key":
+        key["private_key"] = "private-key-value-must-not-appear"
+    else:
+        key.pop("client_email")
+    return key
+
+
+@pytest.mark.parametrize("as_json", [True, False])
+def test_malformed_credentials_use_constant_config_error(malformed_service_account_key, as_json, requests_mock):
+    with patch("destination_google_sheets.client.pygsheets.authorize") as authorize:
+        with pytest.raises(AirbyteTracedException) as error:
+            GoogleSheetsClient(configuration(malformed_service_account_key, as_json)).authorize()
+    assert error.value.message == "Invalid service_account_info."
+    assert error.value.internal_message == error.value.message
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+    authorize.assert_not_called()
+    assert requests_mock.call_count == 0
+
+
+@pytest.mark.parametrize("error_type", [ValueError, TypeError, KeyError])
+def test_credential_loader_details_are_suppressed(error_type, service_account_key, requests_mock):
+    import traceback
+
+    detail = "library-detail-must-not-appear"
+    with patch("destination_google_sheets.client.service_account.Credentials.from_service_account_info", side_effect=error_type(detail)):
+        with patch("destination_google_sheets.client.pygsheets.authorize") as authorize:
+            with pytest.raises(AirbyteTracedException) as error:
+                GoogleSheetsClient(configuration(service_account_key)).authorize()
+    assert error.value.message == "Invalid service_account_info."
+    assert error.value.internal_message == error.value.message
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+    assert detail not in "".join(traceback.format_exception(error.type, error.value, error.tb))
+    authorize.assert_not_called()
+    assert requests_mock.call_count == 0
+
+
+@pytest.mark.parametrize("operation", ["check", "write"])
+@pytest.mark.parametrize("as_json", [True, False])
+def test_check_and_write_hide_credential_loader_errors(operation, as_json, malformed_service_account_key, requests_mock):
+    config = configuration(malformed_service_account_key, as_json)
+    destination = DestinationGoogleSheets()
+    with patch("destination_google_sheets.client.pygsheets.authorize") as authorize:
+        if operation == "check":
+            status = destination.check(AirbyteLogger(), config)
+            assert status.status == Status.FAILED
+            assert status.message == "An exception occurred: AirbyteTracedException('Invalid service_account_info.')"
+        else:
+            with pytest.raises(AirbyteTracedException) as error:
+                list(destination.write(config, ConfiguredAirbyteCatalog(streams=[]), []))
+            assert error.value.message == "Invalid service_account_info."
+            assert error.value.failure_type == FailureType.config_error
+    authorize.assert_not_called()
+    assert requests_mock.call_count == 0
