@@ -33,18 +33,19 @@ data class GcsDataLakeConfiguration(
     val googleCredentials: GoogleCredentials by lazy {
         val errorMessage =
             "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'."
+        val credentialsBytes = serviceAccountJson.toByteArray()
         val baseCredentials =
             try {
                 val credentialType =
                     Jsons.reader()
                         .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-                        .readTree(serviceAccountJson)
+                        .readTree(credentialsBytes)
                         ?.path("type")
                         ?.asText()
                 if (credentialType != "service_account") {
                     throw ConfigErrorException(errorMessage)
                 }
-                serviceAccountJson.byteInputStream().use {
+                credentialsBytes.inputStream().use {
                     ServiceAccountCredentials.fromStream(it)
                 }
             } catch (_: IOException) {

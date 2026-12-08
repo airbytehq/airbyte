@@ -30,8 +30,9 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.ValueSource
 
 internal class GcsDataLakeConfigurationTest {
-    @Test
-    fun `accepts service account keys with the required scopes`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["", "\uFEFF"])
+    fun `accepts service account keys with the required scopes`(prefix: String) {
         val privateKey =
             KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().private
         val pem =
@@ -49,7 +50,7 @@ internal class GcsDataLakeConfigurationTest {
                     "client_id" to "123456789",
                 ),
             )
-        val config = configuration(json)
+        val config = configuration(prefix + json)
 
         val credentials =
             assertInstanceOf(ServiceAccountCredentials::class.java, config.googleCredentials)
