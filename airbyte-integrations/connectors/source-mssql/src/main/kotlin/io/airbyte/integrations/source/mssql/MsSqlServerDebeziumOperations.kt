@@ -780,6 +780,9 @@ class MsSqlServerDebeziumOperations(
             // `authentication` mode comes from the trusted resolved authentication, overriding
             // any stray value from jdbc_url_params.
             putAll(configuration.authentication.toDebeziumDriverProperties())
+            // JDBC URL authorities do not support IPv6 literals.
+            put("serverName", tunnelSession.address.hostName)
+            put("portNumber", tunnelSession.address.port.toString())
         }
 
         // Debezium is only ever engaged in CDC mode, so this cast always holds.

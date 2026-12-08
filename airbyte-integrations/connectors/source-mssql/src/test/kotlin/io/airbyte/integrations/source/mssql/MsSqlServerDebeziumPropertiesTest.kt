@@ -52,6 +52,34 @@ class MsSqlServerDebeziumPropertiesTest {
         )
     }
 
+    @Test
+    fun ipv6ConnectionPropertiesKeepTheTunnelAddress() {
+        val host = "2001:db8::1"
+        val props = debeziumOperations(host = host).generateColdStartProperties(emptyList())
+        Assertions.assertEquals(host, props["driver.serverName"])
+        Assertions.assertEquals("1433", props["driver.portNumber"])
+        Assertions.assertEquals("testdb", props["driver.databaseName"])
+        val driverProperties =
+            java.util.Properties().apply {
+                props
+                    .filterKeys { it.startsWith("driver.") }
+                    .forEach { (key, value) ->
+                        setProperty(key.removePrefix("driver."), value)
+                    }
+            }
+        val effectiveProperties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(
+                    "jdbc:sqlserver://$host:1433;databaseName=testdb",
+                    driverProperties,
+                )
+                .associate { it.name to it.value }
+        Assertions.assertEquals(host, effectiveProperties["serverName"])
+        Assertions.assertEquals("1433", effectiveProperties["portNumber"])
+        Assertions.assertEquals("testdb", effectiveProperties["databaseName"])
+    }
+
     private fun cdcPojo(cdc: Cdc = Cdc()): MsSqlServerSourceConfigurationSpecification =
         MsSqlServerSourceConfigurationSpecification().also {
             it.host = "localhost"
@@ -64,11 +92,15 @@ class MsSqlServerDebeziumPropertiesTest {
             it.replicationMethodJson = cdc
         }
 
-    private fun debeziumOperations(cdc: Cdc = Cdc()): MsSqlServerDebeziumOperations {
-        val configuration = MsSqlServerSourceConfigurationFactory().make(cdcPojo(cdc))
+    private fun debeziumOperations(
+        cdc: Cdc = Cdc(),
+        host: String = "localhost",
+    ): MsSqlServerDebeziumOperations {
+        val configuration =
+            MsSqlServerSourceConfigurationFactory().make(cdcPojo(cdc).apply { this.host = host })
 
         val tunnelSession = mockk<TunnelSession>()
-        every { tunnelSession.address } returns InetSocketAddress("localhost", 1433)
+        every { tunnelSession.address } returns InetSocketAddress.createUnresolved(host, 1433)
         val jdbcConnectionFactory = mockk<JdbcConnectionFactory>()
         every { jdbcConnectionFactory.ensureTunnelSession() } returns tunnelSession
 

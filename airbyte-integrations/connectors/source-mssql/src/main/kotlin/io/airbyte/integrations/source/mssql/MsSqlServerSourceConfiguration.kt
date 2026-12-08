@@ -176,6 +176,26 @@ constructor(
     override fun makeWithoutExceptionHandling(
         pojo: MsSqlServerSourceConfigurationSpecification,
     ): MsSqlServerSourceConfiguration {
+        val host = MssqlConnectionValidation.host(pojo.host)
+        MssqlConnectionValidation.database(pojo.database)
+        val jdbcProperties = mutableMapOf<String, String>()
+
+        // Parse URL parameters from jdbcUrlParams
+        val pattern = "^([^=]+)=(.*)$".toRegex()
+        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
+            if (pair.isBlank()) {
+                continue
+            }
+            val key = MssqlConnectionValidation.parameterName(pair.substringBefore('='))
+            val result: MatchResult? = pattern.matchEntire(pair)
+            if (result == null) {
+                log.warn { "Ignoring invalid JDBC URL parameter." }
+            } else {
+                val urlEncodedValue: String = result.groupValues[2].trim()
+                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+            }
+        }
+
         val incrementalSpec = pojo.getIncrementalValue()
         val incrementalReplicationConfiguration =
             when (incrementalSpec) {
@@ -340,29 +360,9 @@ constructor(
                 }
             }
 
-        // Parse JDBC URL parameters. Operator-supplied jdbc_url_params is treated as the base
-        // layer; trusted resolved auth and the explicit encryption settings are layered on top
-        // so a stray (or malicious) jdbc_url_params=user=...&password=...&authentication=... can
-        // never override the resolved auth identity/mode. Mirrors the CDC path's exclusion set.
-        val jdbcProperties = mutableMapOf<String, String>()
-
-        // Parse URL parameters from jdbcUrlParams
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
-            }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-            }
-        }
         jdbcProperties.putAll(resolvedAuth.toJdbcProperties())
         jdbcProperties.putAll(jdbcEncryption)
+        jdbcProperties["databaseName"] = pojo.database
 
         // Validate and process configuration values
         val checkpointTargetInterval: Duration =
@@ -390,12 +390,12 @@ constructor(
         }
 
         return MsSqlServerSourceConfiguration(
-            realHost = pojo.host,
+            realHost = host,
             realPort = pojo.port,
             sshTunnel = sshTunnel,
             sshConnectionOptions = SshConnectionOptions.fromAdditionalProperties(emptyMap()),
             checkpointTargetInterval = checkpointTargetInterval,
-            jdbcUrlFmt = "jdbc:sqlserver://%s:%d;databaseName=${pojo.database}",
+            jdbcUrlFmt = "jdbc:sqlserver://;serverName=%s;portNumber=%d",
             namespaces = pojo.schemas?.takeIf { it.isNotEmpty() }?.toSet() ?: emptySet(),
             jdbcProperties = jdbcProperties,
             maxConcurrency = maxConcurrency,

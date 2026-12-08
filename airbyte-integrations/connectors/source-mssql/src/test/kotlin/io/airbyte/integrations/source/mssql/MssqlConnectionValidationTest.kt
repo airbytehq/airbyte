@@ -1,0 +1,184 @@
+/*
+ * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ */
+
+package io.airbyte.integrations.source.mssql
+
+import io.airbyte.cdk.ConfigErrorException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
+
+class MssqlConnectionValidationTest {
+    @ParameterizedTest
+    @MethodSource("unsupportedKeys")
+    fun `rejects unsupported JDBC keys without their values`(key: String) {
+        val spec = specification().apply { jdbcUrlParams = "$key=value-must-stay-private" }
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory().make(spec)
+            }
+        assertEquals("JDBC parameter '${key.trim()}' is not supported.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidHosts")
+    fun `rejects invalid hosts without their values`(host: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { this.host = host })
+            }
+        assertEquals("Host must be one hostname, IPv4 address, or IPv6 address.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @MethodSource("validHosts")
+    fun `accepts one hostname or IP address`(host: String) {
+        val spec = specification().apply { this.host = host }
+        val config = MsSqlServerSourceConfigurationFactory().make(spec)
+        val expectedHost = host.trim().removeSurrounding("[", "]")
+        assertEquals(expectedHost, config.realHost)
+        val properties = java.util.Properties().apply { putAll(config.jdbcProperties) }
+        val url = String.format(config.jdbcUrlFmt, config.realHost, config.realPort)
+        val driverProperties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(url, properties)
+                .associate { it.name to it.value }
+        assertEquals(expectedHost, driverProperties["serverName"])
+        assertEquals("1433", driverProperties["portNumber"])
+        assertEquals(spec.database, driverProperties["databaseName"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["db;applicationName=example", "{db}", "db}", "db\nname", "db\u0000name"],
+    )
+    fun `rejects database delimiters without the value`(database: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { this.database = database })
+            }
+        assertEquals(
+            "Database must not contain JDBC URL delimiters or control characters.",
+            error.message,
+        )
+        assertNull(error.cause)
+    }
+
+    @Test
+    fun `keeps valid custom parameters and connector authentication`() {
+        val spec =
+            specification().apply {
+                database = "sales reports_2026%"
+                username = "user;name"
+                password = "literal;password"
+                jdbcUrlParams =
+                    "applicationName=Valid%20Name&socketTimeout=12&applicationIntent=ReadOnly"
+            }
+        val config = MsSqlServerSourceConfigurationFactory().make(spec)
+        assertEquals("Valid Name", config.jdbcProperties["applicationName"])
+        assertEquals("12", config.jdbcProperties["socketTimeout"])
+        assertEquals("ReadOnly", config.jdbcProperties["applicationIntent"])
+        assertEquals("SqlPassword", config.jdbcProperties["authentication"])
+        assertEquals(spec.database, config.jdbcProperties["databaseName"])
+        assertEquals(spec.username, config.jdbcProperties["user"])
+        assertEquals(spec.password, config.jdbcProperties["password"])
+    }
+
+    private fun specification() =
+        MsSqlServerSourceConfigurationSpecification().apply {
+            host = "db.example.com"
+            port = 1433
+            database = "master"
+            username = "test-user"
+            password = "test-password"
+            encryptionJson =
+                MsSqlServerEncryptionRequiredTrustServerCertificateConfigurationSpecification
+            replicationMethodJson = UserDefinedCursor()
+        }
+
+    companion object {
+        @JvmStatic
+        fun unsupportedKeys(): List<String> =
+            listOf(
+                    "authentication",
+                    "socketFactoryClass",
+                    "trustManagerClass",
+                    "accessTokenCallbackClass",
+                )
+                .flatMap { key ->
+                    listOf(
+                        key.lowercase(),
+                        key.uppercase(),
+                        key.mapIndexed { index, character ->
+                                if (index % 2 == 0) character.uppercaseChar()
+                                else character.lowercaseChar()
+                            }
+                            .joinToString(""),
+                        "  $key  ",
+                    )
+                }
+
+        @JvmStatic
+        fun invalidHosts(): List<String> =
+            listOf(
+                "",
+                " ",
+                "db name",
+                "db.example.com:1433",
+                "db\\instance",
+                "db1,db2",
+                "db;applicationName=example",
+                "db/path",
+                "db?name=value",
+                "db#name",
+                "user@db",
+                "-db",
+                "db-",
+                "db..example",
+                "db_name",
+                "[127.0.0.1]",
+                "[::1]:1433",
+                "2001:db8:::1",
+                "2001:db8::g",
+                "fe80::1%lo0",
+                "256.1.1.1",
+                "127.1",
+                "2130706433",
+                "01.2.3.4",
+                "db\nname",
+                "db\tname",
+                "café.example",
+                "db%20name",
+                "a".repeat(64),
+                List(5) { "a".repeat(63) }.joinToString("."),
+            )
+
+        @JvmStatic
+        fun validHosts(): List<String> =
+            listOf(
+                "localhost",
+                "db.example.com",
+                "DB-1.example.com",
+                "1db.example.com",
+                "db.example.com.",
+                "  db.example.com  ",
+                "192.0.2.10",
+                "0.0.0.0",
+                "::1",
+                "2001:db8::1",
+                "[2001:db8::1]",
+                "::ffff:192.0.2.10",
+                "a".repeat(63) + ".example",
+            )
+    }
+}
