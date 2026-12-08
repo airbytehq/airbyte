@@ -760,7 +760,12 @@ class MsSqlServerDebeziumOperations(
             // jdbcProperties (which can be polluted by jdbc_url_params).
             putAll(configuration.authentication.toDebeziumDatabaseProperties())
             // Debezium owns these and they are derived from tunnel session / config.
-            put("hostname", tunnelSession.address.hostName)
+            // Debezium only puts the hostname in a JDBC URL that `driver.serverName` overrides
+            // below, but it validates the value first and no IPv6 literal passes that check.
+            put(
+                "hostname",
+                MssqlConnectionValidation.debeziumHostname(tunnelSession.address.hostName),
+            )
             put("port", tunnelSession.address.port.toString())
             put("dbname", databaseName)
             put("names", databaseName)

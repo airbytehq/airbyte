@@ -62,6 +62,9 @@ class MsSqlServerDebeziumPropertiesTest {
     fun ipv6ConnectionPropertiesKeepTheTunnelAddress() {
         val host = "2001:db8::1"
         val props = debeziumOperations(host = host).generateColdStartProperties(emptyList())
+        // Debezium refuses a colon in database.hostname before it connects.
+        Assertions.assertEquals("2001-db8--1.ipv6-literal.net", props["database.hostname"])
+        assertDebeziumAcceptsTheEndpoint(props)
         Assertions.assertEquals(host, props["driver.serverName"])
         Assertions.assertEquals("1433", props["driver.portNumber"])
         Assertions.assertEquals("testdb", props["driver.databaseName"])
@@ -77,13 +80,63 @@ class MsSqlServerDebeziumPropertiesTest {
             com.microsoft.sqlserver.jdbc
                 .SQLServerDriver()
                 .getPropertyInfo(
-                    "jdbc:sqlserver://$host:1433;databaseName=testdb",
+                    // The URL Debezium builds from database.hostname, port and dbname.
+                    "jdbc:sqlserver://${props["database.hostname"]}:1433;databaseName=testdb",
                     driverProperties,
                 )
                 .associate { it.name to it.value }
         Assertions.assertEquals(host, effectiveProperties["serverName"])
         Assertions.assertEquals("1433", effectiveProperties["portNumber"])
         Assertions.assertEquals("testdb", effectiveProperties["databaseName"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "localhost",
+                "db.example.com",
+                "sql_prod_01",
+                "192.0.2.10",
+                "::1",
+                "[2001:db8::1]",
+                "0:0:0:0:0:0:0:1",
+                "café.example",
+                "localhost\\SQLEXPRESS",
+            ],
+    )
+    fun debeziumAcceptsEveryHostTheConnectorAccepts(host: String) {
+        val operations = debeziumOperations(host = host)
+        assertDebeziumAcceptsTheEndpoint(operations.generateColdStartProperties(emptyList()))
+        assertDebeziumAcceptsTheEndpoint(operations.generateWarmStartProperties(emptyList()))
+    }
+
+    @Test
+    fun instanceNameInHostReachesTheDriverAndNotTheDebeziumHostname() {
+        val props =
+            debeziumOperations(host = "localhost\\SQLEXPRESS")
+                .generateColdStartProperties(emptyList())
+        Assertions.assertEquals("localhost", props["database.hostname"])
+        Assertions.assertEquals("localhost", props["driver.serverName"])
+        Assertions.assertEquals("sqlexpress", props["driver.instanceName"])
+        Assertions.assertNull(props["database.instance"])
+    }
+
+    /** Runs the checks Debezium applies to the endpoint fields before it opens a connection. */
+    private fun assertDebeziumAcceptsTheEndpoint(props: Map<String, String>) {
+        val results =
+            io.debezium.config.Configuration.from(props)
+                .validate(
+                    io.debezium.config.Field.setOf(
+                        io.debezium.relational.RelationalDatabaseConnectorConfig.HOSTNAME,
+                        io.debezium.relational.RelationalDatabaseConnectorConfig.PORT,
+                        io.debezium.connector.sqlserver.SqlServerConnectorConfig.DATABASE_NAMES,
+                    ),
+                )
+        Assertions.assertEquals(
+            emptyList<String>(),
+            results.values.flatMap { it.errorMessages() },
+        )
     }
 
     @Test
@@ -104,18 +157,25 @@ class MsSqlServerDebeziumPropertiesTest {
     }
 
     @Test
-    fun customDebeziumConnectionFactoryIsRejectedBeforeCdcPropertiesAreBuilt() {
-        val error =
-            Assertions.assertThrows(ConfigErrorException::class.java) {
-                debeziumOperations(
-                    jdbcUrlParams = "connection.factory.class=com.example.ConnectionFactory",
+    fun customDebeziumConnectionFactoryIsNotForwarded() {
+        val baseline = debeziumOperations().generateColdStartProperties(emptyList())
+        val props =
+            debeziumOperations(
+                    jdbcUrlParams =
+                        "connection.factory.class=com.example.ConnectionFactory" +
+                            "&initial.statements=SELECT%201&driver.socketFactoryClass=com.example.F",
                 )
-            }
-        Assertions.assertEquals(
-            "JDBC parameter 'connection.factory.class' is not supported.",
-            error.message,
-        )
-        Assertions.assertNull(error.cause)
+                .generateColdStartProperties(emptyList())
+        // Names the driver does not define are dropped, so Debezium never sees them.
+        Assertions.assertEquals(baseline.keys, props.keys)
+        Assertions.assertFalse(props.values.any { it.contains("com.example") })
+        val jdbcConfig =
+            io.debezium.connector.sqlserver
+                .SqlServerConnectorConfig(
+                    io.debezium.config.Configuration.from(props),
+                )
+                .jdbcConfig
+        Assertions.assertNull(jdbcConfig.getConnectionFactoryClassName())
     }
 
     @Test
@@ -267,7 +327,7 @@ class MsSqlServerDebeziumPropertiesTest {
         cdc: Cdc = Cdc(),
         host: String = "localhost",
         jdbcUrlParams: String? = null,
-        tunnelHost: String = host,
+        tunnelHost: String? = null,
         tunnelPort: Int = 1433,
         encryption: EncryptionSpecification? = null,
     ): MsSqlServerDebeziumOperations {
@@ -285,7 +345,8 @@ class MsSqlServerDebeziumPropertiesTest {
 
         val tunnelSession = mockk<TunnelSession>()
         every { tunnelSession.address } returns
-            InetSocketAddress.createUnresolved(tunnelHost, tunnelPort)
+            // Without a tunnel the session address is the validated host, not the raw field.
+            InetSocketAddress.createUnresolved(tunnelHost ?: configuration.realHost, tunnelPort)
         val jdbcConnectionFactory = mockk<JdbcConnectionFactory>()
         every { jdbcConnectionFactory.ensureTunnelSession() } returns tunnelSession
 

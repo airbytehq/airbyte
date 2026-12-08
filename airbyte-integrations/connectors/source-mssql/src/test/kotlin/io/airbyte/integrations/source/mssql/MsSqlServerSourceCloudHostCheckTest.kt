@@ -43,7 +43,7 @@ class MsSqlServerSourceCloudHostCheckTest {
                     FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT,
                 )
                 .run()
-        assertCheckFailedWith(output, "Host must be one hostname, IPv4 address, or IPv6 address.")
+        assertCheckFailedWith(output, CloudHostCheck.HOST_SYNTAX_MESSAGE)
     }
 
     @Test

@@ -5,6 +5,7 @@
 package io.airbyte.integrations.source.mssql
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.check.CloudHostCheck
 import io.airbyte.cdk.jdbc.SSLCertificateUtils
 import io.mockk.every
 import io.mockk.mockkObject
@@ -17,19 +18,21 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class MssqlConnectionValidationTest {
     @ParameterizedTest
     @MethodSource("unsupportedKeys")
-    fun `rejects unsupported JDBC keys without their values`(key: String) {
+    fun `rejects unsupported JDBC keys without their values`(key: String, driverName: String) {
         val spec = specification().apply { jdbcUrlParams = "$key=value-must-stay-private" }
         val error =
             assertThrows<ConfigErrorException> {
                 MsSqlServerSourceConfigurationFactory().make(spec)
             }
-        assertEquals("JDBC parameter '${key.trim()}' is not supported.", error.message)
+        // The message carries the driver's spelling, never the text the user typed.
+        assertEquals("JDBC parameter '$driverName' is not supported.", error.message)
         assertNull(error.cause)
     }
 
@@ -44,15 +47,73 @@ class MssqlConnectionValidationTest {
                 "driver.socketFactoryClass",
                 "database.connection.factory.class",
                 "notADriverProperty",
+                // Java's String.trim() strips these characters and Kotlin's does not. The name
+                // matches nothing, and it is never written into a URL the driver would re-read.
+                "\u0001authentication",
+                "socketFactoryClass\u001b",
+                "x;authentication",
             ],
     )
-    fun `rejects settings outside the Microsoft JDBC property catalog`(key: String) {
+    fun `drops settings outside the Microsoft JDBC property catalog`(key: String) {
+        val baseline = MsSqlServerSourceConfigurationFactory().make(specification())
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    specification().apply {
+                        jdbcUrlParams = "$key=value-must-stay-private&applicationName=Reports"
+                    },
+                )
+        // The driver ignores names it does not define, so they are not an error. They must not
+        // reach Debezium either, which reads the same map.
+        assertEquals(baseline.jdbcProperties.keys + "applicationName", config.jdbcProperties.keys)
+        assertFalse(config.jdbcProperties.values.contains("value-must-stay-private"))
+        assertEquals("Reports", config.jdbcProperties["applicationName"])
+    }
+
+    @Test
+    fun `driver property catalog matches the reviewed snapshot`() {
+        val catalog =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo("jdbc:sqlserver://", java.util.Properties())
+                .map { it.name }
+                .toSet()
+        // Every name in the catalog is accepted unless MssqlConnectionValidation denies it. When
+        // a driver upgrade changes this set, decide for each new name whether it loads a class,
+        // reads a file, changes the authentication or contacts another endpoint, deny it if so,
+        // and then update the snapshot.
+        assertEquals(reviewedDriverCatalog, catalog)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["KeyVaultClientSecret", "keyvaultclientsecret"])
+    fun `accepts the client secret key store authentication`(value: String) {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    specification().apply {
+                        jdbcUrlParams =
+                            "columnEncryptionSetting=Enabled&keyStoreAuthentication=$value"
+                    },
+                )
+        assertEquals(value, config.jdbcProperties["keyStoreAuthentication"])
+        assertEquals("Enabled", config.jdbcProperties["columnEncryptionSetting"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["KeyVaultManagedIdentity", "JavaKeyStorePassword", "", "other"])
+    fun `rejects key store authentication that uses ambient or local credentials`(value: String) {
         val error =
             assertThrows<ConfigErrorException> {
                 MsSqlServerSourceConfigurationFactory()
-                    .make(specification().apply { jdbcUrlParams = "$key=value-must-stay-private" })
+                    .make(
+                        specification().apply { jdbcUrlParams = "KEYSTOREAUTHENTICATION=$value" },
+                    )
             }
-        assertEquals("JDBC parameter '$key' is not supported.", error.message)
+        assertEquals(
+            "JDBC parameter 'keyStoreAuthentication' supports only KeyVaultClientSecret.",
+            error.message,
+        )
         assertNull(error.cause)
     }
 
@@ -221,6 +282,70 @@ class MssqlConnectionValidationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "db.example.com:1433",
+                "[::1]:1433",
+                "db/path",
+                "user@db",
+                "sqlserver://user@db.example.com:1433/master",
+            ],
+    )
+    fun `points a URL or a host with a port at the Port field`(host: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { this.host = host })
+            }
+        assertEquals(CloudHostCheck.HOST_SYNTAX_MESSAGE, error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["SQLEXPRESS", "MSSQL_2022", "inst\$1", "a#b"])
+    fun `splits an instance name off Host the way the driver splits its URL`(instance: String) {
+        val spec = specification().apply { host = " db.example.com\\$instance " }
+        val config = MsSqlServerSourceConfigurationFactory().make(spec)
+        assertEquals("db.example.com", config.realHost)
+        assertEquals(instance.lowercase(), config.jdbcProperties["instanceName"])
+        val driver = com.microsoft.sqlserver.jdbc.SQLServerDriver()
+        val effective =
+            driver
+                .getPropertyInfo(
+                    String.format(config.jdbcUrlFmt, config.realHost, config.realPort),
+                    java.util.Properties().apply { putAll(config.jdbcProperties) },
+                )
+                .associate { it.name to it.value }
+        // Versions before 5.1.8 put Host in the URL authority, where the driver split it.
+        val previous =
+            driver
+                .getPropertyInfo(
+                    "jdbc:sqlserver://db.example.com\\$instance:1433;databaseName=master",
+                    java.util.Properties().apply {
+                        putAll(config.jdbcProperties - "instanceName" - "databaseName")
+                    },
+                )
+                .associate { it.name to it.value }
+        assertEquals(previous, effective)
+        assertEquals(instance.lowercase(), effective["instanceName"])
+    }
+
+    @Test
+    fun `a custom instanceName parameter wins over the instance in Host`() {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    specification().apply {
+                        host = "db.example.com\\FROMHOST"
+                        jdbcUrlParams = "instanceName=FROMPARAMS"
+                    },
+                )
+        assertEquals("db.example.com", config.realHost)
+        assertEquals("FROMPARAMS", config.jdbcProperties["instanceName"])
+    }
+
+    @ParameterizedTest
     @MethodSource("validHosts")
     fun `accepts one hostname or IP address`(host: String) {
         val spec = specification().apply { this.host = host }
@@ -357,7 +482,7 @@ class MssqlConnectionValidationTest {
 
     companion object {
         @JvmStatic
-        fun unsupportedKeys(): List<String> =
+        fun unsupportedKeys(): List<Arguments> =
             listOf(
                     "authentication",
                     "trustStore",
@@ -369,6 +494,15 @@ class MssqlConnectionValidationTest {
                     "socketFactoryClass",
                     "trustManagerClass",
                     "accessTokenCallbackClass",
+                    "accessTokenCallback",
+                    "accessToken",
+                    "gsscredential",
+                    "failoverPartner",
+                    "enclaveAttestationUrl",
+                    "enclaveAttestationProtocol",
+                    "fips",
+                    "quotedIdentifier",
+                    "concatNullYieldsNull",
                 )
                 .flatMap { key ->
                     listOf(
@@ -385,6 +519,7 @@ class MssqlConnectionValidationTest {
                             key.replace("s", "\u017f", ignoreCase = true),
                         )
                         .distinct()
+                        .map { Arguments.of(it, key) }
                 }
 
         @JvmStatic
@@ -393,20 +528,20 @@ class MssqlConnectionValidationTest {
                 "",
                 " ",
                 "db name",
-                "db.example.com:1433",
-                "db\\instance",
+                "db\\",
+                "db\\in stance",
+                "db\\instance;applicationName=example",
+                "db\\one\\two",
+                "db\\" + "a".repeat(17),
+                "\\instance",
                 "db1,db2",
                 "db;applicationName=example",
-                "db/path",
                 "db?name=value",
                 "db#name",
-                "user@db",
                 "-db",
                 "db-",
                 "db..example",
-                "db_name",
                 "[127.0.0.1]",
-                "[::1]:1433",
                 "2001:db8:::1",
                 "2001:db8::g",
                 "fe80::1%lo0",
@@ -416,7 +551,9 @@ class MssqlConnectionValidationTest {
                 "01.2.3.4",
                 "db\nname",
                 "db\tname",
-                "café.example",
+                "db\u0001name",
+                "db{name}",
+                "db=name",
                 "db%20name",
                 "a".repeat(64),
                 List(5) { "a".repeat(63) }.joinToString("."),
@@ -428,6 +565,10 @@ class MssqlConnectionValidationTest {
                 "localhost",
                 "db.example.com",
                 "DB-1.example.com",
+                "db_name",
+                "SQL_PROD_01.corp.example.com",
+                "_sql",
+                "café.example",
                 "1db.example.com",
                 "db.example.com.",
                 "  db.example.com  ",
@@ -438,6 +579,104 @@ class MssqlConnectionValidationTest {
                 "[2001:db8::1]",
                 "::ffff:192.0.2.10",
                 "a".repeat(63) + ".example",
+            )
+
+        /** The property catalog of mssql-jdbc 13.4.0.jre11. */
+        val reviewedDriverCatalog: Set<String> =
+            setOf(
+                "applicationIntent",
+                "applicationName",
+                "columnEncryptionSetting",
+                "enclaveAttestationUrl",
+                "enclaveAttestationProtocol",
+                "databaseName",
+                "disableStatementPooling",
+                "encrypt",
+                "serverCertificate",
+                "prepareMethod",
+                "failoverPartner",
+                "hostNameInCertificate",
+                "instanceName",
+                "integratedSecurity",
+                "useDefaultGSSCredential",
+                "keyStoreAuthentication",
+                "keyStoreSecret",
+                "keyStoreLocation",
+                "lastUpdateCount",
+                "lockTimeout",
+                "loginTimeout",
+                "multiSubnetFailover",
+                "packetSize",
+                "password",
+                "portNumber",
+                "queryTimeout",
+                "responseBuffering",
+                "selectMethod",
+                "sendStringParametersAsUnicode",
+                "serverNameAsACE",
+                "domain",
+                "serverName",
+                "iPAddressPreference",
+                "serverSpn",
+                "realm",
+                "socketFactoryClass",
+                "socketFactoryConstructorArg",
+                "TransparentNetworkIPResolution",
+                "trustServerCertificate",
+                "trustStoreType",
+                "trustStore",
+                "trustStorePassword",
+                "trustManagerClass",
+                "trustManagerConstructorArg",
+                "accessTokenCallback",
+                "accessTokenCallbackClass",
+                "retryExec",
+                "retryConn",
+                "replication",
+                "sendTimeAsDatetime",
+                "datetimeParameterType",
+                "user",
+                "workstationID",
+                "xopenStates",
+                "authenticationScheme",
+                "authentication",
+                "socketTimeout",
+                "fips",
+                "enablePrepareOnFirstPreparedStatementCall",
+                "serverPreparedStatementDiscardThreshold",
+                "statementPoolingCacheSize",
+                "jaasConfigurationName",
+                "useDefaultJaasConfig",
+                "calcBigDecimalPrecision",
+                "sslProtocol",
+                "cancelQueryTimeout",
+                "useBulkCopyForBatchInsert",
+                "bulkCopyForBatchInsertBatchSize",
+                "bulkCopyForBatchInsertCheckConstraints",
+                "bulkCopyForBatchInsertFireTriggers",
+                "bulkCopyForBatchInsertKeepIdentity",
+                "bulkCopyForBatchInsertKeepNulls",
+                "bulkCopyForBatchInsertTableLock",
+                "bulkCopyForBatchInsertAllowEncryptedValueModifications",
+                "cacheBulkCopyMetadata",
+                "vectorTypeSupport",
+                "msiClientId",
+                "keyVaultProviderClientId",
+                "keyVaultProviderClientKey",
+                "useFmtOnly",
+                "keyStorePrincipalId",
+                "clientCertificate",
+                "clientKey",
+                "clientKeyPassword",
+                "delayLoadingLobs",
+                "sendTemporalDataTypesAsStringForBulkCopy",
+                "AADSecurePrincipalId",
+                "AADSecurePrincipalSecret",
+                "maxResultBuffer",
+                "connectRetryCount",
+                "connectRetryInterval",
+                "quotedIdentifier",
+                "concatNullYieldsNull",
             )
     }
 }

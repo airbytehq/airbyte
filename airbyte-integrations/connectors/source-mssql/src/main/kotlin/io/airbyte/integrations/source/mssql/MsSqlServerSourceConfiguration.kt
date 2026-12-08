@@ -176,7 +176,8 @@ constructor(
     override fun makeWithoutExceptionHandling(
         pojo: MsSqlServerSourceConfigurationSpecification,
     ): MsSqlServerSourceConfiguration {
-        val host = MssqlConnectionValidation.host(pojo.host)
+        val endpoint = MssqlConnectionValidation.endpoint(pojo.host)
+        val host = endpoint.host
         MssqlConnectionValidation.database(pojo.database)
         val jdbcProperties = mutableMapOf<String, String>()
 
@@ -191,6 +192,17 @@ constructor(
                 log.warn { "Ignoring invalid JDBC URL parameter." }
             } else {
                 val key = MssqlConnectionValidation.parameterName(result.groupValues[1])
+                if (key == null) {
+                    // The driver ignores names it does not define. Debezium reads the same map, so
+                    // they are dropped here instead of forwarded.
+                    val name =
+                        MssqlConnectionValidation.describeIgnoredParameter(result.groupValues[1])
+                    log.warn {
+                        "Ignoring JDBC URL parameter $name: " +
+                            "it is not a Microsoft JDBC driver property."
+                    }
+                    continue
+                }
                 val urlEncodedValue: String = result.groupValues[2].trim()
                 val value = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
                 // Matching connection settings must retain the tunnel and configured database.
@@ -198,6 +210,9 @@ constructor(
                     "serverName" -> MssqlConnectionValidation.serverName(value, host)
                     "portNumber" -> MssqlConnectionValidation.portNumber(value, pojo.port)
                     "databaseName" -> MssqlConnectionValidation.databaseName(value, pojo.database)
+                    "keyStoreAuthentication" ->
+                        jdbcProperties[key] =
+                            MssqlConnectionValidation.keyStoreAuthentication(value)
                     else -> jdbcProperties[key] = value
                 }
             }
@@ -370,6 +385,8 @@ constructor(
         jdbcProperties.putAll(resolvedAuth.toJdbcProperties())
         jdbcProperties.putAll(jdbcEncryption)
         jdbcProperties["databaseName"] = pojo.database
+        // `host\instance` in Host: the driver reads the instance from its own property.
+        endpoint.instanceName?.let { jdbcProperties.putIfAbsent("instanceName", it) }
 
         // Validate and process configuration values
         val checkpointTargetInterval: Duration =
