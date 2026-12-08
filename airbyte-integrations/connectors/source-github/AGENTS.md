@@ -703,6 +703,7 @@ The GitHub REST and GraphQL APIs support `since` parameter on many list endpoint
 | `assignees` | full refresh | — | — | |
 | `branches` | full refresh | — | — | |
 | `collaborators` | full refresh | — | — | |
+| `repository_teams` | full refresh | — | — | |
 | `issue_labels` | full refresh | — | — | |
 | `tags` | full refresh | — | — | |
 | `organizations` | full refresh | — | — | |
@@ -721,6 +722,7 @@ The GitHub REST and GraphQL APIs support `since` parameter on many list endpoint
 | `issues` | incremental | `updated_at` | server-side `since` | |
 | `review_comments` | incremental | `updated_at` | server-side `since` | |
 | `pull_request_commits` | full refresh | — | — | substream of `pull_requests` |
+| `pull_request_files` | full refresh | — | — | substream of `pull_requests` |
 | `project_columns` | incremental | `updated_at` | client-side | substream of `projects` |
 | `project_cards` | incremental | `updated_at` | client-side | substream of `project_columns` |
 | `team_members` | full refresh | — | — | substream of `teams` |
