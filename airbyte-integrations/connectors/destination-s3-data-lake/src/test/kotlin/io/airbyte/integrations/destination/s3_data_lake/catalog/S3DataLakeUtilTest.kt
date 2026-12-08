@@ -411,7 +411,13 @@ internal class S3DataLakeUtilTest {
 
     @Test
     fun `a Glue catalog without a key pair selects the default credential chain`() {
-        listOf<Pair<String?, String?>>(null to null, "access-key" to null, null to "secret-key")
+        listOf<Pair<String?, String?>>(
+                null to null,
+                "access-key" to null,
+                null to "secret-key",
+                "" to "secret-key",
+                "access-key" to " ",
+            )
             .forEach { (accessKeyId, secretAccessKey) ->
                 val config =
                     createGlueTestConfiguration(
@@ -429,7 +435,7 @@ internal class S3DataLakeUtilTest {
                 Assertions.assertNull(catalogProperties["s3.access-key-id"])
                 Assertions.assertNull(catalogProperties["s3.secret-access-key"])
                 Assertions.assertNull(
-                    catalogProperties["client.credentials-provider.access-key-id"]
+                    catalogProperties["client.credentials-provider.access-key-id"],
                 )
                 Assertions.assertNull(
                     catalogProperties["client.credentials-provider.secret-access-key"],

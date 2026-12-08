@@ -289,9 +289,11 @@ class S3DataLakeUtil(
 
         // Without both keys, the AWS clients use the default credential chain of the environment,
         // such as an instance profile of a self-managed deployment. The configuration factory
-        // rejects that case on Airbyte Cloud.
-        val awsAccessKeyId = config.awsAccessKeyConfiguration.accessKeyId
-        val awsSecretAccessKey = config.awsAccessKeyConfiguration.secretAccessKey
+        // rejects that case on Airbyte Cloud. A blank key counts as missing, as in the factory.
+        val awsAccessKeyId =
+            config.awsAccessKeyConfiguration.accessKeyId?.takeUnless(String::isBlank)
+        val awsSecretAccessKey =
+            config.awsAccessKeyConfiguration.secretAccessKey?.takeUnless(String::isBlank)
         val hasKeys = awsAccessKeyId != null && awsSecretAccessKey != null
 
         val properties =

@@ -49,7 +49,8 @@ class GlueCredentialsProvider private constructor(private val delegate: AwsCrede
                             AwsBasicCredentials.create(accessKey, secretKey),
                         )
                     }
-                    AWS_CREDENTIALS_MODE_DEFAULT_CHAIN -> DefaultCredentialsProvider.builder().build()
+                    AWS_CREDENTIALS_MODE_DEFAULT_CHAIN ->
+                        DefaultCredentialsProvider.builder().build()
                     AWS_CREDENTIALS_MODE_ASSUME_ROLE -> {
                         StsAssumeRoleCredentialsProvider.builder()
                             .stsClient(
