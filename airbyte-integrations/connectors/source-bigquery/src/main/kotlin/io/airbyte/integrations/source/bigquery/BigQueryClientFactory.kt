@@ -37,6 +37,7 @@ object BigQueryClientFactory {
                         .setTokenServerUri(
                             URI.create(BigQuerySourceConfigurationFactory.GOOGLE_TOKEN_ENDPOINT),
                         )
+                        .setUniverseDomain("googleapis.com")
                         .build()
                 } catch (_: IOException) {
                     throw ConfigErrorException(
