@@ -55,11 +55,12 @@ data class GcsDataLakeConfiguration(
                 ) {
                     throw ConfigErrorException(errorMessage)
                 }
+                // Match GoogleCredentials' Java String.trim() rule for blank universe domains.
                 val universeDomain = key.path("universe_domain")
                 if (
                     !universeDomain.isMissingNode &&
                         (!universeDomain.isTextual ||
-                            (universeDomain.asText().isNotBlank() &&
+                            (universeDomain.asText().trim { it <= ' ' }.isNotEmpty() &&
                                 universeDomain.asText() != "googleapis.com"))
                 ) {
                     throw ConfigErrorException(errorMessage)
