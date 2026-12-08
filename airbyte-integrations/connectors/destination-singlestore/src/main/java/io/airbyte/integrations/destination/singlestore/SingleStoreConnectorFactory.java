@@ -30,6 +30,7 @@ public final class SingleStoreConnectorFactory {
     SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
     final String jdbcUrl = String.format("jdbc:singlestore://%s:%s/%s?_connector_name=%s", config.get(JdbcUtils.HOST_KEY).asText(),
         config.get(JdbcUtils.PORT_KEY).asText(), config.get(JdbcUtils.DATABASE_KEY).asText(), SINGLE_STORE_METRIC_NAME);
+    SingleStoreJdbcUrlParams.rejectRestrictedUrlOptions(jdbcUrl);
     final ImmutableMap.Builder<Object, Object> configBuilder =
         ImmutableMap.builder().put(JdbcUtils.USERNAME_KEY, config.get(JdbcUtils.USERNAME_KEY).asText()).put(JdbcUtils.JDBC_URL_KEY, jdbcUrl);
     if (config.has(JdbcUtils.PASSWORD_KEY)) {

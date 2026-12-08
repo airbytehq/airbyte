@@ -19,7 +19,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class SingleStoreJdbcUrlParamsTest {
 
-  private static final String MESSAGE = "A parameter in JDBC URL Params is not supported. Remove it and try again.";
+  private static final String MESSAGE = "The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.";
 
   private static JsonNode config(final String jdbcUrlParams) {
     return Jsons.jsonNode(Map.of(
@@ -28,6 +28,14 @@ class SingleStoreJdbcUrlParamsTest {
         JdbcUtils.DATABASE_KEY, "db",
         JdbcUtils.USERNAME_KEY, "user",
         JdbcUtils.JDBC_URL_PARAMS_KEY, jdbcUrlParams));
+  }
+
+  private static JsonNode config(final String host, final String database) {
+    return Jsons.jsonNode(Map.of(
+        JdbcUtils.HOST_KEY, host,
+        JdbcUtils.PORT_KEY, 1,
+        JdbcUtils.DATABASE_KEY, database,
+        JdbcUtils.USERNAME_KEY, "user"));
   }
 
   @ParameterizedTest
@@ -66,6 +74,41 @@ class SingleStoreJdbcUrlParamsTest {
   @Test
   void acceptsMissingParameters() {
     assertDoesNotThrow(() -> SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(null));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "db?credentialType=ENV&_connector_name=ignored",
+    "db?TrustStore=file:/tmp/truststore&x=",
+    "db/x?localSocket=/tmp/socket&x="
+  })
+  void rejectsRestrictedParameterAddedByDatabase(final String database) {
+    final ConfigErrorException error =
+        assertThrows(ConfigErrorException.class, () -> SingleStoreConnectorFactory.createDataSource(config("127.0.0.1", database)));
+
+    assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "127.0.0.1/db?credentialType=ENV&x=",
+    "127.0.0.1?pipe=name&x="
+  })
+  void rejectsRestrictedParameterAddedByHost(final String host) {
+    final ConfigErrorException error =
+        assertThrows(ConfigErrorException.class, () -> SingleStoreConnectorFactory.createDataSource(config(host, "db")));
+
+    assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "jdbc:singlestore://127.0.0.1:3306/db?_connector_name=Airbyte Destination Connector",
+    "jdbc:singlestore://127.0.0.1:3306/my_db?_connector_name=Airbyte Destination Connector",
+    "jdbc:singlestore://127.0.0.1:3306/db"
+  })
+  void acceptsUrlWithoutRestrictedOptions(final String jdbcUrl) {
+    assertDoesNotThrow(() -> SingleStoreJdbcUrlParams.rejectRestrictedUrlOptions(jdbcUrl));
   }
 
   @Test

@@ -21,6 +21,9 @@ final class SingleStoreJdbcUrlParams {
       "keystore", "truststore", "serversslcert", "pipe", "localsocket",
       "socketfactory", "tlssockettype", "credentialtype", "consolelogfilepath");
 
+  private static final String MESSAGE =
+      "The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.";
+
   private SingleStoreJdbcUrlParams() {}
 
   /**
@@ -37,8 +40,22 @@ final class SingleStoreJdbcUrlParams {
       final String name = (equals < 0 ? pair : pair.substring(0, equals)).toLowerCase(Locale.ROOT);
       final String property = OptionAliases.OPTIONS_ALIASES.getOrDefault(name, name);
       if (RESTRICTED_PROPERTIES.contains(property.toLowerCase(Locale.ROOT))) {
-        throw new ConfigErrorException("A parameter in JDBC URL Params is not supported. Remove it and try again.");
+        throw new ConfigErrorException(MESSAGE);
       }
+    }
+  }
+
+  /**
+   * Rejects a JDBC URL whose options name a property in {@link #RESTRICTED_PROPERTIES}. The driver
+   * reads the options after the first {@code ?} that follows {@code //}. The Host and Database fields
+   * are written into the URL before the connector's own options, so this check covers options that
+   * one of them adds.
+   */
+  static void rejectRestrictedUrlOptions(final String jdbcUrl) {
+    final String afterScheme = jdbcUrl.substring(jdbcUrl.indexOf("//") + 2);
+    final int options = afterScheme.indexOf('?');
+    if (options >= 0) {
+      rejectRestrictedJdbcUrlParams(afterScheme.substring(options + 1));
     }
   }
 
