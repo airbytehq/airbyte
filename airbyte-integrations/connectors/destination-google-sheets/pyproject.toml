@@ -20,7 +20,7 @@ google-auth-oauthlib = "==0.5.1"
 google-api-python-client = "==2.47.0"
 airbyte-cdk = "==0.51.21"
 pygsheets = "==2.0.5"
-pyasn1 = "^0.6.1"
+pyasn1 = "==0.6.1"
 
 [tool.poetry.scripts]
 destination-google-sheets = "destination_google_sheets.run:run"
