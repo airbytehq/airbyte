@@ -39,7 +39,7 @@ Just pass the generated API key and optional parameters for establishing the con
 
 ## Supported sync modes
 
-The Google-webfonts source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Google-webfonts source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |
@@ -72,6 +72,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ | :--------- | :------------------------------------------------------- |:--------------------------------------------------------------------------------|
+| 0.2.27 | 2026-11-17 | [93224](https://github.com/airbytehq/airbyte/pull/93224) | Update dependencies |
 | 0.2.26 | 2026-11-09 | [91380](https://github.com/airbytehq/airbyte/pull/91380) | Upgrade to `source-declarative-manifest` base image 7.47.0 |
 | 0.2.25 | 2026-10-13 | [78752](https://github.com/airbytehq/airbyte/pull/78752) | Update dependencies |
 | 0.2.24 | 2026-10-07 | [88266](https://github.com/airbytehq/airbyte/pull/88266) | Fix `fonts` stream schema to describe the actual font records instead of the API response envelope |

@@ -35,7 +35,7 @@ All Chargebee sites created after May 5, 2021 use [Product Catalog 2.0](https://
 
 ## Supported sync modes
 
-The Chargebee source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Chargebee source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -117,6 +117,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 0.11.4 | 2026-11-17 | [93140](https://github.com/airbytehq/airbyte/pull/93140) | Update dependencies |
 | 0.11.3 | 2026-11-11 | [90376](https://github.com/airbytehq/airbyte/pull/90376) | Consolidate per-stream error handling into a single handler; retryable errors (including HTTP 429) now retry up to 10 times instead of 5 |
 | 0.11.2 | 2026-11-10 | [91456](https://github.com/airbytehq/airbyte/pull/91456) | Update dependencies |
 | 0.11.1 | 2026-11-03 | [90509](https://github.com/airbytehq/airbyte/pull/90509) | Update dependencies |

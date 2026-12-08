@@ -23,7 +23,7 @@ You can specify a `start_date` for replicating data from the beginning of that d
 
 ## Supported sync modes
 
-The source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
@@ -63,6 +63,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.0.66 | 2026-11-17 | [93107](https://github.com/airbytehq/airbyte/pull/93107) | Update dependencies |
 | 0.0.65 | 2026-11-10 | [91400](https://github.com/airbytehq/airbyte/pull/91400) | Update dependencies |
 | 0.0.64 | 2026-11-03 | [90494](https://github.com/airbytehq/airbyte/pull/90494) | Update dependencies |
 | 0.0.63 | 2026-10-27 | [89856](https://github.com/airbytehq/airbyte/pull/89856) | Update dependencies |

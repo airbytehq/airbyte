@@ -36,9 +36,6 @@ on:
         description: "Repo (passed by slash command dispatcher)"
         required: false
         default: "airbytehq/airbyte"
-      gitref:
-        description: "Git ref (passed by slash command dispatcher)"
-        required: false
 
 run-name: "AI Dev Playbook: !${{ github.event.inputs.playbook }}__dev-${{ github.event.inputs.skills-pr }}"
 
