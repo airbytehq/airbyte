@@ -71,11 +71,12 @@ def load_service_account_credentials(service_account_json: str) -> service_accou
         if field in info:
             sanitized_info[field] = info[field]
 
-    return (
-        service_account.Credentials.from_service_account_info(sanitized_info)
-        .with_token_uri(GOOGLE_TOKEN_URI)
-        .with_universe_domain(GOOGLE_UNIVERSE_DOMAIN)
-    )
+    try:
+        creds = service_account.Credentials.from_service_account_info(sanitized_info)
+    except (ValueError, TypeError, KeyError):
+        raise _invalid_service_account_error("Service account credentials could not be loaded.") from None
+
+    return creds.with_token_uri(GOOGLE_TOKEN_URI).with_universe_domain(GOOGLE_UNIVERSE_DOMAIN)
 
 
 def get_gcs_client(config):
