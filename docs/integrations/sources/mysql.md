@@ -238,7 +238,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                               | Subject                                                                                                                                          |
 |:------------|:-----------|:-----------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3.53.13     | 2026-12-08 | [94223](https://github.com/airbytehq/airbyte/pull/94223)   | Reject JDBC URL params that make the driver read local files or load classes by name.                                                             |
+| 3.53.13     | 2026-12-08 | [94223](https://github.com/airbytehq/airbyte/pull/94223)   | Reject JDBC URL params that make the driver read local files or load classes by name.                                                            |
 | 3.53.12     | 2026-12-02 | [94002](https://github.com/airbytehq/airbyte/pull/94002)   | Update base image to java-connector-base 2.0.5                                                                                                   |
 | 3.53.11     | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065)   | Docker image security bump |
 | 3.53.10     | 2026-10-21 | [89636](https://github.com/airbytehq/airbyte/pull/89636)   | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; Kafka 4.1.2, Jetty 12.0.40, plexus-utils 3.6.2. |
