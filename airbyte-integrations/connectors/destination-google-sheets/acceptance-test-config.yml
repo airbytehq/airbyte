@@ -1,0 +1,6 @@
+# Read by the CDK standard tests (`airbyte-cdk connector test` / `image test`).
+# Write and auth coverage comes from the pytest suite in integration_tests/, which uses the GSM configs.
+bypass_reason: "Standard-test scenarios not configured: integration_tests/ covers check and write against the GSM test configs"
+# Empty, so that CDK versions without top-level `bypass_reason` support still load this file.
+acceptance_tests: {}
+connector_image: airbyte/destination-google-sheets:dev
