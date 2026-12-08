@@ -129,6 +129,7 @@ class MySQLDestination :
             configBuilder.put(JdbcUtils.PASSWORD_KEY, config[JdbcUtils.PASSWORD_KEY].asText())
         }
         if (config.has(JdbcUtils.JDBC_URL_PARAMS_KEY)) {
+            rejectRestrictedJdbcUrlParams(config[JdbcUtils.JDBC_URL_PARAMS_KEY].asText())
             configBuilder.put(JdbcUtils.JDBC_URL_PARAMS_KEY, config[JdbcUtils.JDBC_URL_PARAMS_KEY])
         }
 
@@ -179,26 +180,25 @@ class MySQLDestination :
 
         @JvmField
         val DEFAULT_JDBC_PARAMETERS: Map<String, String> =
-            ImmutableMap
-                .of( // zero dates by default cannot be parsed into java date objects (they will
-                    // throw an error)
-                    // in addition, users don't always have agency in fixing them e.g: maybe they
-                    // don't own the database
-                    // and can't
-                    // remove zero date values.
-                    // since zero dates are placeholders, we convert them to null by default
-                    "zeroDateTimeBehavior",
-                    "convertToNull",
-                    "allowLoadLocalInfile",
-                    "true",
-                    // _airbyte_extracted_at is written as a JVM-local wall-clock string (LOAD DATA)
-                    // and read back through getTimestamp(); both sides must use the JVM zone or the
-                    // typing watermark shifts by the server's UTC offset. LOCAL also skips server
-                    // time-zone detection, which fails on zone names the driver cannot map (MSK,
-                    // CEST, IST).
-                    "connectionTimeZone",
-                    "LOCAL",
-                )
+            mapOf(
+                // zero dates by default cannot be parsed into java date objects (they will throw
+                // an error). in addition, users don't always have agency in fixing them e.g: maybe
+                // they don't own the database and can't remove zero date values. since zero dates
+                // are placeholders, we convert them to null by default
+                "zeroDateTimeBehavior" to "convertToNull",
+                // LOAD DATA LOCAL INFILE may send files from the connector's load directory only.
+                // The two `false` values are the driver defaults, set here so that JDBC URL Params
+                // cannot change them.
+                "allowLoadLocalInfileInPath" to MySQLLoadFiles.directory.toString(),
+                "allowLoadLocalInfile" to "false",
+                "allowUrlInLocalInfile" to "false",
+                // _airbyte_extracted_at is written as a JVM-local wall-clock string (LOAD DATA)
+                // and read back through getTimestamp(); both sides must use the JVM zone or the
+                // typing watermark shifts by the server's UTC offset. LOCAL also skips server
+                // time-zone detection, which fails on zone names the driver cannot map (MSK,
+                // CEST, IST).
+                "connectionTimeZone" to "LOCAL",
+            )
 
         @JvmField
         val DEFAULT_SSL_JDBC_PARAMETERS: Map<String, String> =

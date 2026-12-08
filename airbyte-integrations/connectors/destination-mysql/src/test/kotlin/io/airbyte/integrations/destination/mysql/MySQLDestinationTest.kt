@@ -6,9 +6,13 @@ package io.airbyte.integrations.destination.mysql
 import com.fasterxml.jackson.databind.JsonNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.jdbc.JdbcUtils
+import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.json.Jsons.jsonNode
+import java.nio.file.Files
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class MySQLDestinationTest {
     private fun buildConfigNoJdbcParameters(): JsonNode {
@@ -96,6 +100,56 @@ class MySQLDestinationTest {
             MySQLDestination().getDefaultConnectionProperties(buildConfigNoJdbcParameters())
         Assertions.assertEquals(MySQLDestination.DEFAULT_SSL_JDBC_PARAMETERS, defaultProperties)
         Assertions.assertEquals("LOCAL", defaultProperties["connectionTimeZone"])
+    }
+
+    @Test
+    fun testLoadFilesAreLimitedToTheLoadDirectory() {
+        val defaultProperties =
+            MySQLDestination()
+                .getDefaultConnectionProperties(buildConfigNoExtraJdbcParametersWithoutSsl())
+
+        Assertions.assertEquals(
+            MySQLLoadFiles.directory.toString(),
+            defaultProperties["allowLoadLocalInfileInPath"],
+        )
+        Assertions.assertEquals("false", defaultProperties["allowLoadLocalInfile"])
+        Assertions.assertEquals("false", defaultProperties["allowUrlInLocalInfile"])
+
+        val loadFile = MySQLLoadFiles.create("table").toPath()
+        try {
+            Assertions.assertEquals(MySQLLoadFiles.directory, loadFile.toRealPath().parent)
+        } finally {
+            Files.delete(loadFile)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "allowLoadLocalInfile=true",
+                "allowLoadLocalInfileInPath=/",
+                "allowUrlInLocalInfile=true",
+                "key1=value1&socketFactory=com.example.Factory",
+                "queryInterceptors=com.example.Interceptor",
+                "parseInfoCacheFactory=com.example.Factory",
+                "PROTOCOL=pipe",
+                "namedPipePath=/tmp/pipe",
+                "useConfigs=maxPerformance",
+            ],
+    )
+    fun testUnsupportedExtraParamsAreRejected(extraParam: String) {
+        val name = extraParam.split("&").last().substringBefore("=")
+
+        val e =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                MySQLDestination().toJdbcConfig(buildConfigWithExtraJdbcParameters(extraParam))
+            }
+
+        Assertions.assertEquals(
+            "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params.",
+            e.message,
+        )
     }
 
     companion object {
