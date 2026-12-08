@@ -281,9 +281,21 @@ class TeradataDestinationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["BROWSER", "browser", "Browser"])
-    fun testBrowserJdbcUrlParamIsRejected(name: String) {
-        val rawConfig = buildConfigWithExtraJdbcParameters("key1=value1&$name=value")
+    @ValueSource(
+        strings =
+            [
+                "BROWSER=value",
+                "browser=value",
+                "Browser=value",
+                "ELICIT_FILE_PATH=value",
+                "elicit_file_path=value",
+                "LOGMECH=BROWSER",
+                "logmech=browser",
+                "LogMech= Browser",
+            ],
+    )
+    fun testRestrictedJdbcUrlParamIsRejected(param: String) {
+        val rawConfig = buildConfigWithExtraJdbcParameters("key1=value1&$param")
 
         val fromJdbcConfig =
             assertThrows(ConfigErrorException::class.java) { destination.toJdbcConfig(rawConfig) }
@@ -292,6 +304,7 @@ class TeradataDestinationTest {
                 destination.getConnectionProperties(rawConfig)
             }
 
+        val name = param.substringBefore("=")
         val expected =
             "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params."
         assertEquals(expected, fromJdbcConfig.message)
@@ -299,7 +312,9 @@ class TeradataDestinationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["BROWSER_TIMEOUT=30", "LOGMECH=LDAP", "TMODE=ANSI&CHARSET=UTF8"])
+    @ValueSource(
+        strings = ["BROWSER_TIMEOUT=30", "LOGMECH=LDAP", "LOGMECH=JWT", "TMODE=ANSI&CHARSET=UTF8"],
+    )
     fun testOtherJdbcUrlParamsAreAccepted(extraParam: String) {
         val jdbcConfig = destination.toJdbcConfig(buildConfigWithExtraJdbcParameters(extraParam))
 
