@@ -29,6 +29,12 @@ The connector retrieves subscriptions for each customer, then requests usage for
 
 Both usage streams skip a request when Lago returns a `405` response with the code `no_active_subscription`. That request produces no usage records, and the sync continues. Other `405` errors aren't ignored.
 
+### Invoice document links
+
+The `invoices` stream includes `file_url` and `xml_url`, which link to the PDF file and the e-invoicing XML file of an invoice. In Lago v1.56.0 and later, these links expire. The `file_url_expires_at` and `xml_url_expires_at` fields contain the time when each link expires. After that time, Lago returns a `410 Gone` response for the link. Lago versions earlier than v1.56.0 don't return the two expiry fields. See [Lago's v1.56.0 migration guide](https://getlago.com/docs/guide/migration/migration-to-v1.56.0#document-download-links-now-expire).
+
+Lago creates a new link each time the connector reads an invoice, and a link is valid for at least 10 days after it's created. Don't use a stored link as a permanent reference to a document. Download the document while the link is valid, or keep the `lago_id` of the invoice and request the invoice from Lago again to get a new link.
+
 ### Features
 
 | Feature           | Supported?\(Yes/No\) | Notes |
@@ -67,6 +73,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                              | Subject                                   |
 | :------ | :--------- | :-------------------------------------------------------- | :---------------------------------------- |
+| 0.8.0 | 2026-12-08 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | Add the `file_url_expires_at`, `xml_url` and `xml_url_expires_at` fields to the `invoices` stream |
 | 0.7.74 | 2026-11-17 | [93171](https://github.com/airbytehq/airbyte/pull/93171) | Update dependencies |
 | 0.7.73 | 2026-11-10 | [90361](https://github.com/airbytehq/airbyte/pull/90361) | Simplify error handling configuration for the `customer_usage` and `customer_usage_past` streams; no behavior change |
 | 0.7.72 | 2026-11-10 | [91516](https://github.com/airbytehq/airbyte/pull/91516) | Update dependencies |
