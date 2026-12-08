@@ -200,10 +200,13 @@ class BigqueryServiceAccountCredentialsTest {
         assertEquals(0, requestCount.get(), "requests received by the local server")
     }
 
-    @Test
-    fun `a key with the universe domain googleapis_com is accepted`() {
+    @ParameterizedTest
+    @ValueSource(strings = ["googleapis.com", "", " ", "\t"])
+    fun `a key with the universe domain googleapis_com or a blank one uses googleapis_com`(
+        universeDomain: String,
+    ) {
         val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
-        key.put("universe_domain", "googleapis.com")
+        key.put("universe_domain", universeDomain)
 
         val credentials = serviceAccountCredentials(key.toString())
 
@@ -218,7 +221,10 @@ class BigqueryServiceAccountCredentialsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["example.com", "GOOGLEAPIS.COM", "googleapis.com.example.com", ""])
+    @ValueSource(
+        strings =
+            ["example.com", "GOOGLEAPIS.COM", "googleapis.com.example.com", " googleapis.com"],
+    )
     fun `a key with another universe_domain is rejected`(universeDomain: String) {
         val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
         key.put("universe_domain", universeDomain)

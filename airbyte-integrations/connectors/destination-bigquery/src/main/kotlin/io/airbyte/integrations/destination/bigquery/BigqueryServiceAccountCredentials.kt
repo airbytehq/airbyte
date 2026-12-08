@@ -41,7 +41,8 @@ private val singleValueReader = Jsons.reader().with(DeserializationFeature.FAIL_
  * - Rejects text that is not exactly one JSON object.
  * - Rejects a `type` that is missing or is not `service_account`.
  * - Rejects a `token_uri` that is not one of Google's token endpoints.
- * - Rejects a `universe_domain` that is not `googleapis.com`.
+ * - Rejects a `universe_domain` that is not `googleapis.com`. A blank value counts as absent: the
+ *   Google auth library uses `googleapis.com` for it.
  * - Rejects a service account key that the Google auth library cannot read.
  *
  * `token_uri` and `universe_domain` are the two key fields from which the Google auth library
@@ -70,7 +71,7 @@ internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountC
 
     if (
         !key.isAbsentOrOneOf("token_uri", acceptedTokenUris) ||
-            !key.isAbsentOrOneOf("universe_domain", acceptedUniverseDomains)
+            !key.isAbsentOrOneOf("universe_domain", acceptedUniverseDomains, blankIsAbsent = true)
     ) {
         throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
     }
@@ -92,12 +93,22 @@ internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountC
     }
 }
 
-/** True when [field] is missing or JSON null, or is a string in [accepted]. */
-private fun JsonNode.isAbsentOrOneOf(field: String, accepted: Set<String>): Boolean {
+/**
+ * True when [field] is missing or JSON null, or is a string in [accepted]. With [blankIsAbsent], a
+ * blank string also counts as missing.
+ */
+private fun JsonNode.isAbsentOrOneOf(
+    field: String,
+    accepted: Set<String>,
+    blankIsAbsent: Boolean = false,
+): Boolean {
     // get comes from Java and returns null for a missing field.
     val value: JsonNode? = get(field)
     if (value == null || value.isNull) {
         return true
     }
-    return value.isTextual && value.asText() in accepted
+    if (!value.isTextual) {
+        return false
+    }
+    return value.asText() in accepted || (blankIsAbsent && value.asText().isBlank())
 }
