@@ -58,7 +58,9 @@ data class GcsDataLakeConfiguration(
                 val universeDomain = key.path("universe_domain")
                 if (
                     !universeDomain.isMissingNode &&
-                        (!universeDomain.isTextual || universeDomain.asText() != "googleapis.com")
+                        (!universeDomain.isTextual ||
+                            (universeDomain.asText().isNotBlank() &&
+                                universeDomain.asText() != "googleapis.com"))
                 ) {
                     throw ConfigErrorException(errorMessage)
                 }
@@ -66,6 +68,7 @@ data class GcsDataLakeConfiguration(
                     ServiceAccountCredentials.fromStream(it)
                         .toBuilder()
                         .setTokenServerUri(GOOGLE_TOKEN_SERVER_URI)
+                        .setUniverseDomain("googleapis.com")
                         .build()
                 }
             } catch (_: IOException) {

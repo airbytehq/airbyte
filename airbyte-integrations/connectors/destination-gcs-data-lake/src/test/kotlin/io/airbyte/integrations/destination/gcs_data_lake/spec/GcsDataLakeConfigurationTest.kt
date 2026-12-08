@@ -239,7 +239,7 @@ internal class GcsDataLakeConfigurationTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["absent", "googleapis.com"])
+    @ValueSource(strings = ["absent", "googleapis.com", "", " ", "\t", "\u2003"])
     fun `accepts the default Google universe`(universeDomain: String) {
         val fields =
             if (universeDomain == "absent") emptyMap()
@@ -316,6 +316,8 @@ internal class GcsDataLakeConfigurationTest {
                     "https://OAUTH2.GOOGLEAPIS.COM/token",
                     " https://oauth2.googleapis.com/token",
                     "",
+                    " ",
+                    "\t",
                     123,
                     true,
                     null,
@@ -330,7 +332,6 @@ internal class GcsDataLakeConfigurationTest {
                     "example.com",
                     "GOOGLEAPIS.COM",
                     "googleapis.com.",
-                    "",
                     " googleapis.com",
                     123,
                     true,
