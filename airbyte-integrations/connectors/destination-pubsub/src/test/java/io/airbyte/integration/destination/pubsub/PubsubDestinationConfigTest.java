@@ -43,6 +43,13 @@ class PubsubDestinationConfigTest {
     assertEquals("test@test-project.iam.gserviceaccount.com", credentials.getClientEmail());
   }
 
+  @Test
+  void stringKeyWithUtf8ByteOrderMarkRemainsAccepted() throws Exception {
+    final ObjectNode config = config(normalKey(), false);
+    config.put("credentials_json", "\uFEFF" + Jsons.serialize(normalKey()));
+    assertEquals(URI.create(TOKEN_URI), PubsubDestinationConfig.fromJsonNode(config).getCredentials().getTokenServerUri());
+  }
+
   @ParameterizedTest
   @MethodSource("invalidFields")
   void invalidFieldsFailBeforeKeyLoading(final String field, final Object value) {

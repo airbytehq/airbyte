@@ -72,7 +72,7 @@ public class PubsubDestinationConfig {
       key = configuredKey != null && configuredKey.isObject()
           ? configuredKey
           : new ObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
-              .readTree(configuredKey == null ? "" : configuredKey.asText());
+              .readTree(configuredKey == null ? new byte[0] : configuredKey.asText().getBytes(Charsets.UTF_8));
     } catch (final IOException | IllegalArgumentException e) {
       throw new ConfigErrorException("Invalid 'credentials_json'.");
     }
