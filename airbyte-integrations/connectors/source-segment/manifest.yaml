@@ -605,7 +605,7 @@ spec:
         field_path: ["region"]
         validation_strategy:
           type: ValidateRegex
-          pattern: "api|[a-z]{2}[0-9]{1,2}(?:\\.api)?"
+          pattern: "[Aa][Pp][Ii]|[A-Za-z]{2}[0-9]{1,2}(?:\\.[Aa][Pp][Ii])?"
           error_message: Enter the Segment region as 'api' for US or 'eu1' for EU, without a domain or scheme.
 
 metadata:
