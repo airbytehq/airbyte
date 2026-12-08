@@ -132,7 +132,9 @@ class SourceFile(Source):
         try:
             list(client.streams(empty_schema=True))
             return AirbyteConnectionStatus(status=Status.SUCCEEDED)
-        except (TypeError, ValueError, AirbyteTracedException) as err:
+        except AirbyteTracedException:
+            raise
+        except (TypeError, ValueError) as err:
             reason = f"Failed to load {source_url}. Please check File Format and Reader Options are set correctly."
             logger.error(f"{reason}\n{repr(err)}")
             raise AirbyteTracedException(message=reason, internal_message=reason, failure_type=FailureType.config_error)
