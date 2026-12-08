@@ -120,6 +120,7 @@ constructor(
                 log.warn { "ignoring invalid JDBC URL param '$pair'" }
             } else {
                 val key: String = result.groupValues[1].trim()
+                requireSupportedJdbcUrlParam(key)
                 val urlEncodedValue: String = result.groupValues[2].trim()
                 jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
             }

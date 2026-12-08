@@ -20,6 +20,7 @@ import java.time.Duration
 import javax.net.ssl.SSLContext
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 @MicronautTest(environments = [Environment.TEST, AIRBYTE_CLOUD_ENV], rebuildContext = true)
 class MySqlSourceConfigurationTest {
@@ -63,6 +64,28 @@ class MySqlSourceConfigurationTest {
         Assertions.assertEquals(config.jdbcProperties["foo"], "bar")
         // test default value
         Assertions.assertEquals(config.jdbcProperties["sslMode"], "required")
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.host", value = "localhost")
+    @Property(name = "airbyte.connector.config.port", value = "12345")
+    @Property(name = "airbyte.connector.config.username", value = "FOO")
+    @Property(name = "airbyte.connector.config.password", value = "BAR")
+    @Property(name = "airbyte.connector.config.database", value = "SYSTEM")
+    @Property(
+        name = "airbyte.connector.config.jdbc_url_params",
+        value = "connectTimeout=1000&allowLoadLocalInfile=true",
+    )
+    fun testRejectsUnsupportedJdbcParameter() {
+        val pojo: MySqlSourceConfigurationSpecification = pojoSupplier.get()
+
+        val e = assertThrows<ConfigErrorException> { factory.makeWithoutExceptionHandling(pojo) }
+
+        Assertions.assertEquals(
+            "The JDBC URL parameter 'allowLoadLocalInfile' is not supported. " +
+                "Remove it from JDBC URL Params.",
+            e.message,
+        )
     }
 
     @Test
