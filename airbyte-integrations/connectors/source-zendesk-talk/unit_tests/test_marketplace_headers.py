@@ -39,6 +39,11 @@ OAUTH_REFRESH_CONFIG = {
         "token_expiry_date": "2020-01-01T00:00:00Z",
     },
 }
+OAUTH_CLIENT_CREDENTIALS_CONFIG = {
+    "subdomain": "example",
+    "start_date": "2024-01-01T00:00:00Z",
+    "credentials": {"auth_type": "oauth2_client_credentials", "client_id": "client", "client_secret": "secret"},
+}
 CONFIG_SHAPES = {
     "legacy_top_level_token": {
         "subdomain": "example",
@@ -57,6 +62,7 @@ CONFIG_SHAPES = {
         "credentials": {"auth_type": "oauth2.0", "access_token": "token"},
     },
     "oauth_refresh": OAUTH_REFRESH_CONFIG,
+    "oauth_client_credentials": OAUTH_CLIENT_CREDENTIALS_CONFIG,
 }
 
 
@@ -104,10 +110,13 @@ def test_cloud_sends_the_headers_on_data_requests_for_every_auth_type(
         assert request.headers["Authorization"]
 
 
-def test_cloud_sends_the_headers_on_the_token_refresh(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(
+    "config", [OAUTH_REFRESH_CONFIG, OAUTH_CLIENT_CREDENTIALS_CONFIG], ids=["oauth_refresh", "oauth_client_credentials"]
+)
+def test_cloud_sends_the_headers_on_the_token_refresh(monkeypatch: pytest.MonkeyPatch, config: Mapping[str, Any]) -> None:
     _set_edition(monkeypatch, "CLOUD")
 
-    history = _read_addresses(OAUTH_REFRESH_CONFIG)
+    history = _read_addresses(config)
 
     refresh_requests = [request for request in history if request.url == TOKEN_URL]
     assert len(refresh_requests) == 1
@@ -131,6 +140,24 @@ def test_token_refresh_body_is_the_same_in_every_edition(monkeypatch: pytest.Mon
         "client_secret": ["secret"],
         "refresh_token": ["refresh"],
         "expires_in": ["172800"],
+    }
+
+
+def test_client_credentials_token_request_body_is_the_same_in_every_edition(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Zendesk names the field `scope`, not `scopes`, and the client credentials grant takes no refresh token."""
+    bodies = {}
+    for edition in ("CLOUD", "COMMUNITY"):
+        _set_edition(monkeypatch, edition)
+        (token_request,) = [request for request in _read_addresses(OAUTH_CLIENT_CREDENTIALS_CONFIG) if request.url == TOKEN_URL]
+        bodies[edition] = parse_qs(token_request.text)
+
+    assert bodies["CLOUD"] == bodies["COMMUNITY"]
+    assert bodies["CLOUD"] == {
+        "grant_type": ["client_credentials"],
+        "client_id": ["client"],
+        "client_secret": ["secret"],
+        "scope": ["read"],
+        "expires_in": ["7200"],
     }
 
 
