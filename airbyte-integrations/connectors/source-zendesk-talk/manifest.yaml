@@ -806,6 +806,8 @@ spec:
         properties:
           subdomain:
             type: string
+            # The end assertion also rejects a final newline in both schema validators.
+            pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?![\s\S])'
             path_in_connector_config:
               - subdomain
       oauth_connector_input_specification:
