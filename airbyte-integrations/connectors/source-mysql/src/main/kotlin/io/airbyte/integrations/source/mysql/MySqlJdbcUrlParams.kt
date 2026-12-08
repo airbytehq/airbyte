@@ -44,16 +44,18 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.socketFactory,
     )
 
-// Change data capture hands the same parameters to Debezium under this prefix, where the
-// connector sets the SSL properties of the binlog client itself.
+// Change data capture hands the same parameters to Debezium under this prefix.
 private const val DEBEZIUM_DATABASE_PREFIX = "database."
-private val debeziumSslProperties: Set<String> =
+private val rejectedDebeziumNames: Set<String> =
     setOf(
+        // The SSL properties of the binlog client, which the connector sets itself.
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_MODE,
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_TRUSTSTORE,
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_TRUSTSTORE_PASS,
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_KEYSTORE,
         MySqlSourceConfigurationFactory.DEBEZIUM_SSL_KEYSTORE_PASS,
+        // The JDBC driver class that Debezium loads by name.
+        "database.jdbc.driver",
     )
 
 /**
@@ -62,13 +64,13 @@ private val debeziumSslProperties: Set<String> =
  * - A driver property in [rejectedProperties] is rejected. The name is resolved with the driver's
  *   own lookup, so an alias is rejected too, and the check follows the driver's rule for letter
  *   case.
- * - A name that Debezium reads as one of the binlog client SSL properties is rejected.
+ * - A name in [rejectedDebeziumNames], once Debezium adds its prefix, is rejected.
  */
 internal fun rejectRestrictedJdbcUrlParam(name: String) {
     // fromValue comes from Java and returns null for a name the driver does not know.
     val property: PropertyKey? = PropertyKey.fromValue(name)
     if (
-        property in rejectedProperties || DEBEZIUM_DATABASE_PREFIX + name in debeziumSslProperties
+        property in rejectedProperties || DEBEZIUM_DATABASE_PREFIX + name in rejectedDebeziumNames
     ) {
         throw ConfigErrorException(
             "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params.",

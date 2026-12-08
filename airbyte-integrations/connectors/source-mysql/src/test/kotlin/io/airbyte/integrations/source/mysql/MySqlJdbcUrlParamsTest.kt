@@ -28,6 +28,8 @@ class MySqlJdbcUrlParamsTest {
                 "ssl.truststore.password",
                 "ssl.keystore",
                 "ssl.keystore.password",
+                // The driver class that Debezium loads by name.
+                "jdbc.driver",
                 "protocol",
                 "PROTOCOL",
                 "path",
