@@ -149,40 +149,99 @@ class MssqlTrustStoreTest {
         assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
     }
 
-    /** The stored password reaches the connector as text, or as a reference when not resolved. */
     @Test
-    fun `loads a saved configuration that carries the removed trust store settings`() {
-        for (savedPassword in
-            listOf("saved-password", mapOf("_secret" to "airbyte_workspace_saved_secret_v1"))) {
-            val config =
-                savedConfiguration(
-                    mapOf(
-                        "name" to "encrypted_verify_certificate",
-                        "trustStoreName" to "saved-name",
-                        "trustStorePassword" to savedPassword,
-                        "hostNameInCertificate" to "db.example.com",
-                        "certificate" to firstCertificate,
+    fun `ignores saved trust store settings when a certificate is set`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod =
+                    EncryptedVerify(
+                        trustStoreName = "saved-name",
+                        trustStorePassword = "saved-password",
+                        certificate = firstCertificate,
                     ),
-                )
-            val dataSource = config.toSQLServerDataSource()
-            assertEquals(
-                listOf("CN=airbyte-test-ca-1"),
-                subjects(
-                    MssqlTrustStore.TrustStore(
-                        dataSource.trustStore,
-                        trustStorePassword(dataSource)!!,
-                    ),
-                ),
             )
-            assertNotEquals("saved-password", trustStorePassword(dataSource))
-            assertTrue(dataSource.url.contains(";hostNameInCertificate={db.example.com}"))
-            assertFalse(dataSource.url.contains("saved", ignoreCase = true), dataSource.url)
-            assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
-        }
+        val dataSource = config.toSQLServerDataSource()
+        assertNotEquals("saved-name", dataSource.trustStore)
+        assertNotEquals("saved-password", trustStorePassword(dataSource))
+        assertTrue(Files.exists(Path.of(dataSource.trustStore)))
+        assertFalse(dataSource.url.contains("saved-", ignoreCase = true), dataSource.url)
     }
 
     @Test
-    fun `a saved configuration with only the removed settings uses the default trust store`() {
+    fun `opens the generated trust store when JDBC parameters carry a trust store password`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod = EncryptedVerify(certificate = firstCertificate),
+                jdbcUrlParams = "trustStorePassword=other-password",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals(
+            listOf("CN=airbyte-test-ca-1"),
+            subjects(
+                MssqlTrustStore.TrustStore(dataSource.trustStore, trustStorePassword(dataSource)!!),
+            ),
+        )
+        assertFalse(
+            dataSource.url.contains("trustStorePassword", ignoreCase = true),
+            dataSource.url,
+        )
+    }
+
+    /** The data source settings win over the URL, so the driver opens the generated store. */
+    @Test
+    fun `the certificate wins over every other trust store setting`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod =
+                    EncryptedVerify(
+                        trustStoreName = "saved-name",
+                        trustStorePassword = "saved-password",
+                        certificate = firstCertificate,
+                    ),
+                jdbcUrlParams = "trustStore=/other;trustStoreType=JKS;trustStorePassword=x",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertNotEquals("/other", dataSource.trustStore)
+        assertTrue(Files.exists(Path.of(dataSource.trustStore)), dataSource.trustStore)
+        assertEquals("PKCS12", dataSource.trustStoreType)
+        val password = trustStorePassword(dataSource)!!
+        assertNotEquals("x", password)
+        assertNotEquals("saved-password", password)
+        assertEquals(
+            listOf("CN=airbyte-test-ca-1"),
+            subjects(MssqlTrustStore.TrustStore(dataSource.trustStore, password)),
+        )
+        assertFalse(dataSource.url.contains("password", ignoreCase = true), dataSource.url)
+        assertFalse(dataSource.url.contains("saved-", ignoreCase = true), dataSource.url)
+    }
+
+    @Test
+    fun `loads a saved configuration that carries the hidden trust store settings`() {
+        val config =
+            savedConfiguration(
+                mapOf(
+                    "name" to "encrypted_verify_certificate",
+                    "trustStoreName" to "saved-name",
+                    "trustStorePassword" to "saved-password",
+                    "hostNameInCertificate" to "db.example.com",
+                    "certificate" to firstCertificate,
+                ),
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals(
+            listOf("CN=airbyte-test-ca-1"),
+            subjects(
+                MssqlTrustStore.TrustStore(dataSource.trustStore, trustStorePassword(dataSource)!!),
+            ),
+        )
+        assertNotEquals("saved-password", trustStorePassword(dataSource))
+        assertTrue(dataSource.url.contains(";hostNameInCertificate={db.example.com}"))
+        assertFalse(dataSource.url.contains("saved", ignoreCase = true), dataSource.url)
+        assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
+    }
+
+    @Test
+    fun `a saved configuration with only the hidden settings uses the default trust store`() {
         val config =
             savedConfiguration(
                 mapOf(
@@ -199,12 +258,31 @@ class MssqlTrustStoreTest {
         assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
     }
 
+    @Test
+    fun `a saved configuration keeps its JDBC trust store and its saved password`() {
+        val config =
+            savedConfiguration(
+                mapOf(
+                    "name" to "encrypted_verify_certificate",
+                    "trustStoreName" to "saved-name",
+                    "trustStorePassword" to "saved-password",
+                ),
+                jdbcUrlParams = "trustStore=/saved/store.jks;trustStoreType=JKS",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals("saved-password", trustStorePassword(dataSource))
+        assertTrue(dataSource.url.contains(";trustStore={/saved/store.jks}"), dataSource.url)
+        assertTrue(dataSource.url.contains(";trustStoreType={JKS}"), dataSource.url)
+        assertFalse(dataSource.url.contains("saved-", ignoreCase = true), dataSource.url)
+    }
+
     @ParameterizedTest
     @ValueSource(strings = ["", "  \n"])
     fun `uses the default trust store without a certificate`(certificate: String) {
         for (sslMethod in
             listOf(
                 EncryptedVerify(certificate = certificate),
+                EncryptedVerify(trustStoreName = "saved-name", trustStorePassword = "saved"),
                 EncryptedVerify(),
             )) {
             val dataSource =
@@ -218,8 +296,40 @@ class MssqlTrustStoreTest {
         }
     }
 
+    @Test
+    fun `reads saved configurations with the old and new settings`() {
+        val saved =
+            Jsons.readValue(
+                """
+                {
+                  "name": "encrypted_verify_certificate",
+                  "trustStoreName": "saved-name",
+                  "trustStorePassword": "saved-password",
+                  "hostNameInCertificate": "db.example.com",
+                  "certificate": "saved-certificate"
+                }
+                """
+                    .trimIndent(),
+                EncryptionMethod::class.java,
+            ) as EncryptedVerify
+        assertEquals("saved-name", saved.trustStoreName)
+        assertEquals("saved-password", saved.trustStorePassword)
+        assertEquals("db.example.com", saved.hostNameInCertificate)
+        assertEquals("saved-certificate", saved.certificate)
+
+        val older =
+            Jsons.readValue(
+                """{"name": "encrypted_verify_certificate", "trustStoreName": "saved-name"}""",
+                EncryptionMethod::class.java,
+            ) as EncryptedVerify
+        assertNull(older.certificate)
+    }
+
     /** Builds the configuration the way the connector does from its saved JSON. */
-    private fun savedConfiguration(sslMethod: Map<String, Any?>): MSSQLConfiguration {
+    private fun savedConfiguration(
+        sslMethod: Map<String, Any?>,
+        jdbcUrlParams: String? = null,
+    ): MSSQLConfiguration {
         val json =
             Jsons.writeValueAsString(
                 mapOf(
@@ -229,6 +339,7 @@ class MssqlTrustStoreTest {
                     "schema" to "dbo",
                     "user" to "airbyte",
                     "password" to "not-a-real-password",
+                    "jdbc_url_params" to jdbcUrlParams,
                     "ssl_method" to sslMethod,
                     "load_type" to mapOf("load_type" to "INSERT"),
                 ),
