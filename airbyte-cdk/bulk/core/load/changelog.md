@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.3 — 2026-12-08
+
+Require an access-key pair or role ARN for S3 object storage in declarative destinations on Airbyte Cloud.
+
 ### 1.2.2 — 2026-12-03
 
 [#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.
