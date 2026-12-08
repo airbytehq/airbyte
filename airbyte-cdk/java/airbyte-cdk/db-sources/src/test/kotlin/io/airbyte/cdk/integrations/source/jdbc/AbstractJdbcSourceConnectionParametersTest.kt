@@ -25,7 +25,7 @@ class AbstractJdbcSourceConnectionParametersTest {
 
     @Test
     fun allowedJdbcUrlParamsReachTheDataSource() {
-        val source = TestSource(allowed = setOf("loginTimeout", "ApplicationName"))
+        val source = TestSource(setOf("loginTimeout", "ApplicationName"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&applicationname=x&"))
         assertEquals(
             mapOf("loginTimeout" to "5", "ApplicationName" to "x"),
@@ -35,7 +35,7 @@ class AbstractJdbcSourceConnectionParametersTest {
 
     @Test
     fun connectionPropertiesInTheSourceConfigAreIgnored() {
-        val source = TestSource(allowed = setOf("loginTimeout"))
+        val source = TestSource(setOf("loginTimeout"))
         source.createDatabase(
             config(
                 JDBC_URL_PARAMS_KEY to "loginTimeout=5",
@@ -78,7 +78,7 @@ class AbstractJdbcSourceConnectionParametersTest {
             ],
     )
     fun aNameOutsideTheAllowedNamesIsRejected(jdbcUrlParams: String) {
-        val source = TestSource(allowed = setOf("loginTimeout", "ApplicationName"))
+        val source = TestSource(setOf("loginTimeout", "ApplicationName"))
         val error =
             assertThrows(ConfigErrorException::class.java) {
                 source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
@@ -108,7 +108,7 @@ class AbstractJdbcSourceConnectionParametersTest {
             ],
     )
     fun aPairThatIsNotNameAndValueIsRejected(jdbcUrlParams: String) {
-        val source = TestSource(allowed = setOf("loginTimeout"))
+        val source = TestSource(setOf("loginTimeout"))
         val error =
             assertThrows(ConfigErrorException::class.java) {
                 source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
@@ -122,14 +122,14 @@ class AbstractJdbcSourceConnectionParametersTest {
 
     @Test
     fun twoSpellingsOfOneNameGiveOneEntryWithTheLastValue() {
-        val source = TestSource(allowed = setOf("loginTimeout"))
+        val source = TestSource(setOf("loginTimeout"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&LOGINTIMEOUT=100"))
         assertEquals(mapOf("loginTimeout" to "100"), source.dataSourceProperties())
     }
 
     @Test
     fun theDelimiterOfTheCallerSplitsThePairs() {
-        val source = TestSource(allowed = setOf("a", "b"))
+        val source = TestSource(setOf("a", "b"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "a=1;b=2"), ";")
         assertEquals(mapOf("a" to "1", "b" to "2"), source.dataSourceProperties())
     }
@@ -144,7 +144,7 @@ class AbstractJdbcSourceConnectionParametersTest {
             ) + extra,
         )
 
-    private class TestSource(allowed: Set<String>? = null) :
+    private class TestSource(override val allowedJdbcUrlParams: Set<String> = emptySet()) :
         AbstractJdbcSource<JDBCType>(
             DatabaseDriver.POSTGRESQL.driverClassName,
             Supplier { AdaptiveStreamingQueryConfig() },
@@ -154,8 +154,6 @@ class AbstractJdbcSourceConnectionParametersTest {
         override var quoteString: String? = "\""
 
         override val excludedInternalNameSpaces = emptySet<String>()
-
-        override val allowedJdbcUrlParams: Set<String> = allowed ?: super.allowedJdbcUrlParams
 
         override fun toDatabaseConfig(config: JsonNode): JsonNode =
             Jsons.jsonNode(

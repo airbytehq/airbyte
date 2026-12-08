@@ -109,10 +109,13 @@ abstract class AbstractJdbcSource<Datatype>(
     }
 
     /**
-     * Parameter names that `jdbc_url_params` may set on the data source. The default allows none. A
-     * connector that accepts `jdbc_url_params` lists every name it accepts.
+     * Parameter names that `jdbc_url_params` may set on the data source. A connector that accepts
+     * no `jdbc_url_params` returns an empty set.
+     *
+     * The property is abstract so that each connector states its list. A default would either
+     * refuse parameters that a connector accepts, or accept every parameter.
      */
-    protected open val allowedJdbcUrlParams: Set<String> = emptySet()
+    protected abstract val allowedJdbcUrlParams: Set<String>
 
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
