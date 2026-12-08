@@ -10,6 +10,7 @@ import pygsheets
 from google.auth.transport.requests import Request
 from google.oauth2 import credentials as client_account
 from google.oauth2 import service_account
+from pyasn1.error import PyAsn1Error
 from pygsheets.client import Client as pygsheets_client
 
 from airbyte_cdk import AirbyteLogger
@@ -79,7 +80,7 @@ class GoogleSheetsClient:
             service_account_info = dict(service_account_info, token_uri=GOOGLE_TOKEN_URI, universe_domain="googleapis.com")
             try:
                 auth_creds = service_account.Credentials.from_service_account_info(service_account_info, scopes=SCOPES)
-            except (ValueError, TypeError, KeyError):
+            except (ValueError, TypeError, KeyError, PyAsn1Error):
                 raise AirbyteTracedException(
                     internal_message="Invalid service_account_info.",
                     message="Invalid service_account_info.",

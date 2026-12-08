@@ -10,6 +10,7 @@ import rsa
 from destination_google_sheets.client import GOOGLE_TOKEN_URI, SCOPES, GoogleSheetsClient
 from destination_google_sheets.destination import DestinationGoogleSheets
 from google.auth.transport.requests import Request
+from pyasn1.error import PyAsn1Error
 
 from airbyte_cdk import AirbyteLogger
 from airbyte_cdk.models import ConfiguredAirbyteCatalog, FailureType, Status
@@ -167,11 +168,13 @@ def test_check_and_write_reject_invalid_fields_before_network(operation, as_json
     assert requests_mock.call_count == 0
 
 
-@pytest.fixture(params=["malformed_private_key", "missing_client_email"])
+@pytest.fixture(params=["malformed_private_key", "truncated_private_key", "missing_client_email"])
 def malformed_service_account_key(request, service_account_key):
     key = dict(service_account_key)
     if request.param == "malformed_private_key":
         key["private_key"] = "private-key-value-must-not-appear"
+    elif request.param == "truncated_private_key":
+        key["private_key"] = "-----BEGIN PRIVATE KEY-----\nMAMCAQ==\n-----END PRIVATE KEY-----\n"
     else:
         key.pop("client_email")
     return key
@@ -191,7 +194,7 @@ def test_malformed_credentials_use_constant_config_error(malformed_service_accou
     assert requests_mock.call_count == 0
 
 
-@pytest.mark.parametrize("error_type", [ValueError, TypeError, KeyError])
+@pytest.mark.parametrize("error_type", [ValueError, TypeError, KeyError, PyAsn1Error])
 def test_credential_loader_details_are_suppressed(error_type, service_account_key, requests_mock):
     import traceback
 
