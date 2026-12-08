@@ -11,7 +11,7 @@ from source_google_drive import SourceGoogleDrive
 from source_google_drive.spec import SourceGoogleDriveSpec
 from source_google_drive.stream_permissions_reader import SourceGoogleDriveStreamPermissionsReader
 from source_google_drive.stream_reader import SourceGoogleDriveStreamReader
-from source_google_drive.utils import parse_service_account_info
+from source_google_drive.utils import INVALID_SERVICE_ACCOUNT_INFO_MESSAGE, parse_service_account_info
 
 from airbyte_cdk import AirbyteTracedException, FailureType
 
@@ -189,4 +189,109 @@ def test_file_listing_rejects_invalid_fields_before_google_calls(field, value):
     assert error.value.failure_type == FailureType.config_error
     assert error.value.message == f"Invalid service account field: {field}."
     load.assert_not_called()
+    build.assert_not_called()
+
+
+def test_malformed_private_key_returns_constant_config_error(reader_context, service_account_info):
+    reader_cls, module, service, version = reader_context
+    info = {**service_account_info, "private_key": "not-a-valid-pem-marker"}
+    reader = configured_reader(reader_cls, info)
+
+    with patch(f"source_google_drive.{module}.build") as build:
+        with pytest.raises(AirbyteTracedException) as error:
+            reader._build_google_service(service, version)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.message == INVALID_SERVICE_ACCOUNT_INFO_MESSAGE
+    assert error.value.internal_message is None
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__ is True
+    assert "not-a-valid-pem-marker" not in (error.value.message or "")
+    assert "Could not deserialize" not in (error.value.message or "")
+    build.assert_not_called()
+
+
+def test_missing_client_email_returns_constant_config_error(reader_context, service_account_info):
+    reader_cls, module, service, version = reader_context
+    info = dict(service_account_info)
+    info.pop("client_email")
+    reader = configured_reader(reader_cls, info)
+
+    with patch(f"source_google_drive.{module}.build") as build:
+        with pytest.raises(AirbyteTracedException) as error:
+            reader._build_google_service(service, version)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.message == INVALID_SERVICE_ACCOUNT_INFO_MESSAGE
+    assert error.value.internal_message is None
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__ is True
+    assert "client_email" not in (error.value.message or "")
+    build.assert_not_called()
+
+
+def test_missing_private_key_returns_constant_config_error(reader_context, service_account_info):
+    reader_cls, module, service, version = reader_context
+    info = dict(service_account_info)
+    info.pop("private_key")
+    reader = configured_reader(reader_cls, info)
+
+    with patch(f"source_google_drive.{module}.build") as build:
+        with pytest.raises(AirbyteTracedException) as error:
+            reader._build_google_service(service, version)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.message == INVALID_SERVICE_ACCOUNT_INFO_MESSAGE
+    assert error.value.internal_message is None
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__ is True
+    build.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    "loader_error",
+    [
+        ValueError("library-value-error-marker"),
+        TypeError("library-type-error-marker"),
+        KeyError("library-key-error-marker"),
+    ],
+)
+def test_wraps_google_auth_load_errors_without_library_message(reader_context, service_account_info, loader_error):
+    reader_cls, module, service, version = reader_context
+    reader = configured_reader(reader_cls, service_account_info)
+
+    with (
+        patch(f"source_google_drive.{module}.service_account.Credentials.from_service_account_info", side_effect=loader_error),
+        patch(f"source_google_drive.{module}.build") as build,
+    ):
+        with pytest.raises(AirbyteTracedException) as error:
+            reader._build_google_service(service, version)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.message == INVALID_SERVICE_ACCOUNT_INFO_MESSAGE
+    assert error.value.internal_message is None
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__ is True
+    assert "marker" not in (error.value.message or "")
+    build.assert_not_called()
+
+
+def test_check_returns_constant_config_error_for_malformed_private_key(service_account_info):
+    info = {**service_account_info, "private_key": "not-a-valid-pem-marker"}
+    config = {
+        "folder_url": "https://drive.google.com/drive/folders/test",
+        "streams": [{"name": "test", "globs": ["**"], "format": {"filetype": "jsonl"}}],
+        "credentials": {"auth_type": "Service", "service_account_info": json.dumps(info)},
+    }
+    source = SourceGoogleDrive(catalog=None, config=None, state=None)
+
+    with patch("source_google_drive.stream_reader.build") as build:
+        with pytest.raises(AirbyteTracedException) as error:
+            source.check_connection(Mock(), config)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert INVALID_SERVICE_ACCOUNT_INFO_MESSAGE in (error.value.message or "")
+    for text in (error.value.message or "", error.value.internal_message or ""):
+        assert "not-a-valid-pem-marker" not in text
+        assert "Could not deserialize" not in text
     build.assert_not_called()
