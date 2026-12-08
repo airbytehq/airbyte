@@ -223,7 +223,14 @@ class BigqueryServiceAccountCredentialsTest {
     @ParameterizedTest
     @ValueSource(
         strings =
-            ["example.com", "GOOGLEAPIS.COM", "googleapis.com.example.com", " googleapis.com"],
+            [
+                "example.com",
+                "GOOGLEAPIS.COM",
+                "googleapis.com.example.com",
+                " googleapis.com",
+                " ",
+                " ",
+            ],
     )
     fun `a key with another universe_domain is rejected`(universeDomain: String) {
         val key = Jsons.readTree(serviceAccountKey()) as ObjectNode

@@ -110,5 +110,12 @@ private fun JsonNode.isAbsentOrOneOf(
     if (!value.isTextual) {
         return false
     }
-    return value.asText() in accepted || (blankIsAbsent && value.asText().isBlank())
+    return value.asText() in accepted || (blankIsAbsent && value.asText().isBlankForGoogleAuth())
 }
+
+/**
+ * True when the Google auth library reads this value as blank: it is empty after Java's
+ * `String.trim`, which removes only the characters up to U+0020. Kotlin's `isBlank` also accepts
+ * other Unicode whitespace, which the library keeps as part of the value.
+ */
+private fun String.isBlankForGoogleAuth(): Boolean = all { it <= ' ' }
