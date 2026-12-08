@@ -168,6 +168,34 @@ internal class GcsDataLakeConfigurationTest {
         assertNull(exception.cause)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "client_id",
+                "client_email",
+                "private_key",
+                "private_key_id",
+                "project_id",
+                "token_uri",
+                "quota_project_id",
+                "universe_domain",
+            ],
+    )
+    fun `reports service account fields with invalid types as configuration errors`(field: String) {
+        val json = Jsons.writeValueAsString(mapOf("type" to "service_account", field to 123))
+
+        val exception =
+            assertThrows<ConfigErrorException> {
+                configuration(json).googleCredentials
+            }
+        assertEquals(
+            "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'.",
+            exception.message,
+        )
+        assertNull(exception.cause)
+    }
+
     private fun configuration(
         json: String,
         catalog: GcsCatalogConfig = BigLakeCatalogConfiguration("test-catalog", "us"),

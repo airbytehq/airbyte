@@ -44,6 +44,8 @@ data class GcsDataLakeConfiguration(
                 }
             } catch (_: IOException) {
                 throw ConfigErrorException(errorMessage)
+            } catch (_: ClassCastException) {
+                throw ConfigErrorException(errorMessage)
             }
 
         // Create scoped credentials for GCS and BigQuery access
