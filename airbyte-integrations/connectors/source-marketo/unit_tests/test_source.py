@@ -330,6 +330,95 @@ def test_parse_response_incremental(config, requests_mock):
     ]
 
 
+def test_mixed_catalog_resumes_legacy_state_and_restarts(config, activity, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-06T00:00:00Z", window_in_days=1)
+    cursors = {"programs": "updatedAt", "emails": "updatedAt", "activities_send_email": "activityDate"}
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in cursors.items()
+        ]
+    )
+    state = [
+        AirbyteStateMessage(
+            type=AirbyteStateType.STREAM,
+            stream=AirbyteStreamState(
+                stream_descriptor=StreamDescriptor(name=name),
+                stream_state=AirbyteStateBlob(**{cursor: f"2024-01-{day:02}T00:00:00Z"}),
+            ),
+        )
+        for (name, cursor), day in zip(cursors.items(), (3, 4, 5))
+    ]
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
+
+    def asset_page(request, _context):
+        upper = request.qs["latestupdatedat"][0].upper()
+        return {"result": [{"id": request.qs["earliestupdatedat"][0], "createdAt": config["start_date"], "updatedAt": upper}]}
+
+    assets = {name: requests_mock.get(f"/rest/asset/v1/{name}.json", json=asset_page) for name in ("programs", "emails")}
+    export = requests_mock.post(
+        "/bulk/v1/activities/export/create.json",
+        json={"result": [{"exportId": "activity-export-id", "status": "Created"}]},
+    )
+    requests_mock.get("/bulk/v1/activities/export/activity-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get(
+        "/bulk/v1/activities/export/activity-export-id/file.json",
+        [
+            {"text": "marketoGUID,activityDate\nfirst,2024-01-06T00:00:00Z\n"},
+            {"text": "marketoGUID,activityDate\nsecond,2024-01-07T00:00:00Z\n"},
+        ],
+    )
+
+    def asset_bounds(mocked_asset):
+        return sorted(
+            (req.qs["earliestupdatedat"][0].upper(), req.qs["latestupdatedat"][0].upper()) for req in mocked_asset.request_history
+        )
+
+    def final_states(output):
+        return {message.state.stream.stream_descriptor.name: message.state for message in output.state_messages}
+
+    output = read(SourceMarketo(catalog, config, state), config, catalog, state)
+    assert sorted(message.record.stream for message in output.records) == [
+        "activities_send_email",
+        "emails",
+        "emails",
+        "programs",
+        "programs",
+        "programs",
+    ]
+    assert asset_bounds(assets["programs"]) == [
+        ("2024-01-03T00:00:00Z", "2024-01-03T23:59:59Z"),
+        ("2024-01-04T00:00:00Z", "2024-01-04T23:59:59Z"),
+        ("2024-01-05T00:00:00Z", "2024-01-06T00:00:00Z"),
+    ]
+    assert asset_bounds(assets["emails"]) == asset_bounds(assets["programs"])[1:]
+    checkpoints = final_states(output)
+    for name, cursor in cursors.items():
+        assert getattr(checkpoints[name].stream.stream_state, cursor) == config["end_date"]
+    for asset in assets.values():
+        asset.reset()
+
+    config["end_date"] = "2024-01-07T00:00:00Z"
+    state = list(checkpoints.values())
+    output = read(SourceMarketo(catalog, config, state), config, catalog, state)
+    assert sorted(message.record.stream for message in output.records) == ["activities_send_email", "emails", "programs"]
+    for asset in assets.values():
+        assert asset_bounds(asset) == [("2024-01-06T00:00:00Z", "2024-01-07T00:00:00Z")]
+    assert [request.json()["filter"] for request in export.request_history] == [
+        {"activityTypeIds": [activity["id"]], "createdAt": {"startAt": "2024-01-05T00:00:00Z", "endAt": "2024-01-06T00:00:00Z"}},
+        {"activityTypeIds": [activity["id"]], "createdAt": {"startAt": "2024-01-06T00:00:00Z", "endAt": "2024-01-07T00:00:00Z"}},
+    ]
+    checkpoints = final_states(output)
+    for name, cursor in cursors.items():
+        assert getattr(checkpoints[name].stream.stream_state, cursor) == config["end_date"]
+
+
 def test_source_streams(config, activity, requests_mock):
     source = SourceMarketo(config=config)
     requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
