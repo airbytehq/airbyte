@@ -75,9 +75,7 @@ class S3V2ConfigurationFactory(
             !pojo.accessKeyId.isNullOrBlank() && !pojo.secretAccessKey.isNullOrBlank()
         val hasRole = !pojo.roleArn.isNullOrBlank()
         if (
-            featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT) &&
-                !hasAccessKey &&
-                !hasRole
+            featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT) && !hasAccessKey && !hasRole
         ) {
             throw ConfigErrorException(CLOUD_CREDENTIALS_REQUIRED_MESSAGE)
         }

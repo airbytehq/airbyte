@@ -22,13 +22,15 @@ class S3V2ConfigurationFactoryTest {
     private val selfManaged = emptySet<FeatureFlag>()
     private val catalog = mockk<DestinationCatalog> { every { streams } returns emptyList() }
 
-    private fun make(credentialFields: String, featureFlags: Set<FeatureFlag>): S3V2Configuration<*> {
+    private fun make(
+        credentialFields: String,
+        featureFlags: Set<FeatureFlag>,
+    ): S3V2Configuration<*> {
         val json =
             """{$credentialFields "s3_bucket_name": "bucket", "s3_bucket_path": "path",
                 "s3_bucket_region": "us-east-1", "format": {"format_type": "JSONL"}}"""
         val spec = ValidatedJsonUtils.parseUnvalidated(json, S3V2Specification::class.java)
-        return S3V2ConfigurationFactory(catalog, featureFlags)
-            .makeWithoutExceptionHandling(spec)
+        return S3V2ConfigurationFactory(catalog, featureFlags).makeWithoutExceptionHandling(spec)
     }
 
     @ParameterizedTest
@@ -43,7 +45,7 @@ class S3V2ConfigurationFactoryTest {
             ],
     )
     fun `cloud rejects a configuration without a complete access key or a role`(
-        credentialFields: String
+        credentialFields: String,
     ) {
         val error = assertThrows<ConfigErrorException> { make(credentialFields, cloud) }
 
