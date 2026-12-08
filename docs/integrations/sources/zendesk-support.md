@@ -292,8 +292,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                            |
-|:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 5.8.2 | 2026-12-08 | [94253](https://github.com/airbytehq/airbyte/pull/94253) | Validate the Zendesk subdomain before building request URLs. |
 | 5.8.1 | 2026-11-25 | — | Release the OAuth-only setup form and Zendesk Marketplace header updates to the default registry |
 | 5.8.0 | 2026-11-18 | [93030](https://github.com/airbytehq/airbyte/pull/93030) | The setup form offers only `OAuth2.0 with Refresh Token`. `API Token` and `OAuth2.0 (Legacy)` are hidden from the form but still accepted, so existing sources keep syncing. Re-authenticate API token sources with OAuth before April 30, 2027, when Zendesk deactivates all API tokens |
