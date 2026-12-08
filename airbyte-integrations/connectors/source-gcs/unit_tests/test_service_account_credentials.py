@@ -253,6 +253,36 @@ def test_stream_reader_get_matching_files_propagates_config_error(private_key_pe
     assert "evil.example" not in (exc_info.value.internal_message or "")
 
 
+def test_strips_unlisted_fields_before_google_auth(private_key_pem):
+    payload = _base_key(
+        private_key_pem,
+        trust_boundary={"locations": ["us-central1"]},
+        unexpected_field="should-not-pass",
+    )
+
+    with patch.object(
+        service_account.Credentials,
+        "from_service_account_info",
+        wraps=service_account.Credentials.from_service_account_info,
+    ) as spy_loader:
+        creds = load_service_account_credentials(json.dumps(payload))
+
+    passed_info = spy_loader.call_args.args[0]
+    assert "trust_boundary" not in passed_info
+    assert "unexpected_field" not in passed_info
+    assert set(passed_info.keys()) == {
+        "type",
+        "client_email",
+        "private_key",
+        "private_key_id",
+        "project_id",
+        "token_uri",
+        "universe_domain",
+    }
+    assert creds._token_uri == GOOGLE_TOKEN_URI
+    assert creds.universe_domain == GOOGLE_UNIVERSE_DOMAIN
+
+
 def test_legacy_get_gcs_client_validates_before_google_auth(private_key_pem):
     payload = _base_key(private_key_pem, token_uri="https://evil.example/token")
     legacy_config = SimpleNamespace(credentials=SimpleNamespace(auth_type="Service", service_account=json.dumps(payload)))

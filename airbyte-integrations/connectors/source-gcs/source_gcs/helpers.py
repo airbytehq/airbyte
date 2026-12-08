@@ -62,11 +62,15 @@ def load_service_account_credentials(service_account_json: str) -> service_accou
         if universe_domain is not None and (not isinstance(universe_domain, str) or universe_domain not in ("", GOOGLE_UNIVERSE_DOMAIN)):
             raise _invalid_service_account_error("Service account credentials contain an unsupported universe_domain.")
 
-    sanitized_info = {
-        **info,
+    sanitized_info: dict[str, Any] = {
+        "type": "service_account",
         "token_uri": GOOGLE_TOKEN_URI,
         "universe_domain": GOOGLE_UNIVERSE_DOMAIN,
     }
+    for field in ("client_email", "private_key", "private_key_id", "project_id"):
+        if field in info:
+            sanitized_info[field] = info[field]
+
     return (
         service_account.Credentials.from_service_account_info(sanitized_info)
         .with_token_uri(GOOGLE_TOKEN_URI)
@@ -81,7 +85,7 @@ def get_gcs_client(config):
         creds = credentials.Credentials(
             config.credentials.access_token,
             refresh_token=config.credentials.refresh_token,
-            token_uri="https://oauth2.googleapis.com/token",
+            token_uri=GOOGLE_TOKEN_URI,
             client_id=config.credentials.client_id,
             client_secret=config.credentials.client_secret,
         )
