@@ -35,6 +35,12 @@ class DataSourceFactory {
 }
 
 fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
+    // Read the certificate before any tunnel opens, so a bad value fails fast.
+    val trustStore =
+        (sslMethod as? EncryptedVerify)
+            ?.certificate
+            ?.takeIf { it.isNotBlank() }
+            ?.let(MssqlTrustStore::fromCertificates)
     data class HostAndPort(
         val host: String,
         val port: Int,
@@ -68,8 +74,6 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                 when (sslMethod) {
                     is EncryptedVerify -> {
                         append(";encrypt=true")
-                        sslMethod.trustStoreName?.let { append(";trustStoreName=$it") }
-                        sslMethod.trustStorePassword?.let { append(";trustStorePassword=$it") }
                         sslMethod.hostNameInCertificate?.let {
                             append(";hostNameInCertificate=$it")
                         }
@@ -88,6 +92,11 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
 
     return SQLServerDataSource().also {
         it.url = connectionString
+        trustStore?.let { store ->
+            it.trustStore = store.path
+            it.trustStoreType = MssqlTrustStore.TYPE
+            it.setTrustStorePassword(store.password)
+        }
         it.user = user
         password?.let(it::setPassword)
     }

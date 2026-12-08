@@ -78,9 +78,8 @@ You'll need the following information to configure the MSSQL destination:
     - **Unencrypted**: Data transfer is not encrypted.
     - **Encrypted (trust server certificate)**: Use SSL encryption without verifying the server's certificate. Suitable for self-signed certificates in testing scenarios, but not recommended for production.
     - **Encrypted (verify certificate)**: Verify and use the certificate provided by the server.
-      - **Trust Store Name** (optional): The name of the trust store to use for certificate verification.
-      - **Trust Store Password** (optional): The password for the trust store.
       - **Host Name In Certificate** (optional): When set, the connector verifies that the server certificate's host name matches this value. If it does not match, certificate verification fails.
+      - **Certificate** (optional): The certificate of the server, or of the certificate authority (CA) that signed it, in PEM format. You can paste more than one certificate, one after another. Set this when a private CA signed the server certificate or when the certificate is self-signed. When empty, the connector verifies the server against the public certificate authorities that Java trusts.
 - **Load Type**
   - The data load type supports two modes:  Insert or Bulk
     - **Insert**: Utilizes SQL `INSERT` statements to load data to the destination table.
@@ -196,6 +195,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                   |
 |:-----------|:-----------|:-----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------|
+| 2.3.0 | 2026-12-08 | TBD | Add a **Certificate** setting to **Encrypted (verify certificate)** for servers whose certificate a private CA signed. The **Trust Store Name** and **Trust Store Password** settings never took effect and are now hidden and ignored. |
 | 2.2.26 | 2026-12-02 | [94030](https://github.com/airbytehq/airbyte/pull/94030) | Update base image to java-connector-base 2.0.6. Keep the TLS cipher suites and handshake signature algorithms the connector accepted on the previous base. |
 | 2.2.25 | 2026-11-16 | [93022](https://github.com/airbytehq/airbyte/pull/93022) | Upgrade to Bulk CDK 1.1.11: fix speed mode (SOCKET) syncs failing when records arrive before the stream finishes initializing. |
 | 2.2.24 | 2026-10-30 | [89656](https://github.com/airbytehq/airbyte/pull/89656) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139; mssql-jdbc 12.10.2. |

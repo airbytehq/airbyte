@@ -1,0 +1,202 @@
+/*
+ * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ */
+
+package io.airbyte.integrations.destination.mssql.v2
+
+import com.microsoft.sqlserver.jdbc.SQLServerException
+import io.airbyte.integrations.destination.mssql.v2.config.EncryptedVerify
+import io.airbyte.integrations.destination.mssql.v2.config.InsertLoadTypeConfiguration
+import io.airbyte.integrations.destination.mssql.v2.config.MSSQLConfiguration
+import io.airbyte.integrations.destination.mssql.v2.config.MSSQLLoadTypeConfiguration
+import io.airbyte.integrations.destination.mssql.v2.config.toSQLServerDataSource
+import java.nio.file.Files
+import java.nio.file.Path
+import java.security.KeyStore
+import java.util.Base64
+import java.util.concurrent.TimeUnit
+import org.junit.jupiter.api.AfterAll
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.testcontainers.containers.MSSQLServerContainer
+import org.testcontainers.containers.MSSQLServerContainer.MS_SQL_SERVER_PORT
+import org.testcontainers.images.builder.Transferable
+
+/** Runs against a server whose certificate no public certificate authority signed. */
+class MssqlCertificateVerificationIntegrationTest {
+    @Test
+    fun `verifies the server with the configured certificate`() {
+        assertEquals("TRUE", encryptOption(EncryptedVerify(HOST_NAME, serverCertificate)))
+    }
+
+    @Test
+    fun `ignores saved trust store settings`() {
+        val sslMethod =
+            EncryptedVerify(
+                trustStoreName = "saved-name",
+                trustStorePassword = "saved-password",
+                hostNameInCertificate = HOST_NAME,
+                certificate = serverCertificate,
+            )
+        assertEquals("TRUE", encryptOption(sslMethod))
+    }
+
+    @Test
+    fun `rejects the server without its certificate`() {
+        val error =
+            assertThrows<SQLServerException> {
+                encryptOption(EncryptedVerify(hostNameInCertificate = HOST_NAME))
+            }
+        assertTrue(error.message!!.contains("PKIX path building failed"), error.message)
+    }
+
+    @Test
+    fun `rejects the server with another certificate`() {
+        val error =
+            assertThrows<SQLServerException> {
+                encryptOption(EncryptedVerify(HOST_NAME, otherCertificate))
+            }
+        // The other certificate has the same subject, so the server's signature does not match.
+        assertTrue(error.message!!.contains("PKIX path validation failed"), error.message)
+    }
+
+    @Test
+    fun `rejects the server under another host name`() {
+        val error =
+            assertThrows<SQLServerException> {
+                encryptOption(EncryptedVerify("other.example.com", serverCertificate))
+            }
+        assertTrue(error.message!!.contains("other.example.com"), error.message)
+    }
+
+    private fun EncryptedVerify(hostName: String, certificate: String) =
+        EncryptedVerify(hostNameInCertificate = hostName, certificate = certificate)
+
+    private fun encryptOption(sslMethod: EncryptedVerify): String {
+        val configuration =
+            MSSQLConfiguration(
+                host = container.host,
+                port = container.getMappedPort(MS_SQL_SERVER_PORT),
+                database = "master",
+                schema = "dbo",
+                user = container.username,
+                password = container.password,
+                jdbcUrlParams = "loginTimeout=30",
+                sslMethod = sslMethod,
+                ssh = null,
+                mssqlLoadTypeConfiguration =
+                    MSSQLLoadTypeConfiguration(InsertLoadTypeConfiguration()),
+            )
+        configuration.toSQLServerDataSource().connection.use { connection ->
+            connection.createStatement().use { statement ->
+                statement
+                    .executeQuery(
+                        "SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID",
+                    )
+                    .use { result ->
+                        check(result.next())
+                        return result.getString(1)
+                    }
+            }
+        }
+    }
+
+    companion object {
+        private const val HOST_NAME = "db.test.example"
+        private const val TLS_DIRECTORY = "/var/opt/mssql/tls"
+
+        private lateinit var serverCertificate: String
+        private lateinit var otherCertificate: String
+        private lateinit var container: MSSQLServerContainer<*>
+
+        @JvmStatic
+        @BeforeAll
+        fun startServer() {
+            val server = generateKeyPair(HOST_NAME)
+            serverCertificate = server.certificate
+            otherCertificate = generateKeyPair(HOST_NAME).certificate
+            container =
+                MSSQLServerContainer("mcr.microsoft.com/mssql/server:2022-latest").acceptLicense()
+            container.withCopyToContainer(
+                Transferable.of(server.certificate, 0b100_100_100),
+                "$TLS_DIRECTORY/server.pem",
+            )
+            container.withCopyToContainer(
+                Transferable.of(server.privateKey, 0b100_100_100),
+                "$TLS_DIRECTORY/server.key",
+            )
+            container.withCopyToContainer(
+                Transferable.of(
+                    """
+                    [network]
+                    tlscert = $TLS_DIRECTORY/server.pem
+                    tlskey = $TLS_DIRECTORY/server.key
+                    tlsprotocols = 1.2
+                    """
+                        .trimIndent() + "\n",
+                    0b110_100_100,
+                ),
+                "/var/opt/mssql/mssql.conf",
+            )
+            container.start()
+        }
+
+        @JvmStatic
+        @AfterAll
+        fun stopServer() {
+            if (::container.isInitialized) container.stop()
+        }
+
+        private class KeyPairPem(val certificate: String, val privateKey: String)
+
+        /** Uses the JDK's keytool, so the test needs no key material in the repository. */
+        private fun generateKeyPair(hostName: String): KeyPairPem {
+            val directory = Files.createTempDirectory("mssql-tls")
+            val store = directory.resolve("server.p12")
+            val storePassword = "test-only-store"
+            val keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString()
+            val process =
+                ProcessBuilder(
+                        keytool,
+                        "-genkeypair",
+                        "-alias",
+                        "server",
+                        "-keyalg",
+                        "RSA",
+                        "-keysize",
+                        "2048",
+                        "-validity",
+                        "30",
+                        "-dname",
+                        "CN=$hostName",
+                        "-ext",
+                        "SAN=dns:$hostName",
+                        "-storetype",
+                        "PKCS12",
+                        "-keystore",
+                        store.toString(),
+                        "-storepass",
+                        storePassword,
+                    )
+                    .redirectErrorStream(true)
+                    .start()
+            val output = process.inputStream.bufferedReader().readText()
+            check(process.waitFor(60, TimeUnit.SECONDS) && process.exitValue() == 0) { output }
+
+            val keyStore = KeyStore.getInstance("PKCS12")
+            Files.newInputStream(store).use { keyStore.load(it, storePassword.toCharArray()) }
+            val certificate = keyStore.getCertificate("server").encoded
+            val privateKey = keyStore.getKey("server", storePassword.toCharArray()).encoded
+            directory.toFile().deleteRecursively()
+            return KeyPairPem(pem("CERTIFICATE", certificate), pem("PRIVATE KEY", privateKey))
+        }
+
+        private fun pem(label: String, content: ByteArray): String =
+            "-----BEGIN $label-----\n" +
+                Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(content) +
+                "\n-----END $label-----\n"
+    }
+}
