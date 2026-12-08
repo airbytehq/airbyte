@@ -13,6 +13,7 @@ from destination_aws_datalake.aws import AwsHandler
 from destination_aws_datalake.config_reader import (
     MISSING_ACCESS_KEYS_MESSAGE,
     MISSING_ASSUME_ROLE_ENVIRONMENT_MESSAGE,
+    MISSING_ROLE_ARN_MESSAGE,
     ConnectorConfig,
 )
 
@@ -170,6 +171,35 @@ def test_role_mode_on_cloud_requires_the_platform_environment(
 
     assert error.value.failure_type == FailureType.config_error
     assert error.value.message == MISSING_ASSUME_ROLE_ENVIRONMENT_MESSAGE
+    create_client.assert_not_called()
+    boto3_session.assert_not_called()
+
+
+@pytest.mark.parametrize("deployment_mode", ["OSS", "CLOUD"])
+@pytest.mark.parametrize(
+    "credentials",
+    [
+        pytest.param({}, id="missing"),
+        pytest.param({"role_arn": ""}, id="empty"),
+        pytest.param({"role_arn": " \t"}, id="blank"),
+        pytest.param({"role_arn": None}, id="null"),
+        pytest.param({"role_arn": ["arn"]}, id="not-a-string"),
+    ],
+)
+def test_role_mode_refuses_an_unusable_role_arn(monkeypatch: pytest.MonkeyPatch, credentials: Mapping[str, Any], deployment_mode: str):
+    monkeypatch.setenv("DEPLOYMENT_MODE", deployment_mode)
+    for name, value in PLATFORM_ENV.items():
+        monkeypatch.setenv(name, value)
+
+    with (
+        mock.patch.object(botocore.session.Session, "create_client") as create_client,
+        mock.patch("boto3.Session") as boto3_session,
+        pytest.raises(AirbyteTracedException) as error,
+    ):
+        ConnectorConfig(**_config({"credentials_title": "IAM Role", **credentials}))
+
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.message == MISSING_ROLE_ARN_MESSAGE
     create_client.assert_not_called()
     boto3_session.assert_not_called()
 

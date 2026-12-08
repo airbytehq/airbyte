@@ -11,6 +11,7 @@ from airbyte_cdk.utils import AirbyteTracedException, is_cloud_environment
 
 
 MISSING_ACCESS_KEYS_MESSAGE = "IAM User authentication requires a non-empty Access Key Id and Secret Access Key."
+MISSING_ROLE_ARN_MESSAGE = "IAM Role authentication requires a non-empty Target Role Arn."
 MISSING_ASSUME_ROLE_ENVIRONMENT_MESSAGE = "IAM Role authentication is not available in this workspace. Use IAM User authentication."
 
 ASSUME_ROLE_ACCESS_KEY_ENV = "AWS_ACCESS_KEY_ID"
@@ -145,6 +146,8 @@ class ConnectorConfig:
                 raise _config_error(MISSING_ACCESS_KEYS_MESSAGE)
         elif self.credentials_type == CredentialsType.IAM_ROLE:
             self.role_arn = self.credentials.get("role_arn")
+            if not _is_non_blank_string(self.role_arn):
+                raise _config_error(MISSING_ROLE_ARN_MESSAGE)
             self.assume_role_external_id = _non_blank_env(ASSUME_ROLE_EXTERNAL_ID_ENV)
             self.assume_role_access_key = None
             self.assume_role_secret_key = None
