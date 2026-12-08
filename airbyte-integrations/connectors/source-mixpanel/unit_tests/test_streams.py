@@ -795,6 +795,64 @@ def test_export_incremental_read(export_config, engage_response):
     assert output.state_messages[-1].state.stream.stream_state.time == "2022-04-18T21:59:59Z"
 
 
+def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
+    config = {
+        **export_config,
+        "start_date": "2024-01-01",
+        "end_date": "2024-01-04",
+        "attribution_window": 0,
+        "export_lookback_window": 0,
+        "date_window_size": 30,
+    }
+    cursors = {"export": "time", "cohorts": "created"}
+    initial_timestamp = "2024-01-02T00:00:00Z"
+    new_timestamp = "2024-01-03T00:00:00Z"
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in cursors.items()
+        ]
+    )
+    state = [
+        AirbyteStateMessage(
+            type=AirbyteStateType.STREAM,
+            stream=AirbyteStreamState(
+                stream_descriptor=StreamDescriptor(name=name),
+                stream_state=AirbyteStateBlob(**{cursor: initial_timestamp}),
+            ),
+        )
+        for name, cursor in cursors.items()
+    ]
+    requests_mock.get(MIXPANEL_BASE_URL + "engage/properties", json={"results": {}})
+    requests_mock.get(MIXPANEL_BASE_URL + "events/properties/top", json={})
+    requests_mock.get(
+        MIXPANEL_BASE_URL + "cohorts/list",
+        json=[
+            {"id": 1, "name": "already synced", "created": "2024-01-01T12:00:00Z"},
+            {"id": 2, "name": "new", "created": new_timestamp},
+        ],
+    )
+    export = requests_mock.get(
+        "https://data.mixpanel.com/api/2.0/export",
+        json={"event": "new", "properties": {"time": int(pendulum.parse(new_timestamp).timestamp())}},
+    )
+
+    output = read(SourceMixpanel(catalog, config, state), config, catalog, state)
+
+    assert sorted(message.record.stream for message in output.records) == ["cohorts", "export"]
+    assert next(message.record.data["id"] for message in output.records if message.record.stream == "cohorts") == 2
+    checkpoints = {message.state.stream.stream_descriptor.name: message.state.stream.stream_state for message in output.state_messages}
+    assert pendulum.parse(checkpoints["cohorts"].created, tz="UTC") == pendulum.parse(new_timestamp)
+    assert checkpoints["export"].time == new_timestamp
+    assert export.call_count == 1
+    assert export.last_request.qs["where"] == [f'properties["$time"]>=datetime({int(pendulum.parse(initial_timestamp).timestamp())})']
+
+
 def test_export_stream_lookback_window(requests_mock, export_response, config_raw, mocker):
     """Test that export_lookback_window correctly adjusts the start date during incremental sync and verifies slice parameters"""
     config_raw["export_lookback_window"] = 7200  # 1 hour lookback
