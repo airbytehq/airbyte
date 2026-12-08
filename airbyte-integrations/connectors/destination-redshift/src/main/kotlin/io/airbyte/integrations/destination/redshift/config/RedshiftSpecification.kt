@@ -31,12 +31,12 @@ open class RedshiftSpecification : ConfigurationSpecification() {
 
     @get:JsonSchemaTitle("Host")
     @get:JsonPropertyDescription(
-        "Enter your Redshift Cluster Endpoint (must include the cluster-id, region and end with .redshift.amazonaws.com)",
+        "The hostname or endpoint of your Redshift cluster. This can be the Redshift endpoint, a custom hostname, or a load balancer endpoint.",
     )
     @get:JsonProperty("host")
     @get:JsonSchemaInject(
         json =
-            """{"group": "connection", "order": 1, "examples":["my-cluster.abc123xyz.us-east-1.redshift.amazonaws.com"], "pattern": "^[^\\s/?#]+\\.redshift(-serverless)?\\.amazonaws\\.com$", "pattern_descriptor": "{cluster-id}.{random}.{region}.redshift.amazonaws.com"}""",
+            """{"group": "connection", "order": 1, "examples":["my-cluster.abc123xyz.us-east-1.redshift.amazonaws.com"]}""",
     )
     val host: String = ""
 
