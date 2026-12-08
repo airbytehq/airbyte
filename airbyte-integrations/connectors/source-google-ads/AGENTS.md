@@ -14,6 +14,12 @@ Custom query streams use `custom_query_error_handler` to report HTTP 400 respons
 
 Mock-server coverage is in `test_custom_query_400_fails_as_config_error_with_google_message`, `test_custom_query_400_without_details_falls_back_to_error_message`, `test_custom_query_successful_response_body_not_parsed_by_error_handler`, and `test_builtin_stream_400_remains_system_error`.
 
+## HTTP 403 on report requests
+
+`ignore_forbidden_filter` IGNOREs a 403 so that a manager account (MCC) with some inaccessible child accounts still syncs the accessible ones. The CDK reads an ignored response as an empty page, so on its own a stream whose every report request was denied would end COMPLETE with zero records (#94224). `GoogleAdsRetriever` and `CriterionRetriever` therefore record each report response's status code (never the body, see #78514) in `REPORT_REQUEST_OUTCOMES`, keyed by their own stream name, so the parent streams' requests (`accessible_accounts`, `customer_client`) do not count. `SourceGoogleAds.read` resets it, and when a stream's COMPLETE status arrives (all its partitions are done) and the stream had at least one 403 and no successful report response, it emits a `config_error` trace for that stream, marks it INCOMPLETE, and fails the read after every stream has finished. A stream that read at least one customer, or made no report requests at all, keeps COMPLETE. Do not change `ignore_forbidden_filter` to FAIL: that would fail mixed-access syncs.
+
+Mock-server coverage is in `test_full_refresh_all_report_requests_denied_fails_with_permission_error`, `test_full_refresh_empty_200_response_completes_without_errors`, `test_full_refresh_mixed_access_mcc_skips_denied_customer_and_completes`, `test_full_refresh_denied_stream_does_not_fail_other_streams`, `test_custom_query_all_requests_denied_fails_with_permission_error`, `test_incremental_all_report_requests_denied_fails_with_permission_error` and `test_incremental_without_report_requests_is_not_an_access_failure`.
+
 ## Custom query mappings and validation
 
 Custom GAQL queries become streams through the `ConfigComponentsResolver` in `custom_ga_query_stream`, which copies values from each `custom_queries_array` item into the stream template. The CDK renders each mapping value with Jinja, runs the result through `ast.literal_eval` and, unless the mapping sets `value_type: string`, parses a string result as YAML. Keep these rules when editing that block or `SourceGoogleAds.streams()`:

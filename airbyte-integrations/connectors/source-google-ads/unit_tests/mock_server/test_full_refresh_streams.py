@@ -6,7 +6,7 @@ from collections import namedtuple
 import pytest
 from source_google_ads.components import CustomGAQuerySchemaLoader
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import AirbyteStreamStatus, SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
@@ -18,6 +18,9 @@ from unit_tests.mock_server.helpers import (
     build_full_refresh_query,
     build_google_ads_query_error_response,
     build_stream_response,
+    get_customer_client_query,
+    mock_accessible_accounts,
+    mock_oauth,
     setup_full_refresh_parent_mocks,
 )
 
@@ -227,6 +230,177 @@ def test_full_refresh_403_ignored(stream_name):
         output = read(source, config=config, catalog=catalog)
 
     assert len(output.records) == 0
+    # The only customer was denied, so the stream must not look like a successful empty read (#94224).
+    assert output.get_stream_statuses(stream_name)[-1] == AirbyteStreamStatus.INCOMPLETE
+
+
+def _assert_stream_failed_with_permission_error(output, stream_name):
+    errors = [
+        error
+        for error in output.errors
+        if error.trace.error.stream_descriptor is not None and error.trace.error.stream_descriptor.name == stream_name
+    ]
+    assert errors, f"expected an error trace for stream '{stream_name}', got {[e.trace.error.message for e in output.errors]}"
+    error = errors[0].trace.error
+    assert error.failure_type.value == "config_error"
+    assert "403" in error.message and "permission" in error.message.lower()
+    statuses = output.get_stream_statuses(stream_name)
+    assert AirbyteStreamStatus.COMPLETE not in statuses
+    assert statuses[-1] == AirbyteStreamStatus.INCOMPLETE
+
+
+def _assert_stream_completed_without_errors(output, stream_name):
+    assert not output.errors
+    assert output.get_stream_statuses(stream_name)[-1] == AirbyteStreamStatus.COMPLETE
+
+
+def test_full_refresh_all_report_requests_denied_fails_with_permission_error():
+    """
+    #94224: account discovery succeeds, but Google Ads denies every request for the selected report with HTTP 403.
+    The stream must not report COMPLETE with zero records; the sync must surface the permission failure.
+    """
+    stream_name = "label"
+    config = ConfigBuilder().build()
+    with HttpMocker() as http_mocker:
+        setup_full_refresh_parent_mocks(http_mocker)
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{_CUSTOMER_ID}/googleAds:searchStream",
+                body=json.dumps({"query": build_full_refresh_query(stream_name)}),
+            ),
+            build_error_response(403, "The caller does not have permission"),
+        )
+
+        catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
+        source = create_source(config=config, catalog=catalog)
+        output = read(source, config=config, catalog=catalog)
+
+    assert len(output.records) == 0
+    _assert_stream_failed_with_permission_error(output, stream_name)
+    assert f"customer account(s) {_CUSTOMER_ID}," in output.errors[0].trace.error.message
+
+
+def test_full_refresh_empty_200_response_completes_without_errors():
+    stream_name = "label"
+    config = ConfigBuilder().build()
+    with HttpMocker() as http_mocker:
+        setup_full_refresh_parent_mocks(http_mocker)
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{_CUSTOMER_ID}/googleAds:searchStream",
+                body=json.dumps({"query": build_full_refresh_query(stream_name)}),
+            ),
+            build_stream_response([]),
+        )
+
+        catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
+        source = create_source(config=config, catalog=catalog)
+        output = read(source, config=config, catalog=catalog)
+
+    assert len(output.records) == 0
+    _assert_stream_completed_without_errors(output, stream_name)
+
+
+def test_full_refresh_mixed_access_mcc_skips_denied_customer_and_completes():
+    """A manager account with one accessible and one inaccessible child: the accessible child's records still arrive."""
+    stream_name = "label"
+    accessible_customer, denied_customer = "1111111111", "2222222222"
+    config = ConfigBuilder().with_customer_id(f"{accessible_customer},{denied_customer}").build()
+    with HttpMocker() as http_mocker:
+        mock_oauth(http_mocker)
+        mock_accessible_accounts(http_mocker, customer_ids=[_CUSTOMER_ID])
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{_CUSTOMER_ID}/googleAds:searchStream",
+                body=json.dumps({"query": get_customer_client_query()}),
+            ),
+            HttpResponse(
+                body=json.dumps(
+                    [
+                        {
+                            "results": [
+                                {
+                                    "customerClient": {
+                                        "clientCustomer": f"customers/{customer_id}",
+                                        "level": "1",
+                                        "id": customer_id,
+                                        "manager": False,
+                                        "timeZone": "America/New_York",
+                                        "status": "ENABLED",
+                                    }
+                                }
+                                for customer_id in (accessible_customer, denied_customer)
+                            ]
+                        }
+                    ]
+                ),
+                status_code=200,
+            ),
+        )
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{accessible_customer}/googleAds:searchStream",
+                body=json.dumps({"query": build_full_refresh_query(stream_name)}),
+            ),
+            build_stream_response([_STREAM_RECORDS[stream_name]]),
+        )
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{denied_customer}/googleAds:searchStream",
+                body=json.dumps({"query": build_full_refresh_query(stream_name)}),
+            ),
+            build_error_response(403, "The caller does not have permission"),
+        )
+
+        catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
+        source = create_source(config=config, catalog=catalog)
+        output = read(source, config=config, catalog=catalog)
+
+    assert len(output.records) == 1
+    assert output.records[0].record.data["label.id"] == 100001
+    _assert_stream_completed_without_errors(output, stream_name)
+
+
+def test_full_refresh_denied_stream_does_not_fail_other_streams():
+    """The failure is scoped to the denied stream: another selected stream that read data still completes."""
+    denied_stream, readable_stream = "label", "audience"
+    config = ConfigBuilder().build()
+    with HttpMocker() as http_mocker:
+        setup_full_refresh_parent_mocks(http_mocker)
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{_CUSTOMER_ID}/googleAds:searchStream",
+                body=json.dumps({"query": build_full_refresh_query(denied_stream)}),
+            ),
+            build_error_response(403, "The caller does not have permission"),
+        )
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{_CUSTOMER_ID}/googleAds:searchStream",
+                body=json.dumps({"query": build_full_refresh_query(readable_stream)}),
+            ),
+            build_stream_response([_STREAM_RECORDS[readable_stream]]),
+        )
+
+        catalog = (
+            CatalogBuilder()
+            .with_stream(denied_stream, SyncMode.full_refresh)
+            .with_stream(readable_stream, SyncMode.full_refresh)
+            .build()
+        )
+        source = create_source(config=config, catalog=catalog)
+        output = read(source, config=config, catalog=catalog)
+
+    assert [record.record.stream for record in output.records] == [readable_stream]
+    _assert_stream_failed_with_permission_error(output, denied_stream)
+    assert output.get_stream_statuses(readable_stream)[-1] == AirbyteStreamStatus.COMPLETE
+
+
+def test_custom_query_all_requests_denied_fails_with_permission_error(mock_custom_query_schema_loader):
+    output = _read_custom_query(build_error_response(403, "The caller does not have permission"))
+
+    assert not output.records
+    _assert_stream_failed_with_permission_error(output, _CUSTOM_QUERY_STREAM)
 
 
 @pytest.mark.parametrize("wrap_in_list", [True, False], ids=["list-wrapped", "object-wrapped"])

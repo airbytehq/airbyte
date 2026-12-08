@@ -539,6 +539,69 @@ class ChangeStatusRequester(GoogleAdsHttpRequester):
         return {"query": query}
 
 
+class ReportRequestOutcomes:
+    """
+    Counts, per stream, the report requests that Google Ads denied with HTTP 403 and the ones it answered successfully.
+
+    `ignore_forbidden_filter` turns a 403 into an ignored response so that a manager account (MCC) with some inaccessible
+    child accounts still syncs the accessible ones. The CDK then reads an ignored response as an empty page, so a stream
+    whose every report request was denied would otherwise end COMPLETE with zero records (#94224).
+    `SourceGoogleAds.read` resets this at the start of a read and asks `all_denied` when a stream completes.
+
+    Only the status code is read, never the body, so large streamed 200 responses are not buffered (#78514). Outcomes are
+    recorded under the retriever's own stream name, so parent streams (`accessible_accounts`, `customer_client`) never
+    count towards a report stream. Partitions are read concurrently, hence the lock.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._denied: Dict[str, int] = {}
+        self._denied_customers: Dict[str, Set[str]] = {}
+        self._succeeded: Dict[str, int] = {}
+
+    def reset(self) -> None:
+        with self._lock:
+            self._denied.clear()
+            self._denied_customers.clear()
+            self._succeeded.clear()
+
+    def record(self, stream_name: str, stream_slice: Optional[StreamSlice], response: Optional[requests.Response]) -> None:
+        if response is None:
+            return
+        with self._lock:
+            if response.status_code == 403:
+                self._denied[stream_name] = self._denied.get(stream_name, 0) + 1
+                customer_id = _customer_id_of(stream_slice)
+                if customer_id:
+                    self._denied_customers.setdefault(stream_name, set()).add(customer_id)
+            elif response.ok:
+                self._succeeded[stream_name] = self._succeeded.get(stream_name, 0) + 1
+
+    def all_denied(self, stream_name: str) -> Optional[Tuple[int, List[str]]]:
+        """
+        Return (denied request count, sorted denied customer ids) when the stream made at least one report request and
+        Google Ads denied every one of them; otherwise None. A stream that made no report requests is not denied.
+        """
+        with self._lock:
+            denied = self._denied.get(stream_name, 0)
+            if denied == 0 or self._succeeded.get(stream_name, 0) > 0:
+                return None
+            return denied, sorted(self._denied_customers.get(stream_name, set()))
+
+
+def _customer_id_of(stream_slice: Optional[StreamSlice]) -> Optional[str]:
+    partition = stream_slice.partition if stream_slice is not None else {}
+    while isinstance(partition, Mapping):
+        if partition.get("customer_id"):
+            # Report partitions hold the client's resource name ("customers/123"); keep the bare id for the message.
+            return str(partition["customer_id"]).split("/")[-1]
+        partition = partition.get("parent_slice")
+    return None
+
+
+REPORT_REQUEST_OUTCOMES = ReportRequestOutcomes()
+
+
 @dataclass
 class CriterionRetriever(SimpleRetriever):
     """
@@ -559,6 +622,16 @@ class CriterionRetriever(SimpleRetriever):
         if hasattr(self.requester, "name"):
             self.requester.name = self.name
         _mount_timeout_adapter(self.requester)
+
+    def _fetch_next_page(
+        self,
+        stream_slice: StreamSlice,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+        page_size_override: Optional[int] = None,
+    ) -> Optional[requests.Response]:
+        response = super()._fetch_next_page(stream_slice, next_page_token, page_size_override)
+        REPORT_REQUEST_OUTCOMES.record(self.name, stream_slice, response)
+        return response
 
     def _read_pages(
         self,
@@ -658,6 +731,16 @@ class GoogleAdsRetriever(SimpleRetriever):
         # streams' full refresh branch gets a per-partition cursor without cursor_granularity, whose splitter returns
         # None. Both retry in place.
         self.request_window_splitter = getattr(self.cursor, "split_request_window", None)
+
+    def _fetch_next_page(
+        self,
+        stream_slice: StreamSlice,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+        page_size_override: Optional[int] = None,
+    ) -> Optional[requests.Response]:
+        response = super()._fetch_next_page(stream_slice, next_page_token, page_size_override)
+        REPORT_REQUEST_OUTCOMES.record(self.name, stream_slice, response)
+        return response
 
     def _read_pages(
         self,
