@@ -2,6 +2,7 @@
 package io.airbyte.integrations.source.mysql
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.check.CloudHostCheck
 import io.airbyte.cdk.command.AIRBYTE_CLOUD_ENV
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
 import io.airbyte.cdk.command.FeatureFlag
@@ -86,6 +87,20 @@ class MySqlSourceConfigurationTest {
                 "Remove it from JDBC URL Params.",
             e.message,
         )
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.host", value = "localhost,replica")
+    @Property(name = "airbyte.connector.config.port", value = "12345")
+    @Property(name = "airbyte.connector.config.username", value = "FOO")
+    @Property(name = "airbyte.connector.config.password", value = "BAR")
+    @Property(name = "airbyte.connector.config.database", value = "SYSTEM")
+    fun testRejectsHostThatIsNotOneHostnameOrIpAddress() {
+        val pojo: MySqlSourceConfigurationSpecification = pojoSupplier.get()
+
+        val e = assertThrows<ConfigErrorException> { factory.makeWithoutExceptionHandling(pojo) }
+
+        Assertions.assertEquals(CloudHostCheck.HOST_SYNTAX_MESSAGE, e.message)
     }
 
     @Test

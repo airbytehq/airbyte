@@ -104,6 +104,7 @@ constructor(
         pojo: MySqlSourceConfigurationSpecification,
     ): MySqlSourceConfiguration {
         val realHost: String = pojo.host
+        rejectUnsupportedHost(realHost)
         val realPort: Int = pojo.port
         val jdbcProperties = mutableMapOf<String, String>()
         jdbcProperties["user"] = pojo.username
