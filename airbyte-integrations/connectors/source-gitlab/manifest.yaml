@@ -210,7 +210,7 @@ spec:
         fields:
           - type: AddedFieldDefinition
             path: ["oauth_api_url"]
-            value: "{{ config.get('api_url', 'gitlab.com') if config.get('credentials', {}).get('auth_type') == 'oauth2.0' else 'gitlab.com' }}"
+            value: "{{ config.get('api_url', 'gitlab.com') if (config.get('credentials') if config.get('credentials') is mapping else {}).get('auth_type') == 'oauth2.0' else 'gitlab.com' }}"
     validations:
       - type: DpathValidator
         field_path: ["api_url"]

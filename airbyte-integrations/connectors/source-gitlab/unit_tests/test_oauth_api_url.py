@@ -2,12 +2,14 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 #
 
+import json
 import logging
 import re
 
 import pytest
 
 from airbyte_cdk.models import FailureType, Status
+from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.utils import AirbyteTracedException
 
@@ -118,7 +120,21 @@ def test_check_accepts_self_hosted_api_url_with_access_token(config, requests_mo
     assert [request.hostname for request in requests_mock.request_history] == ["gitlab.example.com"] * len(requests_mock.request_history)
 
 
-def test_oauth_api_url_is_not_saved_in_access_token_mode(config):
-    source = get_source(config=config | {"api_url": "gitlab.example.com"})
+def test_oauth_api_url_is_not_saved_with_access_token(config, requests_mock, tmp_path, capsys):
+    config = config | {"api_url": "gitlab.example.com"}
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+    requests_mock.get(re.compile("^https://gitlab.example.com/api/v4/groups"), json=[{"id": "g1", "projects": []}])
 
-    source.write_config.assert_not_called()
+    connection_status = get_source(config=config, config_path=str(config_path)).check(logging.getLogger(), config)
+
+    assert connection_status.status == Status.SUCCEEDED
+    assert "oauth_api_url" not in config_path.read_text()
+    assert "oauth_api_url" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("credentials", [None, "access_token"])
+def test_source_is_built_when_credentials_is_not_an_object(config, credentials):
+    source = get_source(config=config | {"credentials": credentials})
+
+    assert isinstance(source, YamlDeclarativeSource)
