@@ -3,10 +3,13 @@
 #
 
 import csv
+import gzip
 import json
+import time
 from abc import ABC, abstractmethod
 from io import StringIO
 from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Union
+from urllib.parse import urlsplit
 
 import pendulum
 import requests
@@ -21,6 +24,7 @@ from airbyte_cdk.sources.streams.core import CheckpointMixin, package_name_from_
 from airbyte_cdk.sources.streams.http import HttpStream
 from airbyte_cdk.sources.streams.http.exceptions import DefaultBackoffException, UserDefinedBackoffException
 from airbyte_cdk.sources.utils.schema_helpers import ResourceSchemaLoader
+from source_iterable.components import standardize_user_record
 from source_iterable.slice_generators import AdjustableSliceGenerator, RangeSliceGenerator, StreamSlice
 from source_iterable.utils import dateutil_parse
 
@@ -267,7 +271,7 @@ class IterableExportStream(IterableStream, CheckpointMixin, ABC):
         stream_state = stream_state or {}
         start_datetime = self._start_date
         if stream_state.get(self.cursor_field):
-            start_datetime = pendulum.parse(stream_state[self.cursor_field])
+            start_datetime = self._field_to_datetime(stream_state[self.cursor_field])
         return start_datetime
 
     def _get_effective_end_date(self) -> DateTime:
@@ -624,6 +628,219 @@ class CustomEvent(IterableExportEventsStreamAdjustableRange):
 
 class HostedUnsubscribeClick(IterableExportEventsStreamAdjustableRange):
     data_field = "hostedUnsubscribeClick"
+
+
+class _ExportTruncated(Exception):
+    """An export job exceeded Iterable's 100 GB export limit; carries the job id."""
+
+
+class Users(IterableExportStreamRanged):
+    """
+    Exports user profiles through Iterable's asynchronous Export API instead of the synchronous
+    `GET /api/export/data.json` call, which Iterable closes before a large user export finishes.
+
+    For every 90-day slice the stream starts an export job (`POST /api/export/start`), polls
+    `GET /api/export/{jobId}/files` until the job completes, pages through the files the job
+    produced and downloads each one. The files hold one JSON object per line. Every record goes
+    through `standardize_user_record`, so the stream keeps the record shape of version 1.0.0:
+    fields Iterable manages stay at the top level, everything else lands under `data`.
+
+    Iterable allows one start or poll request per second per organization and runs four exports
+    at a time; extra jobs queue. Download URLs expire after 30 minutes, so the remaining
+    files are listed again once a page is older than `download_url_max_age_seconds`. An export
+    over Iterable's 100 GB limit is truncated; its window is split in half and exported again.
+    Details: https://api.iterable.com/api/docs#export_startExport
+    """
+
+    data_field = "user"
+    cursor_field = "profileUpdatedAt"
+    http_method = "POST"
+
+    poll_interval_seconds = 15
+    max_wait_seconds = 4 * 60 * 60
+    download_attempts = 3
+    download_url_max_age_seconds = 20 * 60
+    export_timestamp_format = "%Y-%m-%d %H:%M:%S"
+
+    def path(self, **kwargs) -> str:
+        return "export/start"
+
+    def request_params(self, **kwargs) -> MutableMapping[str, Any]:
+        # The export window travels in the JSON body, not in the query string.
+        return {}
+
+    def request_body_json(
+        self,
+        stream_state: Optional[Mapping[str, Any]] = None,
+        stream_slice: Optional[StreamSlice] = None,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+    ) -> Optional[Mapping[str, Any]]:
+        return {
+            "outputFormat": "application/x-json-stream",
+            "dataTypeName": self.data_field,
+            "startDateTime": stream_slice.start_date.strftime(self.export_timestamp_format),
+            "endDateTime": stream_slice.end_date.strftime(self.export_timestamp_format),
+        }
+
+    def read_records(
+        self,
+        sync_mode: SyncMode,
+        cursor_field: List[str] = None,
+        stream_slice: Mapping[str, Any] = None,
+        stream_state: Mapping[str, Any] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        # Same checkpoint rules as IterableExportStream.read_records, but the cursor stays a string
+        # in the emitted record (RFC 3339 after standardization) and is only parsed for comparison.
+        if not hasattr(self, "_sync_start_cursor"):
+            initial_state = getattr(self, "_state", None) or {}
+            state_value = initial_state.get(self.cursor_field)
+            self._sync_start_cursor = self._field_to_datetime(state_value) if state_value else None
+        # The wait budget runs from the last record emitted, not per job: the platform's heartbeat only counts
+        # records and state, and a truncated job followed by its halves emits nothing in between.
+        self._quiet_since = time.monotonic()
+        for record in self._read_window(sync_mode, cursor_field, stream_slice, stream_state):
+            cursor_value = record.get(self.cursor_field)
+            if cursor_value is None:
+                self._quiet_since = time.monotonic()
+                yield record
+                continue
+            cursor_datetime = self._field_to_datetime(cursor_value)
+            current_state = getattr(self, "_state", None) or {}
+            self.state = self._get_updated_state(current_state, {self.cursor_field: cursor_datetime})
+            if self._sync_start_cursor is not None and cursor_datetime <= self._sync_start_cursor:
+                continue
+            self._quiet_since = time.monotonic()
+            yield record
+
+    def _read_window(
+        self, sync_mode: SyncMode, cursor_field: List[str], stream_slice: StreamSlice, stream_state: Mapping[str, Any]
+    ) -> Iterable[Mapping[str, Any]]:
+        try:
+            yield from super(IterableExportStream, self).read_records(
+                sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state
+            )
+        except _ExportTruncated as truncated:
+            # Raised before any file of the job is read, so no record of this window was emitted yet.
+            start, end = stream_slice.start_date, stream_slice.end_date
+            if (end - start).total_seconds() < 2:
+                raise AirbyteTracedException(
+                    message=(
+                        f"Iterable truncated export job {truncated} for the users stream: the profiles updated between {start} and "
+                        f"{end} exceed Iterable's 100 GB export limit, and the window cannot be split further. Contact Iterable "
+                        "support, or deselect the users stream to sync the other streams."
+                    ),
+                    internal_message=f"export job {truncated} truncated for a window under 2 seconds",
+                    failure_type=FailureType.system_error,
+                )
+            middle = start + (end - start) / 2
+            self.logger.warning(f"Iterable truncated export job {truncated} (over 100 GB); exporting {start} to {end} in two halves.")
+            for half in (StreamSlice(start, middle), StreamSlice(middle, end)):
+                yield from self._read_window(sync_mode, cursor_field, half, stream_state)
+
+    def parse_response(self, response: requests.Response, **kwargs) -> Iterable[Mapping]:
+        job_id = response.json()["jobId"]
+        self.logger.info(f"Started Iterable export job {job_id} for the users stream")
+        for file_url in self._wait_for_export_files(job_id):
+            yield from self._read_export_file(file_url)
+
+    def _poll_export(self, job_id: Any, start_after: Optional[str] = None) -> Mapping[str, Any]:
+        _, response = self._http_client.send_request(
+            http_method="GET",
+            url=f"{self.url_base}export/{job_id}/files",
+            request_kwargs={"timeout": (60, 300)},
+            params={"startAfter": start_after} if start_after else None,
+            dedupe_query_params=True,
+        )
+        # IterableStream.should_retry gives up after three GenericError responses per slice; count them per poll.
+        self._slice_retry = 0
+        return response.json()
+
+    def _cancel_export(self, job_id: Any) -> None:
+        """Best effort: a job left behind keeps one of the organization's four export slots."""
+        try:
+            requests.delete(f"{self.url_base}export/{job_id}", auth=self._cred, timeout=(60, 300))
+        except requests.RequestException as error:
+            self.logger.warning(f"Could not cancel Iterable export job {job_id}: {error}")
+
+    def _wait_for_export_files(self, job_id: Any) -> Iterable[str]:
+        """Poll the job until it completes, then yield the download URL of every file it produced."""
+        deadline = self._quiet_since + self.max_wait_seconds
+        status = self._poll_export(job_id)
+        # A running job can go back to enqueued when Iterable restarts it; it keeps its progress.
+        while status.get("jobState") in ("enqueued", "running"):
+            if time.monotonic() >= deadline:
+                self._cancel_export(job_id)
+                raise AirbyteTracedException(
+                    message=(
+                        f"Iterable export job {job_id} for the users stream did not finish within "
+                        f"{self.max_wait_seconds} seconds of the last record read. Retry the sync; Iterable runs four "
+                        "exports at a time and queues the rest."
+                    ),
+                    internal_message=f"job {job_id} still {status.get('jobState')} after {self.max_wait_seconds}s",
+                    failure_type=FailureType.transient_error,
+                )
+            time.sleep(self.poll_interval_seconds)
+            status = self._poll_export(job_id)
+        if status.get("jobState") != "completed":
+            raise AirbyteTracedException(
+                message=f"Iterable export job {job_id} for the users stream ended in state '{status.get('jobState')}'. Retry the sync.",
+                internal_message=f"export job {job_id}: {status}",
+                failure_type=FailureType.transient_error,
+            )
+        if status.get("exportTruncated"):
+            raise _ExportTruncated(job_id)
+        files = status.get("files") or []
+        listed_at = time.monotonic()
+        while files:
+            export_file = files.pop(0)
+            yield export_file["url"]
+            # List again after the last file read when the page is used up or its URLs near expiry.
+            if not files or time.monotonic() - listed_at > self.download_url_max_age_seconds:
+                files = self._poll_export(job_id, start_after=export_file["file"]).get("files") or []
+                listed_at = time.monotonic()
+
+    def _download_export_file(self, url: str) -> requests.Response:
+        """Fetch a file through its pre-signed URL. The API key must not be sent to the file host."""
+        last_error: Optional[Exception] = None
+        for attempt in range(1, self.download_attempts + 1):
+            try:
+                response = requests.get(url, timeout=(60, 300), headers={"Accept-Encoding": "identity"})
+                if response.status_code == 429 or response.status_code >= 500:
+                    last_error = HTTPError(f"HTTP {response.status_code} while downloading an export file", response=response)
+                elif not response.ok:
+                    raise AirbyteTracedException(
+                        message=(
+                            f"Iterable's file host refused a users export file (HTTP {response.status_code}). "
+                            "Its download link may have expired. Retry the sync."
+                        ),
+                        internal_message=f"export file download returned HTTP {response.status_code}",
+                        failure_type=FailureType.transient_error,
+                    )
+                else:
+                    return response
+            except (requests.ConnectionError, requests.Timeout) as error:
+                last_error = error
+            if attempt < self.download_attempts:
+                time.sleep(self.retry_factor * attempt)
+        # The query string of a pre-signed URL is a credential; keep it out of the error.
+        error, signature = str(last_error), urlsplit(url).query
+        raise AirbyteTracedException(
+            message=f"Could not download an Iterable users export file after {self.download_attempts} attempts.",
+            internal_message=error.replace(signature, "<signature>") if signature else error,
+            failure_type=FailureType.transient_error,
+        )
+
+    def _read_export_file(self, url: str) -> Iterable[Mapping[str, Any]]:
+        # Iterable caps each export file at 10 MB, so a file is read whole. Compressed files are
+        # recognized by the gzip magic bytes rather than by name or header.
+        content = self._download_export_file(url).content
+        if content[:2] == b"\x1f\x8b":
+            content = gzip.decompress(content)
+        for line in content.splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            yield standardize_user_record(json.loads(line))
 
 
 class Templates(IterableExportStreamRanged):

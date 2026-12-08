@@ -67,8 +67,8 @@ def test_check_connection_ok(requests_mock, config):
 def test_check_connection_empty_config(caplog):
     config = {}
     get_source(config).check(logger, config=config)
-    assert "KeyError: ['credentials', 'credentials_title']" in caplog.records[0].message
-    assert caplog.records[0].levelname == "ERROR"
+    error_record = next(record for record in caplog.records if record.levelname == "ERROR")
+    assert "KeyError: ['credentials', 'credentials_title']" in error_record.message
 
 
 def test_check_connection_exception(config):

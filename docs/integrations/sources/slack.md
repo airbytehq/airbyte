@@ -121,7 +121,7 @@ If you are using a bot token to authenticate to Slack, a refresh token is not re
 
 ## Supported sync modes
 
-The Slack source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Slack source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |
@@ -221,6 +221,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:-----------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.2.29 | 2026-11-17 | [93362](https://github.com/airbytehq/airbyte/pull/93362) | Update dependencies |
 | 3.2.28 | 2026-11-10 | [88808](https://github.com/airbytehq/airbyte/pull/88808) | Update dependencies |
 | 3.2.27 | 2026-10-06 | [88029](https://github.com/airbytehq/airbyte/pull/88029) | Update dependencies |
 | 3.2.26 | 2026-09-29 | [87330](https://github.com/airbytehq/airbyte/pull/87330) | Update dependencies |
