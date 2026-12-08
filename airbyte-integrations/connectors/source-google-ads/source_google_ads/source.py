@@ -5,15 +5,26 @@
 
 import logging
 import re
-from typing import Any, Iterable, List, Mapping, MutableMapping, Optional
+from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional
 
 from airbyte_cdk import AirbyteTracedException, FailureType
-from airbyte_cdk.models import AirbyteConnectionStatus, ConfiguredAirbyteCatalog, Status, SyncMode
+from airbyte_cdk.models import (
+    AirbyteConnectionStatus,
+    AirbyteMessage,
+    AirbyteStateMessage,
+    AirbyteStreamStatus,
+    ConfiguredAirbyteCatalog,
+    Status,
+    StreamDescriptor,
+    SyncMode,
+    TraceType,
+    Type,
+)
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.sources.source import TState
 from airbyte_cdk.sources.streams import Stream
 
-from .components import GAQL
+from .components import GAQL, REPORT_REQUEST_OUTCOMES
 from .google_ads import GoogleAds
 from .models import CustomerModel
 from .streams import (
@@ -144,3 +155,69 @@ class SourceGoogleAds(YamlDeclarativeSource):
         self._validate_cursor_values(self._config)
         streams = super().streams(config=config)
         return streams
+
+    def read(
+        self,
+        logger: logging.Logger,
+        config: Mapping[str, Any],
+        catalog: ConfiguredAirbyteCatalog,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ) -> Iterator[AirbyteMessage]:
+        """
+        Fail a stream when Google Ads denied every one of its report requests with HTTP 403 (#94224).
+
+        `ignore_forbidden_filter` ignores a 403 so that inaccessible child accounts of a manager account are skipped while
+        the accessible ones still sync, and the CDK then completes the stream with whatever was read. When nothing was
+        readable, that hid a permission problem behind a successful sync with zero records. The CDK emits a stream's
+        COMPLETE status once all of its partitions are done, so at that point the counts in `REPORT_REQUEST_OUTCOMES` are
+        final: a stream with at least one denied request and no successful one gets an error trace and INCOMPLETE instead,
+        and the read fails once every stream has finished. A stream that made no report requests, or that read at least
+        one customer account, keeps its COMPLETE status.
+        """
+        REPORT_REQUEST_OUTCOMES.reset()
+        denied_streams: List[str] = []
+        for message in super().read(logger, config, catalog, state):
+            stream_name = _completed_stream_name(message)
+            outcome = REPORT_REQUEST_OUTCOMES.all_denied(stream_name) if stream_name else None
+            if outcome is None:
+                yield message
+                continue
+            denied_streams.append(stream_name)
+            yield _permission_denied_error(stream_name, *outcome).as_sanitized_airbyte_message()
+            message.trace.stream_status.status = AirbyteStreamStatus.INCOMPLETE
+            yield message
+        if denied_streams:
+            raise AirbyteTracedException(
+                message=f"Google Ads denied access (HTTP 403) to every report request for the following streams: {', '.join(denied_streams)}.",
+                internal_message="All report requests denied with HTTP 403",
+                failure_type=FailureType.config_error,
+            )
+
+
+def _completed_stream_name(message: AirbyteMessage) -> Optional[str]:
+    if message.type != Type.TRACE or message.trace is None or message.trace.type != TraceType.STREAM_STATUS:
+        return None
+    stream_status = message.trace.stream_status
+    if stream_status is None or stream_status.status != AirbyteStreamStatus.COMPLETE:
+        return None
+    return stream_status.stream_descriptor.name
+
+
+_MAX_LISTED_CUSTOMERS = 10
+
+
+def _permission_denied_error(stream_name: str, denied_requests: int, customer_ids: List[str]) -> AirbyteTracedException:
+    customers = ", ".join(customer_ids[:_MAX_LISTED_CUSTOMERS])
+    if len(customer_ids) > _MAX_LISTED_CUSTOMERS:
+        customers += f" and {len(customer_ids) - _MAX_LISTED_CUSTOMERS} more"
+    accounts = f" for customer account(s) {customers}" if customers else ""
+    return AirbyteTracedException(
+        message=(
+            f"Google Ads denied permission (HTTP 403) to all {denied_requests} report request(s) for stream '{stream_name}'{accounts}, "
+            "so no data could be read. Make sure the authenticated user can access these customer accounts, directly or "
+            "through the manager account, and that the accounts are enabled."
+        ),
+        internal_message=f"Every report request for stream '{stream_name}' returned HTTP 403 ({denied_requests} request(s)).",
+        failure_type=FailureType.config_error,
+        stream_descriptor=StreamDescriptor(name=stream_name),
+    )
