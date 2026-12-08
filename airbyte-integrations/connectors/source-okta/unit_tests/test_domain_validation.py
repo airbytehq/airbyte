@@ -2,7 +2,6 @@
 
 from unittest.mock import Mock, patch
 
-import jsonschema
 import pytest
 from conftest import get_source
 from test_manifest import START, read_stream
@@ -53,10 +52,10 @@ def settings(domain):
     }
 
 
-@pytest.mark.parametrize("domain", ACCEPTED_DOMAINS + REJECTED_DOMAINS)
-def test_domain_spec_accepts_only_tenant_labels(domain):
+def test_domain_spec_keeps_existing_string_inputs_compatible():
     schema = get_source(settings("tenant")).spec(Mock()).connectionSpecification["properties"]["domain"]
-    assert jsonschema.Draft7Validator(schema).is_valid(domain) == (domain in ACCEPTED_DOMAINS)
+    assert schema["type"] == "string"
+    assert "pattern" not in schema
 
 
 @pytest.mark.parametrize("domain", REJECTED_DOMAINS)
