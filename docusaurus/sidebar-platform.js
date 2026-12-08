@@ -568,6 +568,10 @@ module.exports = {
           items: [
             {
               type: "doc",
+              id: "operating-airbyte/security-best-practices",
+            },
+            {
+              type: "doc",
               id: "operating-airbyte/ip-allowlist",
             },
             {

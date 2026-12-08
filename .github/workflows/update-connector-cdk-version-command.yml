@@ -20,9 +20,6 @@ on:
       repo:
         description: "Repo (Ignored)"
         required: false
-      gitref:
-        description: "Ref (Ignored)"
-        required: false
 
 jobs:
   update-connector-cdk-version:
