@@ -22,7 +22,7 @@
 #   * per-post 400/404 (analytics, comments) -> IGNORE that post
 #   * any other 4xx                        -> FAIL
 
-version: 7.48.0
+version: 7.49.0
 type: DeclarativeSource
 
 check:
@@ -61,7 +61,12 @@ definitions:
     action: IGNORE
     # 156 = "<network> is not linked" (analytics), 103 = "Missing social
     # account" (what /history/{platform} returns), 326 = Meta verification.
-    predicate: "{{ response.get('code') in [103, 156, 326] }}"
+    # 326 can also come only inside errors[] (docs: errors-ayrshare); skip
+    # only when every listed error is one of these codes.
+    predicate: >-
+      {{ response.get('code') in [103, 156, 326]
+         or (response.get('status') == 'error' and response.get('errors')
+             and response['errors'] | rejectattr('code', 'in', [103, 156, 326]) | list | length == 0) }}
     error_message: Social network not linked (or awaiting Meta identity verification) on this profile; skipped.
 
   no_history_filter:
@@ -87,15 +92,34 @@ definitions:
       Ayrshare rejected its own paging cursor (404, code 1); the rest of this
       profile's posts on this network are skipped for this sync.
 
+  # Meta paused reads of a Facebook/Instagram account for a few seconds: a
+  # comments read returns code 219 (HTTP 400) with retryAfterSeconds, a history
+  # or comments read cut short returns 200 with `partial: true`. Ayrshare says
+  # to retry. X also uses 219 for any other failure, without retryAfterSeconds.
+  meta_pause_filter:
+    type: HttpResponseFilter
+    action: RETRY
+    predicate: "{{ (response.get('code') == 219 and response.get('retryAfterSeconds')) or response.get('partial') is sameas true }}"
+    error_message: Meta paused reads of this Facebook/Instagram account; retrying.
+
+  # /history/{platform} returns 200 with status "partial" when a read behind
+  # the scenes failed: the post list is incomplete and is never cached.
+  history_partial_filter:
+    type: HttpResponseFilter
+    action: RETRY
+    predicate: "{{ response.get('status') == 'partial' }}"
+    error_message: Ayrshare returned a partial post history; retrying.
+
   error_handler:
     type: DefaultErrorHandler
     max_retries: 6
     backoff_strategies:
       $ref: "#/definitions/retry_strategies"
     response_filters:
+      # not_linked first: code 326 arrives as HTTP 403.
+      - $ref: "#/definitions/not_linked_filter"
       - $ref: "#/definitions/auth_failure_filter"
       - $ref: "#/definitions/no_history_filter"
-      - $ref: "#/definitions/not_linked_filter"
 
   requester:
     type: HttpRequester
@@ -127,6 +151,7 @@ definitions:
       backoff_strategies:
         $ref: "#/definitions/retry_strategies"
       response_filters:
+        - $ref: "#/definitions/meta_pause_filter"
         - $ref: "#/definitions/auth_failure_filter"
         - type: HttpResponseFilter
           action: IGNORE
@@ -146,8 +171,10 @@ definitions:
       backoff_strategies:
         $ref: "#/definitions/retry_strategies"
       response_filters:
-        - $ref: "#/definitions/auth_failure_filter"
+        - $ref: "#/definitions/meta_pause_filter"
+        - $ref: "#/definitions/history_partial_filter"
         - $ref: "#/definitions/not_linked_filter"
+        - $ref: "#/definitions/auth_failure_filter"
         - $ref: "#/definitions/broken_cursor_filter"
 
   # Hidden parent of platform_comments: posts created in the last 90 days that
@@ -172,7 +199,7 @@ definitions:
           type: RecordFilter
           condition: >-
             {{ (record.get('created') or '') >= day_delta(-90, format='%Y-%m-%dT%H:%M:%SZ')
-               and (stream_slice.platform == 'youtube' or (record.get('commentsCount') or 0) > 0) }}
+               and (stream_slice.platform == 'youtube' or (record.get('commentsCount') or record.get('commentCount') or record.get('replyCount') or 0) > 0) }}
       paginator:
         type: DefaultPaginator
         page_token_option:
@@ -188,7 +215,7 @@ definitions:
                    and 'position' not in response['posts'][-1]
                    and (response['posts'][-1].get('created') or '9') < day_delta(-90, format='%Y-%m-%dT%H:%M:%SZ')) }}
       partition_router:
-        $ref: "#/definitions/profile_platform_router"
+        $ref: "#/definitions/history_platform_router"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -274,6 +301,13 @@ definitions:
     - type: ListPartitionRouter
       cursor_field: platform
       values: "{{ config.get('platforms') or ['facebook', 'instagram', 'tiktok', 'youtube', 'linkedin', 'threads', 'bluesky', 'pinterest'] }}"
+
+  # /history/{platform} doesn't serve reddit (social_analytics does).
+  history_platform_router:
+    - $ref: "#/definitions/keyed_profile_router"
+    - type: ListPartitionRouter
+      cursor_field: platform
+      values: "{{ (config.get('platforms') or ['facebook', 'instagram', 'tiktok', 'youtube', 'linkedin', 'threads', 'bluesky', 'pinterest']) | reject('equalto', 'reddit') | list }}"
 
   # Hidden copy of post_history used as the parent of per-post streams.
   post_history_parent:
@@ -406,8 +440,9 @@ definitions:
             field_name: cursor
           pagination_strategy:
             type: CursorPagination
-            cursor_value: "{{ response.get('nextCursor') }}"
-            stop_condition: "{{ not response.get('hasMore') or not response.get('nextCursor') }}"
+            # Docs nest these under `pagination`; top level kept as a fallback.
+            cursor_value: "{{ (response.get('pagination') or response).get('nextCursor') }}"
+            stop_condition: "{{ not (response.get('pagination') or response).get('hasMore') or not (response.get('pagination') or response).get('nextCursor') }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -526,7 +561,8 @@ definitions:
 
     # /user for every profile (and the primary) in one file, keyless. POST-ish
     # flow: GET /user/batch returns a signed URL whose file is `{}` until it's
-    # written (about 40 s), so the download retries until `users` appears.
+    # written (about 40 s, up to `urlAvailable`, 5 min in the docs example), so
+    # the download retries for up to 8 minutes until `users` appears.
     profile_users:
       type: DeclarativeStream
       name: profile_users
@@ -539,7 +575,7 @@ definitions:
           url: "{{ stream_partition.url }}"
           error_handler:
             type: DefaultErrorHandler
-            max_retries: 12
+            max_retries: 24
             backoff_strategies:
               - type: ConstantBackoffStrategy
                 backoff_time_in_seconds: 20
@@ -681,7 +717,7 @@ definitions:
             cursor_value: "{{ response.get('meta', {}).get('pagination', {}).get('next') }}"
             stop_condition: "{{ not response.get('meta', {}).get('pagination', {}).get('hasMore') }}"
         partition_router:
-          $ref: "#/definitions/profile_platform_router"
+          $ref: "#/definitions/history_platform_router"
       transformations:
         # Network-specific post shapes differ; keep the whole post as JSON so
         # nothing the schema below doesn't name is dropped by the destination.
@@ -911,9 +947,10 @@ definitions:
             backoff_strategies:
               $ref: "#/definitions/retry_strategies"
             response_filters:
+              - $ref: "#/definitions/meta_pause_filter"
               - $ref: "#/definitions/comments_disabled_filter"
-              - $ref: "#/definitions/auth_failure_filter"
               - $ref: "#/definitions/not_linked_filter"
+              - $ref: "#/definitions/auth_failure_filter"
               - type: HttpResponseFilter
                 action: IGNORE
                 http_codes: [400, 404]
@@ -1042,10 +1079,11 @@ spec:
         title: Platforms
         description: >-
           Networks to read per profile for platform_posts and social_analytics.
-          A network a profile hasn't linked is skipped. X/Twitter is left out by
-          default because Ayrshare needs your own X API key headers for it.
+          A network a profile hasn't linked is skipped. Reddit has analytics
+          only. X/Twitter isn't supported because Ayrshare needs your own X API
+          key headers for it.
         items:
           type: string
-          enum: [bluesky, facebook, gmb, instagram, linkedin, pinterest, reddit, snapchat, threads, tiktok, twitter, youtube]
+          enum: [bluesky, facebook, gmb, instagram, linkedin, pinterest, reddit, snapchat, threads, tiktok, youtube]
         default: [facebook, instagram, tiktok, youtube, linkedin, threads, bluesky, pinterest]
         order: 2

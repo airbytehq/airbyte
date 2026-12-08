@@ -16,7 +16,7 @@
 | `profile_keys` | `string` | Comma-separated Profile Keys of the User Profiles whose posts, analytics and comments to read. Leave empty to sync only the account streams. | |
 | `platforms` | `array` | Networks to read per profile. A network a profile hasn't linked is skipped. | facebook, instagram, tiktok, youtube, linkedin, threads, bluesky, pinterest |
 
-X/Twitter isn't in the default list: since March 2026 Ayrshare needs your own X API credentials in request headers for it, which this connector doesn't send.
+X/Twitter isn't supported: since March 2026 Ayrshare needs your own X API credentials in request headers for it, which this connector doesn't send. Reddit has account analytics only, so **platform_posts** and **platform_comments** skip it.
 
 ## Streams
 
@@ -45,18 +45,20 @@ Profile streams carry `ref_id`, the profile's `refId`, so rows join to `profiles
 - **platform_comments** returns one row per top-level comment, with replies nested in `replies`, for posts created in the last 90 days that have comments. YouTube reports no comment count, so every recent video is checked. Videos with comments turned off are skipped. `commenter_name` and `commenter_id` normalise each network's fields (Facebook `from.name`/`from.id`, Instagram `from.username`/`from.id`, TikTok `username`/`userId`, YouTube `userName`/`channelUrl`). The originals stay in `raw`.
 - **social_analytics** and **platform_comments** are snapshots: sync them as **Full Refresh | Append** to keep history. **platform_posts** in append mode also keeps posts that a later sync can't reach (see below).
 - **social_analytics_daily** only requests the networks with daily analytics (Facebook, Google Business Profile, Instagram, Snapchat, TikTok, YouTube).
-- **profile_users** reads Ayrshare's batch file. The file at the signed URL is empty for about 40 seconds after the request, so the connector waits for it (up to about 4 minutes). Ayrshare creates at most one new batch file every 3 minutes.
+- **profile_users** reads Ayrshare's batch file. The file at the signed URL is empty for about 40 seconds after the request, so the connector waits for it (up to about 8 minutes). Ayrshare creates at most one new batch file every 3 minutes.
 
 ### Error handling
 
 - 401/403 fail the sync as a configuration error (bad API key or Profile Key, or an endpoint your plan doesn't include).
 - 429 and 5xx are retried, honouring `Retry-After`, then with exponential backoff.
-- Networks a profile hasn't linked (codes 103 and 156) and accounts awaiting Meta identity verification (code 326) are skipped.
+- Networks a profile hasn't linked (codes 103 and 156) and accounts awaiting Meta identity verification (code 326, at the top level or in `errors[]`) are skipped.
 - A profile with no posts (code 221) is skipped.
+- On **platform_posts** and **platform_comments**, incomplete reads are retried for about 10 minutes: a partial network history (`status: "partial"`), and a Facebook or Instagram read that Meta paused (`partial: true`, or code 219 with `retryAfterSeconds` on comments). If a read stays incomplete, the sync fails.
 - On `/history/{platform}`, Ayrshare occasionally rejects one of its own paging cursors (404, code 1). The connector stops that profile and network for the sync and logs it, instead of failing. A later sync normally pages through.
 
 ## Limitations
 
+- **post_history** returns at most the 1,000 most recent posts per profile, and **post_analytics** and **comments** only cover those posts.
 - Every profile is asked about every configured network, so each unlinked profile and network pair costs one request per sync.
 - Not included: direct messages (Messaging add-on), link analytics (Max Pack), ads (Ads add-on), reviews, and configuration endpoints such as the media library, auto-schedule, feeds and webhooks.
 
@@ -71,6 +73,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-11-13 | [92983](https://github.com/airbytehq/airbyte/pull/92983) | New Source: Ayrshare |
+| 0.1.0 | 2026-12-08 | [92983](https://github.com/airbytehq/airbyte/pull/92983) | New Source: Ayrshare |
 
 </details>

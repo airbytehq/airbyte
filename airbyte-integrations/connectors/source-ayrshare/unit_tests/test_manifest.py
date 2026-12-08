@@ -378,3 +378,134 @@ def test_action_log_and_daily_counts_share_one_response(requests_mock):
     assert _records(_read("profile_action_log", {"api_key": "k"}))[0]["refId"] == "r1"
     assert _records(_read("profile_counts_daily", {"api_key": "k"}))[0]["userProfilesCount"] == 9
     assert _sent(requests_mock, "/profiles")[0].qs["actionlog"] == ["365"]
+
+
+def test_profiles_paging_reads_the_nested_pagination_object(requests_mock):
+    """GET /profiles returns hasMore/nextCursor under `pagination` (docs: apis/profiles/get-profiles)."""
+    requests_mock.get(
+        f"{API}/profiles",
+        [
+            {"json": {"profiles": [{"refId": "r1"}], "count": 1, "pagination": {"hasMore": True, "nextCursor": "c2", "limit": 5000}}},
+            {"json": {"profiles": [{"refId": "r2"}], "count": 1, "pagination": {"hasMore": False, "nextCursor": None, "limit": 5000}}},
+        ],
+    )
+    output = _read("profiles", {"api_key": "primary-key"})
+
+    assert [r["refId"] for r in _records(output)] == ["r1", "r2"]
+    assert _sent(requests_mock, "/profiles")[1].qs["cursor"] == ["c2"]
+
+
+def test_meta_identity_verification_403_326_is_skipped(requests_mock):
+    """326 comes as HTTP 403 (docs: errors-ayrshare#meta-identity-verification); it must not hit the 401/403 FAIL."""
+    _mock_users(requests_mock)
+    requests_mock.get(f"{API}/history/facebook", status_code=403, json={"code": 326, "status": "error"})
+    requests_mock.get(f"{API}/history/instagram", json={"posts": [{"id": "ig1"}], "meta": {"pagination": {"hasMore": False}}})
+    output = _read("platform_posts", KEYED)
+
+    assert sorted(r["id"] for r in _records(output)) == ["ig1", "ig1"]
+    assert not output.errors
+
+
+@pytest.mark.parametrize("platform, count", [("linkedin", {"commentCount": 2}), ("bluesky", {"replyCount": 2})])
+def test_platform_comments_reads_linkedin_and_bluesky_counts(requests_mock, platform, count):
+    """LinkedIn posts carry commentCount and Bluesky posts replyCount, not commentsCount."""
+    _mock_users(requests_mock)
+    config = dict(KEYED, profile_keys="pk-a", platforms=[platform])
+    requests_mock.get(
+        f"{API}/history/{platform}",
+        json={"posts": [dict(count, id="p1", created=_iso(1))], "meta": {"pagination": {"hasMore": False}}},
+    )
+    requests_mock.get(f"{API}/comments/p1", json={platform: [{"commentId": "c1", "comment": "hi"}], "status": "success"})
+
+    assert [r["commentId"] for r in _records(_read("platform_comments", config))] == ["c1"]
+
+
+@pytest.mark.parametrize(
+    "incomplete",
+    [
+        {"status": "partial"},  # a read behind /history/{platform} failed part-way (docs: Partial Results)
+        {"status": "success", "partial": True, "retryAfterSeconds": 4},  # Meta paused a Facebook/Instagram read
+    ],
+)
+def test_platform_posts_retries_an_incomplete_history_page(requests_mock, monkeypatch, incomplete):
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    _mock_users(requests_mock)
+    requests_mock.get(
+        f"{API}/history/facebook",
+        [
+            {"json": dict(incomplete, posts=[{"id": "f1"}], meta={"pagination": {"hasMore": False}})},
+            {"json": {"status": "success", "posts": [{"id": "f1"}, {"id": "f2"}], "meta": {"pagination": {"hasMore": False}}}},
+        ],
+    )
+    output = _read("platform_posts", dict(KEYED, profile_keys="pk-a", platforms=["facebook"]))
+
+    assert sorted(r["id"] for r in _records(output)) == ["f1", "f2"]
+    assert len(_sent(requests_mock, "/history/facebook")) == 2
+
+
+def test_platform_comments_retries_a_meta_pause_219(requests_mock, monkeypatch):
+    """A comments read paused before any comment was read is HTTP 400 code 219 (docs: errors-ayrshare, code 444)."""
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    _mock_users(requests_mock)
+    requests_mock.get(
+        f"{API}/history/facebook",
+        json={"posts": [{"id": "p1", "created": _iso(1), "commentsCount": 1}], "meta": {"pagination": {"hasMore": False}}},
+    )
+    requests_mock.get(
+        f"{API}/comments/p1",
+        [
+            {"status_code": 400, "json": {"code": 219, "status": "error", "retryAfterSeconds": 5}},
+            {"json": {"facebook": [{"commentId": "c1", "comment": "hi"}], "status": "success"}},
+        ],
+    )
+    output = _read("platform_comments", dict(KEYED, profile_keys="pk-a", platforms=["facebook"]))
+
+    assert [r["commentId"] for r in _records(output)] == ["c1"]
+    assert not output.errors
+
+
+def test_platform_comments_skips_a_219_without_retry_after(requests_mock):
+    """X uses 219 for any other failure, with no retryAfterSeconds: skip that post instead of retrying."""
+    _mock_users(requests_mock)
+    requests_mock.get(
+        f"{API}/history/facebook",
+        json={"posts": [{"id": "p1", "created": _iso(1), "commentsCount": 1}], "meta": {"pagination": {"hasMore": False}}},
+    )
+    requests_mock.get(f"{API}/comments/p1", status_code=400, json={"code": 219, "status": "error"})
+    output = _read("platform_comments", dict(KEYED, profile_keys="pk-a", platforms=["facebook"]))
+
+    assert not _records(output) and not output.errors
+    assert len([r for r in requests_mock.request_history if "/comments/" in r.url]) == 1
+
+
+def test_meta_identity_verification_326_inside_errors_is_skipped(requests_mock):
+    """The documented 326 body has the code only in errors[] (docs: errors-ayrshare#meta-identity-verification)."""
+    _mock_users(requests_mock)
+    requests_mock.get(
+        f"{API}/history/facebook",
+        status_code=403,
+        json={"status": "error", "errors": [{"action": "post", "status": "error", "code": 326, "platform": "facebook"}]},
+    )
+    output = _read("platform_posts", dict(KEYED, profile_keys="pk-a", platforms=["facebook"]))
+
+    assert not _records(output) and not output.errors
+
+
+@pytest.mark.parametrize("stream", ["platform_posts", "platform_comments"])
+def test_bad_profile_key_still_fails_on_history(requests_mock, stream):
+    """Moving the 326 skip ahead of the 401/403 FAIL must not swallow a real auth error (code 102)."""
+    _mock_users(requests_mock)
+    requests_mock.get(f"{API}/history/facebook", status_code=403, json={"action": "authorization", "status": "error", "code": 102})
+    output = _read(stream, dict(KEYED, profile_keys="pk-a", platforms=["facebook"]), expecting_exception=True)
+
+    assert output.errors[0].trace.error.failure_type.value == "config_error"
+    assert "Ayrshare rejected the request" in output.errors[0].trace.error.message
+
+
+def test_platform_posts_skips_reddit_which_has_analytics_only(requests_mock):
+    _mock_users(requests_mock)
+    requests_mock.get(f"{API}/history/facebook", json={"posts": [{"id": "f1"}], "meta": {"pagination": {"hasMore": False}}})
+    output = _read("platform_posts", dict(KEYED, profile_keys="pk-a", platforms=["facebook", "reddit"]))
+
+    assert [r["id"] for r in _records(output)] == ["f1"] and not output.errors
+    assert not _sent(requests_mock, "/history/reddit")
