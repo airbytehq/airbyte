@@ -663,15 +663,9 @@ definitions:
       time_ranges: >-
         {{ [ '{"type":"date_range","since":"' ~ stream_slice["start_time"] ~ '","until":"' ~ stream_slice["end_time"] ~ '"}' ] }}
 
-  conversions_state_migration:
-    type: CustomStateMigration
-    class_name: source_declarative_manifest.components.PerEntityToGlobalCursorStateMigration
-
   campaign_conversions_stream:
     type: DeclarativeStream
     name: campaign_conversions
-    state_migrations:
-      - $ref: '#/definitions/conversions_state_migration'
     primary_key:
       - entity_id
       - date
@@ -705,8 +699,6 @@ definitions:
   ad_group_conversions_stream:
     type: DeclarativeStream
     name: ad_group_conversions
-    state_migrations:
-      - $ref: '#/definitions/conversions_state_migration'
     primary_key:
       - entity_id
       - date
@@ -740,8 +732,6 @@ definitions:
   ad_conversions_stream:
     type: DeclarativeStream
     name: ad_conversions
-    state_migrations:
-      - $ref: '#/definitions/conversions_state_migration'
     primary_key:
       - entity_id
       - date

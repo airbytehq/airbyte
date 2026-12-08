@@ -440,13 +440,14 @@ def _state_written_by_0_1_x(entity_ids: tuple[str, ...], with_global_state: bool
     ],
 )
 @pytest.mark.parametrize("with_global_state", [True, False])
-def test_conversions_resume_from_0_1_x_per_entity_state_with_one_cursor(
+def test_conversions_resume_from_0_1_x_per_entity_state(
     requests_mock: Mocker, stream: str, entity_ids: tuple[str, ...], with_global_state: bool
 ) -> None:
     _mock_campaign_ad_group_ad(requests_mock)
     row = {"entity_id": entity_ids[0], "date": "2026-09-12", "conversions": 1}
     requests_mock.post(f"{_URL}/conversions/insights", json={"object": "list", "data": [row], "count": 1, "account_currency": "USD"})
-    state = StateBuilder().with_stream_state(stream, _state_written_by_0_1_x(entity_ids + ("stale_1",), with_global_state)).build()
+    saved_state = _state_written_by_0_1_x(entity_ids + ("stale_1",), with_global_state)
+    state = StateBuilder().with_stream_state(stream, saved_state).build()
     config = {**_CONFIG, "lookback_window": 2}
     expected_since = "2026-09-07" if with_global_state else config["start_date"]
 
@@ -459,30 +460,19 @@ def test_conversions_resume_from_0_1_x_per_entity_state_with_one_cursor(
         if request.method == "POST"
     ]
     assert actual_bodies == [(list(entity_ids), [f'{{"type":"date_range","since":"{expected_since}","until":"2026-09-14"}}'])]
+    # Without a custom state migration the saved `use_global_cursor: false` wins, so upgraded connections keep their
+    # 0.1.x entries and add one entry per entity group.
     stream_state = output.most_recent_state.stream_state.__dict__
-    assert stream_state["use_global_cursor"] is True
+    assert stream_state["use_global_cursor"] is False
     assert stream_state["state"] == {"date": "2026-09-12"}
-    assert "states" not in stream_state
-
-
-def test_conversions_state_migration_keeps_global_state_and_skips_new_state(components_module) -> None:
-    migration = components_module.PerEntityToGlobalCursorStateMigration()
-    new_state = {"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 1}
-
-    assert migration.should_migrate(new_state) is False
-    assert migration.should_migrate({}) is False
-    assert migration.migrate(_state_written_by_0_1_x(("cmpn_1", "cmpn_2"))) == {
-        "use_global_cursor": True,
-        "state": {"date": "2026-09-10"},
-        "lookback_window": 1,
-        "parent_state": {},
-    }
-    assert "state" not in migration.migrate(_state_written_by_0_1_x(("cmpn_1", "cmpn_2"), with_global_state=False))
-    assert "state" not in migration.migrate({"use_global_cursor": False, "states": []})
+    assert stream_state["states"][:2] == saved_state["states"]
+    [group_state] = stream_state["states"][2:]
+    assert group_state["partition"]["entity_id"] == list(entity_ids)
+    assert group_state["cursor"] == {"date": "2026-09-12"}
 
 
 @freeze_time("2026-09-15T06:00:00Z")
-def test_0_1_11_manifest_reads_state_migrated_by_the_current_connector(requests_mock: Mocker) -> None:
+def test_0_1_11_manifest_reads_state_written_by_the_current_connector(requests_mock: Mocker) -> None:
     _mock_campaign_ad_group_ad(requests_mock)
     row = {"entity_id": "ad_1", "date": "2026-09-10", "conversions": 1}
     response = {"object": "list", "data": [row], "count": 1, "account_currency": "USD"}
@@ -490,18 +480,16 @@ def test_0_1_11_manifest_reads_state_migrated_by_the_current_connector(requests_
     config = {**_CONFIG, "lookback_window": 2}
     old_state = StateBuilder().with_stream_state("ad_conversions", _state_written_by_0_1_x(("ad_1",))).build()
 
-    migrated_output = _read("ad_conversions", SyncMode.incremental, old_state, config)
-    migrated_stream_state = migrated_output.most_recent_state.stream_state.__dict__
-    assert migrated_stream_state["use_global_cursor"] is True
-    assert migrated_stream_state["state"] == {"date": "2026-09-10"}
-    assert "states" not in migrated_stream_state
+    current_output = _read("ad_conversions", SyncMode.incremental, old_state, config)
+    current_stream_state = current_output.most_recent_state.stream_state.__dict__
+    assert current_stream_state["use_global_cursor"] is False
+    assert current_stream_state["state"] == {"date": "2026-09-10"}
 
-    rollback_state = StateBuilder().with_stream_state("ad_conversions", migrated_stream_state).build()
+    rollback_state = StateBuilder().with_stream_state("ad_conversions", current_stream_state).build()
     old_manifest = yaml.safe_load(_MANIFEST_PATH.read_text())
     for stream_name in ("campaign_conversions_stream", "ad_group_conversions_stream", "ad_conversions_stream"):
         stream = old_manifest["definitions"][stream_name]
         stream["retriever"]["partition_router"] = stream["retriever"]["partition_router"]["underlying_partition_router"]
-        del stream["state_migrations"]
     old_manifest["definitions"]["conversions_requester"]["request_body_json"]["entity_ids"] = '{{ [ stream_slice["entity_id"] ] }}'
     del old_manifest["definitions"]["conversions_requester"]["request_body_json"]["group_by_entity"]
     old_source = ConcurrentDeclarativeSource(
