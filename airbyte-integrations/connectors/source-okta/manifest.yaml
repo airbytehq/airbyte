@@ -1874,6 +1874,12 @@ streams:
 spec:
   config_normalization_rules:
     type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["domain"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.OktaDomainValidation
     config_migrations:
       - type: ConfigMigration
         description: Derive `domain` from the legacy `base_url` (https://<domain>.okta.com).
@@ -2011,8 +2017,9 @@ spec:
       domain:
         type: string
         title: Okta domain
+        pattern: '^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?![\s\S])'
         description: >-
-          The Okta domain. See the <a
+          The Okta tenant name, without .okta.com or a URL. See the <a
           href="https://docs.airbyte.com/integrations/sources/okta">docs</a> for
           instructions on how to find it.
         airbyte_secret: false
