@@ -30,7 +30,7 @@ definitions:
   # Opt-in via `prefix_colliding_custom_objects` so existing connections keep their stream names.
   # Keep this list in sync with `streams`; guarded by `test_custom_objects_never_collide_with_any_builtin_stream`.
   custom_object_stream_name: >-
-    {{ 'custom_object_' ~ components_values.name if config.get('prefix_colliding_custom_objects', false) and components_values.name in [
+    {{ ('custom_object_' ~ components_values.name if config.get('prefix_colliding_custom_objects', false) and components_values.name in [
       'campaigns', 'companies', 'companies_property_history', 'contact_lists', 'contacts',
       'list_memberships', 'contacts_property_history', 'deal_pipelines', 'deal_splits', 'deals_archived',
       'deals_property_history', 'deals', 'email_events', 'email_subscriptions', 'engagements',
@@ -42,7 +42,7 @@ definitions:
       'engagements_calls_web_analytics', 'engagements_emails_web_analytics',
       'engagements_meetings_web_analytics', 'engagements_notes_web_analytics', 'engagements_tasks_web_analytics',
       'goals_web_analytics', 'line_items_web_analytics', 'products_web_analytics'
-    ] else components_values.name }}
+    ] else components_values.name) | replace('{{', '{_') | replace('{%', '_%') | replace('{#', '_#') }}
 
   base_requester:
     type: HttpRequester
@@ -3131,7 +3131,7 @@ dynamic_streams:
                 - propertyName: hs_object_id
                   operator: GTE
                   value: "{{ next_page_token['next_page_token'].get('id', 0) }}"
-              properties: "properties_placeholder" # will be set by components_resolver
+              properties: "{{ parameters['schema_properties'] | map(attribute='name') | select('string') | list }}"
               after: "{{ next_page_token['next_page_token']['after'] }}"
           paginator:
             type: DefaultPaginator
@@ -3182,21 +3182,25 @@ dynamic_streams:
           field_path:
             - name
           value: "#/definitions/custom_object_stream_name"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - full_refresh_stream
             - name
           value: "#/definitions/custom_object_stream_name"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - incremental_stream
             - name
           value: "#/definitions/custom_object_stream_name"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - $parameters
             - entity
-          value: "{{ components_values.fullyQualifiedName or 'p_' + components_values.name }}"
+          value: "{{ '%r' | format(components_values.fullyQualifiedName or 'p_' + components_values.name) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - full_refresh_stream
@@ -3205,15 +3209,7 @@ dynamic_streams:
             - request_parameters
             - properties
             - property_list
-          value: "{{ components_values.properties | map(attribute='name') | list }}"
-        - type: ComponentMappingDefinition
-          field_path:
-            - incremental_stream
-            - retriever
-            - requester
-            - request_body_json
-            - properties
-          value: "{{ components_values.properties | map(attribute='name') | list }}"
+          value: "{{ components_values.properties | map(attribute='name') | select('string') | list }}"
         - type: ComponentMappingDefinition
           field_path:
             - $parameters
@@ -3236,19 +3232,23 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "from_object"]
-          value: "{{ components_values['from_object'] }}"
+          value: "{{ components_values['from_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "to_object"]
-          value: "{{ components_values['to_object'] }}"
+          value: "{{ components_values['to_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "retriever", "partition_router", "underlying_partition_router", "parent_stream_configs", "0", "$parameters", "entity"]
-          value: "{{ components_values['from_object'] }}"
+          value: "{{ components_values['from_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "retriever", "partition_router", "underlying_partition_router", "parent_stream_configs", '0', "name"]
-          value: "{{ components_values['from_object'] }}"
+          value: "{{ components_values['from_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "retriever", "partition_router", "underlying_partition_router", "parent_stream_configs", "0", "stream", "$parameters", "cursor_filter_property_field"]
@@ -3278,19 +3278,23 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "from_object"]
-          value: "{{ components_values['from_object'] }}"
+          value: "{{ components_values['from_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "to_object"]
-          value: "{{ components_values['to_object'] }}"
+          value: "{{ components_values['to_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "retriever", "partition_router", "underlying_partition_router", "parent_stream_configs", "0", "$parameters", "entity"]
-          value: "{{ components_values['from_object'] }}"
+          value: "{{ components_values['from_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "retriever", "partition_router", "underlying_partition_router", "parent_stream_configs", '0', "name"]
-          value: "{{ components_values['from_object'] }}"
+          value: "{{ components_values['from_object'] | trim(' \\t\\r\\n') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "retriever", "partition_router", "underlying_partition_router", "parent_stream_configs", "0", "stream", "$parameters", "cursor_filter_property_field"]
@@ -3618,6 +3622,22 @@ spec:
               description: >-
                 The name to use for the association stream. If not provided, the default name
                 associations_<from_object>_<to_object> will be used.
+
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["association_streams"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.AssociationStreamsValidationStrategy
+          config_key: association_streams
+      - type: DpathValidator
+        field_path: ["custom_object_association_streams"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.AssociationStreamsValidationStrategy
+          config_key: custom_object_association_streams
 
   advanced_auth:
     auth_flow_type: oauth2.0

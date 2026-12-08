@@ -6,9 +6,6 @@ on:
       repo:
         description: "Repo (owner/repo)"
         required: false
-      gitref:
-        description: "Git ref"
-        required: false
       pr:
         description: "PR number"
         required: true
