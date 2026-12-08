@@ -108,6 +108,12 @@ abstract class AbstractJdbcSource<Datatype>(
         this.sourceOperations = sourceOperations
     }
 
+    /**
+     * Parameter names that `jdbc_url_params` may set on the data source. The default allows none. A
+     * connector that accepts `jdbc_url_params` lists every name it accepts.
+     */
+    protected open val allowedJdbcUrlParams: Set<String> = emptySet()
+
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
         airbyteStream: ConfiguredAirbyteStream,
@@ -775,7 +781,11 @@ abstract class AbstractJdbcSource<Datatype>(
     fun createDatabase(sourceConfig: JsonNode, delimiter: String): JdbcDatabase {
         val jdbcConfig = toDatabaseConfig(sourceConfig)
         val connectionProperties =
-            JdbcDataSourceUtils.getConnectionProperties(sourceConfig, delimiter)
+            JdbcDataSourceUtils.getAllowedJdbcUrlParams(
+                sourceConfig,
+                delimiter,
+                allowedJdbcUrlParams,
+            )
         // Create the data source
         val dataSource =
             create(

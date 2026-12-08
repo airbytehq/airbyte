@@ -6,7 +6,9 @@ package io.airbyte.cdk.integrations.source.jdbc
 import com.fasterxml.jackson.databind.JsonNode
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.parseJdbcParameters
+import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.map.MoreMaps
+import java.util.Locale
 
 object JdbcDataSourceUtils {
     const val DEFAULT_JDBC_PARAMETERS_DELIMITER: String = "&"
@@ -50,6 +52,54 @@ object JdbcDataSourceUtils {
         val defaultProperties = getDefaultConnectionProperties(config)
         assertCustomParametersDontOverwriteDefaultParameters(customProperties, defaultProperties)
         return MoreMaps.merge(customProperties, defaultProperties)
+    }
+
+    /**
+     * Returns the `jdbc_url_params` pairs of [config].
+     *
+     * - Rejects the config when a parameter name is not in [allowedNames]. Names match without
+     *   regard to case.
+     * - Rejects the config when a pair is not `name=value`.
+     * - Ignores every other key of [config].
+     *
+     * The error messages never contain text from the config, because a parameter value can be a
+     * credential.
+     */
+    @JvmStatic
+    fun getAllowedJdbcUrlParams(
+        config: JsonNode,
+        parameterDelimiter: String,
+        allowedNames: Set<String>,
+    ): Map<String, String> {
+        val jdbcUrlParams = config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText("")
+        if (jdbcUrlParams.isBlank()) {
+            return emptyMap()
+        }
+        val allowed = allowedNames.map { it.lowercase(Locale.ROOT) }.toSet()
+        val parameters = HashMap<String, String>()
+        // Splits the same way as JdbcUtils.parseJdbcParameters, so both accept the same strings.
+        for (pair in
+            jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
+            val nameAndValue = pair.split("=").dropLastWhile { it.isEmpty() }
+            if (nameAndValue.firstOrNull()?.lowercase(Locale.ROOT) !in allowed) {
+                throw ConfigErrorException(
+                    if (allowedNames.isEmpty()) {
+                        "This connector does not accept JDBC URL parameters."
+                    } else {
+                        "JDBC URL parameters contain a name that this connector does not " +
+                            "accept. Accepted names: ${allowedNames.sorted().joinToString(", ")}."
+                    },
+                )
+            }
+            if (nameAndValue.size != 2) {
+                throw ConfigErrorException(
+                    "JDBC URL parameters must be 'name=value' pairs separated by " +
+                        "'$parameterDelimiter'.",
+                )
+            }
+            parameters[nameAndValue[0]] = nameAndValue[1]
+        }
+        return parameters
     }
 
     /**
