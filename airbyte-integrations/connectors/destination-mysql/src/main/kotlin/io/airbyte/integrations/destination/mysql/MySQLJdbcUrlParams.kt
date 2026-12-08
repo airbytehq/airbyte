@@ -23,6 +23,8 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.idTokenFile,
         PropertyKey.ociConfigFile,
         PropertyKey.serverRSAPublicKeyFile,
+        PropertyKey.xdevapiSslKeyStoreUrl,
+        PropertyKey.xdevapiSslTrustStoreUrl,
         // Named pipe connection: the driver opens the path as a local file.
         PropertyKey.PROTOCOL,
         PropertyKey.PATH,
@@ -46,6 +48,7 @@ private val rejectedProperties: Set<PropertyKey> =
         PropertyKey.queryInterceptors,
         PropertyKey.serverConfigCacheFactory,
         PropertyKey.socketFactory,
+        PropertyKey.xdevapiCompressionExtensions,
     )
 
 /**
