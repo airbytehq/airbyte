@@ -10,7 +10,7 @@ follow what the Sprout Social API v1 returns.
 import copy
 import logging
 import time
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -327,3 +327,58 @@ def test_api_budget_throttles():
         calls = len(m.request_history)
     assert not out.errors
     assert calls > 8 and took >= 2 * ((calls - 1) // 4) * 0.8
+
+
+def recent(days):
+    return (date.today() - timedelta(days=days)).isoformat()
+
+
+def test_202_not_ready_is_retried():
+    # Sprout documents 202 as "processed successfully but not ready ... Retry the request".
+    # Taken as a success, it would close the window with no records.
+    with requests_mock.Mocker() as m:
+        api = FakeSprout(m, posts_status=lambda n: 202 if n == 1 else 200)
+        out = run({**CONFIG, "start_date": recent(10), "profile_ids": ["1000003"]}, ["post_analytics"], manifest=fast_backoff(MANIFEST))
+    assert not out.errors
+    assert len(api.posts) == 2 and len(out.records) == 2
+
+
+def test_truncated_post_window_fails_the_sync():
+    # Sprout stops at 10,000 results (200 pages of 50) and drops the rest of the window.
+    manifest = fast_backoff(MANIFEST)
+    manifest.pop("api_budget")
+    with requests_mock.Mocker() as m:
+        FakeSprout(m)
+        m.post(
+            BASE + f"{CID}/analytics/posts",
+            json=lambda request, context: {"data": [], "paging": {"current_page": request.json().get("page", 1), "total_pages": 200}},
+        )
+        out = run(
+            {**CONFIG, "start_date": recent(10), "profile_ids": ["1000003"]},
+            ["post_analytics"],
+            manifest=manifest,
+            expecting_exception=True,
+        )
+    assert any("post_window_days" in str(e.trace.error.message) for e in out.errors)
+
+
+def test_post_window_days_sets_the_request_window():
+    with requests_mock.Mocker() as m:
+        api = FakeSprout(m)
+        out = run({**CONFIG, "start_date": recent(95), "profile_ids": ["1000003"], "post_window_days": 30}, ["post_analytics"])
+    assert not out.errors
+    spans = [_range(b["filters"][1]) for b in api.posts]
+    assert len(spans) == 4 and all((hi - lo).days < 30 for lo, hi in spans), spans
+
+
+def test_every_requested_metric_is_declared():
+    # Typed destinations drop undeclared columns.
+    for stream, kind in (("profile_analytics", "profile_metrics"), ("post_analytics", "post_metrics")):
+        declared = set(MANIFEST["definitions"]["streams"][stream]["schema_loader"]["schema"]["properties"])
+        requested = {k.replace(".", "_").replace("(", "_").replace(")", "") for keys in METRICS[kind].values() for k in keys}
+        assert not requested - declared, (stream, sorted(requested - declared))
+
+
+def test_pinterest_pins_received_uses_sprout_key():
+    # Sprout's key for "Pin Received" is inbox_counts_received.
+    assert "inbox_counts_received" in METRICS["profile_metrics"]["pinterest"]
