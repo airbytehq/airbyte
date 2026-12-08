@@ -23,7 +23,8 @@ internal object MssqlConnectionValidation {
             "trustmanagerclass",
             "accesstokencallbackclass",
         )
-    // Debezium also interprets the forwarded map, so driver-unknown keys are not pass-through settings.
+    // Debezium also interprets the forwarded map, so driver-unknown keys are not pass-through
+    // settings.
     private val supportedParameters =
         SQLServerDriver().getPropertyInfo("jdbc:sqlserver://", Properties()).map { it.name }
     private val parameterAliases =
@@ -74,7 +75,9 @@ internal object MssqlConnectionValidation {
             ) {
                 InetAddresses.forString(parameterHost) == InetAddresses.forString(configuredHost)
             } else {
-                parameterHost.removeSuffix(".").equals(configuredHost.removeSuffix("."), ignoreCase = true)
+                parameterHost
+                    .removeSuffix(".")
+                    .equals(configuredHost.removeSuffix("."), ignoreCase = true)
             }
         if (!matches) {
             throw ConfigErrorException("JDBC parameter 'serverName' must match Host.")
@@ -84,6 +87,12 @@ internal object MssqlConnectionValidation {
     fun portNumber(value: String, configuredPort: Int) {
         if (value.trim().toIntOrNull() != configuredPort) {
             throw ConfigErrorException("JDBC parameter 'portNumber' must match Port.")
+        }
+    }
+
+    fun databaseName(value: String, configuredDatabase: String) {
+        if (value != configuredDatabase) {
+            throw ConfigErrorException("JDBC parameter 'databaseName' must match Database.")
         }
     }
 

@@ -35,15 +35,16 @@ class MssqlConnectionValidationTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = [
-            "connection.factory.class",
-            "initial.statements",
-            "hostname",
-            "dbname",
-            "driver.socketFactoryClass",
-            "database.connection.factory.class",
-            "notADriverProperty",
-        ],
+        strings =
+            [
+                "connection.factory.class",
+                "initial.statements",
+                "hostname",
+                "dbname",
+                "driver.socketFactoryClass",
+                "database.connection.factory.class",
+                "notADriverProperty",
+            ],
     )
     fun `rejects settings outside the Microsoft JDBC property catalog`(key: String) {
         val error =
@@ -62,7 +63,7 @@ class MssqlConnectionValidationTest {
                 .make(
                     specification().apply {
                         jdbcUrlParams =
-                            " APPLICATIONNAME =Reports&SOCKETTIMEOUT=12&userName=custom&database=custom"
+                            " APPLICATIONNAME =Reports&SOCKETTIMEOUT=12&userName=custom&database=master"
                     },
                 )
         assertEquals("Reports", config.jdbcProperties["applicationName"])
@@ -75,14 +76,81 @@ class MssqlConnectionValidationTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = [
-            "serverName=other.example.com",
-            "SERVERNAME=other.example.com",
-            "server=other.example.com",
-            "portNumber=1444",
-            "PORTNUMBER=1444",
-            "port=1444",
-        ],
+        strings = ["database", "databaseName", "DATABASENAME", " DATABASE ", "databa\u017feName"],
+    )
+    fun `rejects custom database settings that conflict with Database`(key: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { jdbcUrlParams = "$key=saved-db" })
+            }
+        assertEquals("JDBC parameter 'databaseName' must match Database.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "MASTER"])
+    fun `compares the custom database value exactly`(value: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { jdbcUrlParams = "databaseName=$value" })
+            }
+        assertEquals("JDBC parameter 'databaseName' must match Database.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["database", "databaseName", "DATABASENAME", " DATABASE ", "databa\u017feName"],
+    )
+    fun `accepts matching custom database settings`(key: String) {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(specification().apply { jdbcUrlParams = "$key=master" })
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(
+                    String.format(config.jdbcUrlFmt, config.realHost, config.realPort),
+                    java.util.Properties().apply { putAll(config.jdbcProperties) },
+                )
+                .associate { it.name to it.value }
+        assertEquals("master", properties["databaseName"])
+        assertFalse(config.jdbcProperties.containsKey("database"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "unassigned-private-fragment",
+                "APPLICATIONNAME=Reports&unassigned-private-fragment&SOCKETTIMEOUT=12",
+                "=unassigned-private-fragment",
+            ],
+    )
+    fun `ignores malformed JDBC fragments without treating them as keys`(parameters: String) {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(specification().apply { jdbcUrlParams = parameters })
+        assertFalse(config.jdbcProperties.keys.any { it.contains("unassigned-private-fragment") })
+        if (parameters.contains("APPLICATIONNAME")) {
+            assertEquals("Reports", config.jdbcProperties["applicationName"])
+            assertEquals("12", config.jdbcProperties["socketTimeout"])
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "serverName=other.example.com",
+                "SERVERNAME=other.example.com",
+                "server=other.example.com",
+                "portNumber=1444",
+                "PORTNUMBER=1444",
+                "port=1444",
+            ],
     )
     fun `rejects custom endpoint settings that conflict with Host or Port`(parameter: String) {
         val error =
@@ -90,7 +158,8 @@ class MssqlConnectionValidationTest {
                 MsSqlServerSourceConfigurationFactory()
                     .make(specification().apply { jdbcUrlParams = parameter })
             }
-        val key = if (parameter.startsWith("port", ignoreCase = true)) "portNumber" else "serverName"
+        val key =
+            if (parameter.startsWith("port", ignoreCase = true)) "portNumber" else "serverName"
         val field = if (key == "portNumber") "Port" else "Host"
         assertEquals("JDBC parameter '$key' must match $field.", error.message)
         assertNull(error.cause)
@@ -98,13 +167,14 @@ class MssqlConnectionValidationTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = [
-            "serverName=db.example.com",
-            "SERVER=DB.EXAMPLE.COM.",
-            "portNumber=1433",
-            "port=01433",
-            "serverName=db.example.com&portNumber=1433",
-        ],
+        strings =
+            [
+                "serverName=db.example.com",
+                "SERVER=DB.EXAMPLE.COM.",
+                "portNumber=1433",
+                "port=01433",
+                "serverName=db.example.com&portNumber=1433",
+            ],
     )
     fun `matching endpoint settings do not override the connection URL`(parameters: String) {
         val config =
@@ -115,7 +185,9 @@ class MssqlConnectionValidationTest {
         val properties = java.util.Properties().apply { putAll(config.jdbcProperties) }
         val url = String.format(config.jdbcUrlFmt, config.realHost, config.realPort)
         val effectiveProperties =
-            com.microsoft.sqlserver.jdbc.SQLServerDriver().getPropertyInfo(url, properties)
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(url, properties)
                 .associate { it.name to it.value }
         assertEquals("db.example.com", effectiveProperties["serverName"])
         assertEquals("1433", effectiveProperties["portNumber"])
@@ -206,19 +278,21 @@ class MssqlConnectionValidationTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = [
-            "trustServerCertificate",
-            "TRUSTSERVERCERTIFICATE",
-            "tRuStSeRvErCeRtIfIcAtE",
-            "  trustServerCertificate  ",
-        ],
+        strings =
+            [
+                "trustServerCertificate",
+                "TRUSTSERVERCERTIFICATE",
+                "tRuStSeRvErCeRtIfIcAtE",
+                "  trustServerCertificate  ",
+            ],
     )
     fun `keeps supported TLS parameters including trustServerCertificate`(key: String) {
         val config =
             MsSqlServerSourceConfigurationFactory()
                 .make(
                     specification().apply {
-                        jdbcUrlParams = "$key=true&encrypt=true&hostNameInCertificate=db.example.com"
+                        jdbcUrlParams =
+                            "$key=true&encrypt=true&hostNameInCertificate=db.example.com"
                     },
                 )
         assertEquals("true", config.jdbcProperties["trustServerCertificate"])
@@ -233,7 +307,8 @@ class MssqlConnectionValidationTest {
                 MsSqlServerSourceConfigurationFactory()
                     .make(
                         specification().apply {
-                            jdbcUrlParams = "trustStorePassword=private-value&trustStore=%2Ftmp%2Fcustom.jks"
+                            jdbcUrlParams =
+                                "trustStorePassword=private-value&trustStore=%2Ftmp%2Fcustom.jks"
                         },
                     )
             }

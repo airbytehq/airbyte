@@ -94,7 +94,8 @@ class MsSqlServerDebeziumPropertiesTest {
         Assertions.assertEquals("Reports", props["driver.applicationName"])
         Assertions.assertEquals("12", props["driver.socketTimeout"])
         val jdbcConfig =
-            io.debezium.connector.sqlserver.SqlServerConnectorConfig(
+            io.debezium.connector.sqlserver
+                .SqlServerConnectorConfig(
                     io.debezium.config.Configuration.from(props),
                 )
                 .jdbcConfig
@@ -126,7 +127,8 @@ class MsSqlServerDebeziumPropertiesTest {
         val tunnelHost = "127.0.0.1"
         val tunnelPort = 15433
         val directProperties =
-            com.microsoft.sqlserver.jdbc.SQLServerDriver()
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
                 .getPropertyInfo(
                     String.format(configuration.jdbcUrlFmt, tunnelHost, tunnelPort),
                     java.util.Properties().apply { putAll(configuration.jdbcProperties) },
@@ -134,10 +136,11 @@ class MsSqlServerDebeziumPropertiesTest {
                 .associate { it.name to it.value }
         val cdcProperties =
             debeziumOperations(
-                jdbcUrlParams = parameters,
-                tunnelHost = tunnelHost,
-                tunnelPort = tunnelPort,
-            ).generateColdStartProperties(emptyList())
+                    jdbcUrlParams = parameters,
+                    tunnelHost = tunnelHost,
+                    tunnelPort = tunnelPort,
+                )
+                .generateColdStartProperties(emptyList())
         Assertions.assertEquals(tunnelHost, directProperties["serverName"])
         Assertions.assertEquals(tunnelPort.toString(), directProperties["portNumber"])
         Assertions.assertEquals(directProperties["serverName"], cdcProperties["driver.serverName"])
@@ -156,14 +159,15 @@ class MsSqlServerDebeziumPropertiesTest {
 
     @ParameterizedTest
     @ValueSource(
-        strings = [
-            "trustStore",
-            "trustStorePassword",
-            "serverCertificate",
-            "clientCertificate",
-            "clientKey",
-            "keyStoreLocation",
-        ],
+        strings =
+            [
+                "trustStore",
+                "trustStorePassword",
+                "serverCertificate",
+                "clientCertificate",
+                "clientKey",
+                "keyStoreLocation",
+            ],
     )
     fun customFilePropertiesAreRejectedBeforeCdcPropertiesAreBuilt(key: String) {
         val error =
@@ -178,8 +182,10 @@ class MsSqlServerDebeziumPropertiesTest {
     fun trustServerCertificateRemainsSupportedInCdcProperties() {
         val props =
             debeziumOperations(
-                jdbcUrlParams = "trustServerCertificate=true&encrypt=true&hostNameInCertificate=localhost",
-            ).generateColdStartProperties(emptyList())
+                    jdbcUrlParams =
+                        "trustServerCertificate=true&encrypt=true&hostNameInCertificate=localhost",
+                )
+                .generateColdStartProperties(emptyList())
         Assertions.assertEquals("true", props["driver.trustServerCertificate"])
         Assertions.assertEquals("true", props["driver.encrypt"])
         Assertions.assertEquals("localhost", props["driver.hostNameInCertificate"])
@@ -193,8 +199,10 @@ class MsSqlServerDebeziumPropertiesTest {
                 URI.create("file:/generated/truststore.jks")
             val props =
                 debeziumOperations(
-                    encryption = SslVerifyCertificate().apply { certificate = "test-certificate" },
-                ).generateColdStartProperties(emptyList())
+                        encryption =
+                            SslVerifyCertificate().apply { certificate = "test-certificate" },
+                    )
+                    .generateColdStartProperties(emptyList())
             Assertions.assertEquals("/generated/truststore.jks", props["driver.trustStore"])
             Assertions.assertFalse(props["driver.trustStorePassword"].isNullOrEmpty())
             Assertions.assertEquals("true", props["driver.encrypt"])
@@ -202,6 +210,45 @@ class MsSqlServerDebeziumPropertiesTest {
         } finally {
             unmockkObject(SSLCertificateUtils)
         }
+    }
+
+    @Test
+    fun conflictingCustomDatabaseIsRejectedBeforeCdcPropertiesAreBuilt() {
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                debeziumOperations(jdbcUrlParams = "database=saved-db")
+            }
+        Assertions.assertEquals("JDBC parameter 'databaseName' must match Database.", error.message)
+        Assertions.assertNull(error.cause)
+    }
+
+    @Test
+    fun matchingCustomDatabaseKeepsDirectAndCdcDatabaseNames() {
+        val configuration =
+            MsSqlServerSourceConfigurationFactory()
+                .make(cdcPojo().apply { jdbcUrlParams = "database=testdb" })
+        val directProperties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(
+                    String.format(
+                        configuration.jdbcUrlFmt,
+                        configuration.realHost,
+                        configuration.realPort,
+                    ),
+                    java.util.Properties().apply { putAll(configuration.jdbcProperties) },
+                )
+                .associate { it.name to it.value }
+        val cdcProperties =
+            debeziumOperations(jdbcUrlParams = "database=testdb")
+                .generateColdStartProperties(emptyList())
+        Assertions.assertEquals("testdb", directProperties["databaseName"])
+        Assertions.assertEquals(
+            directProperties["databaseName"],
+            cdcProperties["driver.databaseName"],
+        )
+        Assertions.assertEquals("testdb", cdcProperties["database.dbname"])
+        Assertions.assertEquals("testdb", cdcProperties["database.names"])
     }
 
     private fun cdcPojo(cdc: Cdc = Cdc()): MsSqlServerSourceConfigurationSpecification =
@@ -237,7 +284,8 @@ class MsSqlServerDebeziumPropertiesTest {
                 )
 
         val tunnelSession = mockk<TunnelSession>()
-        every { tunnelSession.address } returns InetSocketAddress.createUnresolved(tunnelHost, tunnelPort)
+        every { tunnelSession.address } returns
+            InetSocketAddress.createUnresolved(tunnelHost, tunnelPort)
         val jdbcConnectionFactory = mockk<JdbcConnectionFactory>()
         every { jdbcConnectionFactory.ensureTunnelSession() } returns tunnelSession
 

@@ -186,17 +186,18 @@ constructor(
             if (pair.isBlank()) {
                 continue
             }
-            val key = MssqlConnectionValidation.parameterName(pair.substringBefore('='))
             val result: MatchResult? = pattern.matchEntire(pair)
             if (result == null) {
                 log.warn { "Ignoring invalid JDBC URL parameter." }
             } else {
+                val key = MssqlConnectionValidation.parameterName(result.groupValues[1])
                 val urlEncodedValue: String = result.groupValues[2].trim()
                 val value = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-                // Keep endpoints in the JDBC URL so matching parameters cannot bypass the SSH tunnel.
+                // Matching connection settings must retain the tunnel and configured database.
                 when (key) {
                     "serverName" -> MssqlConnectionValidation.serverName(value, host)
                     "portNumber" -> MssqlConnectionValidation.portNumber(value, pojo.port)
+                    "databaseName" -> MssqlConnectionValidation.databaseName(value, pojo.database)
                     else -> jdbcProperties[key] = value
                 }
             }
