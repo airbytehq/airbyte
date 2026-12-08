@@ -27,6 +27,46 @@ class MssqlConnectionValidationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "connection.factory.class",
+            "initial.statements",
+            "hostname",
+            "dbname",
+            "driver.socketFactoryClass",
+            "database.connection.factory.class",
+            "notADriverProperty",
+        ],
+    )
+    fun `rejects settings outside the Microsoft JDBC property catalog`(key: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { jdbcUrlParams = "$key=value-must-stay-private" })
+            }
+        assertEquals("JDBC parameter '$key' is not supported.", error.message)
+        assertNull(error.cause)
+    }
+
+    @Test
+    fun `canonicalizes supported JDBC keys and aliases before forwarding`() {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    specification().apply {
+                        jdbcUrlParams =
+                            " APPLICATIONNAME =Reports&SOCKETTIMEOUT=12&userName=custom&database=custom"
+                    },
+                )
+        assertEquals("Reports", config.jdbcProperties["applicationName"])
+        assertEquals("12", config.jdbcProperties["socketTimeout"])
+        assertEquals("test-user", config.jdbcProperties["user"])
+        assertEquals("master", config.jdbcProperties["databaseName"])
+        assertEquals(false, config.jdbcProperties.containsKey("APPLICATIONNAME"))
+        assertEquals(false, config.jdbcProperties.containsKey("userName"))
+    }
+
+    @ParameterizedTest
     @MethodSource("invalidHosts")
     fun `rejects invalid hosts without their values`(host: String) {
         val error =

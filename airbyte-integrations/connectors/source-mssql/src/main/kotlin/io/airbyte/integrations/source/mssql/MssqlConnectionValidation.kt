@@ -5,7 +5,9 @@
 package io.airbyte.integrations.source.mssql
 
 import com.google.common.net.InetAddresses
+import com.microsoft.sqlserver.jdbc.SQLServerDriver
 import io.airbyte.cdk.ConfigErrorException
+import java.util.Properties
 
 internal object MssqlConnectionValidation {
     private val unsupportedParameters =
@@ -14,6 +16,17 @@ internal object MssqlConnectionValidation {
             "socketfactoryclass",
             "trustmanagerclass",
             "accesstokencallbackclass",
+        )
+    // Debezium also interprets the forwarded map, so driver-unknown keys are not pass-through settings.
+    private val supportedParameters =
+        SQLServerDriver().getPropertyInfo("jdbc:sqlserver://", Properties()).map { it.name }
+    private val parameterAliases =
+        mapOf(
+            "database" to "databaseName",
+            "userName" to "user",
+            "server" to "serverName",
+            "domainName" to "domain",
+            "port" to "portNumber",
         )
     private val hostnameLabel = "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?".toRegex()
 
@@ -48,9 +61,15 @@ internal object MssqlConnectionValidation {
 
     fun parameterName(value: String): String {
         val key = value.trim()
-        if (unsupportedParameters.any { it.equals(key, ignoreCase = true) }) {
+        val canonicalName =
+            parameterAliases.entries.firstOrNull { it.key.equals(key, ignoreCase = true) }?.value
+                ?: supportedParameters.firstOrNull { it.equals(key, ignoreCase = true) }
+        if (
+            canonicalName == null ||
+                unsupportedParameters.any { it.equals(canonicalName, ignoreCase = true) }
+        ) {
             throw ConfigErrorException("JDBC parameter '$key' is not supported.")
         }
-        return key
+        return canonicalName
     }
 }

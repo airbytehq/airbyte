@@ -80,6 +80,37 @@ class MsSqlServerDebeziumPropertiesTest {
         Assertions.assertEquals("testdb", effectiveProperties["databaseName"])
     }
 
+    @Test
+    fun supportedCustomDriverPropertiesAreForwardedWithCanonicalNames() {
+        val props =
+            debeziumOperations(jdbcUrlParams = "APPLICATIONNAME=Reports&SOCKETTIMEOUT=12")
+                .generateColdStartProperties(emptyList())
+        Assertions.assertEquals("Reports", props["driver.applicationName"])
+        Assertions.assertEquals("12", props["driver.socketTimeout"])
+        val jdbcConfig =
+            io.debezium.connector.sqlserver.SqlServerConnectorConfig(
+                    io.debezium.config.Configuration.from(props),
+                )
+                .jdbcConfig
+        Assertions.assertEquals("Reports", jdbcConfig.getString("applicationName"))
+        Assertions.assertNull(jdbcConfig.getConnectionFactoryClassName())
+    }
+
+    @Test
+    fun customDebeziumConnectionFactoryIsRejectedBeforeCdcPropertiesAreBuilt() {
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                debeziumOperations(
+                    jdbcUrlParams = "connection.factory.class=com.example.ConnectionFactory",
+                )
+            }
+        Assertions.assertEquals(
+            "JDBC parameter 'connection.factory.class' is not supported.",
+            error.message,
+        )
+        Assertions.assertNull(error.cause)
+    }
+
     private fun cdcPojo(cdc: Cdc = Cdc()): MsSqlServerSourceConfigurationSpecification =
         MsSqlServerSourceConfigurationSpecification().also {
             it.host = "localhost"
@@ -95,9 +126,16 @@ class MsSqlServerDebeziumPropertiesTest {
     private fun debeziumOperations(
         cdc: Cdc = Cdc(),
         host: String = "localhost",
+        jdbcUrlParams: String? = null,
     ): MsSqlServerDebeziumOperations {
         val configuration =
-            MsSqlServerSourceConfigurationFactory().make(cdcPojo(cdc).apply { this.host = host })
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    cdcPojo(cdc).apply {
+                        this.host = host
+                        this.jdbcUrlParams = jdbcUrlParams
+                    },
+                )
 
         val tunnelSession = mockk<TunnelSession>()
         every { tunnelSession.address } returns InetSocketAddress.createUnresolved(host, 1433)
