@@ -92,12 +92,49 @@ def test_valid_service_account_key_uses_google_endpoints(service_account_key, to
     assert recorded_requests == [("POST", GOOGLE_TOKEN_ENDPOINT)]
 
 
-@pytest.mark.parametrize("credentials_json", [None, ""])
-def test_empty_or_absent_credentials_json_uses_default_credentials(credentials_json):
-    with patch("destination_firestore.writer.firestore.Client") as mock_client:
-        FirestoreWriter(project_id="test-project", credentials_json=credentials_json)
+ABSENT = object()
 
-    mock_client.assert_called_once_with(project="test-project")
+
+@pytest.mark.parametrize("credentials_json", [ABSENT, None, "", "   ", 123])
+def test_rejects_empty_or_absent_credentials_json(credentials_json):
+    config = {"project_id": "test-project"}
+    if credentials_json is not ABSENT:
+        config["credentials_json"] = credentials_json
+
+    destination = DestinationFirestore()
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="users", json_schema={}, supported_sync_modes=[SyncMode.full_refresh]),
+                sync_mode=SyncMode.full_refresh,
+                destination_sync_mode=DestinationSyncMode.append,
+            )
+        ]
+    )
+
+    with (
+        patch("destination_firestore.writer.service_account.Credentials.from_service_account_info") as mock_loader,
+        patch("destination_firestore.writer.firestore.Client") as mock_client,
+    ):
+        with pytest.raises(AirbyteTracedException) as exc_info:
+            FirestoreWriter(**config)
+
+        assert exc_info.value.message == INVALID_CREDENTIALS_JSON_MESSAGE
+        assert exc_info.value.internal_message == INVALID_CREDENTIALS_JSON_MESSAGE
+        assert exc_info.value.failure_type == FailureType.config_error
+        assert exc_info.value.__cause__ is None
+
+        status = destination.check(logging.getLogger("test"), config)
+        assert status.status == Status.FAILED
+        assert status.message == INVALID_CREDENTIALS_JSON_MESSAGE
+
+        with pytest.raises(AirbyteTracedException) as write_exc:
+            list(destination.write(config, catalog, []))
+        assert write_exc.value.message == INVALID_CREDENTIALS_JSON_MESSAGE
+        assert write_exc.value.failure_type == FailureType.config_error
+
+    mock_loader.assert_not_called()
+    mock_client.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -284,3 +321,83 @@ def test_check_and_write_reject_invalid_fields_before_loading(field):
 
     mock_loader.assert_not_called()
     mock_client.assert_not_called()
+
+
+def test_strips_unlisted_fields_before_google_auth(service_account_key):
+    payload = {
+        **service_account_key,
+        "trust_boundary": {"locations": ["in:us"]},
+        "auth_uri": "https://example.com/auth",
+        "quota_project_id": "other-project",
+        "unexpected_field": "should-be-dropped",
+    }
+
+    with (
+        patch(
+            "destination_firestore.writer.service_account.Credentials.from_service_account_info",
+            wraps=service_account.Credentials.from_service_account_info,
+        ) as spy_loader,
+        patch("destination_firestore.writer.firestore.Client"),
+    ):
+        FirestoreWriter(project_id="test-project", credentials_json=json.dumps(payload))
+
+    spy_loader.assert_called_once()
+    passed_info = spy_loader.call_args.args[0]
+    assert set(passed_info.keys()) == {
+        "type",
+        "client_email",
+        "private_key",
+        "private_key_id",
+        "project_id",
+        "token_uri",
+        "universe_domain",
+    }
+    assert passed_info["token_uri"] == GOOGLE_TOKEN_ENDPOINT
+    assert passed_info["universe_domain"] == GOOGLE_UNIVERSE_DOMAIN
+
+
+@pytest.mark.parametrize(
+    "mutator,sentinel",
+    [
+        (lambda key: key.pop("private_key"), None),
+        (lambda key: key.pop("client_email"), None),
+        (lambda key: key.__setitem__("private_key", ["SENTINEL-SECRET-VALUE"]), "SENTINEL-SECRET-VALUE"),
+        (lambda key: key.__setitem__("private_key", "SENTINEL-INVALID-PEM"), "SENTINEL-INVALID-PEM"),
+        (lambda key: key.__setitem__("private_key", None), None),
+    ],
+)
+def test_loader_errors_return_config_error_without_echoing_values(service_account_key, mutator, sentinel):
+    payload = dict(service_account_key)
+    mutator(payload)
+    config = {"project_id": "test-project", "credentials_json": json.dumps(payload)}
+    destination = DestinationFirestore()
+
+    with patch("destination_firestore.writer.firestore.Client") as mock_client:
+        with pytest.raises(AirbyteTracedException) as exc_info:
+            FirestoreWriter(**config)
+
+        assert exc_info.value.message == INVALID_CREDENTIALS_JSON_MESSAGE
+        assert exc_info.value.internal_message == INVALID_CREDENTIALS_JSON_MESSAGE
+        assert exc_info.value.failure_type == FailureType.config_error
+        assert exc_info.value.__cause__ is None
+        if sentinel:
+            assert sentinel not in exc_info.value.message
+            assert sentinel not in exc_info.value.internal_message
+
+        status = destination.check(logging.getLogger("test"), config)
+        assert status.status == Status.FAILED
+        assert status.message == INVALID_CREDENTIALS_JSON_MESSAGE
+        if sentinel:
+            assert sentinel not in status.message
+
+    mock_client.assert_not_called()
+
+
+def test_run_entrypoint_invokes_destination_run(monkeypatch):
+    from destination_firestore import run as run_module
+
+    monkeypatch.setattr("sys.argv", ["destination-firestore", "spec"])
+    with patch.object(run_module.DestinationFirestore, "run") as mock_run:
+        run_module.run()
+
+    mock_run.assert_called_once_with(["spec"])
