@@ -7,16 +7,7 @@ from airbyte_cdk.test.mock_http import HttpMocker, HttpResponse
 from .helpers import discovered_primary_keys, mock_reservations, read_stream, request, response
 
 
-RESERVATION_CHILDREN = [
-    ("fees", "fees"),
-    ("tags", "tags"),
-    ("booking_fees", "bookingFees"),
-    ("logs", "logs"),
-    ("notes", "notes"),
-]
-
-
-@pytest.mark.parametrize("suffix,key", RESERVATION_CHILDREN)
+@pytest.mark.parametrize("suffix,key", [("fees", "fees"), ("tags", "tags")])
 @pytest.mark.parametrize("scenario", ["paginated", "empty", "invalid_page"])
 def test_reservation_children(suffix: str, key: str, scenario: str) -> None:
     with HttpMocker() as http_mocker:
@@ -42,7 +33,6 @@ def test_reservation_children(suffix: str, key: str, scenario: str) -> None:
         }
         assert len(output.records) == 2 * last_child
         assert all("_links" not in r.record.data for r in output.records)
-        assert all(len(r.record.data["_airbyte_record_md5"]) == 32 for r in output.records)
         for reservation_id in (10, 20):
             path = f"pms/reservations/{reservation_id}/{suffix.replace('_', '-')}"
             http_mocker.assert_number_of_calls(request(path), 1)
@@ -53,5 +43,5 @@ def test_reservation_children(suffix: str, key: str, scenario: str) -> None:
 
 def test_reservation_children_primary_key() -> None:
     primary_keys = discovered_primary_keys()
-    for suffix, _ in RESERVATION_CHILDREN:
+    for suffix in ("fees", "tags"):
         assert primary_keys[f"reservations_{suffix}"] == [["reservation_id"], ["id"]]

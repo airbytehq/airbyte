@@ -26,3 +26,19 @@ def test_reservations_repeated_scroll_token_reads_every_page_once() -> None:
 
         assert sorted(r.record.data["id"] for r in output.records) == list(range(1, 251))
         http_mocker.assert_number_of_calls(scroll_request, 3)
+
+
+def test_reservations_expired_scroll_restarts_from_first_page() -> None:
+    first_request = HttpRequest(URL, query_params={**PARAMS, "scroll": "1"})
+    scroll_request = HttpRequest(URL, query_params={**PARAMS, "scroll": "S"})
+    expired = HttpResponse(json.dumps({"status": 422, "detail": "Scroll ID has expired."}), status_code=422)
+    with HttpMocker() as http_mocker:
+        http_mocker.get(first_request, [_page(range(1, 101)), _page(range(1, 101))])
+        http_mocker.get(scroll_request, [expired, _page(range(0))])
+
+        output = read_stream("reservations")
+
+        assert {r.record.data["id"] for r in output.records} == set(range(1, 101))
+        http_mocker.assert_number_of_calls(first_request, 2)
+        http_mocker.assert_number_of_calls(scroll_request, 2)
+        assert not any(log.log.level == "ERROR" for log in output.logs)

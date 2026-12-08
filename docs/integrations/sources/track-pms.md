@@ -33,6 +33,12 @@ Track's [API rate limit](https://developer.trackhs.com/docs/rate-limits) is 10,0
 
 The `reservations_fees` and `reservations_tags` streams support full refresh only. On every sync, each of these streams reads the full `reservations` history and then sends at least one request for each reservation, even if you sync `reservations` incrementally. For example, enabling both streams for an account with 20,000 reservations requires at least 40,000 child-stream requests, plus requests to list reservations and paginate results. Enable only the reservation streams that you need.
 
+The `reservations` and `reservations_v2` streams page through Track's results with a scroll token. If Track returns HTTP 422 "Scroll ID has expired.", the connector restarts the read from the first page instead of failing the sync.
+
+### Availability
+
+The `units_availability` and `nodes_availability` streams read availability for each unit and node returned by the `units` and `nodes` streams. Both are full refresh only. If Track returns HTTP 404 for a unit's or node's availability endpoint, the connector skips that response without failing the sync.
+
 ### Daily pricing
 
 The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pricing for each unit and unit type returned by their respective parent streams, `units_daily_pricing_parent` and `units_types_daily_pricing_parent`. Starting in version 4.4.0, these parents include units and unit types without a lodging type. Pricing is full refresh only. If Track returns HTTP 404 for a unit's or unit type's pricing endpoint, the connector skips that response without failing the sync.
@@ -61,7 +67,7 @@ The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pri
 | date_groups | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getdategroupcollection) |
 | documents | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getalldocuments) |
 | folios | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getfolioscollection) |
-| folios_logs | folio_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getallfoliologs) |
+| folios_logs | folio_id.id | DefaultPaginator | ✅ |  ❌  | Undocumented |
 | folios_rules | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getfoliorulescollection) |
 | folios_transactions | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getfolioidtransactionscollection) |
 | fractionals | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/get-pms-fractionals) |
@@ -79,7 +85,7 @@ The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pri
 | maintenance_problems | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getmaintenanceproblemscollection) |
 | maintenance_work_orders | id | DefaultPaginator | ✅ |  ✅  | [Link](https://developer.trackhs.com/reference/getmaintworkorders) |
 | nodes | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getnodes) |
-| nodes_availability | node_id.date | No pagination | ✅ |  ❌  | Undocumented |
+| nodes_availability | node_id.date | No pagination | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getv2nodeavailability) |
 | nodes_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getallnodetypes) |
 | owners | id | DefaultPaginator | ✅ |  ✅  | [Link](https://developer.trackhs.com/reference/getownercollection) |
 | owners_contracts | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getownercontractcollection) |
@@ -91,14 +97,11 @@ The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pri
 | quotes | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getquotescollectionv2) |
 | rate_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getallratetypes) |
 | reservations | id | Elastic Search PIT | ✅ |  ✅  | [Link](https://developer.trackhs.com/reference/getreservations) |
-| reservations_booking_fees | reservation_id.id | DefaultPaginator | ✅ |  ❌  | Undocumented |
 | reservations_cancellation_policies | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getcancellationpolicies) |
 | reservations_cancellation_reasons | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getcancellationreasons) |
 | reservations_discount_reasons | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getdiscountreasons) |
 | reservations_fees | reservation_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getreservationfees) |
 | reservations_guarantee_policies | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/get-pms-reservations-policies-guaranties) |
-| reservations_logs | reservation_id.id | DefaultPaginator | ✅ |  ❌  | Undocumented |
-| reservations_notes | reservation_id.id | DefaultPaginator | ✅ |  ❌  | Undocumented |
 | reservations_tags | reservation_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getv1reservationtags) |
 | reservations_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getreservationtypes) |
 | reservations_v2 | id | Elastic Search PIT | ✅ |  ✅  | [Link](https://developer.trackhs.com/reference/getreservationsv2) |
@@ -113,14 +116,16 @@ The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pri
 | units | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getchannelunits) |
 | units_amenities | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitamenities) |
 | units_amenity_groups | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitamenitygroups) |
-| units_availability | unit_id.date | No pagination | ✅ |  ❌  | Undocumented |
+| units_availability | unit_id.date | No pagination | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitavailabilityv2) |
 | units_bed_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getbedtypescollection) |
 | units_blocks | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitblockscollection) |
 | units_channel | unit_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitchannelunitcollection) |
+| units_daily_pricing_parent | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getchannelunits) |
 | units_daily_pricing_v2 | unit_id.rateTypeId | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getv2unitdailypricing) |
 | units_taxes | unit_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitchanneltaxcollection) |
 | units_taxes_parent | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getchannelunits) |
 | units_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunittypes-2) |
+| units_types_daily_pricing_parent | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunittypes-2) |
 | units_types_daily_pricing_v2 | unit_type_id.rateTypeId | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getv2unittypedailypricing) |
 | users | id | DefaultPaginator | ✅ |  ❌  | Undocumented |
 | users_pii_redacted | id | DefaultPaginator | ✅ |  ❌  | Undocumented |
@@ -136,6 +141,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Subject |
 | ------------------ | ------------ | ---------------- |
+| 4.5.0 | 2026-12-08 | [94094](https://github.com/airbytehq/airbyte/pull/94094): Added `units_availability` and `nodes_availability` streams and a `unit_id` field to `groups_blocks`. `reservations` and `reservations_v2` now restart from the first page when Track returns HTTP 422 "Scroll ID has expired." The `users` and `users_pii_redacted` streams now send `page=1` on the first request. |
 | 4.4.0 | 2026-11-11 | [91833](https://github.com/airbytehq/airbyte/pull/91833): Added housekeeping zones and reservation fees and tags streams. `units_daily_pricing_parent` and `units_types_daily_pricing_parent` no longer drop units and unit types without a lodging type, so they now emit the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now include those units' rates. |
 | 4.3.22 | 2026-10-20 | Update dependencies |
 | 4.3.21 | 2026-10-13 | Update dependencies |

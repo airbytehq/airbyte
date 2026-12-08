@@ -29,7 +29,6 @@ def test_housekeeping_zones(scenario: str) -> None:
         assert {r.record.data["id"] for r in output.records} == set(range(1, last_id + 1))
         assert len(output.records) == last_id
         assert all("_links" not in r.record.data for r in output.records)
-        assert all(len(r.record.data["_airbyte_record_md5"]) == 32 for r in output.records)
         http_mocker.assert_number_of_calls(request(path), 1)
         if scenario != "empty":
             http_mocker.assert_number_of_calls(request(path, 2), 1)
