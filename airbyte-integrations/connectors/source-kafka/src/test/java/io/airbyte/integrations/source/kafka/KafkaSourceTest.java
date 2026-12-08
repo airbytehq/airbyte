@@ -28,6 +28,8 @@ import io.airbyte.protocol.models.v0.AirbyteCatalog;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus.Status;
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog;
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.List;
 import java.util.Map;
 import java.util.stream.StreamSupport;
@@ -48,7 +50,26 @@ public class KafkaSourceTest {
   private KafkaSource source(final String deployment) {
     final FeatureFlags featureFlags = mock(FeatureFlags.class);
     when(featureFlags.deploymentMode()).thenReturn(deployment);
-    return new KafkaSource(featureFlags);
+    return new KafkaSource(featureFlags, KafkaSourceTest::resolve);
+  }
+
+  /**
+   * Resolves the test host names without a DNS query. Address literals are parsed, not looked up.
+   */
+  private static InetAddress[] resolve(final String host) throws UnknownHostException {
+    return switch (host) {
+      case "schema-registry.example", "other.example" -> new InetAddress[] {InetAddress.getByName("203.0.113.10")};
+      case "private.example" -> new InetAddress[] {InetAddress.getByName("10.0.0.1")};
+      case "mixed.example" -> new InetAddress[] {InetAddress.getByName("203.0.113.10"), InetAddress.getByName("169.254.169.254")};
+      case "no-address.example" -> new InetAddress[0];
+      case "localhost" -> new InetAddress[] {InetAddress.getLoopbackAddress()};
+      default -> {
+        if (Character.isDigit(host.charAt(0)) || host.startsWith("[")) {
+          yield InetAddress.getAllByName(host);
+        }
+        throw new UnknownHostException();
+      }
+    };
   }
 
   private JsonNode config(final String protocol) {
@@ -233,6 +254,11 @@ public class KafkaSourceTest {
   @CsvSource(delimiter = '|',
              value = {
                "GSSAPI|com.sun.security.auth.module.Krb5LoginModule required;",
+               "PLAIN|com.sun.security.auth.module.Krb5LoginModule required useKeyTab=\"true\" keyTab=\"sensitive-test-value\";",
+               "GSSAPI|org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" password=\"sensitive-test-value\";",
+               "UNKNOWN|org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" password=\"sensitive-test-value\";",
+               "plain|org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" password=\"sensitive-test-value\";",
+               "''|org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" password=\"sensitive-test-value\";",
                "GSSAPI|com.sun.security.auth.module.Krb5LoginModule required useKeyTab=\"true\" keyTab=\"sensitive-test-value\" principal=\"user\";",
                "GSSAPI|com.sun.security.auth.module.Krb5LoginModule required useTicketCache=\"true\" ticketCache=\"sensitive-test-value\" debug=\"true\";",
                "PLAIN|org.apache.kafka.common.security.plain.PlainLoginModule required username=\"user\" password=\"p\" serviceName=\"sensitive-test-value\";",
@@ -346,6 +372,16 @@ public class KafkaSourceTest {
     "https://[fd00::1]",
     "https://[fe80::1]",
     "https://[::ffff:169.254.169.254]",
+    "https://unknown.example",
+    "https://private.example",
+    "https://mixed.example",
+    "https://no-address.example",
+    "https://0.0.0.1",
+    "https://198.18.0.1",
+    "https://240.0.0.1",
+    "https://255.255.255.255",
+    "https://[64:ff9b::a9fe:a9fe]",
+    "https://schema-registry.example,https://unknown.example",
     "https://schema-registry.example,http://other.example",
     "https://schema-registry.example , https://10.0.0.1",
     "https://schema-registry.example,",

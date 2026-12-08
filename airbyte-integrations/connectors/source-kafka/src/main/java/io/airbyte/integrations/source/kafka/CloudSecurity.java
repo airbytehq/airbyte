@@ -30,10 +30,15 @@ final class CloudSecurity {
       + "See the Kafka source documentation for the options that each login module accepts.";
   static final String IAM_ERROR = "Airbyte Cloud requires IAMLoginModule to be used with the AWS_MSK_IAM SASL mechanism "
       + "and to set awsRoleArn, awsRoleAccessKeyId and awsRoleSecretAccessKey.";
+  static final String MECHANISM_ERROR = "Airbyte Cloud does not support the selected SASL Mechanism. "
+      + "Set SASL Mechanism to PLAIN, SCRAM-SHA-256, SCRAM-SHA-512, OAUTHBEARER, or AWS_MSK_IAM.";
   static final String SCHEMA_REGISTRY_ERROR = "Airbyte Cloud requires a public HTTPS Schema Registry. "
       + "Set schema_registry_url to valid HTTPS URLs without credentials or a fragment.";
 
   private static final String IAM_MECHANISM = "AWS_MSK_IAM";
+  // GSSAPI is absent: it needs a Kerberos keytab or ticket cache on the local disk, which a Cloud
+  // config cannot supply.
+  private static final Set<String> MECHANISMS = Set.of("PLAIN", "SCRAM-SHA-256", "SCRAM-SHA-512", "OAUTHBEARER", IAM_MECHANISM);
   private static final String IAM_LOGIN_MODULE = "software.amazon.msk.auth.iam.IAMLoginModule";
   private static final Set<String> IAM_REQUIRED_OPTIONS = Set.of("awsRoleArn", "awsRoleAccessKeyId", "awsRoleSecretAccessKey");
   private static final String IAM_STS_REGION = "awsStsRegion";
@@ -67,6 +72,7 @@ final class CloudSecurity {
    * Returns the JAAS config to give to the Kafka client, or rejects it with a config error.
    *
    * <ul>
+   * <li>The SASL mechanism is in the allow list.</li>
    * <li>The config has exactly one login module, and it is in the allow list.</li>
    * <li>Every option of the module is in the allow list of that module.</li>
    * <li>IAMLoginModule and the AWS_MSK_IAM mechanism are only accepted together, because the
@@ -79,6 +85,9 @@ final class CloudSecurity {
    * </ul>
    */
   static String saslJaasConfig(final String mechanism, final String jaasConfig) {
+    if (!MECHANISMS.contains(mechanism)) {
+      throw new ConfigErrorException(MECHANISM_ERROR);
+    }
     final AppConfigurationEntry entry = singleEntry(jaasConfig);
     final AllowedOptions allowedOptions = LOGIN_MODULES.get(entry.getLoginModuleName());
     if (allowedOptions == null) {
@@ -141,13 +150,27 @@ final class CloudSecurity {
   }
 
   /**
-   * Rejects a Schema Registry setting unless every URL in the comma-separated list is an HTTPS URL of
-   * a public host.
+   * Resolves a host name to its addresses.
    */
-  static void validateSchemaRegistryUrls(final String urls) {
+  @FunctionalInterface
+  interface AddressResolver {
+
+    InetAddress[] resolve(String host) throws UnknownHostException;
+
+  }
+
+  /**
+   * Rejects a Schema Registry setting unless every URL in the comma-separated list is an HTTPS URL of
+   * a host that resolves to public addresses only.
+   *
+   * The Schema Registry client resolves the host again when it connects, so this check describes the
+   * addresses at validation time. HTTPS is required because the client then also verifies the
+   * certificate of the host that it reaches.
+   */
+  static void validateSchemaRegistryUrls(final String urls, final AddressResolver resolver) {
     // The same separator as the Schema Registry client, so each URL the client contacts is checked.
     for (final String url : urls.split("\\s*,\\s*", -1)) {
-      if (!isHttpsUrl(url) || !isPublicHost(URI.create(url).getHost())) {
+      if (!isHttpsUrl(url) || !isPublicHost(URI.create(url).getHost(), resolver)) {
         throw new ConfigErrorException(SCHEMA_REGISTRY_ERROR);
       }
     }
@@ -163,31 +186,42 @@ final class CloudSecurity {
     }
   }
 
-  private static boolean isPublicHost(final String host) {
+  private static boolean isPublicHost(final String host, final AddressResolver resolver) {
     final InetAddress[] addresses;
     try {
-      addresses = InetAddress.getAllByName(host);
+      addresses = resolver.resolve(host);
     } catch (final UnknownHostException e) {
-      // A name that does not resolve cannot be contacted, so the client reports the failure.
-      return true;
+      return false;
+    }
+    if (addresses.length == 0) {
+      return false;
     }
     for (final InetAddress address : addresses) {
       if (address.isAnyLocalAddress() || address.isLoopbackAddress() || address.isLinkLocalAddress()
-          || address.isSiteLocalAddress() || address.isMulticastAddress() || isSharedOrUniqueLocal(address)) {
+          || address.isSiteLocalAddress() || address.isMulticastAddress() || isReserved(address)) {
         return false;
       }
     }
     return true;
   }
 
-  private static boolean isSharedOrUniqueLocal(final InetAddress address) {
+  /**
+   * Covers the non-public ranges that the InetAddress predicates do not report.
+   */
+  private static boolean isReserved(final InetAddress address) {
     final byte[] bytes = address.getAddress();
+    final int first = bytes[0] & 0xff;
+    final int second = bytes[1] & 0xff;
     if (address instanceof Inet6Address) {
-      // fc00::/7
-      return (bytes[0] & 0xfe) == 0xfc;
+      final boolean uniqueLocal = (first & 0xfe) == 0xfc; // fc00::/7
+      final boolean nat64 = first == 0x00 && second == 0x64 && (bytes[2] & 0xff) == 0xff && (bytes[3] & 0xff) == 0x9b; // 64:ff9b::/96 and
+                                                                                                                       // 64:ff9b:1::/48
+      return uniqueLocal || nat64;
     }
-    // 100.64.0.0/10
-    return (bytes[0] & 0xff) == 100 && (bytes[1] & 0xc0) == 64;
+    return first == 0 // 0.0.0.0/8, this network
+        || (first == 100 && (second & 0xc0) == 64) // 100.64.0.0/10, shared address space
+        || (first == 198 && (second & 0xfe) == 18) // 198.18.0.0/15, benchmarking
+        || first >= 240; // 240.0.0.0/4, reserved, and the broadcast address
   }
 
 }

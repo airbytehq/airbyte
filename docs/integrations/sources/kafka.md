@@ -50,9 +50,9 @@ On Airbyte Cloud, **SASL JAAS Config** must contain exactly one of these login m
 | `org.apache.kafka.common.security.plain.PlainLoginModule` | `username`, `password` |
 | `org.apache.kafka.common.security.scram.ScramLoginModule` | `username`, `password`, `tokenauth` |
 | `org.apache.kafka.common.security.oauthbearer.OAuthBearerLoginModule` | `clientId`, `clientSecret`, `scope`, and options that start with `extension_` |
-| `software.amazon.msk.auth.iam.IAMLoginModule` | Required: `awsRoleArn`, `awsRoleAccessKeyId`, `awsRoleSecretAccessKey`. Optional: `awsRoleSessionToken`, `awsRoleSessionName`, `awsRoleExternalId`, `awsStsRegion`, `awsShouldUseFips`, `awsMaxRetries`, `awsMaxBackOffTimeMs` |
+| `software.amazon.msk.auth.iam.IAMLoginModule` | Required: `awsRoleArn`, `awsRoleAccessKeyId`, `awsRoleSecretAccessKey`. Optional: `awsRoleSessionToken`, `awsRoleSessionName`, `awsRoleExternalId`, `awsStsRegion`, `awsShouldUseFips`, `awsMaxRetries`, `awsMaxBackOffTimeMs`, `awsAddDefaultProviders` (only `false`) |
 
-Use a login module that matches your selected **SASL Mechanism**. Missing, malformed, or unsupported JAAS configurations are rejected before connecting to Kafka.
+Airbyte Cloud accepts the **SASL Mechanism** values `PLAIN`, `SCRAM-SHA-256`, `SCRAM-SHA-512`, `OAUTHBEARER`, and `AWS_MSK_IAM`. `GSSAPI` is not available on Airbyte Cloud. Use a login module that matches your selected **SASL Mechanism**. Missing, malformed, or unsupported JAAS configurations are rejected before connecting to Kafka.
 
 To authenticate to Amazon MSK with IAM on Airbyte Cloud, select the `AWS_MSK_IAM` mechanism and give `IAMLoginModule` the role to assume and the access keys of an IAM user that is allowed to assume it. The connector uses only these credentials:
 
@@ -60,7 +60,7 @@ To authenticate to Amazon MSK with IAM on Airbyte Cloud, select the `AWS_MSK_IAM
 software.amazon.msk.auth.iam.IAMLoginModule required awsRoleArn="<ROLE_ARN>" awsRoleAccessKeyId="<ACCESS_KEY_ID>" awsRoleSecretAccessKey="<SECRET_ACCESS_KEY>";
 ```
 
-When **MessageFormat** is AVRO on Airbyte Cloud, every URL in `schema_registry_url` must be an HTTPS URL of a public host, without embedded credentials or a fragment. Use `schema_registry_username` and `schema_registry_password` for credentials.
+When **MessageFormat** is AVRO on Airbyte Cloud, every URL in `schema_registry_url` must be an HTTPS URL of a host that resolves to public addresses, without embedded credentials or a fragment. Use `schema_registry_username` and `schema_registry_password` for credentials.
 
 When using `OAUTHBEARER` on Airbyte Cloud, set **OAUTHBEARER token endpoint URL** to an HTTPS URL without embedded credentials or a fragment. HTTP URLs, local-file URLs, and missing endpoints are rejected before connecting. Any OAuth endpoint allowlist configured by the operator remains enforced.
 
@@ -114,7 +114,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                                                                       | Subject                                                              |
 | :------ | :--------- |:---------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------|
-| 0.4.6 | 2026-12-08 | [94263](https://github.com/airbytehq/airbyte/pull/94263) | On Airbyte Cloud, validate SASL JAAS login module options and the Schema Registry URL; Krb5LoginModule is no longer accepted on Airbyte Cloud. |
+| 0.4.6 | 2026-12-08 | [94263](https://github.com/airbytehq/airbyte/pull/94263) | On Airbyte Cloud, validate the SASL mechanism, SASL JAAS login module options and the Schema Registry URL; GSSAPI and Krb5LoginModule are no longer accepted on Airbyte Cloud. |
 | 0.4.5 | 2026-11-20 | [94025](https://github.com/airbytehq/airbyte/pull/94025) | Update base image to java-connector-base 2.0.6 |
 | 0.4.4 | 2026-11-04 | [91018](https://github.com/airbytehq/airbyte/pull/91018) | Update Java CDK, Kafka/Confluent libraries and security dependencies. |
 | 0.4.3 | 2026-11-04 | [90996](https://github.com/airbytehq/airbyte/pull/90996) | Enable on Airbyte Cloud with TLS-only Kafka broker connections; avoid logging SASL credentials. |

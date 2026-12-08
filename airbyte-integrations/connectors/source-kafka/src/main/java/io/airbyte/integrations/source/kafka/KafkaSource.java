@@ -22,6 +22,7 @@ import io.airbyte.protocol.models.v0.AirbyteMessage;
 import io.airbyte.protocol.models.v0.AirbyteStream;
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog;
 import io.airbyte.protocol.models.v0.ConnectorSpecification;
+import java.net.InetAddress;
 import java.util.Iterator;
 import java.util.List;
 import org.slf4j.Logger;
@@ -31,13 +32,19 @@ public class KafkaSource extends BaseConnector implements Source {
 
   private static final Logger LOGGER = LoggerFactory.getLogger(KafkaSource.class);
   private final FeatureFlags featureFlags;
+  private final CloudSecurity.AddressResolver addressResolver;
 
   public KafkaSource() {
     this(new EnvVariableFeatureFlags());
   }
 
   KafkaSource(final FeatureFlags featureFlags) {
+    this(featureFlags, InetAddress::getAllByName);
+  }
+
+  KafkaSource(final FeatureFlags featureFlags, final CloudSecurity.AddressResolver addressResolver) {
     this.featureFlags = featureFlags;
+    this.addressResolver = addressResolver;
   }
 
   @Override
@@ -79,7 +86,7 @@ public class KafkaSource extends BaseConnector implements Source {
     }
     final JsonNode messageFormat = config.path("MessageFormat");
     if (MessageFormat.AVRO.name().equalsIgnoreCase(messageFormat.path("deserialization_type").asText())) {
-      CloudSecurity.validateSchemaRegistryUrls(messageFormat.path("schema_registry_url").asText());
+      CloudSecurity.validateSchemaRegistryUrls(messageFormat.path("schema_registry_url").asText(), addressResolver);
     }
     final JsonNode validated = config.deepCopy();
     ((ObjectNode) validated.get("protocol")).put("sasl_jaas_config", jaasConfig);
@@ -88,7 +95,11 @@ public class KafkaSource extends BaseConnector implements Source {
 
   @Override
   public AirbyteConnectionStatus check(final JsonNode config) {
-    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(validateCloudSecurity(config));
+    return checkValidated(validateCloudSecurity(config));
+  }
+
+  private AirbyteConnectionStatus checkValidated(final JsonNode validated) {
+    KafkaFormat kafkaFormat = KafkaFormatFactory.getFormat(validated);
     if (kafkaFormat.isAccessible()) {
       return new AirbyteConnectionStatus().withStatus(Status.SUCCEEDED);
     }
@@ -108,7 +119,7 @@ public class KafkaSource extends BaseConnector implements Source {
   public AutoCloseableIterator<AirbyteMessage> read(final JsonNode config, final ConfiguredAirbyteCatalog catalog, final JsonNode state)
       throws Exception {
     final JsonNode validated = validateCloudSecurity(config);
-    final AirbyteConnectionStatus check = check(config);
+    final AirbyteConnectionStatus check = checkValidated(validated);
     if (check.getStatus().equals(AirbyteConnectionStatus.Status.FAILED)) {
       throw new RuntimeException("Unable establish a connection: " + check.getMessage());
     }
