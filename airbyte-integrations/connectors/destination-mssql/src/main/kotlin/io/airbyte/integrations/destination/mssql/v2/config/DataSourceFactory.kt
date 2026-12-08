@@ -35,6 +35,9 @@ class DataSourceFactory {
 }
 
 fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
+    val validatedHost = MssqlConnectionValidation.host(host)
+    MssqlConnectionValidation.database(database)
+    val parameters = MssqlConnectionValidation.jdbcParameters(jdbcUrlParams)
     data class HostAndPort(
         val host: String,
         val port: Int,
@@ -45,33 +48,39 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
             when (ssh) {
                 is SshKeyAuthTunnelMethod,
                 is SshPasswordAuthTunnelMethod -> {
-                    val remote = SshdSocketAddress(host.trim(), port)
+                    val remote = SshdSocketAddress(validatedHost, port)
                     val sshConnectionOptions: SshConnectionOptions =
                         SshConnectionOptions.fromAdditionalProperties(emptyMap())
                     val tunnel = createTunnelSession(remote, ssh, sshConnectionOptions)
                     HostAndPort(tunnel.address.hostName, tunnel.address.port)
                 }
                 else -> {
-                    HostAndPort(host.trim(), port)
+                    HostAndPort(validatedHost, port)
                 }
             }
         } else {
-            HostAndPort(host.trim(), port)
+            HostAndPort(validatedHost, port)
         }
     val connectionString =
         StringBuilder()
             .apply {
-                append(
-                    "jdbc:sqlserver://${hostAndPort.host}:${hostAndPort.port};databaseName=${database}",
-                )
+                append("jdbc:sqlserver://")
 
                 when (sslMethod) {
                     is EncryptedVerify -> {
                         append(";encrypt=true")
-                        sslMethod.trustStoreName?.let { append(";trustStoreName=$it") }
-                        sslMethod.trustStorePassword?.let { append(";trustStorePassword=$it") }
+                        sslMethod.trustStoreName?.let {
+                            append(";trustStoreName=${MssqlConnectionValidation.jdbcUrlValue(it)}")
+                        }
+                        sslMethod.trustStorePassword?.let {
+                            append(
+                                ";trustStorePassword=${MssqlConnectionValidation.jdbcUrlValue(it)}",
+                            )
+                        }
                         sslMethod.hostNameInCertificate?.let {
-                            append(";hostNameInCertificate=$it")
+                            append(
+                                ";hostNameInCertificate=${MssqlConnectionValidation.jdbcUrlValue(it)}",
+                            )
                         }
                     }
                     is EncryptedTrust -> {
@@ -82,12 +91,17 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                     }
                 }
 
-                jdbcUrlParams?.let { append(";$it") }
+                parameters.forEach { (key, value) ->
+                    append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
+                }
             }
             .toString()
 
     return SQLServerDataSource().also {
         it.url = connectionString
+        it.serverName = hostAndPort.host
+        it.portNumber = hostAndPort.port
+        it.databaseName = database
         it.user = user
         password?.let(it::setPassword)
     }

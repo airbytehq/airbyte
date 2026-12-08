@@ -1,0 +1,214 @@
+/*
+ * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ */
+
+package io.airbyte.integrations.destination.mssql.v2.config
+
+import io.airbyte.cdk.ConfigErrorException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
+
+class MssqlConnectionValidationTest {
+    @ParameterizedTest
+    @MethodSource("unsupportedKeys")
+    fun `rejects unsupported JDBC keys without their values`(key: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "$key=value-must-stay-private",
+            )
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals("JDBC parameter '${key.trim()}' is not supported.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @MethodSource("invalidHosts")
+    fun `rejects invalid hosts without their values`(host: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(host = host)
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals("Host must be one hostname, IPv4 address, or IPv6 address.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @MethodSource("validHosts")
+    fun `accepts one hostname or IP address`(host: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(host = host)
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals(host.trim().removeSurrounding("[", "]"), dataSource.serverName)
+        assertEquals(config.port, dataSource.portNumber)
+        assertEquals(config.database, dataSource.databaseName)
+        assertEquals("NotSpecified", dataSource.authentication)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["db;applicationName=example", "{db}", "db}", "db\nname", "db\u0000name"],
+    )
+    fun `rejects database delimiters without the value`(database: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(database = database)
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals(
+            "Database must not contain JDBC URL delimiters or control characters.",
+            error.message,
+        )
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "applicationName=Valid Name&socketTimeout=12",
+                "applicationName=Valid Name;socketTimeout=12",
+                "applicationName={Valid; Name}&socketTimeout=12",
+                "applicationName={Valid}} Name};socketTimeout=12",
+            ],
+    )
+    fun `keeps valid parameter values literal`(parameters: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                database = "sales reports_2026%",
+                user = "user;name",
+                password = "literal;password",
+                jdbcUrlParams = parameters,
+            )
+        val dataSource = config.toSQLServerDataSource()
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(dataSource.url, java.util.Properties())
+                .associate { it.name to it.value }
+        val expectedName =
+            when {
+                "Valid;" in parameters -> "Valid; Name"
+                "Valid}}" in parameters -> "Valid} Name"
+                else -> "Valid Name"
+            }
+        assertEquals(expectedName, properties["applicationName"])
+        assertEquals("12", properties["socketTimeout"])
+        assertEquals(config.database, dataSource.databaseName)
+        assertEquals(config.user, dataSource.user)
+    }
+
+    @Test
+    fun `keeps TLS values literal`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod =
+                    EncryptedVerify(
+                        trustStoreName = "store;name}",
+                        trustStorePassword = "literal;password}",
+                        hostNameInCertificate = "cert;name}",
+                    ),
+            )
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(config.toSQLServerDataSource().url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals("literal;password}", properties["trustStorePassword"])
+        assertEquals("cert;name}", properties["hostNameInCertificate"])
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "applicationName={unclosed",
+                "applicationName={closed}extra",
+                "=value",
+                "missing-value",
+            ],
+    )
+    fun `reports invalid parameter syntax without the value`(parameters: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals(
+            "JDBC parameters must use key=value pairs separated by '&' or ';'.",
+            error.message,
+        )
+        assertNull(error.cause)
+    }
+
+    companion object {
+        @JvmStatic
+        fun unsupportedKeys(): List<String> =
+            listOf(
+                    "authentication",
+                    "socketFactoryClass",
+                    "trustManagerClass",
+                    "accessTokenCallbackClass",
+                )
+                .flatMap { key ->
+                    listOf(
+                        key.lowercase(),
+                        key.uppercase(),
+                        key.mapIndexed { index, character ->
+                                if (index % 2 == 0) character.uppercaseChar()
+                                else character.lowercaseChar()
+                            }
+                            .joinToString(""),
+                        "  $key  ",
+                    )
+                }
+
+        @JvmStatic
+        fun invalidHosts(): List<String> =
+            listOf(
+                "",
+                " ",
+                "db name",
+                "db.example.com:1433",
+                "db\\instance",
+                "db1,db2",
+                "db;applicationName=example",
+                "db/path",
+                "db?name=value",
+                "db#name",
+                "user@db",
+                "-db",
+                "db-",
+                "db..example",
+                "db_name",
+                "[127.0.0.1]",
+                "[::1]:1433",
+                "2001:db8:::1",
+                "2001:db8::g",
+                "fe80::1%lo0",
+                "256.1.1.1",
+                "127.1",
+                "2130706433",
+                "01.2.3.4",
+                "db\nname",
+                "db\tname",
+                "café.example",
+                "db%20name",
+                "a".repeat(64),
+                List(5) { "a".repeat(63) }.joinToString("."),
+            )
+
+        @JvmStatic
+        fun validHosts(): List<String> =
+            listOf(
+                "localhost",
+                "db.example.com",
+                "DB-1.example.com",
+                "1db.example.com",
+                "db.example.com.",
+                "  db.example.com  ",
+                "192.0.2.10",
+                "0.0.0.0",
+                "::1",
+                "2001:db8::1",
+                "[2001:db8::1]",
+                "::ffff:192.0.2.10",
+                "a".repeat(63) + ".example",
+            )
+    }
+}

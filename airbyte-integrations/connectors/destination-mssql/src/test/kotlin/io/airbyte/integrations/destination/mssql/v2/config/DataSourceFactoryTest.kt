@@ -20,7 +20,9 @@ internal class DataSourceFactoryTest {
                 database = "db",
             )
         val dataSource = config.toSQLServerDataSource()
-        assertTrue { dataSource.url.startsWith("jdbc:sqlserver://myhost:1234;databaseName=db;") }
+        assertEquals("myhost", dataSource.serverName)
+        assertEquals(1234, dataSource.portNumber)
+        assertEquals("db", dataSource.databaseName)
     }
 
     @Test
@@ -38,7 +40,7 @@ internal class DataSourceFactoryTest {
     fun `test jdbc params passthrough`() {
         val config = Fixtures.defaultConfig.copy(jdbcUrlParams = "custom=params")
         val dataSource = config.toSQLServerDataSource()
-        assertTrue { dataSource.url.endsWith(";custom=params") }
+        assertTrue { dataSource.url.endsWith(";custom={params}") }
     }
 
     @Test
@@ -68,12 +70,12 @@ internal class DataSourceFactoryTest {
         val config = Fixtures.defaultConfig.copy(sslMethod = sslMethod)
         val dataSource = config.toSQLServerDataSource()
         assertTrue { dataSource.url.contains(";encrypt=true") }
-        assertTrue { dataSource.url.contains(";trustStoreName=${sslMethod.trustStoreName}") }
+        assertTrue { dataSource.url.contains(";trustStoreName={${sslMethod.trustStoreName}}") }
         assertTrue {
-            dataSource.url.contains(";trustStorePassword=${sslMethod.trustStorePassword}")
+            dataSource.url.contains(";trustStorePassword={${sslMethod.trustStorePassword}}")
         }
         assertTrue {
-            dataSource.url.contains(";hostNameInCertificate=${sslMethod.hostNameInCertificate}")
+            dataSource.url.contains(";hostNameInCertificate={${sslMethod.hostNameInCertificate}}")
         }
         assertFalse { dataSource.url.contains(";encrypt=false") }
         assertFalse { dataSource.url.contains(";trustServerCertificate=true") }
