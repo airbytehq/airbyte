@@ -8,7 +8,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 - **Smart Image Management**: Checks if images already exist before building/pushing
 - **Multi-architecture Builds**: Builds images for both `linux/amd64` and `linux/arm64`
 - **Security Scanning**: Includes vulnerability scanning with Anchore
-- **Flexible Tagging**: Supports custom tags and automatic latest tag pushing
+- **Flexible Tagging**: Supports stable, pre-release, and custom version tags
 - **Dry Run Mode**: Build without pushing for testing purposes
 - **Force Publishing**: Override existing images when needed
 
@@ -33,7 +33,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
     connector-name: 'source-postgres'
     registry: 'docker.io/airbyte'
     tag-override: 'v1.2.3'
-    push-latest: 'true'
     force-publish: 'true'
     dry-run: 'false'
 ```
@@ -54,8 +53,8 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 |-------|-------------|----------|---------|
 | `connector-name` | Connector name (e.g., source-faker, destination-postgres) | **Yes** | - |
 | `registry` | Docker registry | No | `docker.io/airbyte` |
-| `tag-override` | Override the image tag. If not provided, uses tag from metadata.yaml | No | `""` |
-| `push-latest` | Also push image with 'latest' tag | No | `false` |
+| `with-semver-suffix` | Choose the metadata version (`none`), a preview, or an RC | No | `preview` |
+| `tag-override` | Specify a single Docker image tag such as `1.2.3`. The action rejects `latest`. | No | `""` |
 | `dry-run` | Build but don't push (for testing) | No | `true` |
 | `force-publish` | Force publish even if image exists (CAUTION!) | No | `false` |
 
@@ -101,7 +100,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 ### 5. Push Phase (if enabled)
 - Authenticates with Docker Hub (if credentials provided)
 - Pushes the multi-architecture image with its version tag
-- Updates `latest` separately when enabled and logs a warning if that update fails
 
 ## Requirements
 

@@ -21,8 +21,7 @@ on:
     types: [opened, edited, ready_for_review, synchronize]
 
 permissions:
-  contents: read
-  pull-requests: write
+  pull-requests: read
 
 jobs:
   validate-pr-title:

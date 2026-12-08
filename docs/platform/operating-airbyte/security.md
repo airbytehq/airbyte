@@ -4,7 +4,7 @@ products: all
 
 # Security
 
-Airbyte is committed to keeping your data safe by following industry-standard practices for securing physical deployments, setting access policies, and leveraging the security features of leading Cloud providers.
+Airbyte is committed to keeping your data safe by following industry-standard practices for securing physical deployments, setting access policies, and leveraging the security features of leading Cloud providers. For actionable recommendations on hardening your deployment, see [Security best practices](./security-best-practices.md).
 
 If you believe you've found a security vulnerability in Airbyte, report it by following the instructions on [Report a security vulnerability](https://airbyte.com/security/vdp). For more information about Airbyte's security practices and compliance certifications, visit the [Airbyte Trust Center](https://trust.airbyte.com/).
 

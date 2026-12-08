@@ -148,7 +148,7 @@ If you are accessing your account through a Google Ads Manager account, you must
 
 ## Supported sync modes
 
-The Google Ads source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Google Ads source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -327,6 +327,12 @@ SELECT
 FROM ad_group
 ```
 
+Each custom query must follow these rules. The connector checks them before it builds any stream. If a custom query breaks one, the connection test, schema discovery and syncs fail with a configuration error that names the custom query and the field.
+
+- Enter the query as plain GAQL that starts with `SELECT`. The connector uses the query exactly as you enter it, so don't wrap it in quotes or add comments.
+- The query can't contain `{{`, `{%`, or `{#`.
+- The destination table name can't contain `{{`, `{%`, or `{#`, and can't contain a quote (`'` or `"`) together with `{` or `\`.
+
 Note that `segments.date` is automatically added to the `WHERE` clause if it's included in the `SELECT` clause. Custom queries that include `segments.date` sync incrementally on `segments.date` in 14-day date windows for each customer account, except for `click_view` queries, which use one-day windows. They re-read the number of days set in **Conversion Window** on each sync. Starting in connector version 6.0.0, these custom queries are limited to the same 37-month granular data retention window as built-in report streams; older report slices are skipped. See the [migration guide](/integrations/sources/google-ads-migrations) for upgrade guidance.
 
 Google Ads doesn't allow [metrics](https://developers.google.com/google-ads/api/fields/v23/metrics) to be requested for a manager account. If the text of a custom query contains `metrics`, the connector runs it only against non-manager accounts. Otherwise, the connector runs it against every customer account it syncs, including manager accounts. Each custom query must be valid for every account it runs against. If Google Ads rejects a custom query with an HTTP 400 error for any account, the sync fails with a configuration error that names the stream and includes Google's error message. For example:
@@ -411,6 +417,8 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
+| 6.2.0 | 2026-12-01 | [94123](https://github.com/airbytehq/airbyte/pull/94123) | Serialize custom query values in component mappings and validate custom query fields |
 | 6.1.12 | 2026-11-17 | [93206](https://github.com/airbytehq/airbyte/pull/93206) | Update dependencies |
 | 6.1.11 | 2026-11-10 | [91581](https://github.com/airbytehq/airbyte/pull/91581) | Update dependencies |
 | 6.1.10 | 2026-11-03 | [90953](https://github.com/airbytehq/airbyte/pull/90953) | Raise the minimum supported Python version to 3.11 |
