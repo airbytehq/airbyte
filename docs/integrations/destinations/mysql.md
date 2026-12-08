@@ -117,6 +117,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| 1.1.4 | 2026-12-08 | [94225](https://github.com/airbytehq/airbyte/pull/94225) | Limit `LOAD DATA LOCAL INFILE` to the connector's own load directory and reject JDBC URL params that make the driver read local files or load classes by name |
 | 1.1.3 | 2026-11-20 | [94028](https://github.com/airbytehq/airbyte/pull/94028) | Update base image to java-connector-base 2.0.6 |
 | 1.1.2 | 2026-10-26 | [89768](https://github.com/airbytehq/airbyte/pull/89768) | Upgrade MySQL Connector/J 8.0.22 to 9.6.0 and pin `connectionTimeZone=LOCAL` so typing no longer skips records on servers west of UTC (MySQL and MySQL Strict Encrypt destinations). |
 | 1.1.1 | 2025-08-04 | [63736](https://github.com/airbytehq/airbyte/pull/63736) | Use MySQL/MariaDB compatible timestamp format |
