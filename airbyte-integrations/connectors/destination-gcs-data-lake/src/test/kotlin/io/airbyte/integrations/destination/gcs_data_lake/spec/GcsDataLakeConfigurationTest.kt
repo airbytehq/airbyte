@@ -76,6 +76,7 @@ internal class GcsDataLakeConfigurationTest {
                 "null",
                 "number",
                 "invalid",
+                "trailing",
                 "empty",
             ],
     )
@@ -115,11 +116,13 @@ internal class GcsDataLakeConfigurationTest {
                 "missing" -> fields.remove("type")
                 "null" -> fields["type"] = null
                 "number" -> fields["type"] = 1
+                "trailing" -> fields["type"] = "service_account"
             }
             val json =
                 when (input) {
                     "invalid" -> "{invalid JSON"
                     "empty" -> ""
+                    "trailing" -> Jsons.writeValueAsString(fields) + " {}"
                     else -> Jsons.writeValueAsString(fields)
                 }
             mockkStatic(GoogleCredentials::class, ServiceAccountCredentials::class) {
@@ -184,6 +187,40 @@ internal class GcsDataLakeConfigurationTest {
     )
     fun `reports service account fields with invalid types as configuration errors`(field: String) {
         val json = Jsons.writeValueAsString(mapOf("type" to "service_account", field to 123))
+
+        val exception =
+            assertThrows<ConfigErrorException> {
+                configuration(json).googleCredentials
+            }
+        assertEquals(
+            "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'.",
+            exception.message,
+        )
+        assertNull(exception.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "not a private key",
+                "-----BEGIN PRIVATE KEY-----\n!!!notbase64!!!\n-----END PRIVATE KEY-----",
+                "-----BEGIN PRIVATE KEY-----\nA\n-----END PRIVATE KEY-----",
+                "-----BEGIN PRIVATE KEY-----\nAAAAA\n-----END PRIVATE KEY-----",
+                "-----BEGIN PRIVATE KEY-----\nAQID\n",
+            ],
+    )
+    fun `reports invalid private key text as configuration errors`(privateKey: String) {
+        val json =
+            Jsons.writeValueAsString(
+                mapOf(
+                    "type" to "service_account",
+                    "client_id" to "test-client",
+                    "client_email" to "test@example.com",
+                    "private_key_id" to "test-key",
+                    "private_key" to privateKey,
+                ),
+            )
 
         val exception =
             assertThrows<ConfigErrorException> {

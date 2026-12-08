@@ -4,6 +4,7 @@
 
 package io.airbyte.integrations.destination.gcs_data_lake.spec
 
+import com.fasterxml.jackson.databind.DeserializationFeature
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.auth.oauth2.ServiceAccountCredentials
 import io.airbyte.cdk.ConfigErrorException
@@ -34,9 +35,13 @@ data class GcsDataLakeConfiguration(
             "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'."
         val baseCredentials =
             try {
-                if (
-                    Jsons.readTree(serviceAccountJson)?.path("type")?.asText() != "service_account"
-                ) {
+                val credentialType =
+                    Jsons.reader()
+                        .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+                        .readTree(serviceAccountJson)
+                        ?.path("type")
+                        ?.asText()
+                if (credentialType != "service_account") {
                     throw ConfigErrorException(errorMessage)
                 }
                 serviceAccountJson.byteInputStream().use {
@@ -45,6 +50,8 @@ data class GcsDataLakeConfiguration(
             } catch (_: IOException) {
                 throw ConfigErrorException(errorMessage)
             } catch (_: ClassCastException) {
+                throw ConfigErrorException(errorMessage)
+            } catch (_: IllegalArgumentException) {
                 throw ConfigErrorException(errorMessage)
             }
 
