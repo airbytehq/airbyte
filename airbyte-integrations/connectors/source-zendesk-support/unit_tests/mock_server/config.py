@@ -43,6 +43,12 @@ class ConfigBuilder:
         self._credentials["token_expiry_date"] = token_expiry_date
         return self
 
+    def with_oauth_client_credentials(self, client_id: str, client_secret: str) -> "ConfigBuilder":
+        self._credentials["credentials"] = "oauth2_client_credentials"
+        self._credentials["client_id"] = client_id
+        self._credentials["client_secret"] = client_secret
+        return self
+
     def with_start_date(self, start_date: AirbyteDateTime) -> "ConfigBuilder":
         self._start_date = start_date.strftime("%Y-%m-%dT%H:%M:%SZ")
         return self
