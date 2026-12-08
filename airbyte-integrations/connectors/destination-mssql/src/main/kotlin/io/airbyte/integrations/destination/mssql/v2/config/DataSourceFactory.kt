@@ -73,11 +73,6 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                         sslMethod.trustStoreName?.let {
                             append(";trustStoreName=${MssqlConnectionValidation.jdbcUrlValue(it)}")
                         }
-                        sslMethod.trustStorePassword?.let {
-                            append(
-                                ";trustStorePassword=${MssqlConnectionValidation.jdbcUrlValue(it)}",
-                            )
-                        }
                         sslMethod.hostNameInCertificate?.let {
                             append(
                                 ";hostNameInCertificate=${MssqlConnectionValidation.jdbcUrlValue(it)}",
@@ -93,16 +88,25 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                 }
 
                 parameters.forEach { (key, value) ->
-                    append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
+                    if (!key.equals("trustStorePassword", ignoreCase = true)) {
+                        append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
+                    }
                 }
             }
             .toString()
 
+    val trustStorePassword =
+        parameters.entries
+            .lastOrNull { (key, _) ->
+                key.equals("trustStorePassword", ignoreCase = true)
+            }
+            ?.value ?: (sslMethod as? EncryptedVerify)?.trustStorePassword
     return SQLServerDataSource().also {
         it.url = connectionString
         it.serverName = hostAndPort.host
         it.portNumber = hostAndPort.port
         it.databaseName = database
+        trustStorePassword?.let(it::setTrustStorePassword)
         it.user = user
         password?.let(it::setPassword)
     }

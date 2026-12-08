@@ -71,9 +71,7 @@ internal class DataSourceFactoryTest {
         val dataSource = config.toSQLServerDataSource()
         assertTrue { dataSource.url.contains(";encrypt=true") }
         assertTrue { dataSource.url.contains(";trustStoreName={${sslMethod.trustStoreName}}") }
-        assertTrue {
-            dataSource.url.contains(";trustStorePassword={${sslMethod.trustStorePassword}}")
-        }
+        assertFalse { dataSource.url.contains("trustStorePassword", ignoreCase = true) }
         assertTrue {
             dataSource.url.contains(";hostNameInCertificate={${sslMethod.hostNameInCertificate}}")
         }

@@ -4,18 +4,26 @@
 
 package io.airbyte.integrations.destination.mssql.v2.config
 
+import com.microsoft.sqlserver.jdbc.SQLServerDataSource
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.ssh.SshPasswordAuthTunnelMethod
 import io.airbyte.cdk.ssh.createTunnelSession
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.verify
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class MssqlConnectionValidationTest {
@@ -209,13 +217,107 @@ class MssqlConnectionValidationTest {
                         hostNameInCertificate = "cert;name}",
                     ),
             )
+        val dataSource = config.toSQLServerDataSource()
         val properties =
             com.microsoft.sqlserver.jdbc
                 .SQLServerDriver()
-                .getPropertyInfo(config.toSQLServerDataSource().url, java.util.Properties())
+                .getPropertyInfo(dataSource.url, java.util.Properties())
                 .associate { it.name to it.value }
-        assertEquals("literal;password}", properties["trustStorePassword"])
+        assertEquals("", properties["trustStorePassword"])
+        assertEquals("literal;password}", storedTrustStorePassword(dataSource))
         assertEquals("cert;name}", properties["hostNameInCertificate"])
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["store-password", "literal;password}", "R&D", "", " leading value "])
+    fun `keeps configured trust store passwords literal and out of the URL`(password: String?) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod = EncryptedVerify(trustStorePassword = password),
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals(password, storedTrustStorePassword(dataSource))
+        assertFalse(
+            dataSource.url.contains("trustStorePassword", ignoreCase = true),
+            dataSource.url,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["trustStorePassword", "TRUSTSTOREPASSWORD", "tru\u017ftStorePassword"])
+    fun `keeps saved trust store passwords in the data source`(key: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod = EncryptedVerify(trustStorePassword = "configured-password"),
+                jdbcUrlParams = "$key={saved;password}}}",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals("saved;password}", storedTrustStorePassword(dataSource))
+        assertFalse(
+            dataSource.url.contains("trustStorePassword", ignoreCase = true),
+            dataSource.url,
+        )
+    }
+
+    @Test
+    fun `keeps the final saved trust store password`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams =
+                    "trustStorePassword=first;TRUSTSTOREPASSWORD=second;trustStorePassword=third",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals("third", storedTrustStorePassword(dataSource))
+        assertFalse(
+            dataSource.url.contains("trustStorePassword", ignoreCase = true),
+            dataSource.url,
+        )
+    }
+
+    @Test
+    fun `trust store password is absent from driver FINE records`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                sslMethod = EncryptedVerify(trustStorePassword = "literal;password}"),
+            )
+        val dataSource = config.toSQLServerDataSource()
+        val records = mutableListOf<String>()
+        val handler =
+            object : Handler() {
+                override fun publish(record: LogRecord) {
+                    records.add(record.message)
+                }
+
+                override fun flush() = Unit
+
+                override fun close() = Unit
+            }
+        val logger = Logger.getLogger("com.microsoft.sqlserver.jdbc.internals.SQLServerDriver")
+        val previousLevel = logger.level
+        try {
+            logger.level = Level.FINE
+            logger.addHandler(handler)
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(dataSource.url, java.util.Properties())
+            assertTrue(records.any { it.contains("encrypt") }, records.toString())
+            assertFalse(
+                records.any { it.contains("trustStorePassword", ignoreCase = true) },
+                records.toString(),
+            )
+            assertFalse(records.any { it.contains("literal;password}") }, records.toString())
+        } finally {
+            logger.removeHandler(handler)
+            logger.level = previousLevel
+        }
+    }
+
+    private fun storedTrustStorePassword(dataSource: SQLServerDataSource): String? {
+        // The driver exposes this getter only within its package.
+        val getter = SQLServerDataSource::class.java.getDeclaredMethod("getTrustStorePassword")
+        getter.isAccessible = true
+        return getter.invoke(dataSource) as String?
     }
 
     @ParameterizedTest
