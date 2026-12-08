@@ -6,8 +6,8 @@ import io.airbyte.cdk.ConfigErrorException
 
 /**
  * Driver properties that the JDBC URL Params field does not accept: they make the driver read a
- * file or a URL of its own machine, or load a class by name. The connector needs none of them to
- * read from MySQL.
+ * file or a URL on the machine that runs the connector, or load a class by name. The connector
+ * needs none of them to read from MySQL.
  */
 private val rejectedProperties: Set<PropertyKey> =
     setOf(

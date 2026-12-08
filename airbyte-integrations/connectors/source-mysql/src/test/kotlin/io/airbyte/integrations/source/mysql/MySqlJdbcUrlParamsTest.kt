@@ -21,6 +21,11 @@ class MySqlJdbcUrlParamsTest {
                 "idTokenFile",
                 "ociConfigFile",
                 "serverRSAPublicKeyFile",
+                "protocol",
+                "PROTOCOL",
+                "path",
+                "PATH",
+                "namedPipePath",
                 "useConfigs",
                 // Names that Debezium reads as binlog client SSL properties.
                 "ssl.mode",
@@ -31,11 +36,7 @@ class MySqlJdbcUrlParamsTest {
                 // Classes that Debezium loads by name.
                 "jdbc.driver",
                 "connection.factory.class",
-                "protocol",
-                "PROTOCOL",
-                "path",
-                "PATH",
-                "namedPipePath",
+                // Classes that the driver loads by name.
                 "authenticationPlugins",
                 "defaultAuthenticationPlugin",
                 "authenticationOpenidConnectCallbackHandler",
