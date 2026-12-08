@@ -323,6 +323,43 @@ class MongoDbSourceConfigurationFactoryTest {
         Assertions.assertEquals(connectionString, config.connectionString)
     }
 
+    @ParameterizedTest
+    @CsvSource(
+        delimiter = '|',
+        value =
+            [
+                "MONGODB-OIDC|mongodb://localhost:27017/?authMechanism=MONGODB-OIDC&authMechanismProperties=ENVIRONMENT:k8s",
+                "GSSAPI|mongodb://user%40EXAMPLE.COM@localhost:27017/?authMechanism=GSSAPI",
+                "MONGODB-X509|mongodb://localhost:27017/?authMechanism=MONGODB-X509&tls=true",
+            ],
+    )
+    fun testAuthenticationMechanismIsRejectedWhenUsernameAndPasswordAreSet(
+        mechanism: String,
+        connectionString: String,
+    ) {
+        val exception: ConfigErrorException =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(
+                    """
+{
+  "database_config": {
+    "cluster_type": "SELF_MANAGED_REPLICA_SET",
+    "connection_string": "$connectionString",
+    "databases": ["db1"],
+    "username": "user",
+    "password": "secret"
+  }
+}
+""",
+                )
+            }
+        Assertions.assertEquals(
+            "The authentication mechanism '$mechanism' is not supported. " +
+                "Remove authMechanism from the connection string.",
+            exception.message,
+        )
+    }
+
     private fun selfManagedWithConnectionString(connectionString: String): String =
         """
 {
