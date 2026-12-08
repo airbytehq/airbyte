@@ -5,11 +5,13 @@
 package io.airbyte.integrations.destination.bigquery
 
 import com.fasterxml.jackson.databind.DeserializationFeature
+import com.fasterxml.jackson.databind.JsonNode
 import com.google.auth.oauth2.ServiceAccountCredentials
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.load.util.Jsons
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.net.URI
 import java.nio.charset.StandardCharsets
 
 private const val SERVICE_ACCOUNT_TYPE = "service_account"
@@ -23,6 +25,14 @@ internal const val INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE =
         "file that Google Cloud created, with its client_id, client_email, private_key and " +
         "private_key_id fields."
 
+internal const val GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
+
+/** The `token_uri` values of keys that Google Cloud creates; older keys hold the second one. */
+private val acceptedTokenUris =
+    setOf(GOOGLE_TOKEN_ENDPOINT, "https://accounts.google.com/o/oauth2/token")
+
+private val acceptedUniverseDomains = setOf("googleapis.com")
+
 private val singleValueReader = Jsons.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
 
 /**
@@ -30,7 +40,13 @@ private val singleValueReader = Jsons.reader().with(DeserializationFeature.FAIL_
  *
  * - Rejects text that is not exactly one JSON object.
  * - Rejects a `type` that is missing or is not `service_account`.
+ * - Rejects a `token_uri` that is not one of Google's token endpoints.
+ * - Rejects a `universe_domain` that is not `googleapis.com`.
  * - Rejects a service account key that the Google auth library cannot read.
+ *
+ * `token_uri` and `universe_domain` are the two key fields from which the Google auth library
+ * builds request addresses. The credentials always request tokens from [GOOGLE_TOKEN_ENDPOINT],
+ * whichever accepted `token_uri` the key holds.
  *
  * The `type` is read here, before any credential object exists, so the accepted types do not depend
  * on the Google auth library.
@@ -52,8 +68,18 @@ internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountC
         throw ConfigErrorException(NOT_A_SERVICE_ACCOUNT_KEY_MESSAGE)
     }
 
+    if (
+        !key.isAbsentOrOneOf("token_uri", acceptedTokenUris) ||
+            !key.isAbsentOrOneOf("universe_domain", acceptedUniverseDomains)
+    ) {
+        throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
+    }
+
     return try {
         ServiceAccountCredentials.fromStream(ByteArrayInputStream(keyBytes))
+            .toBuilder()
+            .setTokenServerUri(URI.create(GOOGLE_TOKEN_ENDPOINT))
+            .build()
     } catch (_: IOException) {
         // The stream is in memory, so this can only be a key the library cannot read.
         throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
@@ -64,4 +90,14 @@ internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountC
         // A field value that the library refuses, such as a private key it cannot decode.
         throw ConfigErrorException(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE)
     }
+}
+
+/** True when [field] is missing or JSON null, or is a string in [accepted]. */
+private fun JsonNode.isAbsentOrOneOf(field: String, accepted: Set<String>): Boolean {
+    // get comes from Java and returns null for a missing field.
+    val value: JsonNode? = get(field)
+    if (value == null || value.isNull) {
+        return true
+    }
+    return value.isTextual && value.asText() in accepted
 }

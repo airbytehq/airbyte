@@ -146,6 +146,89 @@ class BigqueryServiceAccountCredentialsTest {
         assertEquals(0, requestCount.get(), "requests received by the local server")
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "https://oauth2.googleapis.com/token",
+                "https://accounts.google.com/o/oauth2/token",
+            ],
+    )
+    fun `a key with a Google token endpoint requests tokens from the fixed endpoint`(
+        tokenUri: String,
+    ) {
+        val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
+        key.put("token_uri", tokenUri)
+
+        val credentials = serviceAccountCredentials(key.toString())
+
+        assertEquals(URI.create(GOOGLE_TOKEN_ENDPOINT), credentials.tokenServerUri)
+    }
+
+    @Test
+    fun `a key without token_uri requests tokens from the fixed endpoint`() {
+        val credentials = serviceAccountCredentials(serviceAccountKey())
+
+        assertEquals(URI.create(GOOGLE_TOKEN_ENDPOINT), credentials.tokenServerUri)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "https://example.com/token",
+                "https://oauth2.googleapis.com/other",
+                "https://oauth2.googleapis.com/token/",
+                "https://oauth2.googleapis.com/token?key=value",
+                "https://oauth2.googleapis.com:8443/token",
+                "http://oauth2.googleapis.com/token",
+                "HTTPS://OAUTH2.GOOGLEAPIS.COM/token",
+                "https://oauth2.googleapis.com.example.com/token",
+                " https://oauth2.googleapis.com/token",
+                "{server}/token",
+                "",
+            ],
+    )
+    fun `a key with another token_uri is rejected`(tokenUri: String) {
+        val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
+        key.put("token_uri", tokenUri.replace(SERVER_URL_PLACEHOLDER, serverUrl))
+
+        val e = assertThrows<ConfigErrorException> { serviceAccountCredentials(key.toString()) }
+
+        assertEquals(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE, e.message)
+        assertNull(e.cause)
+        assertEquals(0, requestCount.get(), "requests received by the local server")
+    }
+
+    @Test
+    fun `a key with the universe domain googleapis_com is accepted`() {
+        val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
+        key.put("universe_domain", "googleapis.com")
+
+        val credentials = serviceAccountCredentials(key.toString())
+
+        assertEquals("googleapis.com", credentials.universeDomain)
+    }
+
+    @Test
+    fun `a key without universe_domain uses googleapis_com`() {
+        val credentials = serviceAccountCredentials(serviceAccountKey())
+
+        assertEquals("googleapis.com", credentials.universeDomain)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["example.com", "GOOGLEAPIS.COM", "googleapis.com.example.com", ""])
+    fun `a key with another universe_domain is rejected`(universeDomain: String) {
+        val key = Jsons.readTree(serviceAccountKey()) as ObjectNode
+        key.put("universe_domain", universeDomain)
+
+        val e = assertThrows<ConfigErrorException> { serviceAccountCredentials(key.toString()) }
+
+        assertEquals(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE, e.message)
+        assertNull(e.cause)
+    }
+
     private fun assertNoCredentialsBuiltAndNoRequestSent() {
         verify(exactly = 0) { GoogleCredentials.fromStream(any<InputStream>()) }
         verify(exactly = 0) { ServiceAccountCredentials.fromStream(any<InputStream>()) }
