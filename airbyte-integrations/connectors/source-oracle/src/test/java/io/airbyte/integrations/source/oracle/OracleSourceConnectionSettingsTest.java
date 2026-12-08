@@ -59,7 +59,8 @@ class OracleSourceConnectionSettingsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"localhost", "db.example.com", "DB-1.example.com", "my_host", "10.0.0.5", "2001:db8::1", "[2001:db8::1]", "::1"})
+  @ValueSource(strings = {"localhost", "db.example.com", "DB-1.example.com", "my_host", "db.example.com.", "10.0.0.5", "2001:db8::1", "[2001:db8::1]",
+    "::1", "::ffff:10.0.0.5"})
   void acceptsHostNamesAndAddresses(final String host) {
     assertEquals(
         "jdbc:oracle:thin:@(DESCRIPTION=(ADDRESS=(PROTOCOL=TCP)(HOST=" + host + ")(PORT=1521))(CONNECT_DATA=(SID=ora_db)))",
@@ -67,7 +68,8 @@ class OracleSourceConnectionSettingsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", " ", "a)(HOST=b", "a(b", "a=b", "a b", "a\tb", "a/b", "a,b", "a@b", "-a", "a.", "a:b", "[::1", "2001:db8::zz"})
+  @ValueSource(strings = {"", " ", "a)(HOST=b", "a(b", "a=b", "a b", "a\tb", "a/b", "a,b", "a@b", "-a", "a..", ".", "a:b", "[::1", "2001:db8::zz",
+    "::1%0)(HOST=other", "[::1%0)(HOST=other]", "fe80::1%eth0"})
   void rejectsHostsThatAreNotOneNameOrAddress(final String host) {
     assertConfigError(OracleConnectionValidation.HOST_MESSAGE, config().put("host", host));
   }

@@ -27,7 +27,10 @@ final class OracleConnectionValidation {
   static final String JDBC_URL_PARAMS_NAME_MESSAGE =
       "JDBC URL Params contains a parameter that this connector does not accept. The connector documentation lists the accepted parameters.";
 
-  private static final Pattern HOSTNAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?");
+  // A trailing dot marks an absolute DNS name.
+  private static final Pattern HOSTNAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?\\.?");
+  // No zone suffix: the address parser accepts any text after '%'.
+  private static final Pattern IPV6_CHARACTERS = Pattern.compile("[0-9A-Fa-f:.]+");
   private static final Pattern DESCRIPTOR_NAME = Pattern.compile("[A-Za-z0-9_.$#-]+");
 
   // Only settings that tune the session or the transport. A setting that names a file, a store, a
@@ -89,9 +92,12 @@ final class OracleConnectionValidation {
 
   private OracleConnectionValidation() {}
 
+  private static boolean isIpv6(final String address) {
+    return address.contains(":") && IPV6_CHARACTERS.matcher(address).matches() && InetAddresses.isInetAddress(address);
+  }
+
   static void host(final String host) {
-    final boolean valid = host.contains(":")
-        ? InetAddresses.isInetAddress(host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host)
+    final boolean valid = host.contains(":") ? isIpv6(host.startsWith("[") && host.endsWith("]") ? host.substring(1, host.length() - 1) : host)
         : HOSTNAME.matcher(host).matches();
     if (!valid) {
       throw new ConfigErrorException(HOST_MESSAGE);
