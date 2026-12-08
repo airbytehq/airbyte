@@ -122,7 +122,7 @@
       },
       "credentials_json" : {
         "type" : "string",
-        "description" : "The contents of the JSON service account key. Check out the <a href=\"https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key\">docs</a> if you need help generating this key. Default credentials will be used if this field is left empty.",
+        "description" : "The contents of the JSON service account key. Check out the <a href=\"https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key\">docs</a> if you need help generating this key. On a self-managed deployment, default credentials are used if this field is left empty.",
         "title" : "Service Account Key JSON (Required for cloud, optional for open-source)",
         "group" : "connection",
         "order" : 4,
