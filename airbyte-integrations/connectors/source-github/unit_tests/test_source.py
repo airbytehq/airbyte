@@ -129,6 +129,12 @@ def test_api_url_slash_normalization_keeps_python_and_manifest_urls_consistent(a
             "https://proxy.example.com/github/api/graphql",
             id="ghes_behind_path_prefix",
         ),
+        pytest.param(
+            "https://gateway.example.com/api/v3/github",
+            "https://gateway.example.com/api/v3/github",
+            "https://gateway.example.com/api/v3/github/graphql",
+            id="api_v3_not_at_the_end",
+        ),
     ],
 )
 def test_graphql_url_is_derived_from_the_rest_api_url(api_url, rest_url_base, graphql_url):

@@ -618,10 +618,15 @@ ends pagination.
   COMPLETE with zero records: `not_found_skip_filter` skips the 404 at INFO.
 - Only the GraphQL requester rewrites the URL. REST stays on `api_url`, and the GraphQL streams
   still resolve their repositories through the REST `repository_partition_router`.
-- The pattern is anchored at the end (`/api/v3$`, after `rstrip('/')`), so a path prefix in front
-  of GHES (`https://proxy/gh/api/v3`) is kept and nothing else in the URL changes.
-- The shared authenticator is unaffected: the factory's cache key does not include `url_base`,
-  and the `graphql` quota pool's `/graphql` matcher is a `re.search`, so it matches `/api/graphql`.
+- The pattern is anchored at the end (`/api/v3$`, after `rstrip('/')`), so only a trailing
+  `/api/v3` is rewritten: a path prefix (`https://proxy/gh/api/v3`) is kept and an `/api/v3`
+  earlier in the URL is left alone (test case `api_v3_not_at_the_end`).
+- The shared authenticator is unaffected: the factory's cache key does not include `url_base`.
+- The `graphql` quota pool matches `method: POST` plus `/graphql` (a `re.search`, so it matches
+  `/api/graphql`). The path alone also booked REST GETs for an org or repository named `graphql`
+  (`/orgs/graphql`, `/repos/graphql/graphql-js/pulls`) into the GraphQL pool, and `/graphql$`
+  would still catch `/orgs/graphql`; only `graphql_requester` posts.
+  `test_requests_are_charged_to_their_quota_pool` pins both pools.
 - `test_graphql_url_is_derived_from_the_rest_api_url` pins the mapping for GitHub.com, GHE.com
   and GHES; `test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint` reads all six
   GraphQL streams against a GHES host.
