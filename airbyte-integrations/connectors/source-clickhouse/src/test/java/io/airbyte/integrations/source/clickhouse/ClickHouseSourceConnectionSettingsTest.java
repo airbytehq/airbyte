@@ -51,13 +51,15 @@ class ClickHouseSourceConnectionSettingsTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"localhost", "abc123.eu-west-1.aws.clickhouse.cloud", "DB-1.example.com", "my_host", "10.0.0.5", "[2001:db8::1]", "[::1]"})
+  @ValueSource(strings = {"localhost", "abc123.eu-west-1.aws.clickhouse.cloud", "DB-1.example.com", "my_host", "db.example.com.", "10.0.0.5",
+    "[2001:db8::1]", "[::1]"})
   void acceptsHostNamesAndAddresses(final String host) {
     assertEquals("jdbc:clickhouse:https://" + host + ":8123/default?sslmode=none", jdbcUrl(config().put("host", host)));
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", " ", "a/b", "a?b", "a#b", "a&b", "a=b", "a@b", "a b", "a\tb", "a:b", "user:pw@host", "-a", "a.", "2001:db8::1", "[::1",
+  @ValueSource(strings = {"", " ", "a/b", "a?b", "a#b", "a&b", "a=b", "a@b", "a b", "a\tb", "a:b", "user:pw@host", "-a", "a..", ".", "[::1%0/x?y=z]",
+    "[fe80::1%eth0]", "2001:db8::1", "[::1",
     "[localhost]",
     "[2001:db8::zz]", "a/b?c=d#"})
   void rejectsHostsThatAreNotOneNameOrAddress(final String host) {
@@ -88,7 +90,7 @@ class ClickHouseSourceConnectionSettingsTest {
     "max_bytes_ratio_before_external_sort=0.5&max_bytes_ratio_before_external_group_by=0.5",
     "preferred_block_size_bytes=1&socket_keepalive=true&connect_timeout=10000&connection_timeout=10000",
     "tls_config=name&read_only=1&logintimeout=10&jdbc_ignore_unsupported_values=true&http_connection_provider=HTTP_CLIENT",
-    "use_time_zone=Europe:Paris"
+    "use_time_zone=Europe/Paris"
   })
   void acceptsListedJdbcUrlParams(final String jdbcUrlParams) {
     assertDoesNotThrow(() -> new ClickHouseSource().toDatabaseConfig(config().put("jdbc_url_params", jdbcUrlParams)));
@@ -144,7 +146,6 @@ class ClickHouseSourceConnectionSettingsTest {
     "&socket_timeout=1",
     "socket_timeout=1#" + VALUE,
     "socket_timeout=1?sslrootcert=" + VALUE,
-    "socket_timeout=/tmp/" + VALUE,
     "socket_timeout=1 2",
     "socket_timeout=a\\b",
     " "

@@ -109,7 +109,7 @@ public class ClickHouseJdbcSourceAcceptanceTest extends JdbcSourceAcceptanceTest
 
   @Test
   public void testExtraParamsWithSsl() {
-    final String extraParam = "key1=value1&key2=value2&key3=value3";
+    final String extraParam = "socket_timeout=300000&compress=0&max_threads=2";
     JsonNode config = buildConfigWithExtraJdbcParameters(extraParam, true);
     final JsonNode jdbcConfig = new ClickHouseSource().toDatabaseConfig(config);
     JsonNode jdbcUrlNode = jdbcConfig.get(JDBC_URL_KEY);
@@ -120,7 +120,7 @@ public class ClickHouseJdbcSourceAcceptanceTest extends JdbcSourceAcceptanceTest
 
   @Test
   public void testExtraParamsWithoutSsl() {
-    final String extraParam = "key1=value1&key2=value2&key3=value3";
+    final String extraParam = "socket_timeout=300000&compress=0&max_threads=2";
     JsonNode config = buildConfigWithExtraJdbcParameters(extraParam, false);
     final JsonNode jdbcConfig = new ClickHouseSource().toDatabaseConfig(config);
     JsonNode jdbcUrlNode = jdbcConfig.get(JDBC_URL_KEY);

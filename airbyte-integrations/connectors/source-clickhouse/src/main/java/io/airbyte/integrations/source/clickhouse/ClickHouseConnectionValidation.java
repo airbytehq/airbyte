@@ -22,13 +22,16 @@ final class ClickHouseConnectionValidation {
   static final String HOST_MESSAGE = "Host must be one hostname, IPv4 address, or IPv6 address in square brackets.";
   static final String DATABASE_MESSAGE = "Database Name cannot contain whitespace or the characters / ? # & % \\";
   static final String JDBC_URL_PARAMS_FORMAT_MESSAGE =
-      "JDBC URL Params must be 'name=value' pairs separated by '&'. A value cannot contain whitespace or the characters / ? # \\";
+      "JDBC URL Params must be 'name=value' pairs separated by '&'. A value cannot contain whitespace or the characters ? # \\";
   static final String JDBC_URL_PARAMS_NAME_MESSAGE =
       "JDBC URL Params contains a parameter that this connector does not accept. The connector documentation lists the accepted parameters.";
 
-  private static final Pattern HOSTNAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?");
+  // A trailing dot marks an absolute DNS name.
+  private static final Pattern HOSTNAME = Pattern.compile("[A-Za-z0-9]([A-Za-z0-9_.-]*[A-Za-z0-9])?\\.?");
+  // No zone suffix: the address parser accepts any text after '%'.
+  private static final Pattern IPV6_CHARACTERS = Pattern.compile("[0-9A-Fa-f:.]+");
   private static final Pattern DATABASE = Pattern.compile("[^\\s/?#&%\\\\]*");
-  private static final Pattern PARAM_VALUE = Pattern.compile("[^\\s/?#\\\\]+");
+  private static final Pattern PARAM_VALUE = Pattern.compile("[^\\s?#\\\\]+");
 
   // Only settings that tune the connection or a query. A setting that names a file, adds HTTP
   // headers or request parameters, loads a class, or changes the server, account or database is
@@ -79,9 +82,12 @@ final class ClickHouseConnectionValidation {
 
   private ClickHouseConnectionValidation() {}
 
+  private static boolean isIpv6(final String address) {
+    return address.contains(":") && IPV6_CHARACTERS.matcher(address).matches() && InetAddresses.isInetAddress(address);
+  }
+
   static void host(final String host) {
-    final boolean valid = host.startsWith("[") && host.endsWith("]")
-        ? host.contains(":") && InetAddresses.isInetAddress(host.substring(1, host.length() - 1))
+    final boolean valid = host.startsWith("[") && host.endsWith("]") ? isIpv6(host.substring(1, host.length() - 1))
         : HOSTNAME.matcher(host).matches();
     if (!valid) {
       throw new ConfigErrorException(HOST_MESSAGE);

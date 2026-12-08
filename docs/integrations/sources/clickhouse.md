@@ -61,7 +61,7 @@ Your database user should now be ready for use with Airbyte.
 
 ## JDBC URL Params
 
-The optional **JDBC URL Params** field takes `key=value` pairs separated by `&`. The connector accepts only the parameter names in this list, and compares them without regard to case. A check or a sync fails with a configuration error when the field has another name, a pair that is not `key=value`, or a value with whitespace or one of the characters `/ ? # \`.
+The optional **JDBC URL Params** field takes `key=value` pairs separated by `&`. The connector accepts only the parameter names in this list, and compares them without regard to case. A check or a sync fails with a configuration error when the field has another name, a pair that is not `key=value`, or a value with whitespace or one of the characters `? # \`.
 
 `buffer_size`, `compress`, `compress_alogrithm`, `compress_level`, `connect_timeout`, `connection_timeout`, `decompress`, `decompress_alogrithm`, `decompress_level`, `failover`, `http_connection_provider`, `http_keep_alive`, `jdbc_ignore_unsupported_values`, `loginTimeout`, `max_block_size`, `max_buffer_size`, `max_bytes_before_external_group_by`, `max_bytes_before_external_sort`, `max_bytes_ratio_before_external_group_by`, `max_bytes_ratio_before_external_sort`, `max_execution_time`, `max_memory_usage`, `max_queued_buffers`, `max_result_rows`, `max_threads`, `preferred_block_size_bytes`, `read_buffer_size`, `read_only`, `retry`, `session_timeout`, `socket_keepalive`, `socket_timeout`, `ssl`, `sslmode`, `tls_config`, `use_server_time_zone`, `use_server_time_zone_for_dates`, `use_time_zone`, `write_buffer_size`
 
@@ -96,7 +96,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                   |
 |:--------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------|
-| 0.4.2   | 2026-12-08 | [94273](https://github.com/airbytehq/airbyte/pull/94273) | Validate Host, Database Name and the names in JDBC URL Params.                                            |
+| 0.4.2   | 2026-12-08 | [94273](https://github.com/airbytehq/airbyte/pull/94273)   | Validate Host, Database Name and the names in JDBC URL Params.                                            |
 | 0.4.1   | 2026-11-20 | [94023](https://github.com/airbytehq/airbyte/pull/94023) | Update base image to java-connector-base 2.0.6                                                            |
 | 0.4.0   | 2026-07-10 | [81633](https://github.com/airbytehq/airbyte/pull/81633)   | **Breaking**: Declare temporal column typing as breaking. Connections with schema evolution errors must follow the [migration guide](/integrations/sources/clickhouse-migrations)    |
 | 0.3.1   | 2026-06-29 | [72484](https://github.com/airbytehq/airbyte/pull/72484)   | Add JSON Schema format hints for temporal types (DateTime, Date) and fix documentation URL                |
