@@ -20,6 +20,7 @@ import java.security.PublicKey;
 import java.security.Signature;
 import java.security.cert.CertificateFactory;
 import java.security.cert.X509Certificate;
+import java.security.interfaces.RSAKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -96,7 +97,7 @@ public class RedisSslUtil {
       sslContext.init(keyManagerFactory.getKeyManagers(), trustManagerFactory.getTrustManagers(), null);
       return Optional.of(sslContext.getSocketFactory());
     } catch (final GeneralSecurityException e) {
-      throw new ConfigErrorException(KEY_STORE_FAILURE_MESSAGE);
+      throw new ConfigErrorException(KEY_STORE_FAILURE_MESSAGE, e);
     }
   }
 
@@ -116,7 +117,7 @@ public class RedisSslUtil {
       keyStore.setKeyEntry(CLIENT_KEY_ALIAS, privateKey, clientKeyPassword, chain);
       return keyStore;
     } catch (final GeneralSecurityException | IOException e) {
-      throw new ConfigErrorException(KEY_STORE_FAILURE_MESSAGE);
+      throw new ConfigErrorException(KEY_STORE_FAILURE_MESSAGE, e);
     }
   }
 
@@ -130,7 +131,7 @@ public class RedisSslUtil {
       }
       return trustStore;
     } catch (final GeneralSecurityException | IOException e) {
-      throw new ConfigErrorException(KEY_STORE_FAILURE_MESSAGE);
+      throw new ConfigErrorException(KEY_STORE_FAILURE_MESSAGE, e);
     }
   }
 
@@ -216,7 +217,7 @@ public class RedisSslUtil {
   private static X509Certificate[] buildChain(final PrivateKey privateKey, final List<X509Certificate> certificates) {
     final List<X509Certificate> remaining = new ArrayList<>(certificates);
     X509Certificate current = remaining.stream()
-        .filter(certificate -> matches(privateKey, certificate.getPublicKey()))
+        .filter(certificate -> matches(privateKey, certificate.getPublicKey(), certificates.size() == 1))
         .findFirst()
         .orElseThrow(() -> new ConfigErrorException(CLIENT_KEY_MISMATCH_MESSAGE));
     final List<X509Certificate> chain = new ArrayList<>();
@@ -225,23 +226,44 @@ public class RedisSslUtil {
       remaining.remove(current);
       final X509Certificate issued = current;
       current = remaining.stream()
-          .filter(certificate -> certificate.getSubjectX500Principal().equals(issued.getIssuerX500Principal()))
+          .filter(certificate -> isIssuerOf(certificate, issued))
           .findFirst()
           .orElse(null);
     }
     return chain.toArray(new X509Certificate[0]);
   }
 
+  // Two certificates can have the same subject name and different keys, for example after a CA
+  // renewal, so the name is not enough to identify the issuer.
+  private static boolean isIssuerOf(final X509Certificate candidate, final X509Certificate issued) {
+    if (!candidate.getSubjectX500Principal().equals(issued.getIssuerX500Principal())) {
+      return false;
+    }
+    try {
+      issued.verify(candidate.getPublicKey());
+      return true;
+    } catch (final GeneralSecurityException | RuntimeException e) {
+      return false;
+    }
+  }
+
   /**
-   * Signs a fixed message with the private key and verifies it with the public key. For a key type
-   * without a known signature algorithm, the two keys match when they have the same algorithm.
+   * Tells if the public key belongs to the private key.
+   *
+   * <ul>
+   * <li>RSA keys, with any padding scheme, match when they have the same modulus.</li>
+   * <li>EC, DSA and EdDSA keys match when the public key verifies a signature of the private
+   * key.</li>
+   * <li>Any other key type cannot be checked. It matches only when the client certificate field holds
+   * one certificate, and that certificate has the same key algorithm.</li>
+   * </ul>
    */
-  private static boolean matches(final PrivateKey privateKey, final PublicKey publicKey) {
+  private static boolean matches(final PrivateKey privateKey, final PublicKey publicKey, final boolean isOnlyCertificate) {
+    if (privateKey instanceof RSAKey) {
+      return publicKey instanceof RSAKey && ((RSAKey) privateKey).getModulus().equals(((RSAKey) publicKey).getModulus());
+    }
     final String signatureAlgorithm;
     switch (privateKey.getAlgorithm()) {
-      case "RSA":
-        signatureAlgorithm = "SHA256withRSA";
-        break;
       case "EC":
         signatureAlgorithm = "SHA256withECDSA";
         break;
@@ -254,7 +276,7 @@ public class RedisSslUtil {
         signatureAlgorithm = "EdDSA";
         break;
       default:
-        return privateKey.getAlgorithm().equals(publicKey.getAlgorithm());
+        return isOnlyCertificate && privateKey.getAlgorithm().equals(publicKey.getAlgorithm());
     }
     try {
       final byte[] message = "destination-redis".getBytes(StandardCharsets.UTF_8);

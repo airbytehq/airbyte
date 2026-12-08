@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import javax.net.ssl.KeyManagerFactory;
 import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLHandshakeException;
 import javax.net.ssl.SSLServerSocket;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
@@ -133,6 +134,20 @@ class RedisSslUtilTest {
   }
 
   @Test
+  void socketFactoryRejectsServerCertificateFromAnotherCa() throws Exception {
+    final KeyPair otherCaKeys = rsaKeyPair();
+    final KeyPair otherServerKeys = rsaKeyPair();
+    final X509Certificate otherServerCertificate =
+        certificate("CN=test-server", otherServerKeys.getPublic(), "CN=other-ca", otherCaKeys.getPrivate(), false);
+    final ObjectNode sslMode = verifyFullConfig(pem(caCertificate), pem(clientCertificate), pkcs8Pem(clientKeys.getPrivate()));
+
+    final SSLSocketFactory socketFactory = RedisSslUtil.createSslSocketFactory(sslMode).orElseThrow();
+
+    assertThatThrownBy(() -> clientPrincipalSeenByServer(socketFactory, otherServerKeys.getPrivate(), otherServerCertificate))
+        .isInstanceOf(SSLHandshakeException.class);
+  }
+
+  @Test
   void disableModeHasNoSocketFactory() {
     final ObjectNode sslMode = MAPPER.createObjectNode().put(RedisSslUtil.PARAM_SSL_MODE, "disable");
 
@@ -181,6 +196,33 @@ class RedisSslUtilTest {
 
     final Certificate[] chain = keyStore.getCertificateChain(keyStore.aliases().nextElement());
     assertThat(chain).containsExactly(clientCertificate, caCertificate);
+  }
+
+  @Test
+  void choosesTheIssuerThatSignedTheCertificateAmongIssuersWithTheSameName() throws Exception {
+    final KeyPair sameNameCaKeys = rsaKeyPair();
+    final X509Certificate sameNameCaCertificate =
+        certificate("CN=test-ca", sameNameCaKeys.getPublic(), "CN=test-ca", sameNameCaKeys.getPrivate(), true);
+    final String sameNameFirst = pem(sameNameCaCertificate) + pem(clientCertificate) + pem(caCertificate);
+
+    final KeyStore keyStore = RedisSslUtil.buildKeyStore(sameNameFirst, pkcs8Pem(clientKeys.getPrivate()), PASSWORD);
+
+    final Certificate[] chain = keyStore.getCertificateChain(keyStore.aliases().nextElement());
+    assertThat(chain).containsExactly(clientCertificate, caCertificate);
+  }
+
+  @Test
+  void findsTheCertificateOfAnRsassaPssKeyAfterItsIssuer() throws Exception {
+    final KeyPairGenerator generator = KeyPairGenerator.getInstance("RSASSA-PSS");
+    generator.initialize(2048);
+    final KeyPair pssKeys = generator.generateKeyPair();
+    final X509Certificate pssCertificate = certificate("CN=test-pss-client", pssKeys.getPublic(), "CN=test-ca", caKeys.getPrivate(), false);
+
+    final KeyStore keyStore =
+        RedisSslUtil.buildKeyStore(pem(caCertificate) + pem(pssCertificate), pkcs8Pem(pssKeys.getPrivate()), PASSWORD);
+
+    final Certificate[] chain = keyStore.getCertificateChain(keyStore.aliases().nextElement());
+    assertThat(chain).containsExactly(pssCertificate, caCertificate);
   }
 
   @Test
@@ -307,9 +349,16 @@ class RedisSslUtilTest {
    * the socket factory and returns the client identity that the server authenticated.
    */
   private static X500Principal clientPrincipalSeenByServer(final SSLSocketFactory clientSocketFactory) throws Exception {
+    return clientPrincipalSeenByServer(clientSocketFactory, serverKeys.getPrivate(), serverCertificate);
+  }
+
+  private static X500Principal clientPrincipalSeenByServer(final SSLSocketFactory clientSocketFactory,
+                                                           final PrivateKey serverKey,
+                                                           final X509Certificate serverIdentity)
+      throws Exception {
     final KeyStore serverKeyStore = KeyStore.getInstance("PKCS12");
     serverKeyStore.load(null, null);
-    serverKeyStore.setKeyEntry("server", serverKeys.getPrivate(), PASSWORD, new Certificate[] {serverCertificate});
+    serverKeyStore.setKeyEntry("server", serverKey, PASSWORD, new Certificate[] {serverIdentity});
     final KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
     keyManagerFactory.init(serverKeyStore, PASSWORD);
     final KeyStore serverTrustStore = KeyStore.getInstance("PKCS12");
