@@ -122,7 +122,7 @@ role on the job project, in addition to its existing roles on the dataset projec
 ## Supported sync modes
 
 The BigQuery destination connector supports the following
-[sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+[sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Sync mode | Supported? |
 | :--- | :--- |

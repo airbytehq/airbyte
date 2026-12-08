@@ -135,7 +135,7 @@ In the `Manage / Certificates & secrets` panel, click `Client Secrets` and creat
 
 ## Supported sync modes
 
-The Azure Blob Storage source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Azure Blob Storage source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                                        | Supported? |
 | :--------------------------------------------- | :--------- |
