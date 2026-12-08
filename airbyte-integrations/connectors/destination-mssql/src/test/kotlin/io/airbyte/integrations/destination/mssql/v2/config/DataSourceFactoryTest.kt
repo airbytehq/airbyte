@@ -61,16 +61,11 @@ internal class DataSourceFactoryTest {
 
     @Test
     fun `test encrypted verify config`() {
-        val sslMethod =
-            EncryptedVerify(
-                trustStoreName = "name",
-                trustStorePassword = "password",
-                hostNameInCertificate = "cert-host",
-            )
+        val sslMethod = EncryptedVerify(hostNameInCertificate = "cert-host")
         val config = Fixtures.defaultConfig.copy(sslMethod = sslMethod)
         val dataSource = config.toSQLServerDataSource()
         assertTrue { dataSource.url.contains(";encrypt=true") }
-        // The two saved trust store settings are not sent to the driver.
+        // Without a certificate the driver gets no trust store.
         assertFalse { dataSource.url.contains("trustStore", ignoreCase = true) }
         assertTrue { dataSource.trustStore.isNullOrEmpty() }
         assertTrue {

@@ -72,14 +72,14 @@ You'll need the following information to configure the MSSQL destination:
 - **Password**
   - The password associated with this username.
 - **JDBC URL Parameters**
-  - Additional properties to pass to the JDBC URL string when connecting to the database formatted as 'key=value' pairs separated by the symbol '&'. (example: key1=value1&key2=value2&key3=value3).
+  - Additional properties to pass to the JDBC URL string when connecting to the database formatted as 'key=value' pairs separated by the symbol '&'. (example: key1=value1&key2=value2&key3=value3). Parameters that name a file or a trust store aren't supported: `trustStore`, `trustStoreType`, `trustStorePassword`, `serverCertificate`, `clientCertificate`, `clientKey`, and `keyStoreLocation`. To verify the server with your own certificate, use **Certificate** under **SSL Method**.
 - **SSL Method**
   - The SSL configuration supports three modes: Unencrypted, Encrypted (trust server certificate), and Encrypted (verify certificate).
     - **Unencrypted**: Data transfer is not encrypted.
     - **Encrypted (trust server certificate)**: Use SSL encryption without verifying the server's certificate. Suitable for self-signed certificates in testing scenarios, but not recommended for production.
     - **Encrypted (verify certificate)**: Verify and use the certificate provided by the server.
       - **Host Name In Certificate** (optional): When set, the connector verifies that the server certificate's host name matches this value. If it does not match, certificate verification fails.
-      - **Certificate** (optional): The certificate of the server, or of the certificate authority (CA) that signed it, in PEM format. You can paste more than one certificate, one after another. Set this when a private CA signed the server certificate or when the certificate is self-signed. When empty, the connector verifies the server against the public certificate authorities that Java trusts.
+      - **Certificate** (optional): The certificate of the server, or of the certificate authority (CA) that signed it, in PEM format. You can paste more than one certificate, one after another. The connector reads certificates until it reaches content that is not a certificate, and ignores the rest. Set this when a private CA signed the server certificate or when the certificate is self-signed. When empty, the connector verifies the server against the public certificate authorities that Java trusts.
 - **Load Type**
   - The data load type supports two modes:  Insert or Bulk
     - **Insert**: Utilizes SQL `INSERT` statements to load data to the destination table.
@@ -195,7 +195,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                   |
 |:-----------|:-----------|:-----------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------|
-| 2.3.0      | 2026-12-08 | [94257](https://github.com/airbytehq/airbyte/pull/94257)   | Add a Certificate setting to Encrypted (verify certificate). Hide the unused Trust Store Name and Password settings.      |
+| 2.3.0      | 2026-12-08 | [94257](https://github.com/airbytehq/airbyte/pull/94257)   | Add a Certificate setting to Encrypted (verify certificate). Remove the trust store settings. Block JDBC file parameters. |
 | 2.2.27     | 2026-12-08 | [94231](https://github.com/airbytehq/airbyte/pull/94231)   | Validate host and reject unsupported JDBC parameters.                                                                     |
 | 2.2.26 | 2026-12-02 | [94030](https://github.com/airbytehq/airbyte/pull/94030) | Update base image to java-connector-base 2.0.6. Keep the TLS cipher suites and handshake signature algorithms the connector accepted on the previous base. |
 | 2.2.25 | 2026-11-16 | [93022](https://github.com/airbytehq/airbyte/pull/93022) | Upgrade to Bulk CDK 1.1.11: fix speed mode (SOCKET) syncs failing when records arrive before the stream finishes initializing. |

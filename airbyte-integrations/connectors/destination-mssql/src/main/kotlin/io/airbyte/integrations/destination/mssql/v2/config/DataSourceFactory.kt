@@ -94,8 +94,7 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
 
                 parameters.forEach { (key, value) ->
                     if (
-                        !key.equals("trustStorePassword", ignoreCase = true) &&
-                            !key.equals("keyStoreSecret", ignoreCase = true) &&
+                        !key.equals("keyStoreSecret", ignoreCase = true) &&
                             !key.equals("clientKeyPassword", ignoreCase = true) &&
                             !key.equals("keyVaultProviderClientKey", ignoreCase = true) &&
                             !key.equals("accessToken", ignoreCase = true)
@@ -106,12 +105,6 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
             }
             .toString()
 
-    val trustStorePassword =
-        parameters.entries
-            .lastOrNull { (key, _) ->
-                key.equals("trustStorePassword", ignoreCase = true)
-            }
-            ?.value
     val keyStoreSecret =
         parameters.entries
             .lastOrNull { (key, _) -> key.equals("keyStoreSecret", ignoreCase = true) }
@@ -130,12 +123,11 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
         if ('\\' in validatedHost) it.instanceName = validatedHost.substringAfter('\\')
         it.portNumber = hostAndPort.port
         it.databaseName = database
-        trustStorePassword?.let(it::setTrustStorePassword)
         keyStoreSecret?.let(it::setKeyStoreSecret)
         clientKeyPassword?.let(it::setClientKeyPassword)
         keyVaultProviderClientKey?.let(it::setKeyVaultProviderClientKey)
         accessToken?.let(it::setAccessToken)
-        // The generated store and its password replace any trust store JDBC parameters.
+        // JDBC URL Params cannot set a trust store, so this is the only one the driver gets.
         trustStore?.let { store ->
             it.trustStore = store.path
             it.trustStoreType = MssqlTrustStore.TYPE

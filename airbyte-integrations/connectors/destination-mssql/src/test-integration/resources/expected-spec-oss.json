@@ -92,21 +92,6 @@
               "enum" : [ "encrypted_verify_certificate" ],
               "default" : "encrypted_verify_certificate"
             },
-            "trustStoreName" : {
-              "type" : "string",
-              "description" : "Deprecated. This setting is not used.",
-              "title" : "Trust Store Name",
-              "order" : 2,
-              "airbyte_hidden" : true
-            },
-            "trustStorePassword" : {
-              "type" : "string",
-              "description" : "Deprecated. This setting is not used.",
-              "title" : "Trust Store Password",
-              "airbyte_secret" : true,
-              "order" : 3,
-              "airbyte_hidden" : true
-            },
             "hostNameInCertificate" : {
               "type" : "string",
               "description" : "Specifies the host name of the server. The value of this property must match the subject property of the certificate.",

@@ -21,12 +21,15 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
-import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class MssqlConnectionValidationTest {
+    private val certificate =
+        requireNotNull(javaClass.classLoader.getResource("certificates/test-ca-1.pem")).readText()
+
     @ParameterizedTest
     @MethodSource("unsupportedKeys")
     fun `rejects unsupported JDBC keys without their values`(key: String) {
@@ -44,6 +47,83 @@ class MssqlConnectionValidationTest {
         assertNull(error.cause)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "trustStore",
+                "TRUSTSTORE",
+                " trustStore ",
+                "trustStoreType",
+                "truststoretype",
+                "trustStorePassword",
+                "TRUSTSTOREPASSWORD",
+            ],
+    )
+    fun `rejects trust store settings in JDBC URL Params without their values`(key: String) {
+        for (sslMethod in
+            listOf(
+                Unencrypted(),
+                EncryptedTrust(),
+                EncryptedVerify(),
+                EncryptedVerify(certificate = certificate),
+            )) {
+            val config =
+                DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                    sslMethod = sslMethod,
+                    jdbcUrlParams = "$key=value-must-stay-private",
+                )
+            val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+            assertEquals(
+                "JDBC parameter '${key.trim()}' is not supported. To verify the server with " +
+                    "your own certificate, set SSL Method to Encrypted (verify certificate) " +
+                    "and paste the certificate into Certificate.",
+                error.message,
+            )
+            assertNull(error.cause)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "serverCertificate",
+                "SERVERCERTIFICATE",
+                "clientCertificate",
+                "clientcertificate",
+                "clientKey",
+                " CLIENTKEY ",
+                "keyStoreLocation",
+                "keystorelocation",
+            ],
+    )
+    fun `rejects JDBC parameters that name a file without their values`(key: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "$key=/path/must-stay-private",
+            )
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals("JDBC parameter '${key.trim()}' is not supported.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["JavaKeyStorePassword", "javakeystorepassword"])
+    fun `rejects the key store authentication that needs a key store file`(value: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "keyStoreAuthentication=$value;keyStoreSecret=must-stay-private",
+            )
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals(
+            "JDBC parameter 'keyStoreAuthentication' has an unsupported value.",
+            error.message,
+        )
+    }
+
+    // Static mocks are global: tests that mock the tunnel must not overlap.
+    @ResourceLock("createTunnelSession")
     @ParameterizedTest
     @ValueSource(
         strings = ["database", "databaseName", "DATABASE", " DatabaseName "],
@@ -308,12 +388,7 @@ class MssqlConnectionValidationTest {
     fun `keeps TLS values literal`() {
         val config =
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
-                sslMethod =
-                    EncryptedVerify(
-                        trustStoreName = "store;name}",
-                        trustStorePassword = "literal;password}",
-                        hostNameInCertificate = "cert;name}",
-                    ),
+                sslMethod = EncryptedVerify(hostNameInCertificate = "cert;name}"),
             )
         val dataSource = config.toSQLServerDataSource()
         val properties =
@@ -321,58 +396,11 @@ class MssqlConnectionValidationTest {
                 .SQLServerDriver()
                 .getPropertyInfo(dataSource.url, java.util.Properties())
                 .associate { it.name to it.value }
-        // The two saved trust store settings are not sent to the driver.
+        // Without a certificate the driver gets no trust store settings.
         assertEquals("", properties["trustStorePassword"])
         assertNull(storedTrustStorePassword(dataSource))
         assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
         assertEquals("cert;name}", properties["hostNameInCertificate"])
-    }
-
-    @ParameterizedTest
-    @NullSource
-    @ValueSource(strings = ["store-password", "literal;password}", "R&D", "", " leading value "])
-    fun `ignores the configured trust store password`(password: String?) {
-        val config =
-            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
-                sslMethod = EncryptedVerify(trustStorePassword = password),
-            )
-        val dataSource = config.toSQLServerDataSource()
-        assertNull(storedTrustStorePassword(dataSource))
-        assertFalse(
-            dataSource.url.contains("trustStorePassword", ignoreCase = true),
-            dataSource.url,
-        )
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["trustStorePassword", "TRUSTSTOREPASSWORD"])
-    fun `keeps saved trust store passwords in the data source`(key: String) {
-        val config =
-            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
-                sslMethod = EncryptedVerify(trustStorePassword = "configured-password"),
-                jdbcUrlParams = "$key={saved;password}}}",
-            )
-        val dataSource = config.toSQLServerDataSource()
-        assertEquals("saved;password}", storedTrustStorePassword(dataSource))
-        assertFalse(
-            dataSource.url.contains("trustStorePassword", ignoreCase = true),
-            dataSource.url,
-        )
-    }
-
-    @Test
-    fun `keeps the final saved trust store password`() {
-        val config =
-            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
-                jdbcUrlParams =
-                    "trustStorePassword=first;TRUSTSTOREPASSWORD=second;trustStorePassword=third",
-            )
-        val dataSource = config.toSQLServerDataSource()
-        assertEquals("third", storedTrustStorePassword(dataSource))
-        assertFalse(
-            dataSource.url.contains("trustStorePassword", ignoreCase = true),
-            dataSource.url,
-        )
     }
 
     @ParameterizedTest
@@ -432,7 +460,7 @@ class MssqlConnectionValidationTest {
     fun `secrets are absent from driver FINE records`() {
         val config =
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
-                sslMethod = EncryptedVerify(trustStorePassword = "literal;password}"),
+                sslMethod = EncryptedVerify(),
                 jdbcUrlParams =
                     "keyStoreSecret={literal;secret}}};clientKeyPassword={literal;client}}};keyVaultProviderClientKey={literal;vault}}};accessToken={literal;token}}}",
             )
@@ -663,6 +691,8 @@ class MssqlConnectionValidationTest {
         assertEquals("SQLEXPRESS", dataSource.instanceName)
     }
 
+    // Static mocks are global: tests that mock the tunnel must not overlap.
+    @ResourceLock("createTunnelSession")
     @ParameterizedTest
     @ValueSource(
         strings = ["server", "serverName", "port", "portNumber", "SERVERNAME", "PORTNUMBER"],

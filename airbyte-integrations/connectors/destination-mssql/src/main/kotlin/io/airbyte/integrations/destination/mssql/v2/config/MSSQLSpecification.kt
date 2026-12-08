@@ -142,18 +142,8 @@ class EncryptedTrust : EncryptionMethod {
 @JsonSchemaTitle("Encrypted (verify certificate)")
 @JsonSchemaDescription("Verify and use the certificate provided by the server.")
 class EncryptedVerify(
-    // Saved configurations can still carry the two trust store settings. The connector never had
-    // a trust store file for them to apply to, so they stay readable, hidden, and unused.
-    @get:JsonSchemaTitle("Trust Store Name")
-    @get:JsonPropertyDescription("Deprecated. This setting is not used.")
-    @get:JsonProperty("trustStoreName")
-    @get:JsonSchemaInject(json = """{"order":2,"airbyte_hidden":true}""")
-    val trustStoreName: String? = null,
-    @get:JsonSchemaTitle("Trust Store Password")
-    @get:JsonPropertyDescription("Deprecated. This setting is not used.")
-    @get:JsonProperty("trustStorePassword")
-    @get:JsonSchemaInject(json = """{"airbyte_secret":true,"order":3,"airbyte_hidden":true}""")
-    val trustStorePassword: String? = null,
+    // Saved configurations can still carry `trustStoreName` and `trustStorePassword`, two settings
+    // that never had an effect. They are no longer part of the specification and are ignored.
     @get:JsonSchemaTitle("Host Name In Certificate")
     @get:JsonPropertyDescription(
         "Specifies the host name of the server. The value of this property must match the subject property of the certificate.",

@@ -5,10 +5,15 @@
 package io.airbyte.integrations.destination.mssql.v2
 
 import com.microsoft.sqlserver.jdbc.SQLServerException
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.ValidatedJsonUtils
+import io.airbyte.cdk.util.Jsons
 import io.airbyte.integrations.destination.mssql.v2.config.EncryptedVerify
 import io.airbyte.integrations.destination.mssql.v2.config.InsertLoadTypeConfiguration
 import io.airbyte.integrations.destination.mssql.v2.config.MSSQLConfiguration
+import io.airbyte.integrations.destination.mssql.v2.config.MSSQLConfigurationFactory
 import io.airbyte.integrations.destination.mssql.v2.config.MSSQLLoadTypeConfiguration
+import io.airbyte.integrations.destination.mssql.v2.config.MSSQLSpecification
 import io.airbyte.integrations.destination.mssql.v2.config.toSQLServerDataSource
 import java.nio.file.Files
 import java.nio.file.Path
@@ -32,16 +37,77 @@ class MssqlCertificateVerificationIntegrationTest {
         assertEquals("TRUE", encryptOption(EncryptedVerify(HOST_NAME, serverCertificate)))
     }
 
+    /** source-mssql accepts this value: it reads the first certificate and ignores the rest. */
     @Test
-    fun `ignores saved trust store settings`() {
-        val sslMethod =
-            EncryptedVerify(
-                trustStoreName = "saved-name",
-                trustStorePassword = "saved-password",
-                hostNameInCertificate = HOST_NAME,
-                certificate = serverCertificate,
+    fun `verifies the server with a certificate followed by other content`() {
+        val value =
+            "$serverCertificate\n-----BEGIN OTHER-----\nbm90LWEtY2VydGlmaWNhdGU=\n-----END OTHER-----\n"
+        assertEquals("TRUE", encryptOption(EncryptedVerify(HOST_NAME, value)))
+    }
+
+    @Test
+    fun `rejects JDBC URL Params that name a file or a trust store`() {
+        val parameters =
+            listOf(
+                "trustStore=/tmp/store.p12",
+                "trustStoreType=JKS",
+                "trustStorePassword=other-password",
+                "serverCertificate=/tmp/server.pem",
+                "clientCertificate=/tmp/client.pem",
+                "clientKey=/tmp/client.key",
+                "keyStoreLocation=/tmp/keys.jks",
             )
-        assertEquals("TRUE", encryptOption(sslMethod))
+        for (parameter in parameters) {
+            for (sslMethod in
+                listOf(
+                    EncryptedVerify(HOST_NAME, serverCertificate),
+                    EncryptedVerify(hostNameInCertificate = HOST_NAME),
+                )) {
+                val error =
+                    assertThrows<ConfigErrorException> {
+                        encryptOption(sslMethod, "loginTimeout=30;$parameter")
+                    }
+                val key = parameter.substringBefore('=')
+                assertTrue(
+                    error.message!!.startsWith("JDBC parameter '$key' is not supported."),
+                    error.message,
+                )
+            }
+        }
+    }
+
+    /** The stored password reaches the connector as text, or as a reference when not resolved. */
+    @Test
+    fun `connects with a saved configuration that carries the removed trust store settings`() {
+        for (savedPassword in
+            listOf("saved-password", mapOf("_secret" to "airbyte_workspace_saved_secret_v1"))) {
+            val json =
+                Jsons.writeValueAsString(
+                    mapOf(
+                        "host" to container.host,
+                        "port" to container.getMappedPort(MS_SQL_SERVER_PORT),
+                        "database" to "master",
+                        "schema" to "dbo",
+                        "user" to container.username,
+                        "password" to container.password,
+                        "jdbc_url_params" to "loginTimeout=30",
+                        "ssl_method" to
+                            mapOf(
+                                "name" to "encrypted_verify_certificate",
+                                "trustStoreName" to "saved-name",
+                                "trustStorePassword" to savedPassword,
+                                "hostNameInCertificate" to HOST_NAME,
+                                "certificate" to serverCertificate,
+                            ),
+                        "load_type" to mapOf("load_type" to "INSERT"),
+                    ),
+                )
+            val specification =
+                ValidatedJsonUtils.parseUnvalidated(json, MSSQLSpecification::class.java)
+            val configuration =
+                MSSQLConfigurationFactory().makeWithoutExceptionHandling(specification)
+            assertEquals("TRUE", encryptOption(configuration))
+        }
     }
 
     @Test
@@ -75,7 +141,10 @@ class MssqlCertificateVerificationIntegrationTest {
     private fun EncryptedVerify(hostName: String, certificate: String) =
         EncryptedVerify(hostNameInCertificate = hostName, certificate = certificate)
 
-    private fun encryptOption(sslMethod: EncryptedVerify): String {
+    private fun encryptOption(
+        sslMethod: EncryptedVerify,
+        jdbcUrlParams: String = "loginTimeout=30",
+    ): String {
         val configuration =
             MSSQLConfiguration(
                 host = container.host,
@@ -84,12 +153,16 @@ class MssqlCertificateVerificationIntegrationTest {
                 schema = "dbo",
                 user = container.username,
                 password = container.password,
-                jdbcUrlParams = "loginTimeout=30",
+                jdbcUrlParams = jdbcUrlParams,
                 sslMethod = sslMethod,
                 ssh = null,
                 mssqlLoadTypeConfiguration =
                     MSSQLLoadTypeConfiguration(InsertLoadTypeConfiguration()),
             )
+        return encryptOption(configuration)
+    }
+
+    private fun encryptOption(configuration: MSSQLConfiguration): String {
         configuration.toSQLServerDataSource().connection.use { connection ->
             connection.createStatement().use { statement ->
                 statement
