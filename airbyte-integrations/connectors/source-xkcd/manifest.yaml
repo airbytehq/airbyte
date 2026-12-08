@@ -1,4 +1,4 @@
-version: 3.0.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -58,6 +58,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["comic_number"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[0-9]+"
+          error_message: Enter only the digits of the xkcd comic number, not a URL.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

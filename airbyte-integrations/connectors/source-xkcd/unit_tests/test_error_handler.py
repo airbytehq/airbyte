@@ -11,14 +11,15 @@ falls back to the CDK default mapping, with retries bounded by `max_retries`.
 import json
 from typing import Any, Dict
 from unittest import TestCase
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from unit_tests.conftest import get_source
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import FailureType, Status, SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 _STREAM_NAME = "xkcd"
@@ -59,6 +60,39 @@ def _not_found_response() -> HttpResponse:
 def _read(expecting_exception: bool = False) -> EntrypointOutput:
     catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
     return read(get_source(config=_CONFIG), _CONFIG, catalog, expecting_exception=expecting_exception)
+
+
+class TestXkcdComicNumberValidation(TestCase):
+    def test_invalid_comic_numbers_are_rejected_without_requests(self) -> None:
+        message = (
+            "Configuration field 'comic_number' does not match the required format. "
+            "Enter only the digits of the xkcd comic number, not a URL."
+        )
+        for value in ("1/x", "1?a", "1#a", "a@b", "https://example.invalid", "xkcd.com/1"):
+            with self.subTest(value=value), patch("requests.sessions.Session.send") as send:
+                config = {"comic_number": value}
+                source = get_source(config)
+
+                with self.assertRaises(AirbyteTracedException) as error:
+                    source.streams(config)
+                assert error.exception.failure_type == FailureType.config_error
+                assert error.exception.message == message
+
+                status = source.check(Mock(), config)
+                assert status.status == Status.FAILED
+                assert status.message == f'"Encountered an error while discovering streams. Error: {message}"'
+                send.assert_not_called()
+
+    @HttpMocker()
+    def test_default_comic_number_passes_check(self, http_mocker: HttpMocker) -> None:
+        config = {"comic_number": "2960"}
+        request = HttpRequest(f"{_URL_BASE}/2960/info.0.json")
+        http_mocker.get(request, _comic_response(2960))
+
+        status = get_source(config).check(Mock(), config)
+
+        assert status.status == Status.SUCCEEDED
+        http_mocker.assert_number_of_calls(request, 1)
 
 
 @patch("time.sleep", lambda _: None)
