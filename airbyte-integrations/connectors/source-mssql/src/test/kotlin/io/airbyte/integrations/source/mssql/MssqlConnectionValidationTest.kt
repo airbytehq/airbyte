@@ -5,9 +5,15 @@
 package io.airbyte.integrations.source.mssql
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.jdbc.SSLCertificateUtils
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import java.net.URI
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -198,6 +204,70 @@ class MssqlConnectionValidationTest {
         assertEquals(spec.password, config.jdbcProperties["password"])
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "trustServerCertificate",
+            "TRUSTSERVERCERTIFICATE",
+            "tRuStSeRvErCeRtIfIcAtE",
+            "  trustServerCertificate  ",
+        ],
+    )
+    fun `keeps supported TLS parameters including trustServerCertificate`(key: String) {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    specification().apply {
+                        jdbcUrlParams = "$key=true&encrypt=true&hostNameInCertificate=db.example.com"
+                    },
+                )
+        assertEquals("true", config.jdbcProperties["trustServerCertificate"])
+        assertEquals("true", config.jdbcProperties["encrypt"])
+        assertEquals("db.example.com", config.jdbcProperties["hostNameInCertificate"])
+    }
+
+    @Test
+    fun `rejects a custom trust store password and path without their values`() {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(
+                        specification().apply {
+                            jdbcUrlParams = "trustStorePassword=private-value&trustStore=%2Ftmp%2Fcustom.jks"
+                        },
+                    )
+            }
+        assertEquals("JDBC parameter 'trustStorePassword' is not supported.", error.message)
+        assertNull(error.cause)
+    }
+
+    @Test
+    fun `keeps trust store properties generated from connector certificate options`() {
+        mockkObject(SSLCertificateUtils)
+        try {
+            every { SSLCertificateUtils.keyStoreFromCertificate("test-certificate", any()) } returns
+                URI.create("file:/generated/truststore.jks")
+            val config =
+                MsSqlServerSourceConfigurationFactory()
+                    .make(
+                        specification().apply {
+                            encryptionJson =
+                                SslVerifyCertificate().apply {
+                                    certificate = "test-certificate"
+                                    hostNameInCertificate = "db.example.com"
+                                }
+                        },
+                    )
+            assertEquals("/generated/truststore.jks", config.jdbcProperties["trustStore"])
+            assertTrue(config.jdbcProperties["trustStorePassword"].orEmpty().isNotEmpty())
+            assertEquals("db.example.com", config.jdbcProperties["hostNameInCertificate"])
+            assertEquals("true", config.jdbcProperties["encrypt"])
+            assertEquals("false", config.jdbcProperties["trustServerCertificate"])
+        } finally {
+            unmockkObject(SSLCertificateUtils)
+        }
+    }
+
     private fun specification() =
         MsSqlServerSourceConfigurationSpecification().apply {
             host = "db.example.com"
@@ -215,6 +285,12 @@ class MssqlConnectionValidationTest {
         fun unsupportedKeys(): List<String> =
             listOf(
                     "authentication",
+                    "trustStore",
+                    "trustStorePassword",
+                    "serverCertificate",
+                    "clientCertificate",
+                    "clientKey",
+                    "keyStoreLocation",
                     "socketFactoryClass",
                     "trustManagerClass",
                     "accessTokenCallbackClass",

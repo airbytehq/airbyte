@@ -13,6 +13,12 @@ internal object MssqlConnectionValidation {
     private val unsupportedParameters =
         setOf(
             "authentication",
+            "truststore",
+            "truststorepassword",
+            "servercertificate",
+            "clientcertificate",
+            "clientkey",
+            "keystorelocation",
             "socketfactoryclass",
             "trustmanagerclass",
             "accesstokencallbackclass",

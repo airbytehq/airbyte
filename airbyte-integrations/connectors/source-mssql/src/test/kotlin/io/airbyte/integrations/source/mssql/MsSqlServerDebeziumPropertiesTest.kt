@@ -6,12 +6,18 @@ package io.airbyte.integrations.source.mssql
 
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.jdbc.JdbcConnectionFactory
+import io.airbyte.cdk.jdbc.SSLCertificateUtils
 import io.airbyte.cdk.ssh.TunnelSession
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import java.net.InetSocketAddress
+import java.net.URI
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class MsSqlServerDebeziumPropertiesTest {
     @Test
@@ -148,6 +154,56 @@ class MsSqlServerDebeziumPropertiesTest {
         Assertions.assertNull(error.cause)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "trustStore",
+            "trustStorePassword",
+            "serverCertificate",
+            "clientCertificate",
+            "clientKey",
+            "keyStoreLocation",
+        ],
+    )
+    fun customFilePropertiesAreRejectedBeforeCdcPropertiesAreBuilt(key: String) {
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                debeziumOperations(jdbcUrlParams = "$key=%2Ftmp%2Fcustom-file")
+            }
+        Assertions.assertEquals("JDBC parameter '$key' is not supported.", error.message)
+        Assertions.assertNull(error.cause)
+    }
+
+    @Test
+    fun trustServerCertificateRemainsSupportedInCdcProperties() {
+        val props =
+            debeziumOperations(
+                jdbcUrlParams = "trustServerCertificate=true&encrypt=true&hostNameInCertificate=localhost",
+            ).generateColdStartProperties(emptyList())
+        Assertions.assertEquals("true", props["driver.trustServerCertificate"])
+        Assertions.assertEquals("true", props["driver.encrypt"])
+        Assertions.assertEquals("localhost", props["driver.hostNameInCertificate"])
+    }
+
+    @Test
+    fun connectorGeneratedTrustStorePropertiesRemainSupportedInCdc() {
+        mockkObject(SSLCertificateUtils)
+        try {
+            every { SSLCertificateUtils.keyStoreFromCertificate("test-certificate", any()) } returns
+                URI.create("file:/generated/truststore.jks")
+            val props =
+                debeziumOperations(
+                    encryption = SslVerifyCertificate().apply { certificate = "test-certificate" },
+                ).generateColdStartProperties(emptyList())
+            Assertions.assertEquals("/generated/truststore.jks", props["driver.trustStore"])
+            Assertions.assertFalse(props["driver.trustStorePassword"].isNullOrEmpty())
+            Assertions.assertEquals("true", props["driver.encrypt"])
+            Assertions.assertEquals("false", props["driver.trustServerCertificate"])
+        } finally {
+            unmockkObject(SSLCertificateUtils)
+        }
+    }
+
     private fun cdcPojo(cdc: Cdc = Cdc()): MsSqlServerSourceConfigurationSpecification =
         MsSqlServerSourceConfigurationSpecification().also {
             it.host = "localhost"
@@ -166,6 +222,7 @@ class MsSqlServerDebeziumPropertiesTest {
         jdbcUrlParams: String? = null,
         tunnelHost: String = host,
         tunnelPort: Int = 1433,
+        encryption: EncryptionSpecification? = null,
     ): MsSqlServerDebeziumOperations {
         val configuration =
             MsSqlServerSourceConfigurationFactory()
@@ -173,6 +230,9 @@ class MsSqlServerDebeziumPropertiesTest {
                     cdcPojo(cdc).apply {
                         this.host = host
                         this.jdbcUrlParams = jdbcUrlParams
+                        if (encryption != null) {
+                            encryptionJson = encryption
+                        }
                     },
                 )
 
