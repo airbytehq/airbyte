@@ -96,6 +96,21 @@ class MssqlConnectionValidationTest {
         assertEquals(config.user, dataSource.user)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            ["encrypt=true;Encrypt=false;encrypt=true", "encrypt=true&Encrypt=false&encrypt=true"],
+    )
+    fun `preserves the last assignment for repeated parameter names`(parameters: String) {
+        val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(config.toSQLServerDataSource().url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals("true", properties["encrypt"])
+    }
+
     @Test
     fun `keeps TLS values literal`() {
         val config =

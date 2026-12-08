@@ -102,6 +102,7 @@ internal object MssqlConnectionValidation {
                 while (position < input.length && input[position] !in "&;") position++
                 parameterValue.append(input.substring(valueStart, position).trim())
             }
+            properties.remove(key)
             properties[key] = parameterValue.toString()
         }
         return properties
