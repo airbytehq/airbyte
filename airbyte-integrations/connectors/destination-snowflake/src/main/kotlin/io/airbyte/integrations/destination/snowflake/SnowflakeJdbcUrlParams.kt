@@ -182,14 +182,15 @@ object SnowflakeJdbcUrlParams {
             "Airbyte Cloud. Select the sign-in method in the Authorization Method option."
 
     const val INVALID_ENCODING_MESSAGE: String =
-        "JDBC URL Params: a value has an invalid percent-encoding. Write a literal % as %25."
+        "JDBC URL Params: a name or a value has an invalid percent-encoding. Write a literal % as %25."
 
     fun unsupportedParameterMessage(lowercaseName: String): String =
         "JDBC URL Params: the parameter '$lowercaseName' is not supported on Airbyte Cloud. " +
             "Remove it from the JDBC URL Params option."
 
     /**
-     * Splits the option on `&` into name and URL-decoded value pairs. Ignores pairs without `=`.
+     * Splits the option on `&` into URL-decoded name and value pairs, as the driver reads a URL
+     * query. Ignores pairs without `=`.
      */
     fun parse(raw: String?): List<Pair<String, String>> {
         val pairs = mutableListOf<Pair<String, String>>()
@@ -202,11 +203,9 @@ object SnowflakeJdbcUrlParams {
                 log.warn { "Ignoring a JDBC URL param that is not a name=value pair." }
                 continue
             }
-            val key: String = result.groupValues[1].trim()
-            val urlEncodedValue: String = result.groupValues[2].trim()
-            val value: String =
+            val (key: String, value: String) =
                 try {
-                    URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+                    decode(result.groupValues[1]) to decode(result.groupValues[2])
                 } catch (e: IllegalArgumentException) {
                     throw ConfigErrorException(INVALID_ENCODING_MESSAGE)
                 }
@@ -214,6 +213,9 @@ object SnowflakeJdbcUrlParams {
         }
         return pairs
     }
+
+    private fun decode(urlEncoded: String): String =
+        URLDecoder.decode(urlEncoded.trim(), StandardCharsets.UTF_8)
 
     /** Builds the query part of the JDBC URL, with each name and value URL-encoded. */
     fun toQuery(pairs: List<Pair<String, String>>): String =

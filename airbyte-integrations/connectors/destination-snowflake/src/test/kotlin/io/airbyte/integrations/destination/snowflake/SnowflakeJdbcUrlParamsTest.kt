@@ -163,6 +163,16 @@ class SnowflakeJdbcUrlParamsTest {
     }
 
     @Test
+    fun anEncodedNameIsDecodedBeforeTheCheckAndTheUrl() {
+        assertEquals(
+            "jdbc:snowflake://test.snowflakecomputing.com/?QUERY_TAG=x",
+            jdbcUrl("QUERY%5FTAG=x", "CLOUD"),
+        )
+        val error = assertThrows(ConfigErrorException::class.java) { jdbcUrl("%74oken=x", "CLOUD") }
+        assertEquals(SnowflakeJdbcUrlParams.unsupportedParameterMessage("token"), error.message)
+    }
+
+    @Test
     fun aMissingValueGivesAUrlWithNoParameters() {
         assertEquals("jdbc:snowflake://test.snowflakecomputing.com/?", jdbcUrl(null, "CLOUD"))
         assertEquals("jdbc:snowflake://test.snowflakecomputing.com/?", jdbcUrl("  ", "COMMUNITY"))
