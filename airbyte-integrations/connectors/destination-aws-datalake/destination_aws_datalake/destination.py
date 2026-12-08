@@ -12,6 +12,7 @@ from botocore.exceptions import ClientError, InvalidRegionError
 
 from airbyte_cdk.destinations import Destination
 from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, AirbyteStateType, ConfiguredAirbyteCatalog, Status, Type
+from airbyte_cdk.utils import AirbyteTracedException
 
 from .aws import AwsHandler
 from .config_reader import ConnectorConfig
@@ -117,7 +118,10 @@ class DestinationAwsDatalake(Destination):
         :return: AirbyteConnectionStatus indicating a Success or Failure
         """
 
-        connector_config = ConnectorConfig(**config)
+        try:
+            connector_config = ConnectorConfig(**config)
+        except AirbyteTracedException as e:
+            return AirbyteConnectionStatus(status=Status.FAILED, message=e.message)
 
         try:
             aws_handler = AwsHandler(connector_config, self)
