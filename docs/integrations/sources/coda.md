@@ -31,7 +31,7 @@ You can find or create authentication tokens within [Coda](https://coda.io/accou
 
 ## Supported sync modes
 
-The Coda source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Coda source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |

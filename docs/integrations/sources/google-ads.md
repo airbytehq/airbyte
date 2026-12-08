@@ -148,7 +148,7 @@ If you are accessing your account through a Google Ads Manager account, you must
 
 ## Supported sync modes
 
-The Google Ads source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Google Ads source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -417,6 +417,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
 | 6.2.0 | 2026-12-01 | [94123](https://github.com/airbytehq/airbyte/pull/94123) | Serialize custom query values in component mappings and validate custom query fields |
 | 6.1.12 | 2026-11-17 | [93206](https://github.com/airbytehq/airbyte/pull/93206) | Update dependencies |
 | 6.1.11 | 2026-11-10 | [91581](https://github.com/airbytehq/airbyte/pull/91581) | Update dependencies |
