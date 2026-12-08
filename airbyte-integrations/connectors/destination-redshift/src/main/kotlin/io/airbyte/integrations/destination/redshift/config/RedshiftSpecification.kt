@@ -31,7 +31,7 @@ open class RedshiftSpecification : ConfigurationSpecification() {
 
     @get:JsonSchemaTitle("Host")
     @get:JsonPropertyDescription(
-        "The hostname or endpoint of your Redshift cluster. This can be the Redshift endpoint, a custom hostname, or a load balancer endpoint.",
+        "Enter your Redshift cluster hostname or endpoint. This can be the Redshift endpoint, a custom hostname, or a load balancer endpoint.",
     )
     @get:JsonProperty("host")
     @get:JsonSchemaInject(
