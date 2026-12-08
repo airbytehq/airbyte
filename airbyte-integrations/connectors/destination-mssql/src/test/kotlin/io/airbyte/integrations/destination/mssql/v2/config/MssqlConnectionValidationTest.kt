@@ -217,11 +217,35 @@ class MssqlConnectionValidationTest {
     }
 
     @ParameterizedTest
+    @ValueSource(strings = ["R&D", "R&&D", "R&"])
+    fun `preserves a literal ampersand in a single setting`(name: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "applicationName=$name",
+            )
+        val driver = com.microsoft.sqlserver.jdbc.SQLServerDriver()
+        val original =
+            driver
+                .getPropertyInfo("jdbc:sqlserver://;applicationName=$name", java.util.Properties())
+                .associate { it.name to it.value }
+        val parsed =
+            driver
+                .getPropertyInfo(config.toSQLServerDataSource().url, java.util.Properties())
+                .associate { it.name to it.value }
+        assertEquals(name, original["applicationName"])
+        assertEquals(original["applicationName"], parsed["applicationName"])
+    }
+
+    @ParameterizedTest
     @ValueSource(
         strings =
-            ["applicationName={R&D}&loginTimeout=30", "applicationName={R;D}&loginTimeout=30"],
+            [
+                "applicationName=R&D&loginTimeout=30",
+                "applicationName={R&D}&loginTimeout=30",
+                "applicationName={R;D}&loginTimeout=30",
+            ],
     )
-    fun `keeps braced values with ampersand separators`(parameters: String) {
+    fun `keeps literal values with ampersand separators`(parameters: String) {
         val config = DataSourceFactoryTest.Fixtures.defaultConfig.copy(jdbcUrlParams = parameters)
         val parsed =
             com.microsoft.sqlserver.jdbc
@@ -238,6 +262,7 @@ class MssqlConnectionValidationTest {
             [
                 "applicationName=R&D;authentication=SqlPassword",
                 "applicationName={R&D}&authentication=SqlPassword",
+                "applicationName=R&D&authentication=SqlPassword",
             ],
     )
     fun `rejects restricted keys after application names`(parameters: String) {
@@ -343,11 +368,65 @@ class MssqlConnectionValidationTest {
         )
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["keyStoreSecret", "KEYSTORESECRET", " keyStoreSecret ", "keyStore\u017fecret"],
+    )
+    fun `keeps saved key store secrets out of the URL`(key: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "$key={saved;secret}}}",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals("saved;secret}", storedKeyStoreSecret(dataSource))
+        assertFalse(dataSource.url.contains("keyStoreSecret", ignoreCase = true), dataSource.url)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["", "R&D", " leading value "])
+    fun `keeps saved key store secrets literal`(secret: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "keyStoreSecret={$secret}",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals(secret, storedKeyStoreSecret(dataSource))
+        assertFalse(dataSource.url.contains("keyStoreSecret", ignoreCase = true), dataSource.url)
+    }
+
     @Test
-    fun `trust store password is absent from driver FINE records`() {
+    fun `keeps the final saved key store secret`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "keyStoreSecret=first;KEYSTORESECRET=second;keyStoreSecret=third",
+            )
+        val dataSource = config.toSQLServerDataSource()
+        assertEquals("third", storedKeyStoreSecret(dataSource))
+        assertFalse(dataSource.url.contains("keyStoreSecret", ignoreCase = true), dataSource.url)
+    }
+
+    @Test
+    fun `leaves an absent key store secret unset`() {
+        assertNull(
+            storedKeyStoreSecret(
+                DataSourceFactoryTest.Fixtures.defaultConfig.toSQLServerDataSource(),
+            ),
+        )
+    }
+
+    private fun storedKeyStoreSecret(dataSource: SQLServerDataSource): String? {
+        // The driver has no getter for this setting.
+        val field = SQLServerDataSource::class.java.getDeclaredField("connectionProps")
+        field.isAccessible = true
+        return (field.get(dataSource) as java.util.Properties).getProperty("keyStoreSecret")
+    }
+
+    @Test
+    fun `secrets are absent from driver FINE records`() {
         val config =
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
                 sslMethod = EncryptedVerify(trustStorePassword = "literal;password}"),
+                jdbcUrlParams = "keyStoreSecret={literal;secret}}}",
             )
         val dataSource = config.toSQLServerDataSource()
         val records = mutableListOf<String>()
@@ -375,6 +454,11 @@ class MssqlConnectionValidationTest {
                 records.toString(),
             )
             assertFalse(records.any { it.contains("literal;password}") }, records.toString())
+            assertFalse(
+                records.any { it.contains("keyStoreSecret", ignoreCase = true) },
+                records.toString(),
+            )
+            assertFalse(records.any { it.contains("literal;secret}") }, records.toString())
         } finally {
             logger.removeHandler(handler)
             logger.level = previousLevel
@@ -394,6 +478,8 @@ class MssqlConnectionValidationTest {
             [
                 "applicationName={unclosed",
                 "applicationName={closed}extra",
+                "applicationName={R&D}&missing-value",
+                "applicationName=R&D&=value",
                 "applicationName={R&D}extra;loginTimeout=30",
                 "=value",
                 "missing-value",

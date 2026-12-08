@@ -20,6 +20,7 @@ class MssqlConnectionValidationIntegrationTest {
             [
                 "applicationName={Connection validation;test}&loginTimeout=30|Connection validation;test",
                 "applicationName=R&D;loginTimeout=30;databaseName=master|R&D",
+                "applicationName=R&D|R&D",
             ],
         delimiter = '|',
     )

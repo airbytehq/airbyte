@@ -116,13 +116,25 @@ internal object MssqlConnectionValidation {
                     throw invalidParameters()
             } else {
                 val valueStart = position
-                while (position < input.length && input[position] != separator) position++
+                while (position < input.length && !isValueSeparator(input, position, separator)) {
+                    position++
+                }
                 parameterValue.append(input.substring(valueStart, position).trim())
             }
             properties.remove(key)
             properties[key] = parameterValue.toString()
         }
         return properties
+    }
+
+    private fun isValueSeparator(input: String, position: Int, separator: Char): Boolean {
+        if (input[position] != separator) return false
+        if (separator == ';') return true
+
+        // A literal ampersand does not start another key=value pair.
+        val nextEquals = input.indexOf('=', position + 1)
+        val nextAmpersand = input.indexOf('&', position + 1)
+        return nextEquals >= 0 && (nextAmpersand < 0 || nextEquals < nextAmpersand)
     }
 
     private fun parameterSeparator(input: String): Char {

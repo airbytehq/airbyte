@@ -88,7 +88,10 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                 }
 
                 parameters.forEach { (key, value) ->
-                    if (!key.equals("trustStorePassword", ignoreCase = true)) {
+                    if (
+                        !key.equals("trustStorePassword", ignoreCase = true) &&
+                            !key.equals("keyStoreSecret", ignoreCase = true)
+                    ) {
                         append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
                     }
                 }
@@ -101,12 +104,17 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                 key.equals("trustStorePassword", ignoreCase = true)
             }
             ?.value ?: (sslMethod as? EncryptedVerify)?.trustStorePassword
+    val keyStoreSecret =
+        parameters.entries
+            .lastOrNull { (key, _) -> key.equals("keyStoreSecret", ignoreCase = true) }
+            ?.value
     return SQLServerDataSource().also {
         it.url = connectionString
         it.serverName = hostAndPort.host
         it.portNumber = hostAndPort.port
         it.databaseName = database
         trustStorePassword?.let(it::setTrustStorePassword)
+        keyStoreSecret?.let(it::setKeyStoreSecret)
         it.user = user
         password?.let(it::setPassword)
     }
