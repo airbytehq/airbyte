@@ -56,7 +56,7 @@ def test_connection_test_write():
 
 
 def test_get_spreadsheet_id(config: dict = TEST_CONFIG):
-    expected = "1Zi1addRSXvXNf3-fxMhEGlshsgTl6tg76fvzaGjuy50"
+    expected = "1ojbldkPYEjHTyMFHCIXUaWGNzdAdsSxqGcciopIcSVU"
     spreadsheet_id = get_spreadsheet_id(config.get("spreadsheet_id"))
     assert spreadsheet_id == expected
 
