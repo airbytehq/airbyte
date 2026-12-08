@@ -4,18 +4,26 @@
 
 package io.airbyte.integrations.destination.pubsub;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.google.api.gax.batching.BatchingSettings;
 import com.google.auth.oauth2.ServiceAccountCredentials;
 import com.google.common.base.Charsets;
 import com.google.common.base.Function;
 import com.google.pubsub.v1.TopicName;
+import io.airbyte.commons.exceptions.ConfigErrorException;
 import io.airbyte.commons.json.Jsons;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.net.URI;
+import java.util.Set;
 import org.threeten.bp.Duration;
 
 public class PubsubDestinationConfig {
+
+  private static final String GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+  private static final Set<String> GOOGLE_TOKEN_ENDPOINTS = Set.of(GOOGLE_TOKEN_ENDPOINT, "https://accounts.google.com/o/oauth2/token");
 
   static final String CONFIG_TOPIC_ID = "topic_id";
   static final String CONFIG_PROJECT_ID = "project_id";
@@ -44,11 +52,7 @@ public class PubsubDestinationConfig {
     final String projectId = config.get(CONFIG_PROJECT_ID).asText();
     final String topicName = config.get(CONFIG_TOPIC_ID).asText();
     final TopicName topic = TopicName.of(projectId, topicName);
-    final String credentialsString = config.get(CONFIG_CREDS).isObject()
-        ? Jsons.serialize(config.get(CONFIG_CREDS))
-        : config.get(CONFIG_CREDS).asText();
-    final ServiceAccountCredentials credentials = ServiceAccountCredentials
-        .fromStream(new ByteArrayInputStream(credentialsString.getBytes(Charsets.UTF_8)));
+    final ServiceAccountCredentials credentials = serviceAccountCredentials(config.get(CONFIG_CREDS));
 
     final boolean orderingEnabled = config.get(CONFIG_ORDERING_ENABLED).asBoolean();
 
@@ -60,6 +64,39 @@ public class PubsubDestinationConfig {
         .build();
 
     return new PubsubDestinationConfig(topic, credentials, orderingEnabled, batchingSetting);
+  }
+
+  private static ServiceAccountCredentials serviceAccountCredentials(final JsonNode configuredKey) {
+    final JsonNode key;
+    try {
+      key = configuredKey != null && configuredKey.isObject()
+          ? configuredKey
+          : new ObjectMapper().reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS)
+              .readTree(configuredKey == null ? "" : configuredKey.asText());
+    } catch (final IOException | IllegalArgumentException e) {
+      throw new ConfigErrorException("Invalid 'credentials_json'.");
+    }
+    if (key == null || !key.isObject()) {
+      throw new ConfigErrorException("Invalid 'credentials_json'.");
+    }
+    if (!key.path("type").isTextual() || !key.path("type").asText().equals("service_account")) {
+      throw new ConfigErrorException("Invalid 'type' in 'credentials_json'.");
+    }
+    final JsonNode tokenUri = key.get("token_uri");
+    if (tokenUri != null && (!tokenUri.isTextual() || !GOOGLE_TOKEN_ENDPOINTS.contains(tokenUri.asText()))) {
+      throw new ConfigErrorException("Invalid 'token_uri' in 'credentials_json'.");
+    }
+    final JsonNode universeDomain = key.get("universe_domain");
+    if (universeDomain != null && (!universeDomain.isTextual()
+        || (!universeDomain.asText().trim().isEmpty() && !universeDomain.asText().equals("googleapis.com")))) {
+      throw new ConfigErrorException("Invalid 'universe_domain' in 'credentials_json'.");
+    }
+    try {
+      return ServiceAccountCredentials.fromStream(new ByteArrayInputStream(Jsons.serialize(key).getBytes(Charsets.UTF_8)))
+          .toBuilder().setTokenServerUri(URI.create(GOOGLE_TOKEN_ENDPOINT)).build();
+    } catch (final IOException | IllegalArgumentException | ClassCastException e) {
+      throw new ConfigErrorException("Invalid 'credentials_json'.");
+    }
   }
 
   private static <T> T getOrDefault(JsonNode node, String key, Function<JsonNode, T> consumer, T defaultValue) {
