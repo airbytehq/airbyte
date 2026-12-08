@@ -27,6 +27,7 @@ public final class SingleStoreConnectorFactory {
   private SingleStoreConnectorFactory() {}
 
   public static DataSource createDataSource(JsonNode config) {
+    SingleStoreJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
     final String jdbcUrl = String.format("jdbc:singlestore://%s:%s/%s?_connector_name=%s", config.get(JdbcUtils.HOST_KEY).asText(),
         config.get(JdbcUtils.PORT_KEY).asText(), config.get(JdbcUtils.DATABASE_KEY).asText(), SINGLE_STORE_METRIC_NAME);
     final ImmutableMap.Builder<Object, Object> configBuilder =

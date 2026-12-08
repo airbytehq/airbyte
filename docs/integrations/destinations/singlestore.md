@@ -117,6 +117,7 @@ longer than 63 characters, they will be truncated to this length.
 
 | Version | Date       | Pull Request                                             | Subject                              |
 |:--------|:-----------|:---------------------------------------------------------|:-------------------------------------|
+| 0.1.1   | 2026-12-08 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | Reject JDBC URL Params that read local files, sockets or environment variables, or load classes by name |
 | 0.1.0   | 2024-05-23 | [38600](https://github.com/airbytehq/airbyte/pull/38600) | Implement SingleStore destination V2 |
 
 ## Namespace support
