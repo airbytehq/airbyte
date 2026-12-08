@@ -42,7 +42,7 @@ def parse_service_account_info(value: str) -> Dict[str, Any]:
         "https://accounts.google.com/o/oauth2/token",
     ):
         raise AirbyteTracedException(message="Invalid service account field: token_uri.", failure_type=FailureType.config_error)
-    # Google Auth defaults only an empty string, without trimming whitespace.
+    # Google Auth defaults falsy values without trimming whitespace.
     if "universe_domain" in info and info["universe_domain"] not in ("", "googleapis.com"):
         raise AirbyteTracedException(message="Invalid service account field: universe_domain.", failure_type=FailureType.config_error)
     info["token_uri"] = "https://oauth2.googleapis.com/token"
