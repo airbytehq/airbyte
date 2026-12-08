@@ -112,6 +112,9 @@ definitions:
         $ref: '#/definitions/requester'
         path: /campaigns
         use_cache: true
+        request_parameters:
+          # Oldest first, so a new entity joins the last conversions group instead of shifting every group.
+          order: asc
       record_selector:
         $ref: '#/definitions/record_selector'
       paginator:
@@ -132,6 +135,9 @@ definitions:
         $ref: '#/definitions/requester'
         path: /ad_groups
         use_cache: true
+        request_parameters:
+          # Oldest first, so a new entity joins the last conversions group instead of shifting every group.
+          order: asc
       record_selector:
         $ref: '#/definitions/record_selector'
       paginator:
@@ -170,6 +176,9 @@ definitions:
       requester:
         $ref: '#/definitions/requester'
         path: /ads
+        request_parameters:
+          # Oldest first, so a new entity joins the last conversions group instead of shifting every group.
+          order: asc
       record_selector:
         $ref: '#/definitions/record_selector'
       paginator:

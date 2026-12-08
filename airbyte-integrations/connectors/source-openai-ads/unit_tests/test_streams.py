@@ -92,9 +92,9 @@ def _mock_page(requests_mock: Mocker, path_and_query: str, *ids: str, has_more: 
 
 
 def _mock_campaign_ad_group_ad(requests_mock: Mocker) -> None:
-    _mock_page(requests_mock, "/campaigns?limit=500", "cmpn_1")
-    _mock_page(requests_mock, "/ad_groups?limit=500&campaign_id=cmpn_1", "adgrp_1")
-    _mock_page(requests_mock, "/ads?limit=500&ad_group_id=adgrp_1", "ad_1")
+    _mock_page(requests_mock, "/campaigns?limit=500&order=asc", "cmpn_1")
+    _mock_page(requests_mock, "/ad_groups?limit=500&order=asc&campaign_id=cmpn_1", "adgrp_1")
+    _mock_page(requests_mock, "/ads?limit=500&order=asc&ad_group_id=adgrp_1", "ad_1")
 
 
 def _mock_insights(requests_mock: Mocker, *rows: dict) -> None:
@@ -167,22 +167,22 @@ def test_read_keeps_and_discover_declares_the_added_fields(requests_mock: Mocker
     if stream == "ad_account":
         requests_mock.get(f"{_URL}/ad_account", json=record)
     elif stream == "ad_groups":
-        _mock_page(requests_mock, "/campaigns?limit=500", "cmpn_1")
+        _mock_page(requests_mock, "/campaigns?limit=500&order=asc", "cmpn_1")
         requests_mock.get(
-            f"{_URL}/ad_groups?limit=500&campaign_id=cmpn_1",
+            f"{_URL}/ad_groups?limit=500&order=asc&campaign_id=cmpn_1",
             complete_qs=True,
             json=_page([record]),
         )
     elif stream == "ads":
-        _mock_page(requests_mock, "/campaigns?limit=500", "cmpn_1")
-        _mock_page(requests_mock, "/ad_groups?limit=500&campaign_id=cmpn_1", "adgrp_1")
+        _mock_page(requests_mock, "/campaigns?limit=500&order=asc", "cmpn_1")
+        _mock_page(requests_mock, "/ad_groups?limit=500&order=asc&campaign_id=cmpn_1", "adgrp_1")
         requests_mock.get(
-            f"{_URL}/ads?limit=500&ad_group_id=adgrp_1",
+            f"{_URL}/ads?limit=500&order=asc&ad_group_id=adgrp_1",
             complete_qs=True,
             json=_page([record]),
         )
     else:
-        requests_mock.get(f"{_URL}/campaigns?limit=500", complete_qs=True, json=_page([record]))
+        requests_mock.get(f"{_URL}/campaigns?limit=500&order=asc", complete_qs=True, json=_page([record]))
 
     output = _read(stream)
 
@@ -326,17 +326,17 @@ def test_custom_audiences_read_keeps_documented_fields(requests_mock: Mocker) ->
 
 
 @pytest.mark.parametrize(
-    "stream,path",
+    "stream,path_and_query",
     [
-        ("campaigns", "/campaigns"),
-        ("conversion_event_settings", "/conversions/event_settings"),
-        ("custom_audiences", "/custom_audiences"),
-        ("conversion_pixels", "/conversions/pixels"),
+        ("campaigns", "/campaigns?limit=500&order=asc"),
+        ("conversion_event_settings", "/conversions/event_settings?limit=500"),
+        ("custom_audiences", "/custom_audiences?limit=500"),
+        ("conversion_pixels", "/conversions/pixels?limit=500"),
     ],
 )
-def test_list_stream_follows_last_id_until_has_more_is_false(requests_mock: Mocker, stream: str, path: str) -> None:
-    _mock_page(requests_mock, f"{path}?limit=500", "id_1", has_more=True)
-    _mock_page(requests_mock, f"{path}?limit=500&after=id_1", "id_2")
+def test_list_stream_follows_last_id_until_has_more_is_false(requests_mock: Mocker, stream: str, path_and_query: str) -> None:
+    _mock_page(requests_mock, path_and_query, "id_1", has_more=True)
+    _mock_page(requests_mock, f"{path_and_query}&after=id_1", "id_2")
 
     assert _records(_read(stream)) == [{"id": "id_1"}, {"id": "id_2"}]
 
@@ -383,24 +383,55 @@ def test_conversions_post_the_entity_group_and_save_one_cursor(
     assert "states" not in stream_state.__dict__
 
 
+def _mock_parents_of(requests_mock: Mocker, aggregation_level: str, entity_ids: list[str]) -> None:
+    if aggregation_level == "campaign":
+        _mock_page(requests_mock, "/campaigns?limit=500&order=asc", *entity_ids)
+        return
+    _mock_page(requests_mock, "/campaigns?limit=500&order=asc", "cmpn_1")
+    if aggregation_level == "ad_group":
+        _mock_page(requests_mock, "/ad_groups?limit=500&order=asc&campaign_id=cmpn_1", *entity_ids)
+        return
+    _mock_page(requests_mock, "/ad_groups?limit=500&order=asc&campaign_id=cmpn_1", "adgrp_1")
+    _mock_page(requests_mock, "/ads?limit=500&order=asc&ad_group_id=adgrp_1", *entity_ids)
+
+
+def _mock_one_conversions_row_per_entity(requests_mock: Mocker) -> None:
+    def respond(request, context) -> dict:
+        since = json.loads(request.json()["time_ranges"][0])["since"]
+        rows = [{"entity_id": entity_id, "date": since, "conversions": 1} for entity_id in request.json()["entity_ids"]]
+        return {"object": "list", "data": rows, "count": len(rows), "account_currency": "USD"}
+
+    requests_mock.post(f"{_URL}/conversions/insights", json=respond)
+
+
+@pytest.mark.parametrize(
+    "stream,aggregation_level,prefix",
+    [
+        ("campaign_conversions", "campaign", "cmpn"),
+        ("ad_group_conversions", "ad_group", "adgrp"),
+        ("ad_conversions", "ad", "ad"),
+    ],
+)
 @freeze_time("2026-09-30T18:00:00Z")
-def test_conversions_post_up_to_100_entities_per_request_and_date_slice(requests_mock: Mocker) -> None:
-    campaign_ids = [f"cmpn_{index:03}" for index in range(150)]
-    _mock_page(requests_mock, "/campaigns?limit=500", *campaign_ids)
-    requests_mock.post(f"{_URL}/conversions/insights", json={"object": "list", "data": [], "count": 0, "account_currency": "USD"})
+def test_conversions_post_up_to_100_entities_per_request_and_date_slice(
+    requests_mock: Mocker, stream: str, aggregation_level: str, prefix: str
+) -> None:
+    entity_ids = [f"{prefix}_{index:03}" for index in range(150)]
+    _mock_parents_of(requests_mock, aggregation_level, entity_ids)
+    _mock_one_conversions_row_per_entity(requests_mock)
     config = {**_CONFIG, "end_date": "2026-09-20"}
 
-    _read("campaign_conversions", SyncMode.incremental, config=config)
+    output = _read(stream, SyncMode.incremental, config=config)
 
-    def body(entity_ids: list[str], since: str, until: str) -> dict:
+    def body(ids: list[str], since: str, until: str) -> dict:
         return {
-            "aggregation_level": "campaign",
+            "aggregation_level": aggregation_level,
             "time_granularity": "daily",
             "group_by_entity": True,
             "attribution_time_basis": "ad_event_time",
             "attribution_window_days": 30,
             "view_through_attribution_window_days": 1,
-            "entity_ids": entity_ids,
+            "entity_ids": ids,
             "time_ranges": [f'{{"type":"date_range","since":"{since}","until":"{until}"}}'],
         }
 
@@ -409,11 +440,15 @@ def test_conversions_post_up_to_100_entities_per_request_and_date_slice(requests
         key=lambda request_body: (request_body["entity_ids"][0], request_body["time_ranges"][0]),
     )
     assert actual == [
-        body(campaign_ids[:100], "2026-09-01", "2026-09-14"),
-        body(campaign_ids[:100], "2026-09-15", "2026-09-20"),
-        body(campaign_ids[100:], "2026-09-01", "2026-09-14"),
-        body(campaign_ids[100:], "2026-09-15", "2026-09-20"),
+        body(entity_ids[:100], "2026-09-01", "2026-09-14"),
+        body(entity_ids[:100], "2026-09-15", "2026-09-20"),
+        body(entity_ids[100:], "2026-09-01", "2026-09-14"),
+        body(entity_ids[100:], "2026-09-15", "2026-09-20"),
     ]
+    # Each row of a batched response becomes its own record, keyed by its own entity.
+    assert sorted((record["entity_id"], record["date"]) for record in _records(output)) == sorted(
+        (entity_id, date) for entity_id in entity_ids for date in ("2026-09-01", "2026-09-15")
+    )
 
 
 def _state_written_by_0_1_x(entity_ids: tuple[str, ...], with_global_state: bool = True) -> dict:
@@ -472,17 +507,68 @@ def test_conversions_resume_from_0_1_x_per_entity_state(
 
 
 @freeze_time("2026-09-15T06:00:00Z")
-def test_0_1_11_manifest_reads_state_written_by_the_current_connector(requests_mock: Mocker) -> None:
+def test_conversions_resume_from_the_global_state_of_a_new_connection(requests_mock: Mocker) -> None:
+    _mock_campaign_ad_group_ad(requests_mock)
+    _mock_one_conversions_row_per_entity(requests_mock)
+    state = StateBuilder().with_stream_state(
+        "campaign_conversions", {"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 0, "parent_state": {}}
+    ).build()
+
+    output = _read("campaign_conversions", SyncMode.incremental, state, {**_CONFIG, "lookback_window": 2})
+
+    [post] = [request for request in requests_mock.request_history if request.method == "POST"]
+    assert post.json()["time_ranges"] == ['{"type":"date_range","since":"2026-09-08","until":"2026-09-14"}']
+    stream_state = output.most_recent_state.stream_state.__dict__
+    assert stream_state["use_global_cursor"] is True
+    assert stream_state["state"] == {"date": "2026-09-10"}
+    assert not stream_state.get("states")
+
+
+@freeze_time("2026-09-15T06:00:00Z")
+def test_upgraded_state_gains_one_entry_when_a_new_campaign_is_listed_last(requests_mock: Mocker) -> None:
+    # Parents are listed oldest first, so a new campaign joins the last group and the other groups keep their keys.
+    campaign_ids = [f"cmpn_{index:03}" for index in range(150)]
+    _mock_one_conversions_row_per_entity(requests_mock)
+    config = {**_CONFIG, "lookback_window": 2}
+
+    def sync(ids: list[str], state: list) -> dict:
+        _mock_page(requests_mock, "/campaigns?limit=500&order=asc", *ids)
+        return _read("campaign_conversions", SyncMode.incremental, state, config).most_recent_state.stream_state.__dict__
+
+    def group_keys(stream_state: dict) -> list:
+        return [entry["partition"]["entity_id"] for entry in stream_state["states"] if isinstance(entry["partition"]["entity_id"], list)]
+
+    first = sync(campaign_ids, StateBuilder().with_stream_state("campaign_conversions", _state_written_by_0_1_x(("cmpn_000", "cmpn_001"))).build())
+    second = sync(campaign_ids + ["cmpn_150"], StateBuilder().with_stream_state("campaign_conversions", first).build())
+
+    assert first["use_global_cursor"] is False
+    assert group_keys(first) == [campaign_ids[:100], campaign_ids[100:]]
+    assert group_keys(second) == [campaign_ids[:100], campaign_ids[100:], campaign_ids[100:] + ["cmpn_150"]]
+    assert len(second["states"]) == len(first["states"]) + 1
+
+
+@pytest.mark.parametrize(
+    "saved_state,use_global_cursor",
+    [
+        (_state_written_by_0_1_x(("ad_1",)), False),
+        ({"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 0, "parent_state": {}}, True),
+    ],
+    ids=["upgraded_from_0_1_x", "new_connection"],
+)
+@freeze_time("2026-09-15T06:00:00Z")
+def test_0_1_11_manifest_reads_state_written_by_the_current_connector(
+    requests_mock: Mocker, saved_state: dict, use_global_cursor: bool
+) -> None:
     _mock_campaign_ad_group_ad(requests_mock)
     row = {"entity_id": "ad_1", "date": "2026-09-10", "conversions": 1}
     response = {"object": "list", "data": [row], "count": 1, "account_currency": "USD"}
     requests_mock.post(f"{_URL}/conversions/insights", [{"json": response}, {"json": response}])
     config = {**_CONFIG, "lookback_window": 2}
-    old_state = StateBuilder().with_stream_state("ad_conversions", _state_written_by_0_1_x(("ad_1",))).build()
+    old_state = StateBuilder().with_stream_state("ad_conversions", saved_state).build()
 
     current_output = _read("ad_conversions", SyncMode.incremental, old_state, config)
     current_stream_state = current_output.most_recent_state.stream_state.__dict__
-    assert current_stream_state["use_global_cursor"] is False
+    assert current_stream_state["use_global_cursor"] is use_global_cursor
     assert current_stream_state["state"] == {"date": "2026-09-10"}
 
     rollback_state = StateBuilder().with_stream_state("ad_conversions", current_stream_state).build()
@@ -514,11 +600,11 @@ def test_nested_parent_streams_reuse_cached_campaigns_and_ad_groups(requests_moc
         "cmpn_1": ("adgrp_11", "adgrp_12"),
         "cmpn_2": ("adgrp_21", "adgrp_22"),
     }
-    _mock_page(requests_mock, "/campaigns?limit=500", *campaign_ids)
+    _mock_page(requests_mock, "/campaigns?limit=500&order=asc", *campaign_ids)
     for campaign_id, ids in ad_group_ids.items():
-        _mock_page(requests_mock, f"/ad_groups?limit=500&campaign_id={campaign_id}", *ids)
+        _mock_page(requests_mock, f"/ad_groups?limit=500&order=asc&campaign_id={campaign_id}", *ids)
         for ad_group_id in ids:
-            _mock_page(requests_mock, f"/ads?limit=500&ad_group_id={ad_group_id}", f"ad_{ad_group_id}")
+            _mock_page(requests_mock, f"/ads?limit=500&order=asc&ad_group_id={ad_group_id}", f"ad_{ad_group_id}")
     requests_mock.post(
         f"{_URL}/conversions/insights",
         json={"object": "list", "data": [], "count": 0, "account_currency": "USD"},
@@ -549,11 +635,11 @@ def test_nested_parent_streams_reuse_cached_campaigns_and_ad_groups(requests_moc
         "campaigns": Counter(campaign_urls),
         "ad_groups": Counter(ad_group_urls),
     } == {
-        "campaigns": Counter({f"{_URL}/campaigns?limit=500": 1}),
+        "campaigns": Counter({f"{_URL}/campaigns?order=asc&limit=500": 1}),
         "ad_groups": Counter(
             {
-                f"{_URL}/ad_groups?limit=500&campaign_id=cmpn_1": 1,
-                f"{_URL}/ad_groups?limit=500&campaign_id=cmpn_2": 1,
+                f"{_URL}/ad_groups?order=asc&limit=500&campaign_id=cmpn_1": 1,
+                f"{_URL}/ad_groups?order=asc&limit=500&campaign_id=cmpn_2": 1,
             }
         ),
     }
@@ -655,7 +741,7 @@ def test_incremental_insights_end_date_controls_all_slices(requests_mock: Mocker
 
 @freeze_time("2026-09-15T06:00:00Z")
 def test_incremental_conversions_end_date_is_clamped_and_state_stays_in_range(requests_mock: Mocker) -> None:
-    _mock_page(requests_mock, "/campaigns?limit=500", "cmpn_1")
+    _mock_page(requests_mock, "/campaigns?limit=500&order=asc", "cmpn_1")
     row = {"entity_id": "cmpn_1", "date": "2026-09-13", "conversions": 3}
     requests_mock.post(
         f"{_URL}/conversions/insights",
