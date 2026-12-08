@@ -127,6 +127,17 @@ def test_rejects_non_object_key(value):
     assert error.value.failure_type == FailureType.config_error
 
 
+@pytest.mark.parametrize("value", ["", "{", '{"type":', None, 123])
+def test_rejects_malformed_key(value):
+    with pytest.raises(AirbyteTracedException) as error:
+        API._load_account_info(value)
+    assert error.value.message == "Invalid credentials_json."
+    assert error.value.internal_message == "Invalid credentials_json."
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.__cause__ is None
+    assert error.value.__suppress_context__
+
+
 @pytest.mark.parametrize("operation", ["check", "read"])
 @pytest.mark.parametrize("legacy_config", [False, True])
 @pytest.mark.parametrize("field", ["type", "token_uri", "universe_domain"])

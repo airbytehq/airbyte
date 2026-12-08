@@ -33,7 +33,12 @@ class API:
 
     @staticmethod
     def _load_account_info(credentials_json: str) -> Dict:
-        account_info = json.loads(credentials_json)
+        try:
+            account_info = json.loads(credentials_json)
+        except (TypeError, json.JSONDecodeError):
+            raise AirbyteTracedException(
+                internal_message="Invalid credentials_json.", message="Invalid credentials_json.", failure_type=FailureType.config_error
+            ) from None
         if not isinstance(account_info, dict):
             raise AirbyteTracedException(
                 internal_message="Invalid credentials_json.", message="Invalid credentials_json.", failure_type=FailureType.config_error
