@@ -57,7 +57,8 @@ object JdbcDataSourceUtils {
     /**
      * Returns the `jdbc_url_params` pairs of [config].
      *
-     * - Rejects the config when a pair is not `name=value`.
+     * - Rejects the config when a pair is not `name=value` with exactly one `=`, a name and a
+     *   value. A trailing `=` is not removed, because it would change the value.
      * - Rejects the config when a parameter name is not in [allowedNames]. Names match without
      *   regard to case.
      * - Returns each name in the spelling of [allowedNames]. When a name repeats, the last value
@@ -79,11 +80,10 @@ object JdbcDataSourceUtils {
         }
         val allowedByLowercase = allowedNames.associateBy { it.lowercase(Locale.ROOT) }
         val parameters = HashMap<String, String>()
-        // Splits the same way as JdbcUtils.parseJdbcParameters, so both accept the same strings.
         for (pair in
             jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
-            val nameAndValue = pair.split("=").dropLastWhile { it.isEmpty() }
-            if (nameAndValue.size != 2) {
+            val nameAndValue = pair.split("=")
+            if (nameAndValue.size != 2 || nameAndValue.any { it.isEmpty() }) {
                 throw ConfigErrorException(
                     "JDBC URL parameters must be 'name=value' pairs separated by " +
                         "'$parameterDelimiter'.",

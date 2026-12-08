@@ -75,7 +75,6 @@ class AbstractJdbcSourceConnectionParametersTest {
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE",
                 "$SECRET_NAME=$SECRET_VALUE&loginTimeout=5",
                 " loginTimeout=5",
-                "=$SECRET_VALUE",
             ],
     )
     fun aNameOutsideTheAllowedNamesIsRejected(jdbcUrlParams: String) {
@@ -98,6 +97,9 @@ class AbstractJdbcSourceConnectionParametersTest {
             [
                 "loginTimeout",
                 "loginTimeout=",
+                "loginTimeout=5=",
+                "loginTimeout=5===",
+                "=$SECRET_VALUE",
                 "loginTimeout=5&&loginTimeout=6",
                 "&loginTimeout=5",
                 "$SECRET_NAME",
