@@ -11,8 +11,9 @@ import io.airbyte.commons.exceptions.ConfigErrorException
  * - `BROWSER` is a command that the driver starts on the machine that runs the connector.
  * - `ELICIT_FILE_PATH` is a directory of that machine from which the driver sends the files that
  *   the database asks for.
+ * - `CODE_APPEND_FILE` is a file of that machine to which the driver writes.
  */
-private val rejectedParameters = setOf("BROWSER", "ELICIT_FILE_PATH")
+private val rejectedParameters = setOf("BROWSER", "ELICIT_FILE_PATH", "CODE_APPEND_FILE")
 
 private const val LOGON_MECHANISM_PARAMETER = "LOGMECH"
 
