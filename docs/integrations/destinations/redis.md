@@ -63,10 +63,10 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                               | Subject         |
-| :------ | :--------- | :--------------------------------------------------------- | :-------------- |
+| Version | Date       | Pull Request                                               | Subject                                                    |
+| :------ | :--------- | :--------------------------------------------------------- | :--------------------------------------------------------- |
 | 0.1.5   | 2026-12-08 | [\#94260](https://github.com/airbytehq/airbyte/pull/94260) | Build the SSL key store in memory for the verify-full mode |
-| 0.1.4   | 2022-10-25 | [\#18358](https://github.com/airbytehq/airbyte/pull/18358) | TLS support     |
-| 0.1.3   | 2022-10-18 | [\#17951](https://github.com/airbytehq/airbyte/pull/17951) | Add SSH support |
+| 0.1.4   | 2022-10-25 | [\#18358](https://github.com/airbytehq/airbyte/pull/18358) | TLS support                                                |
+| 0.1.3   | 2022-10-18 | [\#17951](https://github.com/airbytehq/airbyte/pull/17951) | Add SSH support                                            |
 
 </details>
