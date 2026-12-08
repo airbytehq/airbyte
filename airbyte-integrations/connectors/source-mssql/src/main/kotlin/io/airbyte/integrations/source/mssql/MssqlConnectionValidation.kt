@@ -59,6 +59,28 @@ internal object MssqlConnectionValidation {
         }
     }
 
+    fun serverName(value: String, configuredHost: String) {
+        val parameterHost = host(value)
+        val matches =
+            if (
+                InetAddresses.isInetAddress(parameterHost) &&
+                    InetAddresses.isInetAddress(configuredHost)
+            ) {
+                InetAddresses.forString(parameterHost) == InetAddresses.forString(configuredHost)
+            } else {
+                parameterHost.removeSuffix(".").equals(configuredHost.removeSuffix("."), ignoreCase = true)
+            }
+        if (!matches) {
+            throw ConfigErrorException("JDBC parameter 'serverName' must match Host.")
+        }
+    }
+
+    fun portNumber(value: String, configuredPort: Int) {
+        if (value.trim().toIntOrNull() != configuredPort) {
+            throw ConfigErrorException("JDBC parameter 'portNumber' must match Port.")
+        }
+    }
+
     fun parameterName(value: String): String {
         val key = value.trim()
         val canonicalName =

@@ -6,6 +6,7 @@ package io.airbyte.integrations.source.mssql
 
 import io.airbyte.cdk.ConfigErrorException
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -64,6 +65,69 @@ class MssqlConnectionValidationTest {
         assertEquals("master", config.jdbcProperties["databaseName"])
         assertEquals(false, config.jdbcProperties.containsKey("APPLICATIONNAME"))
         assertEquals(false, config.jdbcProperties.containsKey("userName"))
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "serverName=other.example.com",
+            "SERVERNAME=other.example.com",
+            "server=other.example.com",
+            "portNumber=1444",
+            "PORTNUMBER=1444",
+            "port=1444",
+        ],
+    )
+    fun `rejects custom endpoint settings that conflict with Host or Port`(parameter: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                MsSqlServerSourceConfigurationFactory()
+                    .make(specification().apply { jdbcUrlParams = parameter })
+            }
+        val key = if (parameter.startsWith("port", ignoreCase = true)) "portNumber" else "serverName"
+        val field = if (key == "portNumber") "Port" else "Host"
+        assertEquals("JDBC parameter '$key' must match $field.", error.message)
+        assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = [
+            "serverName=db.example.com",
+            "SERVER=DB.EXAMPLE.COM.",
+            "portNumber=1433",
+            "port=01433",
+            "serverName=db.example.com&portNumber=1433",
+        ],
+    )
+    fun `matching endpoint settings do not override the connection URL`(parameters: String) {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(specification().apply { jdbcUrlParams = parameters })
+        assertFalse(config.jdbcProperties.containsKey("serverName"))
+        assertFalse(config.jdbcProperties.containsKey("portNumber"))
+        val properties = java.util.Properties().apply { putAll(config.jdbcProperties) }
+        val url = String.format(config.jdbcUrlFmt, config.realHost, config.realPort)
+        val effectiveProperties =
+            com.microsoft.sqlserver.jdbc.SQLServerDriver().getPropertyInfo(url, properties)
+                .associate { it.name to it.value }
+        assertEquals("db.example.com", effectiveProperties["serverName"])
+        assertEquals("1433", effectiveProperties["portNumber"])
+    }
+
+    @Test
+    fun `matching IPv6 endpoint settings use the configured connection URL`() {
+        val config =
+            MsSqlServerSourceConfigurationFactory()
+                .make(
+                    specification().apply {
+                        host = "2001:db8::1"
+                        jdbcUrlParams = "serverName=[2001:0db8:0:0:0:0:0:1]&portNumber=1433"
+                    },
+                )
+        assertEquals("2001:db8::1", config.realHost)
+        assertFalse(config.jdbcProperties.containsKey("serverName"))
+        assertFalse(config.jdbcProperties.containsKey("portNumber"))
     }
 
     @ParameterizedTest

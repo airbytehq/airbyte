@@ -192,7 +192,13 @@ constructor(
                 log.warn { "Ignoring invalid JDBC URL parameter." }
             } else {
                 val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+                val value = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+                // Keep endpoints in the JDBC URL so matching parameters cannot bypass the SSH tunnel.
+                when (key) {
+                    "serverName" -> MssqlConnectionValidation.serverName(value, host)
+                    "portNumber" -> MssqlConnectionValidation.portNumber(value, pojo.port)
+                    else -> jdbcProperties[key] = value
+                }
             }
         }
 

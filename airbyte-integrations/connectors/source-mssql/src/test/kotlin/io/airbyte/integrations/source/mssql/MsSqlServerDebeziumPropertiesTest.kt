@@ -111,6 +111,43 @@ class MsSqlServerDebeziumPropertiesTest {
         Assertions.assertNull(error.cause)
     }
 
+    @Test
+    fun checkAndCdcUseTheSameTunnelEndpointWithMatchingCustomSettings() {
+        val parameters = "server=localhost&port=1433"
+        val configuration =
+            MsSqlServerSourceConfigurationFactory()
+                .make(cdcPojo().apply { jdbcUrlParams = parameters })
+        val tunnelHost = "127.0.0.1"
+        val tunnelPort = 15433
+        val directProperties =
+            com.microsoft.sqlserver.jdbc.SQLServerDriver()
+                .getPropertyInfo(
+                    String.format(configuration.jdbcUrlFmt, tunnelHost, tunnelPort),
+                    java.util.Properties().apply { putAll(configuration.jdbcProperties) },
+                )
+                .associate { it.name to it.value }
+        val cdcProperties =
+            debeziumOperations(
+                jdbcUrlParams = parameters,
+                tunnelHost = tunnelHost,
+                tunnelPort = tunnelPort,
+            ).generateColdStartProperties(emptyList())
+        Assertions.assertEquals(tunnelHost, directProperties["serverName"])
+        Assertions.assertEquals(tunnelPort.toString(), directProperties["portNumber"])
+        Assertions.assertEquals(directProperties["serverName"], cdcProperties["driver.serverName"])
+        Assertions.assertEquals(directProperties["portNumber"], cdcProperties["driver.portNumber"])
+    }
+
+    @Test
+    fun conflictingCustomEndpointIsRejectedForCdc() {
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                debeziumOperations(jdbcUrlParams = "serverName=other.example.com")
+            }
+        Assertions.assertEquals("JDBC parameter 'serverName' must match Host.", error.message)
+        Assertions.assertNull(error.cause)
+    }
+
     private fun cdcPojo(cdc: Cdc = Cdc()): MsSqlServerSourceConfigurationSpecification =
         MsSqlServerSourceConfigurationSpecification().also {
             it.host = "localhost"
@@ -127,6 +164,8 @@ class MsSqlServerDebeziumPropertiesTest {
         cdc: Cdc = Cdc(),
         host: String = "localhost",
         jdbcUrlParams: String? = null,
+        tunnelHost: String = host,
+        tunnelPort: Int = 1433,
     ): MsSqlServerDebeziumOperations {
         val configuration =
             MsSqlServerSourceConfigurationFactory()
@@ -138,7 +177,7 @@ class MsSqlServerDebeziumPropertiesTest {
                 )
 
         val tunnelSession = mockk<TunnelSession>()
-        every { tunnelSession.address } returns InetSocketAddress.createUnresolved(host, 1433)
+        every { tunnelSession.address } returns InetSocketAddress.createUnresolved(tunnelHost, tunnelPort)
         val jdbcConnectionFactory = mockk<JdbcConnectionFactory>()
         every { jdbcConnectionFactory.ensureTunnelSession() } returns tunnelSession
 
