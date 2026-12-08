@@ -16,6 +16,7 @@ import io.mockk.mockkStatic
 import io.mockk.verify
 import java.io.InputStream
 import java.net.InetSocketAddress
+import java.net.URI
 import java.security.KeyPairGenerator
 import java.util.Base64
 import java.util.concurrent.atomic.AtomicInteger
@@ -88,7 +89,8 @@ internal class GcsDataLakeConfigurationTest {
         }
         server.start()
         try {
-            val endpoint = "http://127.0.0.1:${server.address.port}/"
+            val endpoint =
+                URI("http", null, "127.0.0.1", server.address.port, "/", null, null).toString()
             val fields =
                 mutableMapOf<String, Any?>(
                     "type" to input,
