@@ -108,6 +108,7 @@ public class TeradataSource extends AbstractJdbcSource<JDBCType> implements Sour
 
   @Override
   public JdbcDatabase createDatabase(JsonNode sourceConfig) throws SQLException {
+    TeradataJdbcUrlParams.rejectRestrictedJdbcUrlParams(sourceConfig.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
     final Map<String, String> customProperties = JdbcUtils.parseJdbcParameters(sourceConfig, JdbcUtils.JDBC_URL_PARAMS_KEY);
     final Map<String, String> sslConnectionProperties = getSslConnectionProperties(sourceConfig);
     JdbcDataSourceUtils.assertCustomParametersDontOverwriteDefaultParameters(customProperties, sslConnectionProperties);
