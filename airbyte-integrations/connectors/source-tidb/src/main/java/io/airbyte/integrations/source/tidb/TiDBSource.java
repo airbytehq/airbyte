@@ -58,6 +58,8 @@ public class TiDBSource extends AbstractJdbcSource<MysqlType> implements Source 
       jdbcUrl.append(String.join("&", SSL_PARAMETERS)).append("&");
     }
 
+    TiDBJdbcUrlParams.rejectRestrictedUrlProperties(jdbcUrl.toString());
+
     final ImmutableMap.Builder<Object, Object> configBuilder = ImmutableMap.builder()
         .put(JdbcUtils.USERNAME_KEY, config.get(JdbcUtils.USERNAME_KEY).asText())
         .put(JdbcUtils.JDBC_URL_KEY, jdbcUrl.toString());

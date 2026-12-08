@@ -4,10 +4,13 @@
 
 package io.airbyte.integrations.source.tidb;
 
+import com.mysql.cj.conf.ConnectionUrl;
+import com.mysql.cj.conf.HostInfo;
 import com.mysql.cj.conf.PropertyKey;
 import io.airbyte.commons.exceptions.ConfigErrorException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Properties;
 import java.util.Set;
 
 final class TiDBJdbcUrlParams {
@@ -34,6 +37,7 @@ final class TiDBJdbcUrlParams {
       PropertyKey.PROTOCOL,
       PropertyKey.PATH,
       // Classes that the driver loads by name.
+      PropertyKey.authenticationFidoCallbackHandler,
       PropertyKey.authenticationPlugins,
       PropertyKey.defaultAuthenticationPlugin,
       PropertyKey.clientInfoProvider,
@@ -70,11 +74,28 @@ final class TiDBJdbcUrlParams {
     for (final String pair : jdbcUrlParams.split("&")) {
       final int equals = pair.indexOf('=');
       final String name = decode(equals < 0 ? pair : pair.substring(0, equals)).trim();
-      // fromValue returns null for a name that the driver does not know, and Set.of rejects null.
-      final PropertyKey property = PropertyKey.fromValue(name);
-      if (property != null && REJECTED_PROPERTIES.contains(property)) {
-        throw new ConfigErrorException("A parameter in JDBC URL Params is not supported. Remove it and try again.");
+      rejectRestrictedName(name);
+    }
+  }
+
+  /**
+   * Rejects a JDBC URL whose options, as the driver parses them, name a property in
+   * {@link #REJECTED_PROPERTIES}. The Host and Database fields are written into the URL too, so this
+   * check covers options that one of them adds to the URL.
+   */
+  static void rejectRestrictedUrlProperties(final String jdbcUrl) {
+    for (final HostInfo host : ConnectionUrl.getConnectionUrlInstance(jdbcUrl, new Properties()).getHostsList()) {
+      for (final String name : host.getHostProperties().keySet()) {
+        rejectRestrictedName(name);
       }
+    }
+  }
+
+  private static void rejectRestrictedName(final String name) {
+    // fromValue returns null for a name that the driver does not know, and Set.of rejects null.
+    final PropertyKey property = PropertyKey.fromValue(name);
+    if (property != null && REJECTED_PROPERTIES.contains(property)) {
+      throw new ConfigErrorException("The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.");
     }
   }
 

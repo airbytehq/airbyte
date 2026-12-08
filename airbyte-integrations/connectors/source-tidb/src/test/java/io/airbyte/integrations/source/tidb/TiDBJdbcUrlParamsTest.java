@@ -23,13 +23,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class TiDBJdbcUrlParamsTest {
 
-  private static final String MESSAGE = "A parameter in JDBC URL Params is not supported. Remove it and try again.";
+  private static final String MESSAGE = "The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.";
 
   private static JsonNode config(final String jdbcUrlParams) {
+    return config("127.0.0.1", "db", jdbcUrlParams);
+  }
+
+  private static JsonNode config(final String host, final String database, final String jdbcUrlParams) {
     final Map<String, Object> config = new HashMap<>(Map.of(
-        JdbcUtils.HOST_KEY, "127.0.0.1",
+        JdbcUtils.HOST_KEY, host,
         JdbcUtils.PORT_KEY, 1,
-        JdbcUtils.DATABASE_KEY, "db",
+        JdbcUtils.DATABASE_KEY, database,
         JdbcUtils.USERNAME_KEY, "user"));
     if (jdbcUrlParams != null) {
       config.put(JdbcUtils.JDBC_URL_PARAMS_KEY, jdbcUrlParams);
@@ -44,6 +48,7 @@ class TiDBJdbcUrlParamsTest {
     "trustCertificateKeyStoreUrl=file:/tmp/truststore",
     "socketFactory=com.example.SocketFactory",
     "queryInterceptors=com.example.Interceptor",
+    "authenticationFidoCallbackHandler=com.example.Handler",
     "useConfigs=maxPerformance",
     "useUnicode=true&allowLoadLocalInfile=true",
     "allow%4CoadLocalInfile=true",
@@ -55,6 +60,34 @@ class TiDBJdbcUrlParamsTest {
         assertThrows(ConfigErrorException.class, () -> new TiDBSource().toDatabaseConfig(config(jdbcUrlParams)));
 
     assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {
+    "db?allowLoadLocalInfile=true&ignored=",
+    "db?socketFactory=com.example.SocketFactory#"
+  })
+  void rejectsRestrictedParameterAddedByDatabase(final String database) {
+    final ConfigErrorException error =
+        assertThrows(ConfigErrorException.class, () -> new TiDBSource().toDatabaseConfig(config("127.0.0.1", database, null)));
+
+    assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @Test
+  void rejectsRestrictedParameterAddedByHost() {
+    final ConfigErrorException error = assertThrows(ConfigErrorException.class,
+        () -> new TiDBSource().toDatabaseConfig(config("127.0.0.1/db?allowLoadLocalInfile=true&ignored=", "db", null)));
+
+    assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"db", "my_db", "Db-1"})
+  void acceptsDatabaseNames(final String database) {
+    final String jdbcUrl = new TiDBSource().toDatabaseConfig(config("127.0.0.1", database, null)).get(JdbcUtils.JDBC_URL_KEY).asText();
+
+    assertEquals("jdbc:mysql://127.0.0.1:1/" + database + "?", jdbcUrl);
   }
 
   @ParameterizedTest

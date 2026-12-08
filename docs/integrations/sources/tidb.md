@@ -134,7 +134,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                   |
 | :------ | :--------- | :------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.3.6 | 2026-12-08 | [94315](https://github.com/airbytehq/airbyte/pull/94315) | Reject JDBC URL Params that make the driver read local files or URLs or load classes by name |
+| 0.3.6 | 2026-12-08 | [94315](https://github.com/airbytehq/airbyte/pull/94315) | Reject JDBC parameters, from JDBC URL Params, Host or Database, that make the driver read local files or URLs or load classes by name |
 | 0.3.5 | 2025-07-10 | [62927](https://github.com/airbytehq/airbyte/pull/62927) | Convert to new gradle build flow |
 | 0.3.4 | 2025-01-10 | [51499](https://github.com/airbytehq/airbyte/pull/51499) | Use a non root base image |
 | 0.3.3 | 2024-12-18 | [49896](https://github.com/airbytehq/airbyte/pull/49896) | Use a base image: airbyte/java-connector-base:1.0.0 |
