@@ -100,7 +100,7 @@ Every field is strongly typed; values without a stable shape are opaque JSON (`p
 
 ## Supported sync modes
 
-The GitHub source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The GitHub source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -305,6 +305,7 @@ Your token should have at least the `repo` scope. Depending on which streams you
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.4 | 2026-11-17 | [93154](https://github.com/airbytehq/airbyte/pull/93154) | Update dependencies |
 | 0.2.3 | 2026-11-10 | [91518](https://github.com/airbytehq/airbyte/pull/91518) | Update dependencies |
 | 0.2.2 | 2026-11-03 | [90564](https://github.com/airbytehq/airbyte/pull/90564) | Update dependencies |
 | 0.2.1 | 2026-10-27 | [89909](https://github.com/airbytehq/airbyte/pull/89909) | Update dependencies |

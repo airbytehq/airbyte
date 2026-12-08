@@ -70,7 +70,7 @@ If you prefer to use OAuth for authentication with **Airbyte Open Source**, you 
 3. Find and select the **Google Sheets API**.
 4. Click **ENABLE**.
 
-If your spreadsheet is viewable by anyone with its link, no further action is needed. If not, [give your Service account access to your spreadsheet](https://youtu.be/GyomEw5a2NQ%22).
+If your spreadsheet is viewable by anyone with its link, no further action is needed. If not, give your service account access to your spreadsheet by selecting it in Google Drive, clicking **Share**, and adding the service account's email address (the `client_email` value in your JSON key) with **Viewer** permission. See [Google's sharing instructions](https://support.google.com/drive/answer/7166529) for details.
 
 <!-- /env:oss -->
 
@@ -139,6 +139,8 @@ The Google Sheets connector allows you to optionally rename streams (sheet/tab n
 
 - You can provide a list of overrides, each specifying a `source_stream_name` (the exact name of the sheet/tab in your spreadsheet) and a `custom_stream_name` (the name you want it to appear as in Airbyte and your destination).
 - If a `source_stream_name` is not found in your spreadsheet, it will be ignored and the default name will be used.
+- A `custom_stream_name` can't contain `{{`, `{%` or `{#`, typed directly or as an escape sequence inside quotes, even in an override whose `source_stream_name` matches no sheet. The connector reports a configuration error for such a name.
+- A sheet whose name reads as a number that prints differently, such as `1.50` or `2024.10`, or as text wrapped in quotation marks, such as `"Q1"`, can't be synced under that name. A sync that includes it reports a configuration error for that stream, and the other streams still sync. Rename the sheet, or give it a `custom_stream_name`.
 - This feature only affects stream (sheet/tab) names, not field/column names.
 - If you want to rename fields or column names, you can do so using the Airbyte Mappings feature after your connection is created. See the Airbyte [documentation](https://docs.airbyte.com/platform/using-airbyte/mappings) for more details on how to use Mappings.
 - Renaming occurs before any other name conversion or sanitization options.
@@ -253,7 +255,7 @@ This ensures that data from both columns is properly captured and synced to your
 
 ## Supported sync modes
 
-The Google Sheets source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Google Sheets source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -317,6 +319,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 0.14.0 | 2026-12-01 | [94122](https://github.com/airbytehq/airbyte/pull/94122) | Type sheet title mapping values as strings and validate custom stream names |
+| 0.13.3 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
+| 0.13.2 | 2026-11-17 | [93208](https://github.com/airbytehq/airbyte/pull/93208) | Update dependencies |
 | 0.13.1 | 2026-11-10 | [91589](https://github.com/airbytehq/airbyte/pull/91589) | Update dependencies |
 | 0.13.0 | 2026-10-30 | [90237](https://github.com/airbytehq/airbyte/pull/90237) | Declare the sections of the stepped setup form (Connect spreadsheet, Review & set up) in the spec; the CDK's section-aware CHECK runs the declared check for the first section |
 | 0.12.47 | 2026-10-30 | [90255](https://github.com/airbytehq/airbyte/pull/90255) | Validate spreadsheet links and explain authentication, API enablement, and access failures in connection checks |

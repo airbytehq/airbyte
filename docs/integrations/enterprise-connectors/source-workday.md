@@ -16,7 +16,7 @@ Airbyte no longer sells this connector, but we continue to support it if you pur
 
 Airbyte's [Workday](https://workday.com) enterprise source connector currently offers the following features:
 
-- Full Refresh [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes). Note that incremental syncs are only supported for specific streams.
+- Full Refresh [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode). Note that incremental syncs are only supported for specific streams.
 - Reliable replication at any size with [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing).
 - Support for Workday Report-as-a-Service (RaaS) streams. Each provided Report ID can be used as a separate stream with an auto-detected schema.
 
@@ -54,7 +54,7 @@ You can set **Number of concurrent threads** to control how many worker threads 
 
 ## Supported sync modes
 
-The Workday source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Workday source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 

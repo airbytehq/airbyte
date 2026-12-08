@@ -87,7 +87,7 @@ The source is capable of syncing the results stream.
 
 ## Supported sync modes
 
-The Gutendex source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Gutendex source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |
@@ -110,6 +110,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                              | Subject                                     |
 | :------ |:-----------| :-------------------------------------------------------- |:--------------------------------------------|
+| 0.2.16 | 2026-11-17 | [93237](https://github.com/airbytehq/airbyte/pull/93237) | Update dependencies |
+| 0.2.15 | 2026-11-09 | [91405](https://github.com/airbytehq/airbyte/pull/91405) | Upgrade source-declarative-manifest base image to 7.47.0 |
 | 0.2.14 | 2026-10-13 | [78743](https://github.com/airbytehq/airbyte/pull/78743) | Update dependencies |
 | 0.2.13 | 2026-10-08 | [88363](https://github.com/airbytehq/airbyte/pull/88363) | Replace the default Airbyte icon with a generic book icon |
 | 0.2.12 | 2025-05-24 | [60673](https://github.com/airbytehq/airbyte/pull/60673) | Update dependencies |

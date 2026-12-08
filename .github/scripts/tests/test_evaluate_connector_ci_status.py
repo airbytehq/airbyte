@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
+import json
 import os
 import re
 import subprocess
@@ -16,18 +17,17 @@ WORKFLOW = REPO_ROOT / ".github" / "workflows" / "connector-ci-checks.yml"
 JOBS = yaml.safe_load(WORKFLOW.read_text())["jobs"]
 BASE_ENV = {
     "GENERATE_MATRIX_RESULT": "success",
-    "JVM_CONNECTORS_TEST_RESULT": "success",
-    "NON_JVM_CONNECTORS_TEST_RESULT": "success",
+    "CONNECTORS_TEST_RESULT": "success",
     "CONNECTORS_LINT_RESULT": "success",
     "CONNECTOR_QA_CHECKS_RESULT": "success",
     "CDK_PRERELEASE_CHECK_RESULT": "success",
     "CONNECTOR_FILES_CHANGED": "true",
     "CONNECTORS_FOUND": "true",
+    "TEST_MATRIX_EMPTY": "false",
 }
 BLOCKING_JOB_RESULTS = [
     "GENERATE_MATRIX_RESULT",
-    "JVM_CONNECTORS_TEST_RESULT",
-    "NON_JVM_CONNECTORS_TEST_RESULT",
+    "CONNECTORS_TEST_RESULT",
     "CONNECTORS_LINT_RESULT",
     "CDK_PRERELEASE_CHECK_RESULT",
 ]
@@ -93,8 +93,48 @@ def test_no_op_matrix_on_non_connector_pr_succeeds():
     assert run(CONNECTOR_FILES_CHANGED="false", CONNECTORS_FOUND="false") == "success"
 
 
+@pytest.mark.parametrize(
+    ("status", "test_matrix_empty", "connector_files_changed", "expected"),
+    [
+        ("skipped", "true", "false", "success"),
+        ("skipped", "true", "true", "failure"),
+        ("skipped", "false", "false", "failure"),
+        ("cancelled", "true", "false", "failure"),
+    ],
+)
+def test_connector_test_skip_policy(status, test_matrix_empty, connector_files_changed, expected):
+    assert (
+        run(
+            CONNECTORS_TEST_RESULT=status,
+            TEST_MATRIX_EMPTY=test_matrix_empty,
+            CONNECTOR_FILES_CHANGED=connector_files_changed,
+            CONNECTORS_FOUND="false",
+        )
+        == expected
+    )
+
+
 def test_connector_pr_with_empty_matrix_fails():
     assert run(CONNECTOR_FILES_CHANGED="true", CONNECTORS_FOUND="false") == "failure"
+
+
+@pytest.mark.parametrize(
+    ("jvm", "non_jvm", "expected"),
+    [
+        ([""], [""], [("", False)]),
+        (["source-java"], [""], [("source-java", True)]),
+        ([""], ["source-python"], [("source-python", False)]),
+        (["source-java"], ["source-python"], [("source-java", True), ("source-python", False)]),
+    ],
+)
+def test_combine_connector_test_matrices(jvm, non_jvm, expected):
+    _, output = run_bash(
+        step("generate-matrix", "combine-test-matrix")["run"],
+        {"JVM_MATRIX": json.dumps({"connector": jvm}), "NON_JVM_MATRIX": json.dumps({"connector": non_jvm})},
+    )
+    assert json.loads(output.strip().removeprefix("matrix=")) == {
+        "include": [{"connector": connector, "needs-jvm": needs_jvm} for connector, needs_jvm in expected]
+    }
 
 
 def test_connector_files_changed_is_false_outside_pull_requests():
@@ -138,7 +178,6 @@ CDK_PRERELEASE_ENV = {
     "CONNECTOR": "source-example",
     "BASE_VERSION": "1.2.3",
     "HEAD_VERSION": "1.2.4",
-    "PROGRESSIVE_ROLLOUT": "false",
 }
 
 
@@ -156,11 +195,12 @@ def test_cdk_prerelease_pin_with_unchanged_version_warns():
     assert "does not publish it" in completed.stdout
 
 
-def test_cdk_prerelease_pin_with_progressive_rollout_warns():
-    completed = run_cdk_prerelease_check(PROGRESSIVE_ROLLOUT="true")
+@pytest.mark.parametrize("head_version", ["1.3.0-rc.1", "1.2.4-dev.1", "1.2.4-hotfix.1"])
+def test_cdk_prerelease_pin_with_prerelease_version_warns(head_version):
+    completed = run_cdk_prerelease_check(HEAD_VERSION=head_version)
     assert completed.returncode == 0
     assert completed.stdout.startswith("::warning ")
-    assert "progressive rollout" in completed.stdout
+    assert "not a GA version" in completed.stdout
 
 
 @pytest.mark.parametrize("base_version", ["1.2.3", ""], ids=["version-bump", "new-connector"])
@@ -171,11 +211,6 @@ def test_cdk_prerelease_pin_published_to_every_connection_fails(base_version):
         "::error file=airbyte-integrations/connectors/source-example/pyproject.toml,title=Python CDK prerelease pin::"
     )
     assert "every connection at once" in completed.stdout
-
-
-def test_cdk_prerelease_pin_with_progressive_rollout_unset_fails():
-    # 'Read Release Settings' reads an unset flag as 'false', like publish_connectors.yml.
-    assert run_cdk_prerelease_check(PROGRESSIVE_ROLLOUT="").returncode == 1
 
 
 def test_cdk_prerelease_script_does_not_interpolate_expressions():
