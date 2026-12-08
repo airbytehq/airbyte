@@ -10,7 +10,7 @@ import dpath.util
 import pendulum
 import requests
 
-from airbyte_cdk.models import AirbyteMessage, FailureType, SyncMode, Type
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
 from airbyte_cdk.sources.declarative.partition_routers import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.requesters import HttpRequester
@@ -188,36 +188,18 @@ class FunnelsSubstreamPartitionRouter(SubstreamPartitionRouter):
                 parent_stream = parent_stream_config.stream
                 parent_field = parent_stream_config.parent_key.eval(self.config)  # type: ignore # parent_key is always casted to an interpolated string
                 partition_field = parent_stream_config.partition_field.eval(self.config)  # type: ignore # partition_field is always casted to an interpolated string
-                for parent_stream_slice in parent_stream.stream_slices(
-                    sync_mode=SyncMode.full_refresh, cursor_field=None, stream_state=None
-                ):
-                    empty_parent_slice = True
-                    parent_partition = parent_stream_slice.partition if parent_stream_slice else {}
-
-                    for parent_record in parent_stream.read_records(
-                        sync_mode=SyncMode.full_refresh, cursor_field=None, stream_slice=parent_stream_slice, stream_state=None
-                    ):
-                        # Skip non-records (eg AirbyteLogMessage)
-                        if isinstance(parent_record, AirbyteMessage):
-                            if parent_record.type == Type.RECORD:
-                                parent_record = parent_record.record.data
-                            else:
-                                continue
-                        elif isinstance(parent_record, Record):
-                            parent_record = parent_record.data
+                for partition in parent_stream.generate_partitions():
+                    for record in partition.read():
+                        parent_record = record.data
                         try:
                             partition_value = dpath.util.get(parent_record, parent_field)
                         except KeyError:
                             pass
                         else:
-                            empty_parent_slice = False
                             yield StreamSlice(
                                 partition={partition_field: partition_value},
                                 cursor_slice={"funnel_name": parent_record.get("name")},
                             )
-                    # If the parent slice contains no records,
-                    if empty_parent_slice:
-                        yield from []
 
 
 @dataclass

@@ -31,7 +31,6 @@ from airbyte_cdk.models import (
     StreamDescriptor,
     SyncMode,
 )
-from airbyte_cdk.sources.declarative.types import StreamSlice
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
@@ -94,11 +93,9 @@ def test_cohorts_stream_incremental(requests_mock, cohorts_response, config_raw)
     config_raw["start_date"] = "2022-01-01T00:00:00Z"
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "cohorts/list", cohorts_response)
 
-    cohorts_stream = init_stream("cohorts", config=config_raw)
+    output = read_incremental("cohorts", config_raw, stream_state={"created": "2022-04-19 23:22:01"}, cursor_field=["created"])
 
-    records = read_incremental(cohorts_stream, stream_state={"created": "2022-04-19 23:22:01"}, cursor_field=["created"])
-
-    assert len(list(records)) == 1
+    assert len(output.records) == 1
 
 
 @pytest.fixture
@@ -152,13 +149,11 @@ def test_engage_stream_incremental(requests_mock, engage_response, config_raw):
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage/properties", json=engage_properties)
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage?", engage_response)
 
-    stream = init_stream("engage", config=config_raw)
-
     stream_state = {"last_seen": "2024-02-11T11:20:47"}
-    records = list(read_incremental(stream, stream_state=stream_state, cursor_field=["last_seen"]))
+    output = read_incremental("engage", config_raw, stream_state=stream_state, cursor_field=["last_seen"])
 
-    assert len(records) == 1
-    assert stream.get_updated_state(current_stream_state=stream_state, latest_record=records[-1]) == {"last_seen": "2024-03-01T11:20:47"}
+    assert len(output.records) == 1
+    assert output.state_messages[-1].state.stream.stream_state.last_seen == "2024-03-01T11:20:47"
 
 
 @pytest.mark.parametrize(
@@ -277,13 +272,10 @@ def test_cohort_members_stream_incremental(requests_mock, engage_response, confi
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage/properties", json=engage_properties)
     requests_mock.register_uri("POST", MIXPANEL_BASE_URL + "engage?", engage_response)
 
-    stream = init_stream("cohort_members", config=config_raw)
+    output = read_incremental("cohort_members", config_raw, stream_state=state, cursor_field=["last_seen"])
 
-    records = list(read_incremental(stream, stream_state=state, cursor_field=["last_seen"]))
-
-    assert len(records) == record_count
-    new_updated_state = stream.get_updated_state(current_stream_state=state, latest_record=records[-1] if records else None)
-    assert new_updated_state["states"] == updated_state["states"]
+    assert len(output.records) == record_count
+    assert output.state_messages[-1].state.stream.stream_state.states == updated_state["states"]
 
 
 def test_cohort_members_stream_pagination(requests_mock, engage_response, config_raw):
@@ -401,14 +393,14 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
         },
     )
 
-    stream = init_stream("cohort_members", config=config_raw)
-
-    records = list(read_incremental(stream, stream_state={}, cursor_field=["last_seen"]))
-    assert len(records) == 5
-    new_updated_state = stream.get_updated_state(current_stream_state={}, latest_record=records[-1] if records else None)
-    assert new_updated_state["states"] == [
+    output = read_incremental("cohort_members", config_raw, stream_state={}, cursor_field=["last_seen"])
+    assert len(output.records) == 5
+    states = output.state_messages[-1].state.stream.stream_state.states
+    assert sorted(states, key=lambda entry: entry["partition"]["id"]) == [
+        {"cursor": {"last_seen": "2024-02-01T00:00:00"}, "partition": {"id": 71000, "parent_slice": {}}},
         {"cursor": {"last_seen": "2024-03-01T11:20:47"}, "partition": {"id": 71111, "parent_slice": {}}},
         {"cursor": {"last_seen": "2024-02-01T11:20:47"}, "partition": {"id": 72222, "parent_slice": {}}},
+        {"cursor": {"last_seen": "2024-02-01T00:00:00"}, "partition": {"id": 73333, "parent_slice": {}}},
     ]
 
 
@@ -456,13 +448,14 @@ def test_funnels_stream(requests_mock, config, funnels_response, funnel_ids_resp
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels/list", funnel_ids_response)
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels", funnels_response)
 
-    stream_slices = list(stream.stream_slices(sync_mode=SyncMode.incremental))
-    assert len(stream_slices) > 3
-    assert {"funnel_id": stream_slices[0]["funnel_id"], "name": stream_slices[0]["funnel_name"]} == {
+    partitions = list(stream.generate_partitions())
+    assert len(partitions) > 3
+    first_slice = partitions[0].to_slice()
+    assert {"funnel_id": first_slice["funnel_id"], "name": first_slice["funnel_name"]} == {
         "funnel_id": "36152117",
         "name": "test",
     }
-    records = stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slices[0])
+    records = partitions[0].read()
     records = list(records)
     assert len(records) == 2
 
@@ -561,12 +554,11 @@ def annotations_response():
 
 
 def test_annotations_stream(requests_mock, annotations_response, config_raw):
+    config_raw.update(start_date="2021-01-25T00:00:00Z", end_date="2021-07-25T00:00:00Z")
     stream = init_stream("annotations", config=config_raw)
     requests_mock.register_uri("GET", "https://mixpanel.com/api/query/annotations", annotations_response)
 
-    stream_slice = StreamSlice(partition={}, cursor_slice={"start_time": "2021-01-25", "end_time": "2021-07-25"})
-    # read records for single slice
-    records = stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice)
+    records = next(stream.generate_partitions()).read()
     records = list(records)
     records_length = sum(1 for _ in records)
     assert records_length == 2

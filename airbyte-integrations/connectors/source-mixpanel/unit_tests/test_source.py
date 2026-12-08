@@ -9,6 +9,7 @@ from unittest.mock import MagicMock
 import pytest
 from source_mixpanel.source import SourceMixpanel
 
+from airbyte_cdk.models import Status
 from airbyte_cdk.utils import AirbyteTracedException
 
 from .utils import command_check, get_url_to_mock, init_stream, setup_response
@@ -28,8 +29,8 @@ def test_check_connection(requests_mock, check_connection_url, config_raw, respo
     # requests_mock.register_uri("GET", check_connection_url, setup_response(response_code, response_json))
     requests_mock.get("https://mixpanel.com/api/query/cohorts/list", status_code=response_code, json=response_json)
     requests_mock.get("https://eu.mixpanel.com/api/query/cohorts/list", status_code=response_code, json=response_json)
-    ok, error = SourceMixpanel(MagicMock(), config_raw, MagicMock()).check_connection(logger, config_raw)
-    assert ok == expect_success
+    result = SourceMixpanel(None, config_raw, None).check(logger, config_raw)
+    assert (result.status == Status.SUCCEEDED) == expect_success
 
 
 def test_check_connection_bad_config():
@@ -133,7 +134,8 @@ def test_config_validation(config, expected_is_success, expected_error_message, 
     requests_mock.get("https://eu.mixpanel.com/api/query/cohorts/list", status_code=200, json=[{"a": 1, "created": "2021-02-11T00:00:00Z"}])
 
     try:
-        is_success, message = SourceMixpanel(MagicMock(), config, MagicMock()).check_connection(MagicMock(), config)
+        result = SourceMixpanel(None, config, None).check(logger, config)
+        is_success, message = result.status == Status.SUCCEEDED, result.message
     except AirbyteTracedException as e:
         is_success = False
         message = e.message
