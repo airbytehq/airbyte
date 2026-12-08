@@ -4,7 +4,6 @@
 import gzip
 import io
 import itertools
-import json
 import logging
 import tempfile
 import urllib.parse
@@ -15,13 +14,14 @@ from typing import Iterable, List, Optional
 import pytz
 import smart_open
 from google.cloud import storage
-from google.oauth2 import credentials, service_account
+from google.oauth2 import credentials
 
 from airbyte_cdk.sources.file_based.config.abstract_file_based_spec import DeliverRawFiles
 from airbyte_cdk.sources.file_based.exceptions import ErrorListingFiles, FileBasedSourceError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 from source_gcs.config import Config
-from source_gcs.helpers import GCSUploadableRemoteFile
+from source_gcs.helpers import GCSUploadableRemoteFile, load_service_account_credentials
 from source_gcs.zip_helper import ZipHelper
 
 
@@ -69,7 +69,7 @@ class SourceGCSStreamReader(AbstractFileBasedStreamReader):
     def _get_credentials(self):
         if self.config.credentials.auth_type == "Service":
             # Service Account authorization
-            return service_account.Credentials.from_service_account_info(json.loads(self.config.credentials.service_account))
+            return load_service_account_credentials(self.config.credentials.service_account)
         # Google OAuth
         return credentials.Credentials(
             self.config.credentials.access_token,
@@ -130,6 +130,8 @@ class SourceGCSStreamReader(AbstractFileBasedStreamReader):
                             yield from ZipHelper(blob, remote_file, tmp_dir.name).get_gcs_remote_files()
                         else:
                             yield remote_file
+        except AirbyteTracedException:
+            raise
         except Exception as exc:
             self._handle_file_listing_error(exc, prefix, logger)
 
