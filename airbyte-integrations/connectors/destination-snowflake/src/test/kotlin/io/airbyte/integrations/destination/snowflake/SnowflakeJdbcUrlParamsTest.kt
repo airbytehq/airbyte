@@ -9,6 +9,7 @@ import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.integrations.destination.snowflake.spec.CdcDeletionMode
 import io.airbyte.integrations.destination.snowflake.spec.SnowflakeConfiguration
 import io.airbyte.integrations.destination.snowflake.spec.UsernamePasswordAuthConfiguration
+import java.util.Properties
 import net.snowflake.client.internal.core.SFSessionProperty
 import net.snowflake.client.internal.jdbc.SnowflakeConnectString
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -110,6 +111,16 @@ class SnowflakeJdbcUrlParamsTest {
         assertTrue(jdbcUrl("authenticator=$value", "CLOUD").endsWith("/?authenticator=$value"))
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["authent\u0131cator", "AUTHENT\u0131CATOR", "trac\u0131ng", "proxyHo\u017Ft"],
+    )
+    fun cloudClassifiesANameInTheFormTheDriverComparesIt(name: String) {
+        assertThrows(ConfigErrorException::class.java) {
+            jdbcUrl("$name=externalbrowser", "CLOUD")
+        }
+    }
+
     @Test
     fun cloudAcceptsTheParametersThatAreInUse() {
         val params =
@@ -121,7 +132,7 @@ class SnowflakeJdbcUrlParamsTest {
                 "&CLIENT_VALIDATE_DEFAULT_PARAMETERS=true&rawDataSchema=x" +
                 "&HTTP_CLIENT_CONNECTION_TIMEOUT=1000&TIMEZONE=UTC"
         val url = jdbcUrl(params, "CLOUD")
-        val seenByTheDriver = SnowflakeConnectString.parse(url, java.util.Properties()).parameters
+        val seenByTheDriver = SnowflakeConnectString.parse(url, Properties()).parameters
         SnowflakeJdbcUrlParams.parse(params).forEach { (name, value) ->
             assertEquals(value, seenByTheDriver[name.uppercase()], name)
         }
@@ -135,9 +146,20 @@ class SnowflakeJdbcUrlParamsTest {
             "jdbc:snowflake://test.snowflakecomputing.com/?QUERY_TAG=a%26token%3Dx%23y&TIMEZONE=UTC",
             url,
         )
-        val seenByTheDriver = SnowflakeConnectString.parse(url, java.util.Properties()).parameters
+        val seenByTheDriver = SnowflakeConnectString.parse(url, Properties()).parameters
         assertEquals("a&token=x#y", seenByTheDriver["QUERY_TAG"])
         assertFalse(seenByTheDriver.containsKey("TOKEN"))
+    }
+
+    @Test
+    fun anInvalidPercentEncodingIsAConfigErrorWithoutTheValue() {
+        for (edition in listOf("CLOUD", "COMMUNITY")) {
+            val error =
+                assertThrows(ConfigErrorException::class.java) {
+                    jdbcUrl("QUERY_TAG=50%zz", edition)
+                }
+            assertEquals(SnowflakeJdbcUrlParams.INVALID_ENCODING_MESSAGE, error.message)
+        }
     }
 
     @Test
@@ -179,7 +201,8 @@ class SnowflakeJdbcUrlParamsTest {
     fun everyConnectionPropertyOfTheDriverIsEitherAllowedOrRejected() {
         val undecided =
             SFSessionProperty.values()
-                .map { it.propertyKey.lowercase() }
+                .flatMap { listOf(it.propertyKey) + aliasesOf(it) }
+                .map { SnowflakeJdbcUrlParams.normalize(it) }
                 .filterNot {
                     it in SnowflakeJdbcUrlParams.ALLOWED_DRIVER_PROPERTIES ||
                         it in SnowflakeJdbcUrlParams.REJECTED_DRIVER_PROPERTIES
@@ -191,6 +214,18 @@ class SnowflakeJdbcUrlParamsTest {
                 )
                 .isEmpty(),
         )
+    }
+
+    @Test
+    fun theEnumCheckSeesAliases() {
+        assertEquals(listOf("db"), aliasesOf(SFSessionProperty.DATABASE))
+    }
+
+    private fun aliasesOf(property: SFSessionProperty): List<String> {
+        val field = SFSessionProperty::class.java.getDeclaredField("aliases")
+        field.isAccessible = true
+        @Suppress("UNCHECKED_CAST")
+        return (field.get(property) as Array<String>).toList()
     }
 
     companion object {

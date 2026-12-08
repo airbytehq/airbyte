@@ -215,15 +215,15 @@ Keep the following in mind when you use a PAT:
 On Airbyte Cloud, the connector checks the name of each parameter in **JDBC URL Params** before it connects. Names are not case-sensitive.
 
 - Snowflake session parameters, such as `TIMEZONE`, `QUERY_TAG` or `CLIENT_SESSION_KEEP_ALIVE`, are accepted.
-- These driver connection parameters are accepted: `application`, `loginTimeout`, `networkTimeout`, `queryTimeout`, `retryTimeout`, `maxHttpRetries`, `HTTP_CLIENT_CONNECTION_TIMEOUT`, `HTTP_CLIENT_SOCKET_TIMEOUT`, `passcode`, `passcodeInPassword`, `insecureMode`, `stringsQuotedForColumnDef`, `enablePatternSearch`, `ENABLE_EXACT_SCHEMA_SEARCH_ENABLED`, `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS`, `JDBC_ARROW_TREAT_DECIMAL_AS_INT`, `JDBC_DEFAULT_FORMAT_DATE_WITH_TIMEZONE`, `JDBC_GET_DATE_USE_NULL_TIMEZONE`, `CLIENT_TREAT_TIME_AS_WALL_CLOCK_TIME`, `IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT`, `CLEAR_BATCH_ONLY_AFTER_SUCCESSFUL_EXECUTION`, `disableQueryContextCache` and `gzipDisabled`.
-- `user`, `password`, `db`, `database`, `warehouse`, `schema` and `role` are accepted but have no effect, because the connector options set these values.
+- These driver connection parameters are accepted: `application`, `loginTimeout`, `networkTimeout`, `queryTimeout`, `retryTimeout`, `maxHttpRetries`, `HTTP_CLIENT_CONNECTION_TIMEOUT`, `HTTP_CLIENT_SOCKET_TIMEOUT`, `passcode`, `passcodeInPassword`, `insecureMode`, `disableOCSPChecks`, `ocspFailOpen`, `allowUnderscoresInHost`, `validateDefaultParameters`, `stringsQuotedForColumnDef`, `enablePatternSearch`, `ENABLE_EXACT_SCHEMA_SEARCH_ENABLED`, `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS`, `JDBC_ARROW_TREAT_DECIMAL_AS_INT`, `JDBC_DEFAULT_FORMAT_DATE_WITH_TIMEZONE`, `JDBC_GET_DATE_USE_NULL_TIMEZONE`, `CLIENT_TREAT_TIME_AS_WALL_CLOCK_TIME`, `IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT`, `CLEAR_BATCH_ONLY_AFTER_SUCCESSFUL_EXECUTION`, `disableQueryContextCache` and `gzipDisabled`.
+- `user`, `password`, `database`, `warehouse`, `schema`, `role`, `application` and `networkTimeout` are accepted but have no effect, because the connector sets these values.
 - `authenticator` is accepted with the values `snowflake`, `snowflake_jwt`, `username_password_mfa` and `programmatic_access_token`.
 - Every other driver connection parameter gives a configuration error that names the parameter. Use the connector options for the sign-in method, and remove the parameter.
 - **Host** must not contain a query string (`?`) or a fragment (`#`).
 
 Self-managed deployments accept every parameter.
 
-In all deployments, the connector URL-encodes each name and value of **JDBC URL Params** when it builds the JDBC URL.
+In all deployments, the connector URL-encodes each name and value of **JDBC URL Params** when it builds the JDBC URL. A value can therefore contain `=`, `;` or a space. A value with an invalid percent-encoding gives a configuration error.
 
 ## Output schema
 

@@ -9,6 +9,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
+import java.util.Locale
 
 /**
  * Parses the `JDBC URL Params` option, builds the JDBC URL query from it and, on Airbyte Cloud,
@@ -38,6 +39,14 @@ object SnowflakeJdbcUrlParams {
     private val PAIR = "^([^=]+)=(.*)$".toRegex()
 
     /**
+     * Gives a name the form in which the driver compares it. The driver changes each name to upper
+     * case with `Locale.US` and then looks it up in lower case, so letters such as the dotless `ı`
+     * become plain ASCII letters.
+     */
+    internal fun normalize(name: String): String =
+        name.trim().uppercase(Locale.US).lowercase(Locale.US)
+
+    /**
      * Driver connection properties that only tune timeouts, retries, formats or metadata search.
      */
     internal val ALLOWED_DRIVER_PROPERTIES: Set<String> =
@@ -52,7 +61,12 @@ object SnowflakeJdbcUrlParams {
                 "HTTP_CLIENT_SOCKET_TIMEOUT",
                 "passcode",
                 "passcodeInPassword",
+                // Certificate revocation checks and host name syntax of the connection itself.
                 "insecureMode",
+                "disableOCSPChecks",
+                "ocspFailOpen",
+                "allowUnderscoresInHost",
+                "validateDefaultParameters",
                 "stringsQuotedForColumnDef",
                 "enablePatternSearch",
                 "ENABLE_EXACT_SCHEMA_SEARCH_ENABLED",
@@ -75,7 +89,7 @@ object SnowflakeJdbcUrlParams {
                 "schema",
                 "role",
             )
-            .map { it.lowercase() }
+            .map { normalize(it) }
             .toSet()
 
     /** Every other name that the pinned driver reads as a connection property or URL switch. */
@@ -106,6 +120,7 @@ object SnowflakeJdbcUrlParams {
                 "workloadIdentityAwsExternalId",
                 "workloadIdentityAwsUseOutboundToken",
                 "workloadIdentityHost",
+                "workload_identity_host",
                 "useProxy",
                 "proxyHost",
                 "proxyPort",
@@ -121,22 +136,21 @@ object SnowflakeJdbcUrlParams {
                 "JAVA_LOGGING_CONSOLE_STD_OUT",
                 "JAVA_LOGGING_CONSOLE_STD_OUT_THRESHOLD",
                 "net.snowflake.client.jdbc.HttpHeadersCustomizer",
-                "ocspFailOpen",
-                "disableOCSPChecks",
                 "MIN_TLS_VERSION",
                 "MAX_TLS_VERSION",
                 "CERT_REVOCATION_CHECK_MODE",
                 "ALLOW_CERTIFICATES_WITHOUT_CRL_URL",
-                "allowUnderscoresInHost",
                 "disableSamlURLCheck",
                 "disableConsoleLogin",
                 "BROWSER_RESPONSE_TIMEOUT",
                 "clientStoreTemporaryCredential",
                 "clientRequestMfaToken",
+                // The driver also reads these two switches under their session parameter names.
+                "CLIENT_STORE_TEMPORARY_CREDENTIAL",
+                "CLIENT_REQUEST_MFA_TOKEN",
                 "disableGcsDefaultCredentials",
                 "disablePlatformDetection",
                 "platformDetectionTimeoutMs",
-                "validateDefaultParameters",
                 "enablePutGet",
                 "enableCopyResultSet",
                 "putGetMaxRetries",
@@ -151,7 +165,7 @@ object SnowflakeJdbcUrlParams {
                 "injectClientPause",
                 "inject_wait_in_put",
             )
-            .map { it.lowercase() }
+            .map { normalize(it) }
             .toSet()
 
     /** Sign-in methods that use only the Snowflake host of the connection. */
@@ -167,11 +181,16 @@ object SnowflakeJdbcUrlParams {
         "JDBC URL Params: this value of the parameter 'authenticator' is not supported on " +
             "Airbyte Cloud. Select the sign-in method in the Authorization Method option."
 
+    const val INVALID_ENCODING_MESSAGE: String =
+        "JDBC URL Params: a value has an invalid percent-encoding. Write a literal % as %25."
+
     fun unsupportedParameterMessage(lowercaseName: String): String =
         "JDBC URL Params: the parameter '$lowercaseName' is not supported on Airbyte Cloud. " +
             "Remove it from the JDBC URL Params option."
 
-    /** Splits the option on `&` into URL-decoded name and value pairs. Ignores malformed pairs. */
+    /**
+     * Splits the option on `&` into name and URL-decoded value pairs. Ignores pairs without `=`.
+     */
     fun parse(raw: String?): List<Pair<String, String>> {
         val pairs = mutableListOf<Pair<String, String>>()
         for (pair in (raw ?: "").trim().split("&")) {
@@ -185,7 +204,13 @@ object SnowflakeJdbcUrlParams {
             }
             val key: String = result.groupValues[1].trim()
             val urlEncodedValue: String = result.groupValues[2].trim()
-            pairs.add(key to URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8))
+            val value: String =
+                try {
+                    URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+                } catch (e: IllegalArgumentException) {
+                    throw ConfigErrorException(INVALID_ENCODING_MESSAGE)
+                }
+            pairs.add(key to value)
         }
         return pairs
     }
@@ -211,9 +236,9 @@ object SnowflakeJdbcUrlParams {
      */
     fun validateForCloud(pairs: List<Pair<String, String>>) {
         for ((name, value) in pairs) {
-            val lowercaseName: String = name.lowercase()
+            val lowercaseName: String = normalize(name)
             if (lowercaseName == "authenticator") {
-                if (value.trim().lowercase() !in ALLOWED_AUTHENTICATORS) {
+                if (value.trim().lowercase(Locale.US) !in ALLOWED_AUTHENTICATORS) {
                     throw ConfigErrorException(UNSUPPORTED_AUTHENTICATOR_MESSAGE)
                 }
                 continue
