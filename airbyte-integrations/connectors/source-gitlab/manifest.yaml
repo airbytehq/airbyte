@@ -204,8 +204,7 @@ spec:
                 value: "{{ config.get('projects').split(' ') if config.get('projects') else [] }}"
             condition: "{{ not config.get('projects_list', False) }}"
     transformations:
-      # A validation reads one field. This in-memory field joins the sign-in method and the API URL,
-      # and holds the API URL only when the connection signs in with OAuth.
+      # In-memory only, not in the spec; see AGENTS.md section 2.
       - type: ConfigAddFields
         fields:
           - type: AddedFieldDefinition
