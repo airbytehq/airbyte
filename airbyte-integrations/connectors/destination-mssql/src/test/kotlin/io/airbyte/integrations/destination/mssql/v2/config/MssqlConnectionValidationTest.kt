@@ -5,6 +5,11 @@
 package io.airbyte.integrations.destination.mssql.v2.config
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.ssh.SshPasswordAuthTunnelMethod
+import io.airbyte.cdk.ssh.createTunnelSession
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.verify
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -24,6 +29,88 @@ class MssqlConnectionValidationTest {
         val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
         assertEquals("JDBC parameter '${key.trim()}' is not supported.", error.message)
         assertNull(error.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["database", "databaseName", "DATABASE", " DatabaseName ", "databa\u017feName"],
+    )
+    fun `rejects conflicting database settings before creating a tunnel`(key: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                database = "configured-db",
+                jdbcUrlParams = "$key=saved-db",
+                ssh = SshPasswordAuthTunnelMethod("ssh.example.com", 22, "user", "password"),
+            )
+        mockkStatic(::createTunnelSession) {
+            every { createTunnelSession(any(), any(), any()) } throws
+                AssertionError("Unexpected tunnel creation")
+            val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+            assertEquals(
+                "JDBC parameter '${key.trim()}' conflicts with DB Name. Update or remove it in JDBC URL Params.",
+                error.message,
+            )
+            assertNull(error.cause)
+            verify(exactly = 0) { createTunnelSession(any(), any(), any()) }
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["database", "databaseName", "DATABASE", " DatabaseName ", "databa\u017feName"],
+    )
+    fun `accepts matching database settings`(key: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                database = "configured-db",
+                jdbcUrlParams = "$key=configured-db",
+            )
+        assertEquals("configured-db", config.toSQLServerDataSource().databaseName)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "database=saved-db;databaseName=configured-db",
+                "databaseName=saved-db;DATABASE=configured-db",
+                "database=saved-db;database=configured-db",
+            ],
+    )
+    fun `checks the final database assignment`(parameters: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                database = "configured-db",
+                jdbcUrlParams = parameters,
+            )
+        assertEquals("configured-db", config.toSQLServerDataSource().databaseName)
+    }
+
+    @Test
+    fun `conflicting final database assignment names its setting`() {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                database = "configured-db",
+                jdbcUrlParams = "database=configured-db;databaseName=saved-db",
+            )
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals(
+            "JDBC parameter 'databaseName' conflicts with DB Name. Update or remove it in JDBC URL Params.",
+            error.message,
+        )
+    }
+
+    @Test
+    fun `driver uses the final database URL setting`() {
+        val properties =
+            com.microsoft.sqlserver.jdbc
+                .SQLServerDriver()
+                .getPropertyInfo(
+                    "jdbc:sqlserver://localhost:1433;databaseName=configured-db;database=saved-db",
+                    java.util.Properties(),
+                )
+                .associate { it.name to it.value }
+        assertEquals("saved-db", properties["databaseName"])
     }
 
     @ParameterizedTest

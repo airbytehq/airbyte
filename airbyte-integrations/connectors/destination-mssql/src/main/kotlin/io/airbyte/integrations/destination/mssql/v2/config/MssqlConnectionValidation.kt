@@ -46,6 +46,19 @@ internal object MssqlConnectionValidation {
         }
     }
 
+    fun validateDatabaseOverride(parameters: Map<String, String>, database: String) {
+        val override =
+            parameters.entries.lastOrNull { (key, _) ->
+                key.equals("database", ignoreCase = true) ||
+                    key.equals("databaseName", ignoreCase = true)
+            } ?: return
+        if (override.value != database) {
+            throw ConfigErrorException(
+                "JDBC parameter '${override.key}' conflicts with DB Name. Update or remove it in JDBC URL Params.",
+            )
+        }
+    }
+
     fun parameterName(value: String): String {
         val key = value.trim()
         if (unsupportedParameters.any { it.equals(key, ignoreCase = true) }) {

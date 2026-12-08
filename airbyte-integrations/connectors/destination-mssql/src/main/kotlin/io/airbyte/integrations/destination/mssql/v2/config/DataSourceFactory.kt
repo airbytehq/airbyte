@@ -38,6 +38,7 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
     val validatedHost = MssqlConnectionValidation.host(host)
     MssqlConnectionValidation.database(database)
     val parameters = MssqlConnectionValidation.jdbcParameters(jdbcUrlParams)
+    MssqlConnectionValidation.validateDatabaseOverride(parameters, database)
     data class HostAndPort(
         val host: String,
         val port: Int,
