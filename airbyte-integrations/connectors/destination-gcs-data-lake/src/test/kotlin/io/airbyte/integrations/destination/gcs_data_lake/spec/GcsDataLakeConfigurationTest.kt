@@ -27,30 +27,15 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
 internal class GcsDataLakeConfigurationTest {
     @ParameterizedTest
     @ValueSource(strings = ["", "\uFEFF"])
     fun `accepts service account keys with the required scopes`(prefix: String) {
-        val privateKey =
-            KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().private
-        val pem =
-            "-----BEGIN PRIVATE KEY-----\n" +
-                Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(privateKey.encoded) +
-                "\n-----END PRIVATE KEY-----\n"
-        val json =
-            Jsons.writeValueAsString(
-                mapOf(
-                    "type" to "service_account",
-                    "project_id" to "test-project",
-                    "private_key_id" to "test-key",
-                    "private_key" to pem,
-                    "client_email" to "test@test-project.iam.gserviceaccount.com",
-                    "client_id" to "123456789",
-                ),
-            )
-        val config = configuration(prefix + json)
+        val config = configuration(prefix + serviceAccountJson())
 
         val credentials =
             assertInstanceOf(ServiceAccountCredentials::class.java, config.googleCredentials)
@@ -232,6 +217,132 @@ internal class GcsDataLakeConfigurationTest {
             exception.message,
         )
         assertNull(exception.cause)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "absent",
+                "https://oauth2.googleapis.com/token",
+                "https://accounts.google.com/o/oauth2/token",
+            ],
+    )
+    fun `uses the fixed token server for accepted key endpoints`(tokenUri: String) {
+        val fields = if (tokenUri == "absent") emptyMap() else mapOf("token_uri" to tokenUri)
+        val credentials =
+            assertInstanceOf(
+                ServiceAccountCredentials::class.java,
+                configuration(serviceAccountJson(fields)).googleCredentials,
+            )
+        assertEquals(URI.create("https://oauth2.googleapis.com/token"), credentials.tokenServerUri)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["absent", "googleapis.com", "", " ", "\t", "\u0000\u001f"])
+    fun `accepts the default Google universe`(universeDomain: String) {
+        val fields =
+            if (universeDomain == "absent") emptyMap()
+            else mapOf("universe_domain" to universeDomain)
+        val credentials =
+            assertInstanceOf(
+                ServiceAccountCredentials::class.java,
+                configuration(serviceAccountJson(fields)).googleCredentials,
+            )
+        assertEquals("googleapis.com", credentials.universeDomain)
+        assertEquals(URI.create("https://oauth2.googleapis.com/token"), credentials.tokenServerUri)
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsupportedTokenUris")
+    fun `rejects unsupported token endpoints before credential loading`(value: Any?) {
+        assertInvalidEndpointField("token_uri", value)
+    }
+
+    @ParameterizedTest
+    @MethodSource("unsupportedUniverseDomains")
+    fun `rejects unsupported universe domains before credential loading`(value: Any?) {
+        assertInvalidEndpointField("universe_domain", value)
+    }
+
+    private fun assertInvalidEndpointField(field: String, value: Any?) {
+        val json = """{"type":"service_account","$field":${Jsons.writeValueAsString(value)}}"""
+        mockkStatic(GoogleCredentials::class, ServiceAccountCredentials::class) {
+            every { GoogleCredentials.fromStream(any<InputStream>()) } throws
+                AssertionError("Unexpected credential loading")
+            every { ServiceAccountCredentials.fromStream(any<InputStream>()) } throws
+                AssertionError("Unexpected credential loading")
+            val error = assertThrows<ConfigErrorException> { configuration(json).googleCredentials }
+            assertEquals(
+                "Invalid service_account_json. Provide a valid JSON service account key with type 'service_account'.",
+                error.message,
+            )
+            assertNull(error.cause)
+            verify(exactly = 0) { GoogleCredentials.fromStream(any<InputStream>()) }
+            verify(exactly = 0) { ServiceAccountCredentials.fromStream(any<InputStream>()) }
+        }
+    }
+
+    private fun serviceAccountJson(fields: Map<String, Any?> = emptyMap()): String {
+        val privateKey =
+            KeyPairGenerator.getInstance("RSA").apply { initialize(2048) }.generateKeyPair().private
+        val pem =
+            "-----BEGIN PRIVATE KEY-----\n" +
+                Base64.getMimeEncoder(64, "\n".toByteArray()).encodeToString(privateKey.encoded) +
+                "\n-----END PRIVATE KEY-----\n"
+        return Jsons.writeValueAsString(
+            mapOf<String, Any?>(
+                "type" to "service_account",
+                "project_id" to "test-project",
+                "private_key_id" to "test-key",
+                "private_key" to pem,
+                "client_email" to "test@test-project.iam.gserviceaccount.com",
+                "client_id" to "123456789",
+            ) + fields,
+        )
+    }
+
+    companion object {
+        @JvmStatic
+        fun unsupportedTokenUris(): List<Arguments> =
+            listOf(
+                    "https://example.com/token",
+                    "https://oauth2.googleapis.com/another-path",
+                    URI("http", "oauth2.googleapis.com", "/token", null).toString(),
+                    "https://oauth2.googleapis.com/token/",
+                    "https://oauth2.googleapis.com/token?key=value",
+                    "https://oauth2.googleapis.com/token#fragment",
+                    "https://oauth2.googleapis.com:443/token",
+                    "https://OAUTH2.GOOGLEAPIS.COM/token",
+                    " https://oauth2.googleapis.com/token",
+                    "",
+                    " ",
+                    "\t",
+                    123,
+                    true,
+                    null,
+                    listOf("https://oauth2.googleapis.com/token"),
+                    mapOf("endpoint" to "https://oauth2.googleapis.com/token"),
+                )
+                .map { Arguments.of(it) }
+
+        @JvmStatic
+        fun unsupportedUniverseDomains(): List<Arguments> =
+            listOf(
+                    "example.com",
+                    "GOOGLEAPIS.COM",
+                    "googleapis.com.",
+                    " googleapis.com",
+                    "\u00a0",
+                    " \u00a0\t",
+                    "\u2003",
+                    123,
+                    true,
+                    null,
+                    listOf("googleapis.com"),
+                    mapOf("domain" to "googleapis.com"),
+                )
+                .map { Arguments.of(it) }
     }
 
     private fun configuration(
