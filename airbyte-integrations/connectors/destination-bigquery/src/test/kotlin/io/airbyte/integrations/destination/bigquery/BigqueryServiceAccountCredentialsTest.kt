@@ -103,6 +103,18 @@ class BigqueryServiceAccountCredentialsTest {
         assertNoCredentialsBuiltAndNoRequestSent()
     }
 
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("unreadableServiceAccountKeys")
+    fun `a service account key that cannot be read is rejected`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        credentialsJson: String,
+    ) {
+        val e = assertThrows<ConfigErrorException> { serviceAccountCredentials(credentialsJson) }
+
+        assertEquals(INCOMPLETE_SERVICE_ACCOUNT_KEY_MESSAGE, e.message)
+        assertEquals(0, requestCount.get(), "requests received by the local server")
+    }
+
     private fun assertNoCredentialsBuiltAndNoRequestSent() {
         verify(exactly = 0) { GoogleCredentials.fromStream(any<InputStream>()) }
         verify(exactly = 0) { ServiceAccountCredentials.fromStream(any<InputStream>()) }
@@ -144,6 +156,26 @@ class BigqueryServiceAccountCredentialsTest {
 
     companion object {
         private const val SERVER_URL_PLACEHOLDER = "{server}"
+
+        @JvmStatic
+        fun unreadableServiceAccountKeys(): Stream<Arguments> =
+            Stream.of(
+                Arguments.of("only the type field", """{"type": "service_account"}"""),
+                Arguments.of(
+                    "private key that is not a key",
+                    """
+                    {
+                      "type": "service_account",
+                      "project_id": "project",
+                      "private_key_id": "key-id",
+                      "private_key": "not a key",
+                      "client_email": "writer@project.iam.gserviceaccount.com",
+                      "client_id": "1234567890"
+                    }
+                    """
+                        .trimIndent(),
+                ),
+            )
 
         @JvmStatic
         fun rejectedCredentials(): Stream<Arguments> =
@@ -199,6 +231,10 @@ class BigqueryServiceAccountCredentialsTest {
                 Arguments.of("JSON that is not an object", """["service_account"]"""),
                 Arguments.of("invalid JSON", """{"type": "service_account""""),
                 Arguments.of("empty string", ""),
+                Arguments.of(
+                    "text after the JSON object",
+                    """{"type": "service_account"} {"type": "service_account"}""",
+                ),
             )
     }
 }
