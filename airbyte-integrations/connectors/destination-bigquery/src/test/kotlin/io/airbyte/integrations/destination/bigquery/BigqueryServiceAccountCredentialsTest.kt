@@ -228,8 +228,8 @@ class BigqueryServiceAccountCredentialsTest {
                 "GOOGLEAPIS.COM",
                 "googleapis.com.example.com",
                 " googleapis.com",
-                " ",
-                " ",
+                "\u00A0",
+                "\u2003",
             ],
     )
     fun `a key with another universe_domain is rejected`(universeDomain: String) {
