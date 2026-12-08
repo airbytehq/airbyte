@@ -30,8 +30,6 @@ class JdbcSource :
     override val excludedInternalNameSpaces: Set<String>
         get() = setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
 
-    override val allowedJdbcUrlParams: Set<String> = emptySet()
-
     companion object {
 
         @Throws(Exception::class)

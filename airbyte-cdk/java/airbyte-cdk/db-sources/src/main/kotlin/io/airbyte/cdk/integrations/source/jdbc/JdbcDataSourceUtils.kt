@@ -55,56 +55,76 @@ object JdbcDataSourceUtils {
     }
 
     /**
-     * Returns the `jdbc_url_params` pairs of [config].
+     * Returns the `jdbc_url_params` pairs of [config], checked against the connector's lists.
      *
+     * With no [allowedNames] and no [deniedNames], the pairs are parsed by
+     * [JdbcUtils.parseJdbcParameters], as before these lists existed.
+     *
+     * With either list:
      * - Rejects the config when a pair is not `name=value` with exactly one `=`, a name and a
-     *   value. A trailing `=` is not removed, because it would change the value.
-     * - Rejects the config when a parameter name is not in [allowedNames]. Names match without
-     *   regard to case.
-     * - Returns each name in the spelling of [allowedNames]. When a name repeats, the last value
-     *   replaces the earlier one.
+     *   value. Spaces around a name are removed; a value is kept as written.
+     * - Rejects the config when a name is in [deniedNames], or when [allowedNames] is set and the
+     *   name is not in it. Names match without regard to case, because drivers commonly treat them
+     *   that way. A denied name is refused even when [allowedNames] lists it.
+     * - Returns each name in the spelling of [allowedNames] when it is set. When a name repeats,
+     *   the last value replaces the earlier one.
      * - Ignores every other key of [config].
      *
      * The error messages never contain text from the config, because a parameter value can be a
      * credential.
      */
     @JvmStatic
-    fun getAllowedJdbcUrlParams(
+    fun getJdbcUrlParams(
         config: JsonNode,
         parameterDelimiter: String,
-        allowedNames: Set<String>,
+        allowedNames: Set<String>?,
+        deniedNames: Set<String>,
     ): Map<String, String> {
+        if (allowedNames == null && deniedNames.isEmpty()) {
+            return parseJdbcParameters(config, JdbcUtils.JDBC_URL_PARAMS_KEY, parameterDelimiter)
+        }
         val jdbcUrlParams = config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText("")
         if (jdbcUrlParams.isBlank()) {
             return emptyMap()
         }
-        val allowedByLowercase = allowedNames.associateBy { it.lowercase(Locale.ROOT) }
+        val deniedLowercase = deniedNames.map { it.lowercase(Locale.ROOT) }.toSet()
+        val acceptedNames =
+            allowedNames?.filterNot { it.lowercase(Locale.ROOT) in deniedLowercase }?.toSet()
+        val acceptedByLowercase = acceptedNames?.associateBy { it.lowercase(Locale.ROOT) }
         val parameters = HashMap<String, String>()
         for (pair in
             jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=")
-            if (nameAndValue.size != 2 || nameAndValue.any { it.isEmpty() }) {
+            val name = nameAndValue[0].trim()
+            if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {
                 throw ConfigErrorException(
                     "JDBC URL parameters must be 'name=value' pairs separated by " +
                         "'$parameterDelimiter'.",
                 )
             }
-            val allowedName =
-                allowedByLowercase[nameAndValue[0].lowercase(Locale.ROOT)]
-                    ?: throw ConfigErrorException(
-                        if (allowedNames.isEmpty()) {
-                            "This connector does not accept JDBC URL parameters."
-                        } else {
-                            "JDBC URL parameters contain a name that this connector does not " +
-                                "accept. Accepted names: " +
-                                "${allowedNames.sorted().joinToString(", ")}."
-                        },
-                    )
-            // The connector's spelling is the key, so two spellings of one name give one entry.
-            parameters[allowedName] = nameAndValue[1]
+            val lowercaseName = name.lowercase(Locale.ROOT)
+            if (lowercaseName in deniedLowercase) {
+                throw ConfigErrorException(rejectedNameMessage(acceptedNames))
+            }
+            val acceptedName =
+                if (acceptedByLowercase == null) name
+                else
+                    acceptedByLowercase[lowercaseName]
+                        ?: throw ConfigErrorException(rejectedNameMessage(acceptedNames))
+            parameters[acceptedName] = nameAndValue[1]
         }
         return parameters
     }
+
+    private fun rejectedNameMessage(acceptedNames: Set<String>?): String =
+        when {
+            acceptedNames == null ->
+                "JDBC URL parameters contain a name that this connector does not accept."
+            acceptedNames.isEmpty() -> "This connector does not accept JDBC URL parameters."
+            else ->
+                "JDBC URL parameters contain a name that this connector does not accept. " +
+                    "Accepted names: ${acceptedNames.sorted().joinToString(", ")}."
+        }
 
     /**
      * Retrieves default connection_properties from config

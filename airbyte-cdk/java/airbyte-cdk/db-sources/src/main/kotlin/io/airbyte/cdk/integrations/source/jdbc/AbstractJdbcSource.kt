@@ -109,13 +109,17 @@ abstract class AbstractJdbcSource<Datatype>(
     }
 
     /**
-     * Parameter names that `jdbc_url_params` may set on the data source. A connector that accepts
-     * no `jdbc_url_params` returns an empty set.
-     *
-     * The property is abstract so that each connector states its list. A default would either
-     * refuse parameters that a connector accepts, or accept every parameter.
+     * Parameter names that `jdbc_url_params` may set on the data source. When set, any other name
+     * is refused. The default, `null`, accepts every name that [deniedJdbcUrlParams] does not
+     * refuse.
      */
-    protected abstract val allowedJdbcUrlParams: Set<String>
+    protected open val allowedJdbcUrlParams: Set<String>? = null
+
+    /**
+     * Parameter names that `jdbc_url_params` may not set on the data source. A denied name is
+     * refused even when [allowedJdbcUrlParams] lists it.
+     */
+    protected open val deniedJdbcUrlParams: Set<String> = emptySet()
 
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
@@ -784,10 +788,11 @@ abstract class AbstractJdbcSource<Datatype>(
     fun createDatabase(sourceConfig: JsonNode, delimiter: String): JdbcDatabase {
         val jdbcConfig = toDatabaseConfig(sourceConfig)
         val connectionProperties =
-            JdbcDataSourceUtils.getAllowedJdbcUrlParams(
+            JdbcDataSourceUtils.getJdbcUrlParams(
                 sourceConfig,
                 delimiter,
                 allowedJdbcUrlParams,
+                deniedJdbcUrlParams,
             )
         // Create the data source
         val dataSource =
