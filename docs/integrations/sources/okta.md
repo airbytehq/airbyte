@@ -85,8 +85,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                                        |
-|:--------|:-----------|:---------------------------------------------------------|:-------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------ | :--- | :----------- | :------ |
+| 0.4.2 | 2026-12-08 | [94244](https://github.com/airbytehq/airbyte/pull/94244) | Validate the Okta tenant name before building request URLs. |
 | 0.4.1 | 2026-11-17 | [93305](https://github.com/airbytehq/airbyte/pull/93305) | Update dependencies |
 | 0.4.0 | 2026-11-11 | [91335](https://github.com/airbytehq/airbyte/pull/91335) | Migrate to manifest-only. Fix OAuth 2.0 (refresh token) authentication and save rotated refresh tokens. Fix private keys saved with escaped newlines. |
 | 0.3.29 | 2026-11-10 | [91662](https://github.com/airbytehq/airbyte/pull/91662) | Update dependencies |

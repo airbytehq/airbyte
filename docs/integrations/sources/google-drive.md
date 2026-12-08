@@ -361,8 +361,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                                                      |
-|---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| ------- | ---- | ------------ | ------- |
+| 0.6.6 | 2026-12-08 | [94238](https://github.com/airbytehq/airbyte/pull/94238) | Validate service account key fields and use Google's token endpoint. |
 | 0.6.5 | 2026-11-17 | [93207](https://github.com/airbytehq/airbyte/pull/93207) | Update dependencies |
 | 0.6.4 | 2026-11-10 | [91555](https://github.com/airbytehq/airbyte/pull/91555) | Update dependencies |
 | 0.6.3 | 2026-11-03 | [90888](https://github.com/airbytehq/airbyte/pull/90888) | Raise minimum supported Python version to 3.11 |

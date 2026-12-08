@@ -1,7 +1,10 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
 import os
+import sys
 from pathlib import Path
+from types import ModuleType
+from unittest.mock import patch
 
 import pytest
 
@@ -12,6 +15,14 @@ from airbyte_cdk.test.catalog_builder import CatalogBuilder
 
 pytest_plugins = ["airbyte_cdk.test.utils.manifest_only_fixtures"]
 os.environ["REQUEST_CACHE_PATH"] = "REQUEST_CACHE_PATH"
+
+
+@pytest.fixture(scope="session", autouse=True)
+def register_custom_components():
+    package = ModuleType("source_declarative_manifest")
+    package.__path__ = [str(Path(__file__).resolve().parent.parent)]
+    with patch.dict(sys.modules, {"source_declarative_manifest": package}):
+        yield
 
 
 def get_source(config: dict, state: list[AirbyteStateMessage] | None = None) -> YamlDeclarativeSource:
