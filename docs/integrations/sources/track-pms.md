@@ -25,7 +25,7 @@ In Airbyte, select **Track PMS** as your source and enter **Customer Domain**, *
 
 ## Sync behavior
 
-Streams marked as incremental in the table below use `updatedAt` as their cursor and send an `updatedSince` filter to Track. The first incremental sync reads historical records from January 1, 1900; subsequent syncs use the saved cursor. You can't configure the start date. The `units`, `units_daily_pricing_parent`, and `units_taxes_parent` streams support full refresh only.
+Streams marked as incremental in the table below use `updatedAt` as their cursor and send an `updatedSince` filter to Track. The first incremental sync reads historical records from January 1, 1900; subsequent syncs use the saved cursor. You can't configure the start date. The `units` and `units_taxes_parent` streams support full refresh only.
 
 ### Rate limits and reservation substreams
 
@@ -35,7 +35,7 @@ The `reservations_fees` and `reservations_tags` streams support full refresh onl
 
 ### Daily pricing
 
-The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pricing for each unit and unit type returned by their respective parent streams, `units_daily_pricing_parent` and `units_types_daily_pricing_parent`. Starting in version 4.4.0, these parents include units and unit types without a lodging type. Pricing is full refresh only. If Track returns HTTP 404 for a unit's or unit type's pricing endpoint, the connector skips that response without failing the sync.
+The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pricing for each unit and unit type returned by the `units` and `units_types` streams. Pricing is full refresh only. If Track returns HTTP 404 for a unit's or unit type's pricing endpoint, the connector skips that response without failing the sync.
 
 ## Streams
 
@@ -112,12 +112,10 @@ The `units_daily_pricing_v2` and `units_types_daily_pricing_v2` streams read pri
 | units_bed_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getbedtypescollection) |
 | units_blocks | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitblockscollection) |
 | units_channel | unit_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitchannelunitcollection) |
-| units_daily_pricing_parent | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getchannelunits) |
 | units_daily_pricing_v2 | unit_id.rateTypeId | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getv2unitdailypricing) |
 | units_taxes | unit_id.id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunitchanneltaxcollection) |
 | units_taxes_parent | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getchannelunits) |
 | units_types | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunittypes-2) |
-| units_types_daily_pricing_parent | id | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getunittypes-2) |
 | units_types_daily_pricing_v2 | unit_type_id.rateTypeId | DefaultPaginator | ✅ |  ❌  | [Link](https://developer.trackhs.com/reference/getv2unittypedailypricing) |
 | users | id | DefaultPaginator | ✅ |  ❌  | Undocumented |
 | users_pii_redacted | id | DefaultPaginator | ✅ |  ❌  | Undocumented |
@@ -133,6 +131,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Subject |
 | ------------------ | ------------ | ---------------- |
+| 5.0.0 | 2026-12-09 | Removed the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams, which returned the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now read from `units` and `units_types`. Removed `_links` from `quotes`. See the [migration guide](/integrations/sources/track-pms-migrations). |
 | 4.4.0 | 2026-11-11 | [91833](https://github.com/airbytehq/airbyte/pull/91833): Added housekeeping zones and reservation fees and tags streams. `units_daily_pricing_parent` and `units_types_daily_pricing_parent` no longer drop units and unit types without a lodging type, so they now emit the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now include those units' rates. |
 | 4.3.22 | 2026-10-20 | Update dependencies |
 | 4.3.21 | 2026-10-13 | Update dependencies |
