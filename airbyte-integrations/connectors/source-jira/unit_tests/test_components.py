@@ -117,3 +117,122 @@ def test_sprint_issues_substream_partition_router(fields_data, other_data, expec
     assert all(
         _slice.partition["partition_id"] == expected_partition for _slice in slices
     ), f"Expected partition ID {expected_partition}, but got {slices}"
+
+
+@pytest.mark.parametrize(
+    "json_response, expected_output",
+    [
+        pytest.param(
+            {
+                "issueChangeLogs": [
+                    {
+                        "issueId": "10001",
+                        "changeHistories": [
+                            {"id": "2", "created": 1738084154129, "items": [{"field": "status"}]},
+                            {"id": "1", "created": 0, "items": []},
+                        ],
+                    },
+                    {"issueId": "10002", "changeHistories": [{"id": "3", "created": 1705190400007}]},
+                ],
+                "nextPageToken": "token",
+            },
+            [
+                {"id": "2", "created": "2025-01-28T17:09:14.129+0000", "items": [{"field": "status"}], "issueId": "10001"},
+                {"id": "1", "created": "1970-01-01T00:00:00.000+0000", "items": [], "issueId": "10001"},
+                {"id": "3", "created": "2024-01-14T00:00:00.007+0000", "issueId": "10002"},
+            ],
+            id="epoch_milliseconds_become_utc_strings",
+        ),
+        pytest.param(
+            {"issueChangeLogs": [{"issueId": "10001", "changeHistories": [{"id": "1", "created": "2021-01-25T11:08:44.542-0800"}]}]},
+            [{"id": "1", "created": "2021-01-25T11:08:44.542-0800", "issueId": "10001"}],
+            id="string_created_stays_unchanged",
+        ),
+        pytest.param(
+            {
+                "issueChangeLogs": [
+                    {"issueId": "10001", "changeHistories": [{"id": "1", "created": None}, {"id": "2"}, {"id": "3", "created": True}]}
+                ]
+            },
+            [
+                {"id": "1", "created": None, "issueId": "10001"},
+                {"id": "2", "issueId": "10001"},
+                {"id": "3", "created": True, "issueId": "10001"},
+            ],
+            id="non_integer_created_stays_unchanged",
+        ),
+        pytest.param(
+            {
+                "issueChangeLogs": [
+                    {"issueId": "10001"},
+                    {"issueId": "10002", "changeHistories": None},
+                    {"issueId": "10003", "changeHistories": []},
+                ]
+            },
+            [],
+            id="issues_without_entries_give_no_records",
+        ),
+        pytest.param({"issueChangeLogs": []}, [], id="empty_response"),
+    ],
+)
+def test_issue_changelogs_extractor(json_response, expected_output, components_module):
+    extractor = components_module.IssueChangelogsExtractor(["issueChangeLogs"], {}, {})
+
+    response_mock = MagicMock(spec=requests.Response)
+    response_mock.json.return_value = json_response
+    response_mock.content = json.dumps(json_response).encode("utf-8")
+    response_mock.text = json.dumps(json_response)
+    response_mock.status_code = 200
+
+    assert list(extractor.extract_records(response_mock)) == expected_output
+
+
+_PARENT_STATE = {"issues": {"updated": "2024-01-11T00:00:00+0000"}}
+_GLOBAL_STATE = {"updated": "2024-01-10T00:00:00+0000"}
+_PER_ISSUE_STATES = [{"partition": {"issue_id": "10001"}, "cursor": {"updated": "2024-01-10T00:00:00+0000"}}]
+
+
+@pytest.mark.parametrize(
+    "stream_state, expected_should_migrate, expected_state",
+    [
+        pytest.param(
+            {
+                "use_global_cursor": False,
+                "states": _PER_ISSUE_STATES,
+                "state": _GLOBAL_STATE,
+                "parent_state": _PARENT_STATE,
+                "lookback_window": 7,
+            },
+            True,
+            {"use_global_cursor": True, "state": _GLOBAL_STATE, "parent_state": _PARENT_STATE, "lookback_window": 7},
+            id="per_issue_state_keeps_global_and_parent_cursors",
+        ),
+        pytest.param(
+            {"use_global_cursor": False, "states": _PER_ISSUE_STATES, "parent_state": _PARENT_STATE},
+            True,
+            {"use_global_cursor": True, "parent_state": _PARENT_STATE},
+            id="per_issue_state_without_global_cursor",
+        ),
+        pytest.param(
+            {"state": _GLOBAL_STATE, "parent_state": _PARENT_STATE},
+            True,
+            {"use_global_cursor": True, "state": _GLOBAL_STATE, "parent_state": _PARENT_STATE},
+            id="missing_flag_is_set",
+        ),
+        pytest.param(
+            {"use_global_cursor": True, "state": _GLOBAL_STATE, "parent_state": _PARENT_STATE, "lookback_window": 7},
+            False,
+            {"use_global_cursor": True, "state": _GLOBAL_STATE, "parent_state": _PARENT_STATE, "lookback_window": 7},
+            id="global_state_stays_unchanged",
+        ),
+        pytest.param(
+            {"updated": "2024-01-10T00:00:00+0000"}, False, {"updated": "2024-01-10T00:00:00+0000"}, id="plain_cursor_state_stays_unchanged"
+        ),
+        pytest.param({}, False, {}, id="empty_state_stays_unchanged"),
+    ],
+)
+def test_per_issue_to_global_state_migration(stream_state, expected_should_migrate, expected_state, components_module):
+    migration = components_module.PerIssueToGlobalStateMigration()
+
+    assert migration.should_migrate(stream_state) is expected_should_migrate
+    assert migration.migrate(stream_state) == expected_state
