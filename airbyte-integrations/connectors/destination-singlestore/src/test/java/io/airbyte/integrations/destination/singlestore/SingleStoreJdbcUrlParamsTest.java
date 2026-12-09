@@ -19,7 +19,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 class SingleStoreJdbcUrlParamsTest {
 
-  private static final String MESSAGE = "The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.";
+  private static final String MESSAGE =
+      "The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.";
 
   private static JsonNode config(final String jdbcUrlParams) {
     return Jsons.jsonNode(Map.of(

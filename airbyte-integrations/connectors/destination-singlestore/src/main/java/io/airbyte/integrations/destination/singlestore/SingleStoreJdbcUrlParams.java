@@ -27,9 +27,9 @@ final class SingleStoreJdbcUrlParams {
   private SingleStoreJdbcUrlParams() {}
 
   /**
-   * Rejects JDBC URL Params that name a property in {@link #RESTRICTED_PROPERTIES}. Every other name is
-   * accepted. The driver resolves aliases and matches property names without regard to letter case,
-   * so the check does too.
+   * Rejects JDBC URL Params that name a property in {@link #RESTRICTED_PROPERTIES}. Every other name
+   * is accepted. The driver resolves aliases and matches property names without regard to letter
+   * case, so the check does too.
    */
   static void rejectRestrictedJdbcUrlParams(final String jdbcUrlParams) {
     if (jdbcUrlParams == null) {
