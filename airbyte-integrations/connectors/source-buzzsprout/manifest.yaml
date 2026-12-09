@@ -1,4 +1,4 @@
-version: 4.6.2
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -119,6 +119,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["podcast_id"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[0-9]+"
+          error_message: Enter only the digits of your Buzzsprout podcast ID, not a URL or domain.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

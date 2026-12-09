@@ -2,6 +2,7 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 #
 
+import ast
 import logging
 from dataclasses import InitVar, dataclass, field
 from datetime import datetime, timedelta, timezone
@@ -9,6 +10,7 @@ from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional,
 
 import dpath
 import requests
+import yaml
 
 from airbyte_cdk import (
     BearerAuthenticator,
@@ -39,6 +41,7 @@ from airbyte_cdk.sources.declarative.requesters.request_options import Interpola
 from airbyte_cdk.sources.declarative.requesters.requester import Requester
 from airbyte_cdk.sources.declarative.schema.schema_loader import SchemaLoader
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
@@ -890,14 +893,12 @@ def build_associations_retriever(
 @dataclass
 class HubspotCRMSearchPaginationStrategy(PaginationStrategy):
     """
-    This pagination strategy functioning similarly to the default cursor pagination strategy. The custom
-    behavior accounts for Hubspot's /search API limitation that only allows for a max of 10,000 total results
-    for a query. Once we reach 10,000 records, we start a new query using the latest id collected.
+    Pages HubSpot CRM search results by hs_object_id with after always set to 0, keeping each query
+    below the /search API's 10,000-result limit.
     """
 
     page_size: int
     primary_key: str = "id"
-    RECORDS_LIMIT = 10000
 
     @property
     def initial_token(self) -> Optional[Any]:
@@ -910,22 +911,10 @@ class HubspotCRMSearchPaginationStrategy(PaginationStrategy):
         last_record: Optional[Record],
         last_page_token_value: Optional[Any] = None,
     ) -> Optional[Any]:
-        # Hubspot documentation states that the search endpoints are limited to 10,000 total results
-        # for any given query. Attempting to page beyond 10,000 will result in a 400 error.
-        # https://developers.hubspot.com/docs/api/crm/search. We stop getting data at 10,000 and
-        # start a new search query with the latest id that has been collected.
-        if last_page_token_value and last_page_token_value.get("after", 0) + last_page_size >= self.RECORDS_LIMIT:
-            return {"after": 0, "id": int(last_record[self.primary_key]) + 1}
-
-        # Stop paginating when there are fewer records than the page size or the current page has no records
-        if (last_page_size < self.page_size) or last_page_size == 0 or not response.json().get("paging"):
+        if last_page_size == 0 or not last_record or not response.json().get("paging"):
             return None
 
-        last_id_of_previous_chunk = last_page_token_value.get("id")
-        if last_id_of_previous_chunk:
-            return {"after": last_page_token_value["after"] + last_page_size, self.primary_key: last_id_of_previous_chunk}
-        else:
-            return {"after": last_page_token_value["after"] + last_page_size}
+        return {"after": 0, "id": int(last_record[self.primary_key]) + 1}
 
     def get_page_size(self) -> Optional[int]:
         return self.page_size
@@ -1069,6 +1058,73 @@ class HubspotAssociationStreamExtractor(RecordExtractor):
                         "category": assoc_type.get("category"),
                         "label": assoc_type.get("label"),
                     }
+
+
+@dataclass
+class AssociationStreamsValidationStrategy(ValidationStrategy):
+    """
+    Validates the entries of `association_streams` and `custom_object_association_streams`.
+
+    `from_object` and `to_object` are used in the request paths and in the default stream name, so they must not
+    contain `{`, a backslash or `#`. A `stream_name` may contain `{` or a backslash only when the CDK resolves it to
+    exactly the text typed, so that it can never resolve to a template.
+    """
+
+    config_key: str
+
+    _FIELDS = ("stream_name", "from_object", "to_object")
+    _FORBIDDEN_CHARACTERS = ("{", "\\")
+    # A `#` in a request path starts the URL fragment, so the path HubSpot receives would end there.
+    _OBJECT_FIELDS = ("from_object", "to_object")
+    _TEMPLATE_OPENERS = ("{{", "{%", "{#")
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, list):
+            raise self._config_error(f"`{self.config_key}` must be a list.")
+        for index, entry in enumerate(value):
+            if not isinstance(entry, Mapping):
+                raise self._config_error(f"`{self.config_key}[{index}]` must be an object.")
+            for field_name in self._FIELDS:
+                field_value = entry.get(field_name)
+                if field_value is None:
+                    continue
+                position = f"{self.config_key}[{index}].{field_name}"
+                if not isinstance(field_value, str):
+                    raise self._config_error(f"`{position}` must be a string.")
+                if any(character in field_value for character in self._FORBIDDEN_CHARACTERS) and not (
+                    field_name == "stream_name" and self._resolves_to_itself(field_value)
+                ):
+                    raise self._config_error(f"`{position}` must not contain `{{` or `\\`.")
+                if field_name in self._OBJECT_FIELDS and "#" in field_value:
+                    raise self._config_error(f"`{position}` must not contain `#`.")
+
+    @classmethod
+    def _resolves_to_itself(cls, name: str) -> bool:
+        """
+        True when the CDK resolves `name` to exactly this text, so that no template can come out of it.
+
+        The association `name` mappings have no `value_type`, so the rendered name goes through
+        `JinjaInterpolation._literal_eval` and then `ConfigComponentsResolver._parse_yaml_if_possible`. Only a name
+        that already contains `{{`, `{%` or `{#`, or that one of these steps changes, can resolve to a template.
+        """
+        if any(opener in name for opener in cls._TEMPLATE_OPENERS):
+            return False
+        try:
+            ast.literal_eval(name)
+        except (ValueError, SyntaxError, TypeError):
+            pass  # `_literal_eval` keeps text that is not a Python literal
+        except Exception:
+            return False
+        else:
+            return False  # the CDK would replace the text with the literal it reads
+        try:
+            return yaml.safe_load(name) == name
+        except yaml.YAMLError:
+            return True  # `_parse_yaml_if_possible` either keeps the text or fails the source
+
+    @staticmethod
+    def _config_error(message: str) -> AirbyteTracedException:
+        return AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
 
 
 _TRUTHY_STRINGS = ("y", "yes", "t", "true", "on", "1")

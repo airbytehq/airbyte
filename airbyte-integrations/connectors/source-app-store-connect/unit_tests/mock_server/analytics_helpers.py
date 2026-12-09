@@ -13,7 +13,7 @@ from airbyte_cdk.test.mock_http import HttpMocker, HttpResponse
 from airbyte_cdk.test.state_builder import StateBuilder
 
 from .config import ConfigBuilder
-from .request_builder import RequestBuilder
+from .request_builder import PAGE_SIZE, RequestBuilder
 from .response_builder import error_response, fixture_response, tabular_response
 from .utils import read_output
 
@@ -27,7 +27,7 @@ DOWNLOAD_URL = "https://example.s3.amazonaws.com/app-store-connect/report.csv.gz
 PAGE_TWO_CURSOR = "PAGE_TWO"
 
 Stage = Literal["request", "report", "instance", "segment", "detail", "download"]
-Family = Literal["installations", "downloads"]
+Family = Literal["installations", "downloads", "discovery", "sessions", "downloads_detailed"]
 
 
 @dataclass(frozen=True)
@@ -60,6 +60,36 @@ ANALYTICS_SPECS = {
     "analytics_app_download_segments_historical": AnalyticsSpec("segment", "downloads", True),
     "analytics_app_download_segment_details_historical": AnalyticsSpec("detail", "downloads", True),
     "app_download_historical": AnalyticsSpec("download", "downloads", True),
+    "analytics_app_store_discovery_and_engagement_reports": AnalyticsSpec("report", "discovery", False),
+    "analytics_app_store_discovery_and_engagement_instances": AnalyticsSpec("instance", "discovery", False),
+    "analytics_app_store_discovery_and_engagement_segments": AnalyticsSpec("segment", "discovery", False),
+    "analytics_app_store_discovery_and_engagement_segment_details": AnalyticsSpec("detail", "discovery", False),
+    "app_store_discovery_and_engagement": AnalyticsSpec("download", "discovery", False),
+    "analytics_app_store_discovery_and_engagement_reports_historical": AnalyticsSpec("report", "discovery", True),
+    "analytics_app_store_discovery_and_engagement_instances_historical": AnalyticsSpec("instance", "discovery", True),
+    "analytics_app_store_discovery_and_engagement_segments_historical": AnalyticsSpec("segment", "discovery", True),
+    "analytics_app_store_discovery_and_engagement_segment_details_historical": AnalyticsSpec("detail", "discovery", True),
+    "app_store_discovery_and_engagement_historical": AnalyticsSpec("download", "discovery", True),
+    "analytics_app_sessions_reports": AnalyticsSpec("report", "sessions", False),
+    "analytics_app_sessions_instances": AnalyticsSpec("instance", "sessions", False),
+    "analytics_app_sessions_segments": AnalyticsSpec("segment", "sessions", False),
+    "analytics_app_sessions_segment_details": AnalyticsSpec("detail", "sessions", False),
+    "app_sessions": AnalyticsSpec("download", "sessions", False),
+    "analytics_app_sessions_reports_historical": AnalyticsSpec("report", "sessions", True),
+    "analytics_app_sessions_instances_historical": AnalyticsSpec("instance", "sessions", True),
+    "analytics_app_sessions_segments_historical": AnalyticsSpec("segment", "sessions", True),
+    "analytics_app_sessions_segment_details_historical": AnalyticsSpec("detail", "sessions", True),
+    "app_sessions_historical": AnalyticsSpec("download", "sessions", True),
+    "analytics_app_download_detailed_reports": AnalyticsSpec("report", "downloads_detailed", False),
+    "analytics_app_download_detailed_instances": AnalyticsSpec("instance", "downloads_detailed", False),
+    "analytics_app_download_detailed_segments": AnalyticsSpec("segment", "downloads_detailed", False),
+    "analytics_app_download_detailed_segment_details": AnalyticsSpec("detail", "downloads_detailed", False),
+    "app_download_detailed": AnalyticsSpec("download", "downloads_detailed", False),
+    "analytics_app_download_detailed_reports_historical": AnalyticsSpec("report", "downloads_detailed", True),
+    "analytics_app_download_detailed_instances_historical": AnalyticsSpec("instance", "downloads_detailed", True),
+    "analytics_app_download_detailed_segments_historical": AnalyticsSpec("segment", "downloads_detailed", True),
+    "analytics_app_download_detailed_segment_details_historical": AnalyticsSpec("detail", "downloads_detailed", True),
+    "app_download_detailed_historical": AnalyticsSpec("download", "downloads_detailed", True),
 }
 
 
@@ -86,7 +116,13 @@ def _access_type(spec: AnalyticsSpec) -> str:
 def _report_name(spec: AnalyticsSpec) -> str:
     if spec.family == "installations":
         return "App Store Installation and Deletion Standard"
-    return "App Downloads Standard"
+    if spec.family == "downloads":
+        return "App Downloads Standard"
+    if spec.family == "downloads_detailed":
+        return "App Downloads Detailed"
+    if spec.family == "discovery":
+        return "App Store Discovery and Engagement Detailed"
+    return "App Sessions Detailed"
 
 
 def _fixture_name(spec: AnalyticsSpec, stage: Stage) -> str:
@@ -110,7 +146,7 @@ def _register_collection(
         return
 
     if is_target and paginate_target:
-        next_url = f"{request.url}?cursor={PAGE_TWO_CURSOR}"
+        next_url = f"{request.url}?cursor={PAGE_TWO_CURSOR}&limit={PAGE_SIZE}"
         first_request = request.build()
         second_request = request.with_cursor(PAGE_TWO_CURSOR).build()
         http_mocker.get(first_request, fixture_response(fixture_name, next_url=next_url))

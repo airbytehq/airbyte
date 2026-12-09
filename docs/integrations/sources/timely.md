@@ -23,7 +23,7 @@ This page contains the setup guide and reference information for the Timely sour
 
 ## Supported sync modes
 
-The Timely source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Timely source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- |:-----------|
@@ -41,6 +41,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 |:--------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------|
+| 1.0.60 | 2026-11-10 | [91729](https://github.com/airbytehq/airbyte/pull/91729) | Update dependencies |
 | 1.0.59 | 2026-11-03 | [90772](https://github.com/airbytehq/airbyte/pull/90772) | Update dependencies |
 | 1.0.58 | 2026-10-20 | [89440](https://github.com/airbytehq/airbyte/pull/89440) | Update dependencies |
 | 1.0.57 | 2026-10-13 | [88822](https://github.com/airbytehq/airbyte/pull/88822) | Update dependencies |
