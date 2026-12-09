@@ -33,7 +33,8 @@ object RedshiftTestConfigProvider {
 
     /** Parses a [ConfigurationSpecification] into a [RedshiftConfiguration]. */
     fun configFrom(spec: ConfigurationSpecification): RedshiftConfiguration =
-        RedshiftConfigurationFactory().makeWithoutExceptionHandling(spec as RedshiftSpecification)
+        RedshiftConfigurationFactory(emptySet())
+            .makeWithoutExceptionHandling(spec as RedshiftSpecification)
 
     /** Reads config from the secrets file and returns a [RedshiftConfiguration]. */
     fun configFromFile(): RedshiftConfiguration {
@@ -43,7 +44,7 @@ object RedshiftTestConfigProvider {
                 .findAndRegisterModules()
                 .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false)
         val spec = mapper.readValue(configJson, RedshiftSpecification::class.java)
-        return RedshiftConfigurationFactory().makeWithoutExceptionHandling(spec)
+        return RedshiftConfigurationFactory(emptySet()).makeWithoutExceptionHandling(spec)
     }
 
     /**
