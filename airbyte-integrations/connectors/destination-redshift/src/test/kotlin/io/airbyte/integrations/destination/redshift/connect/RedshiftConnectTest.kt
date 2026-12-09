@@ -4,14 +4,49 @@
 
 package io.airbyte.integrations.destination.redshift.connect
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.SshTunnelMethodConfiguration
 import io.airbyte.integrations.destination.redshift.config.RedshiftConfiguration
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class RedshiftConnectTest {
+
+    @Test
+    fun `Cloud rejects authentication properties even when blank`() {
+        val flags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
+        for (params in listOf("IAMAuth=true", " Plugin_Name = ", "ssl=true&Profile=default")) {
+            val configuration = config(jdbcUrlParams = params)
+            assertThrows<ConfigErrorException> {
+                RedshiftConnect(configuration, flags).buildConnectionProperties()
+            }
+        }
+        assertEquals(
+            "60",
+            RedshiftConnect(config(jdbcUrlParams = "connectTimeout=60"), flags)
+                .buildConnectionProperties()["connectTimeout"],
+        )
+    }
+
+    @Test
+    fun `Cloud requires host and database without embedded JDBC options`() {
+        val flags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
+        for (configuration in listOf(config(host = "host?"), config(database = "database;"))) {
+            assertThrows<ConfigErrorException> {
+                RedshiftConnect(configuration, flags).createDataSource()
+            }
+        }
+    }
+
+    @Test
+    fun `self managed preserves authentication properties`() {
+        val connect = RedshiftConnect(config(jdbcUrlParams = "Profile=default"))
+        assertEquals("default", connect.buildConnectionProperties()["Profile"])
+    }
 
     private fun config(
         host: String = "my-cluster.redshift.amazonaws.com",
