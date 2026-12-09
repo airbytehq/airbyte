@@ -51,7 +51,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.0.51 | 2026-12-09 | [94348](https://github.com/airbytehq/airbyte/pull/94348) | Emit `null` instead of `0` for `campaign_performance` metrics that are not selected in `fields` |
+| 0.0.50 | 2026-12-09 | [94348](https://github.com/airbytehq/airbyte/pull/94348) | Emit `null` instead of `0` for `campaign_performance` metrics that are not selected in `fields` |
 | 0.0.49 | 2026-11-10 | [91740](https://github.com/airbytehq/airbyte/pull/91740) | Update dependencies |
 | 0.0.48 | 2026-11-03 | [90767](https://github.com/airbytehq/airbyte/pull/90767) | Update dependencies |
 | 0.0.47 | 2026-10-20 | [89436](https://github.com/airbytehq/airbyte/pull/89436) | Update dependencies |
