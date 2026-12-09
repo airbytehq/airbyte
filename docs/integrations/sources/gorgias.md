@@ -108,6 +108,7 @@ The incremental sync `end_datetime` is evaluated when the sync starts. Records c
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------ | --- | ---------------- |
+| 0.1.63 | 2026-12-08 | [94309](https://github.com/airbytehq/airbyte/pull/94309) | Validate `domain_name` before building request URLs and update to `source-declarative-manifest` `7.50.5` |
 | 0.1.62 | 2026-11-17 | [91565](https://github.com/airbytehq/airbyte/pull/91565) | Update dependencies |
 | 0.1.61 | 2026-11-03 | [90597](https://github.com/airbytehq/airbyte/pull/90597) | Update dependencies |
 | 0.1.60 | 2026-11-01 | [90358](https://github.com/airbytehq/airbyte/pull/90358) | Simplify rate-limit error handling configuration with no change in sync behavior |
