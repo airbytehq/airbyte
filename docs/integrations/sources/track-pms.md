@@ -33,7 +33,7 @@ Track's [API rate limit](https://developer.trackhs.com/docs/rate-limits) is 10,0
 
 The `reservations_fees` and `reservations_tags` streams support full refresh only. On every sync, each of these streams reads the full `reservations` history and then sends at least one request for each reservation, even if you sync `reservations` incrementally. For example, enabling both streams for an account with 20,000 reservations requires at least 40,000 child-stream requests, plus requests to list reservations and paginate results. Enable only the reservation streams that you need.
 
-The `reservations` and `reservations_v2` streams page through Track's results with a scroll token. If Track returns HTTP 422 "Scroll ID has expired.", the connector restarts the read from the first page instead of failing the sync.
+The `reservations` and `reservations_v2` streams page through Track's results with a scroll token. If Track returns HTTP 422 "Scroll ID has expired.", the connector restarts the read from the first page instead of failing the sync. Records read before the restart are read and sent again, so a sync that restarts can deliver duplicate records. Sync modes that deduplicate on the primary key remove them in the destination.
 
 ### Availability
 
