@@ -47,4 +47,7 @@ data:
     - title: Lago authentication
       url: https://doc.getlago.com/api-reference/intro#authentication
       type: authentication_guide
+    - title: Lago migration to v1.56.0
+      url: https://getlago.com/docs/guide/migration/migration-to-v1.56.0
+      type: api_deprecations
 metadataSpecVersion: "1.0"
