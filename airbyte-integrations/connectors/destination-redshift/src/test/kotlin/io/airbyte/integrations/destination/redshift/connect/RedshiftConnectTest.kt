@@ -35,9 +35,12 @@ class RedshiftConnectTest {
     @Test
     fun `Cloud requires host and database without embedded JDBC options`() {
         val flags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
-        for (configuration in listOf(config(host = "host?"), config(database = "database;"))) {
-            assertThrows<ConfigErrorException> {
-                RedshiftConnect(configuration, flags).createDataSource()
+        for (delimiter in listOf(';', '?')) {
+            assertThrows<ConfigErrorException>("host delimiter: $delimiter") {
+                RedshiftConnect(config(host = "host$delimiter"), flags).createDataSource()
+            }
+            assertThrows<ConfigErrorException>("database delimiter: $delimiter") {
+                RedshiftConnect(config(database = "database$delimiter"), flags).createDataSource()
             }
         }
     }
