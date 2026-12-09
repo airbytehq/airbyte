@@ -89,7 +89,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 1.0.0 | 2026-12-10 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Move to Zernio API v2; add facebook_post_reactions and instagram_online_followers; make post_timeline incremental |
+| 1.0.0 | 2026-12-10 | [94355](https://github.com/airbytehq/airbyte/pull/94355) | Move to Zernio API v2; add facebook_post_reactions and instagram_online_followers; make post_timeline incremental |
 | 0.1.0 | 2026-12-08 | [93007](https://github.com/airbytehq/airbyte/pull/93007) | New Source: Zernio |
 
 </details>
