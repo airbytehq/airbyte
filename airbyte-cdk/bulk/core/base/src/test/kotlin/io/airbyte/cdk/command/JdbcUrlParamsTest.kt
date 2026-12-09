@@ -29,8 +29,10 @@ class JdbcUrlParamsTest {
     @Test
     fun namesAreReturnedAsSpelledAndValuesAreDecoded() {
         assertEquals(
-            mapOf("LoginTimeout" to "5", "any.Name_1-x" to "a=b&c %", "app" to "x "),
-            JdbcUrlParams.parse("LoginTimeout=5& any.Name_1-x =a%3Db%26c%20%25&app=x &"),
+            mapOf("LoginTimeout" to "5", "any.Name_1-x" to "a=b&c %", "app" to "x", "pad" to " y "),
+            JdbcUrlParams.parse(
+                "LoginTimeout=5& any.Name_1-x =a%3Db%26c%20%25&app= x &pad=%20y%20&",
+            ),
         )
     }
 
@@ -50,6 +52,14 @@ class JdbcUrlParamsTest {
     }
 
     @Test
+    fun aValueMayBeEmpty() {
+        assertEquals(
+            mapOf("loginTimeout" to "", "applicationName" to ""),
+            JdbcUrlParams.parse("loginTimeout=&applicationName= "),
+        )
+    }
+
+    @Test
     fun aValueMayContainEqualsSigns() {
         assertEquals(
             mapOf(
@@ -66,7 +76,6 @@ class JdbcUrlParamsTest {
         strings =
             [
                 "loginTimeout",
-                "loginTimeout=",
                 "=$SECRET_VALUE",
                 " =$SECRET_VALUE",
                 "loginTimeout=5&&loginTimeout=6",
@@ -235,7 +244,7 @@ class JdbcUrlParamsTest {
                             denied = setOf(SECRET_NAME),
                         )
                     },
-                    { JdbcUrlParams.parse("$SECRET_NAME=") },
+                    { JdbcUrlParams.parse(SECRET_NAME) },
                     { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE%zz") },
                 )
                 .map { assertThrows<ConfigErrorException> { it() }.message!! }

@@ -13,9 +13,10 @@ import java.util.Locale
 /**
  * Parses the `jdbc_url_params` value of a connector configuration into driver properties.
  * - The value is `name=value` pairs separated by `&`. A trailing `&` is allowed. Each pair is split
- *   at its first `=`, so a value may contain `=`. A pair without `=`, a name or a value is refused.
- * - Spaces around a name are removed. A value is URL-decoded and otherwise kept as written, so
- *   `%26`, `%3D` and `%25` stand for `&`, `=` and `%`.
+ *   at its first `=`, so a value may contain `=` or be empty. A pair without `=` or without a name
+ *   is refused.
+ * - Spaces around a name and around a value are removed. The value is then URL-decoded, so `%26`,
+ *   `%3D`, `%25` and `%20` stand for `&`, `=`, `%` and a space.
  * - A name may contain only ASCII letters, digits, `.`, `_` and `-`. This keeps Unicode case rules
  *   from matching a name to a listed one.
  * - A name in [universalDenied] or in the connector's `denied` list is refused. When the connector
@@ -67,7 +68,7 @@ object JdbcUrlParams {
         for (pair in jdbcUrlParams.split("&").dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=", limit = 2)
             val name = nameAndValue[0].trim()
-            if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {
+            if (nameAndValue.size != 2 || name.isEmpty()) {
                 throw ConfigErrorException(
                     "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
                 )
@@ -85,7 +86,7 @@ object JdbcUrlParams {
             ) {
                 throw ConfigErrorException(rejectedNameMessage(accepted))
             }
-            properties[name] = decode(nameAndValue[1])
+            properties[name] = decode(nameAndValue[1].trim())
         }
         return properties
     }
