@@ -23,9 +23,7 @@ AVAILABILITY_URL = "https://example.trackhs.com/api/v2/pms/{collection}/{parent_
 def test_availability(
     stream: str, parent_path: str, parent_key: str, collection: str, partition_key: str, day: dict, child_status: int
 ) -> None:
-    child_requests = {
-        parent_id: HttpRequest(AVAILABILITY_URL.format(collection=collection, parent_id=parent_id)) for parent_id in (1, 2)
-    }
+    child_requests = {parent_id: HttpRequest(AVAILABILITY_URL.format(collection=collection, parent_id=parent_id)) for parent_id in (1, 2)}
 
     with HttpMocker() as http_mocker:
         http_mocker.get(request(parent_path), response(parent_key, [{"id": 1}, {"id": 2}]))
