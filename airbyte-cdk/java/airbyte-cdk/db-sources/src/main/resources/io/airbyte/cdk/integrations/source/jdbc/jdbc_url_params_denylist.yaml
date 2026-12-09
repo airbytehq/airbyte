@@ -12,8 +12,3 @@ deny:
   # Class names that the driver loads.
   - socketFactory
   - sslfactory
-  # Key and trust stores.
-  - javax.net.ssl.trustStore
-  - javax.net.ssl.trustStorePassword
-  - javax.net.ssl.keyStore
-  - javax.net.ssl.keyStorePassword

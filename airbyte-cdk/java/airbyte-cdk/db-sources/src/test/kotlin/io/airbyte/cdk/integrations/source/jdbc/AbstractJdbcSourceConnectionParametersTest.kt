@@ -31,10 +31,6 @@ class AbstractJdbcSourceConnectionParametersTest {
                 "password",
                 "socketFactory",
                 "sslfactory",
-                "javax.net.ssl.trustStore",
-                "javax.net.ssl.trustStorePassword",
-                "javax.net.ssl.keyStore",
-                "javax.net.ssl.keyStorePassword",
             ),
             JdbcDataSourceUtils.universalDeniedJdbcUrlParams,
         )
@@ -59,10 +55,6 @@ class AbstractJdbcSourceConnectionParametersTest {
                 "Password",
                 "socketfactory",
                 "SSLFactory",
-                "javax.net.ssl.truststore",
-                "javax.net.ssl.trustStorePassword",
-                "JAVAX.NET.SSL.KEYSTORE",
-                "javax.net.ssl.keyStorePassword",
                 " user ",
             ],
     )
