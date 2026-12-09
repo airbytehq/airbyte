@@ -49,19 +49,28 @@ class JdbcUrlParamsTest {
         assertEquals(emptyMap<String, String>(), JdbcUrlParams.parse(null))
     }
 
+    @Test
+    fun aValueMayContainEqualsSigns() {
+        assertEquals(
+            mapOf(
+                "options" to "-c search_path=myschema",
+                "loginTimeout" to "5=",
+                "a" to "b=c;d=e",
+            ),
+            JdbcUrlParams.parse("options=-c search_path=myschema&loginTimeout=5=&a=b=c;d=e"),
+        )
+    }
+
     @ParameterizedTest
     @ValueSource(
         strings =
             [
                 "loginTimeout",
                 "loginTimeout=",
-                "loginTimeout=5=",
                 "=$SECRET_VALUE",
                 " =$SECRET_VALUE",
                 "loginTimeout=5&&loginTimeout=6",
                 "&loginTimeout=5",
-                "loginTimeout=5=$SECRET_VALUE",
-                "loginTimeout=5;$SECRET_NAME=$SECRET_VALUE",
             ],
     )
     fun aPairThatIsNotNameAndValueIsRefused(jdbcUrlParams: String) {
@@ -226,7 +235,7 @@ class JdbcUrlParamsTest {
                             denied = setOf(SECRET_NAME),
                         )
                     },
-                    { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE=") },
+                    { JdbcUrlParams.parse("$SECRET_NAME=") },
                     { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE%zz") },
                 )
                 .map { assertThrows<ConfigErrorException> { it() }.message!! }

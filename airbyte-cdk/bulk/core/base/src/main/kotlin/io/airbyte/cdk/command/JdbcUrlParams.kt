@@ -12,8 +12,8 @@ import java.util.Locale
 
 /**
  * Parses the `jdbc_url_params` value of a connector configuration into driver properties.
- * - The value is `name=value` pairs separated by `&`. A trailing `&` is allowed. A pair that is not
- *   `name=value` with exactly one `=`, a name and a value is refused.
+ * - The value is `name=value` pairs separated by `&`. A trailing `&` is allowed. Each pair is split
+ *   at its first `=`, so a value may contain `=`. A pair without `=`, a name or a value is refused.
  * - Spaces around a name are removed. A value is URL-decoded and otherwise kept as written, so
  *   `%26`, `%3D` and `%25` stand for `&`, `=` and `%`.
  * - A name may contain only ASCII letters, digits, `.`, `_` and `-`. This keeps Unicode case rules
@@ -65,7 +65,7 @@ object JdbcUrlParams {
         val acceptedLowercase = accepted?.map { it.lowercase(Locale.ROOT) }?.toSet()
         val properties = LinkedHashMap<String, String>()
         for (pair in jdbcUrlParams.split("&").dropLastWhile { it.isEmpty() }) {
-            val nameAndValue = pair.split("=")
+            val nameAndValue = pair.split("=", limit = 2)
             val name = nameAndValue[0].trim()
             if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {
                 throw ConfigErrorException(
