@@ -14323,37 +14323,120 @@ definitions:
             type: array
         additionalProperties: true
         description: A comment.
+  # Hidden parent of issue_worklogs. It is not in the `streams` list.
+  # https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/#api-rest-api-3-worklog-updated-get
+  updated_worklog_ids_stream:
+    type: DeclarativeStream
+    name: updated_worklog_ids
+    primary_key: "worklogId"
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: "worklog/updated"
+        # The shared error handler ignores 400. Here one ignored 400 drops each worklog that
+        # changed after the cursor, so this stream fails on 400.
+        error_handler:
+          type: DefaultErrorHandler
+          max_retries: 10
+        request_parameters:
+          # `since` is a UNIX time in milliseconds and it includes equal values. A page holds up to
+          # 1000 IDs, from the oldest to the newest. The next page starts at `until`, which is the
+          # time of the newest ID on the page. This is the same value that `nextPage` contains.
+          since: "{{ next_page_token['next_page_token'] if next_page_token else stream_interval['start_time'] }}"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: ["values"]
+      paginator:
+        type: DefaultPaginator
+        pagination_strategy:
+          type: CursorPagination
+          cursor_value: "{{ response.get('until') }}"
+          stop_condition: "{{ response.get('lastPage') }}"
+    # The endpoint does not return the worklogs that changed in the minute before the request.
+    # The cursor keeps the newest `updatedTime` that the stream read, not the time of the request,
+    # so the next sync reads those worklogs.
+    incremental_sync:
+      type: DatetimeBasedCursor
+      cursor_field: "updatedTime"
+      datetime_format: "%ms"
+      start_datetime:
+        type: MinMaxDatetime
+        datetime: "{{ config.get('start_date', day_delta(-730, format='%Y-%m-%dT%H:%M:%SZ')) }}"
+        datetime_format: "%Y-%m-%dT%H:%M:%S%z"
+      lookback_window: "PT{{ config.get('lookback_window_minutes', '0') }}M"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          worklogId:
+            type: integer
+          updatedTime:
+            type: integer
+
+  # https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/#api-rest-api-3-worklog-list-post
   issue_worklogs_stream:
-    $ref: "#/definitions/semi_incremental_stream"
+    $ref: "#/definitions/incremental_stream"
     name: issue_worklogs
     primary_key: "id"
+    state_migrations:
+    - type: CustomStateMigration
+      class_name: source_declarative_manifest.components.IssueWorklogsStateMigration
     retriever:
       $ref: "#/definitions/retriever"
+      requester:
+        $ref: "#/definitions/requester"
+        http_method: POST
+        # The shared error handler ignores 400. Here one ignored 400 drops up to 1000 worklogs,
+        # so this stream fails on 400.
+        error_handler:
+          type: DefaultErrorHandler
+          max_retries: 10
+        request_body_json:
+          # stream_partition.worklog_id is a list of up to `group_size` worklog IDs.
+          ids: "{{ stream_partition.worklog_id }}"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+        # `worklog/updated` returns the worklogs of the full site. When the config has `projects`,
+        # this filter keeps only the worklogs of issues in those projects.
+        record_filter:
+          type: CustomRecordFilter
+          class_name: source_declarative_manifest.components.WorklogProjectFilter
+          # https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-bulkfetch-post
+          requester:
+            $ref: "#/definitions/requester"
+            http_method: POST
+            path: "issue/bulkfetch"
+            error_handler:
+              type: DefaultErrorHandler
+              max_retries: 10
+            $parameters:
+              name: issue_worklogs
+      # The response is one list with the worklogs of the request. It has no pages.
       paginator:
-        $ref: "#/definitions/paginator"
-        pagination_strategy:
-          $ref: "#/definitions/paginator/pagination_strategy"
-          # 5000 is Atlassian's documented default maxResults for
-          # GET /rest/api/3/issue/{issueIdOrKey}/worklog, so sending it is equivalent to omitting the parameter.
-          # https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/#api-rest-api-3-issue-issueidorkey-worklog-get
-          page_size: 5000
+        type: NoPagination
       partition_router:
-        type: SubstreamPartitionRouter
-        parent_stream_configs:
-        - type: ParentStreamConfig
-          stream: "#/definitions/issues_stream"
-          parent_key: "id"
-          partition_field: "issue_id"
-          incremental_dependency: true
-    transformations:
-    - type: AddFields
-      fields:
-      - path: ["issueId"]
-        value_type: string
-        value: "{{ stream_slice.issue_id }}"
+        type: GroupingPartitionRouter
+        # 1000 is the documented maximum of `ids`.
+        group_size: 1000
+        underlying_partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+          - type: ParentStreamConfig
+            stream: "#/definitions/updated_worklog_ids_stream"
+            parent_key: "worklogId"
+            partition_field: "worklog_id"
+            incremental_dependency: true
     $parameters:
-      path: "issue/{{ stream_slice.issue_id }}/worklog"
-      extract_field: "worklogs"
+      path: "worklog/list"
 
     schema_loader:
       type: InlineSchemaLoader

@@ -7,6 +7,7 @@ import json
 import pytest
 import responses
 from conftest import _YAML_FILE_PATH, find_stream, read_full_refresh
+from responses import matchers
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
@@ -706,17 +707,38 @@ def test_labels_stream(config, labels_response):
 
 
 @responses.activate
-def test_issue_worklogs_stream(config, mock_projects_responses, mock_issues_responses_with_date_filter, issue_worklogs_response):
+def test_issue_worklogs_stream(config, issue_worklogs_response):
+    worklogs = issue_worklogs_response["worklogs"]
     responses.add(
         responses.GET,
-        f"https://{config['domain']}/rest/api/3/issue/10627/worklog?maxResults=5000",
-        json=issue_worklogs_response,
+        f"https://{config['domain']}/rest/api/3/worklog/updated",
+        match=[matchers.query_param_matcher({"since": "1609459200000"})],
+        json={
+            "values": [{"worklogId": 100028, "updatedTime": 1611013500000, "properties": []}],
+            "since": 1609459200000,
+            "until": 1611013500000,
+            "lastPage": True,
+        },
+    )
+    responses.add(
+        responses.POST,
+        f"https://{config['domain']}/rest/api/3/worklog/list",
+        match=[matchers.json_params_matcher({"ids": [100028]})],
+        json=worklogs,
+    )
+    # The config has `projects`, so the stream reads the project of the issue of each worklog.
+    responses.add(
+        responses.POST,
+        f"https://{config['domain']}/rest/api/3/issue/bulkfetch",
+        match=[matchers.json_params_matcher({"issueIdsOrKeys": ["10002"], "fields": ["project"]})],
+        json={"issues": [{"id": "10002", "key": "Project1-2", "fields": {"project": {"id": "1", "key": "Project1"}}}], "issueErrors": []},
     )
 
     stream = find_stream("issue_worklogs", config)
     records = list(read_full_refresh(stream))
 
     assert len(records) == 1
+    assert records[0]["id"] == "100028"
     assert len(responses.calls) == 3
 
 
