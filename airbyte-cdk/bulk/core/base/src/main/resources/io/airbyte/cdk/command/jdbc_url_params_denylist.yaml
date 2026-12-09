@@ -1,0 +1,17 @@
+# jdbc_url_params names that JdbcUrlParams.parse refuses for every connector.
+#
+# Names match without regard to case. A connector adds its own names with the
+# `denied` argument and cannot remove a name listed here.
+#
+# Only names with the same meaning across JDBC drivers belong here. Names that
+# one driver defines go in that connector's `denied` list.
+#
+# The legacy Java CDK keeps its own copy of this list in
+# airbyte-cdk/java/airbyte-cdk/db-sources.
+deny:
+  # Credentials, set by the connector.
+  - user
+  - password
+  # Class names that the driver loads.
+  - socketFactory
+  - sslfactory

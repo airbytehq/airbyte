@@ -14,15 +14,28 @@ import org.junit.jupiter.params.provider.ValueSource
 class JdbcUrlParamsTest {
 
     @Test
-    fun withoutListsEveryNameIsParsedAsBefore() {
+    fun theUniversalDenyListIsLoaded() {
         assertEquals(
-            mapOf("loginTimeout" to "5", "anyName" to "a=b c", "applicationName" to "x"),
-            JdbcUrlParams.parse(" loginTimeout=5&& anyName = a%3Db%20c &applicationName=x& "),
+            setOf(
+                "user",
+                "password",
+                "socketFactory",
+                "sslfactory",
+            ),
+            JdbcUrlParams.universalDenied,
+        )
+    }
+
+    @Test
+    fun namesAreReturnedAsSpelledAndValuesAreDecoded() {
+        assertEquals(
+            mapOf("LoginTimeout" to "5", "any.Name_1-x" to "a=b&c %", "app" to "x "),
+            JdbcUrlParams.parse("LoginTimeout=5& any.Name_1-x =a%3Db%26c%20%25&app=x &"),
         )
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["", "  ", "&", " & "])
+    @ValueSource(strings = ["", "  ", "&"])
     fun anEmptyValueGivesNoProperties(jdbcUrlParams: String) {
         assertEquals(emptyMap<String, String>(), JdbcUrlParams.parse(jdbcUrlParams))
         assertEquals(
@@ -37,34 +50,90 @@ class JdbcUrlParamsTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["loginTimeout", "=5", " =5"])
-    fun aPairThatIsNotNameAndValueIsSkipped(pair: String) {
+    @ValueSource(
+        strings =
+            [
+                "loginTimeout",
+                "loginTimeout=",
+                "loginTimeout=5=",
+                "=$SECRET_VALUE",
+                " =$SECRET_VALUE",
+                "loginTimeout=5&&loginTimeout=6",
+                "&loginTimeout=5",
+                "loginTimeout=5=$SECRET_VALUE",
+                "loginTimeout=5;$SECRET_NAME=$SECRET_VALUE",
+            ],
+    )
+    fun aPairThatIsNotNameAndValueIsRefused(jdbcUrlParams: String) {
+        val error = assertThrows<ConfigErrorException> { JdbcUrlParams.parse(jdbcUrlParams) }
         assertEquals(
-            mapOf("applicationName" to "x"),
-            JdbcUrlParams.parse("$pair&applicationName=x"),
+            "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
+            error.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["uſer=x", "Key=x", "login Timeout=5", "a:b=1", "a%3Db=1"])
+    fun aNameWithOtherCharactersIsRefused(jdbcUrlParams: String) {
+        val error = assertThrows<ConfigErrorException> { JdbcUrlParams.parse(jdbcUrlParams) }
+        assertEquals(
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+            error.message,
         )
     }
 
     @Test
-    fun anEmptyValueIsKept() {
-        assertEquals(mapOf("loginTimeout" to ""), JdbcUrlParams.parse("loginTimeout="))
-    }
-
-    @Test
-    fun invalidUrlEncodingIsAConfigErrorWithoutTheValue() {
+    fun invalidUrlEncodingIsRefusedWithoutTheValue() {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse("password=$SECRET_VALUE%zz")
+                JdbcUrlParams.parse("loginTimeout=$SECRET_VALUE%zz")
             }
-        assertFalse(error.message!!.contains(SECRET_VALUE))
+        assertEquals(
+            "A JDBC URL parameter value is not valid URL encoding. Write '%' as '%25'.",
+            error.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "user",
+                "USER",
+                "Password",
+                "socketfactory",
+                "SSLFactory",
+                " user ",
+            ],
+    )
+    fun aUniversallyDeniedNameIsRefused(name: String) {
+        val error =
+            assertThrows<ConfigErrorException> { JdbcUrlParams.parse("loginTimeout=5&$name=x") }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept.",
+            error.message,
+        )
     }
 
     @Test
-    fun allowedNamesAreReturnedInTheConnectorsSpelling() {
+    fun aUniversallyDeniedNameIsRefusedEvenWhenAllowed() {
+        val error =
+            assertThrows<ConfigErrorException> {
+                JdbcUrlParams.parse("user=x", allowed = setOf("loginTimeout", "user"))
+            }
         assertEquals(
-            mapOf("loginTimeout" to "100", "applicationName" to "x"),
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: loginTimeout.",
+            error.message,
+        )
+    }
+
+    @Test
+    fun allowedNamesMatchInAnySpellingAndAreReturnedAsSpelled() {
+        assertEquals(
+            mapOf("LOGINTIMEOUT" to "5", "applicationname" to "x"),
             JdbcUrlParams.parse(
-                "LOGINTIMEOUT=5&applicationname=x&loginTimeout=100",
+                "LOGINTIMEOUT=5&applicationname=x",
                 allowed = setOf("loginTimeout", "applicationName"),
             ),
         )
@@ -102,13 +171,10 @@ class JdbcUrlParamsTest {
 
     @ParameterizedTest
     @ValueSource(strings = [SECRET_NAME, "NOTALLOWEDNAME", " notallowedname "])
-    fun aDeniedNameIsRefusedInAnySpelling(name: String) {
+    fun aConnectorDeniedNameIsRefusedInAnySpelling(name: String) {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse(
-                    "loginTimeout=5&$name=$SECRET_VALUE",
-                    denied = setOf(SECRET_NAME),
-                )
+                JdbcUrlParams.parse("loginTimeout=5&$name=x", denied = setOf(SECRET_NAME))
             }
         assertEquals(
             "JDBC URL parameters contain a name that this connector does not accept.",
@@ -117,7 +183,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun aDenyListAcceptsEveryOtherName() {
+    fun aConnectorDenyListAcceptsEveryOtherName() {
         assertEquals(
             mapOf("loginTimeout" to "5", "anyName" to "x"),
             JdbcUrlParams.parse("loginTimeout=5&anyName=x", denied = setOf(SECRET_NAME)),
@@ -125,7 +191,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun aDeniedNameIsRefusedEvenWhenAllowed() {
+    fun aConnectorDeniedNameIsRefusedEvenWhenAllowed() {
         val error =
             assertThrows<ConfigErrorException> {
                 JdbcUrlParams.parse(
@@ -141,35 +207,18 @@ class JdbcUrlParamsTest {
         )
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["user=other", "USER=other", "Password=other"])
-    fun aReservedNameIsRefused(jdbcUrlParams: String) {
-        assertThrows<ConfigErrorException> {
-            JdbcUrlParams.parse(jdbcUrlParams, reserved = setOf("user", "password"))
-        }
-    }
-
     @Test
-    fun aReservedNameIsRefusedEvenWhenAllowed() {
-        val error =
-            assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse(
-                    "user=other",
-                    allowed = setOf("user", "loginTimeout"),
-                    reserved = setOf("user"),
-                )
-            }
+    fun aRepeatedNameKeepsTheLastValue() {
         assertEquals(
-            "JDBC URL parameters contain a name that this connector does not accept. " +
-                "Accepted names: loginTimeout.",
-            error.message,
+            mapOf("loginTimeout" to "100"),
+            JdbcUrlParams.parse("loginTimeout=5&loginTimeout=100"),
         )
     }
 
     @Test
     fun noMessageContainsTheValue() {
         val messages =
-            listOf(
+            listOf<() -> Unit>(
                     { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE", allowed = setOf("a")) },
                     {
                         JdbcUrlParams.parse(
@@ -177,12 +226,8 @@ class JdbcUrlParamsTest {
                             denied = setOf(SECRET_NAME),
                         )
                     },
-                    {
-                        JdbcUrlParams.parse(
-                            "$SECRET_NAME=$SECRET_VALUE",
-                            reserved = setOf(SECRET_NAME),
-                        )
-                    },
+                    { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE=") },
+                    { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE%zz") },
                 )
                 .map { assertThrows<ConfigErrorException> { it() }.message!! }
         messages.forEach {

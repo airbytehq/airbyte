@@ -3,37 +3,52 @@
  */
 package io.airbyte.cdk.command
 
+import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import io.airbyte.cdk.ConfigErrorException
-import io.github.oshai.kotlinlogging.KotlinLogging
+import io.airbyte.cdk.util.ResourceUtils
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
 
-private val log = KotlinLogging.logger {}
-
 /**
  * Parses the `jdbc_url_params` value of a connector configuration into driver properties.
+ * - The value is `name=value` pairs separated by `&`. A trailing `&` is allowed. A pair that is not
+ *   `name=value` with exactly one `=`, a name and a value is refused.
+ * - Spaces around a name are removed. A value is URL-decoded and otherwise kept as written, so
+ *   `%26`, `%3D` and `%25` stand for `&`, `=` and `%`.
+ * - A name may contain only ASCII letters, digits, `.`, `_` and `-`. This keeps Unicode case rules
+ *   from matching a name to a listed one.
+ * - A name in [universalDenied] or in the connector's `denied` list is refused. When the connector
+ *   gives an `allowed` list, any other name is refused. A denied name is refused even when
+ *   `allowed` lists it. Names match without regard to case.
+ * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
+ *   last value replaces the earlier one.
  *
- * The value is `name=value` pairs separated by `&`. Spaces around the whole value, each name and
- * each value are removed, and each value is URL-decoded. A pair without `=` or without a name is
- * skipped with a warning.
- *
- * A connector can restrict the names it passes to its driver. Names are compared without regard to
- * case in every list, because drivers commonly treat them that way.
- * - [allowed]: when set, a name outside it is refused, and the result uses the spelling of
- *   [allowed]. The default, `null`, accepts every name.
- * - [denied]: a name in it is refused, even when [allowed] lists it.
- * - [reserved]: names of properties the connector sets itself. A name in it is refused, so that a
- *   user pair cannot replace the connector's value.
- *
- * With the default arguments the result is the same as the parsing that bulk JDBC connectors did on
- * their own, except that a pair whose name is blank is skipped and a value that is not valid URL
- * encoding is a [ConfigErrorException]. Messages, in errors and in logs, never contain text from
- * the value, because a parameter value can be a credential.
+ * Every refusal is a [ConfigErrorException] whose message contains no text from the value, because
+ * a parameter value can be a credential.
  */
 object JdbcUrlParams {
 
-    private val PAIR = "^([^=]+)=(.*)$".toRegex()
+    private const val UNIVERSAL_DENYLIST_RESOURCE =
+        "io/airbyte/cdk/command/jdbc_url_params_denylist.yaml"
+
+    private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
+
+    /**
+     * Names that no connector accepts, read from [UNIVERSAL_DENYLIST_RESOURCE]. A missing or
+     * unreadable file fails the connector instead of accepting every name.
+     */
+    @JvmStatic
+    val universalDenied: Set<String> by lazy {
+        val deny =
+            YAMLMapper()
+                .readTree(ResourceUtils.readResource(UNIVERSAL_DENYLIST_RESOURCE))
+                .path("deny")
+        check(deny.isArray && deny.size() > 0) {
+            "$UNIVERSAL_DENYLIST_RESOURCE must have a non-empty 'deny' list."
+        }
+        deny.map { it.asText() }.toSet()
+    }
 
     @JvmStatic
     @JvmOverloads
@@ -41,34 +56,36 @@ object JdbcUrlParams {
         jdbcUrlParams: String?,
         allowed: Set<String>? = null,
         denied: Set<String> = emptySet(),
-        reserved: Set<String> = emptySet(),
     ): Map<String, String> {
-        val refused = (denied + reserved).map { it.lowercase(Locale.ROOT) }.toSet()
-        val accepted = allowed?.filterNot { it.lowercase(Locale.ROOT) in refused }?.toSet()
-        val acceptedByLowercase = accepted?.associateBy { it.lowercase(Locale.ROOT) }
+        if (jdbcUrlParams.isNullOrBlank()) {
+            return emptyMap()
+        }
+        val deniedLowercase = (universalDenied + denied).map { it.lowercase(Locale.ROOT) }.toSet()
+        val accepted = allowed?.filterNot { it.lowercase(Locale.ROOT) in deniedLowercase }?.toSet()
+        val acceptedLowercase = accepted?.map { it.lowercase(Locale.ROOT) }?.toSet()
         val properties = LinkedHashMap<String, String>()
-        for (pair in (jdbcUrlParams ?: "").trim().split("&")) {
-            if (pair.isBlank()) {
-                continue
+        for (pair in jdbcUrlParams.split("&").dropLastWhile { it.isEmpty() }) {
+            val nameAndValue = pair.split("=")
+            val name = nameAndValue[0].trim()
+            if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {
+                throw ConfigErrorException(
+                    "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
+                )
             }
-            val match = PAIR.matchEntire(pair)
-            val name = match?.groupValues?.get(1)?.trim()
-            if (match == null || name.isNullOrEmpty()) {
-                log.warn { "Ignoring a JDBC URL parameter that is not a 'name=value' pair." }
-                continue
+            if (!PARAMETER_NAME.matches(name)) {
+                throw ConfigErrorException(
+                    "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' " +
+                        "and '-'.",
+                )
             }
             val lowercaseName = name.lowercase(Locale.ROOT)
-            if (lowercaseName in refused) {
+            if (
+                lowercaseName in deniedLowercase ||
+                    (acceptedLowercase != null && lowercaseName !in acceptedLowercase)
+            ) {
                 throw ConfigErrorException(rejectedNameMessage(accepted))
             }
-            val acceptedName =
-                if (acceptedByLowercase == null) {
-                    name
-                } else {
-                    acceptedByLowercase[lowercaseName]
-                        ?: throw ConfigErrorException(rejectedNameMessage(accepted))
-                }
-            properties[acceptedName] = decode(match.groupValues[2].trim())
+            properties[name] = decode(nameAndValue[1])
         }
         return properties
     }

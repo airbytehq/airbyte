@@ -9,7 +9,7 @@ The Extract CDK provides functionality for source connectors including schema di
 
 ### 1.2.7 — 2026-12-08
 
-[#94327](https://github.com/airbytehq/airbyte/pull/94327) — Picks up base 1.0.9: `JdbcUrlParams.parse` for `jdbc_url_params`, with optional allow, deny and reserved name lists. No behaviour change until a connector calls it.
+[#94327](https://github.com/airbytehq/airbyte/pull/94327) — Picks up base 1.0.9: `JdbcUrlParams.parse` for `jdbc_url_params`, with a universal deny list and optional connector allow and deny lists. No behaviour change until a connector calls it.
 
 ### 1.2.6 — 2026-12-03
 
