@@ -57,15 +57,14 @@ object JdbcDataSourceUtils {
     private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
 
     /**
-     * Returns the `jdbc_url_params` pairs of [config], checked against the connector's
-     * [allowedNames].
+     * Returns the `jdbc_url_params` pairs of [config].
      * - Splits each pair at its first `=`, so a value may contain `=`. Rejects the config when a
      *   pair has no `=`, no name or no value. Spaces around a name are removed; a value is kept as
      *   written.
-     * - Rejects the config when a name has a character other than an ASCII letter, a digit, `.`,
-     *   `_` or `-`. This keeps Unicode case rules from matching a name to a listed one.
-     * - Rejects the config when a name is not in [allowedNames]. Names match without regard to
-     *   case.
+     * - With [enforceAllowedNames], which [AbstractJdbcSource] sets on Airbyte Cloud: rejects the
+     *   config when a name is not in [allowedNames], or has a character other than an ASCII letter,
+     *   a digit, `.`, `_` or `-` (so that Unicode case rules cannot match a name to a listed one).
+     *   Names match without regard to case. Without it, every name is accepted.
      * - Returns each name as the config spells it. When a name repeats with the same spelling, the
      *   last value replaces the earlier one.
      * - Ignores every other key of [config].
@@ -78,6 +77,7 @@ object JdbcDataSourceUtils {
         config: JsonNode,
         parameterDelimiter: String,
         allowedNames: Set<String>,
+        enforceAllowedNames: Boolean,
     ): Map<String, String> {
         val jdbcUrlParams = config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText("")
         if (jdbcUrlParams.isBlank()) {
@@ -95,25 +95,34 @@ object JdbcDataSourceUtils {
                         "'$parameterDelimiter'.",
                 )
             }
-            if (!PARAMETER_NAME.matches(name)) {
-                throw ConfigErrorException(
-                    "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' " +
-                        "and '-'.",
-                )
-            }
-            if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
-                throw ConfigErrorException(
-                    if (allowedNames.isEmpty()) {
-                        "This connector does not accept JDBC URL parameters."
-                    } else {
-                        "JDBC URL parameters contain a name that this connector does not " +
-                            "accept. Accepted names: ${allowedNames.sorted().joinToString(", ")}."
-                    },
-                )
+            if (enforceAllowedNames) {
+                requireAllowedName(name, allowedNames, allowedLowercase)
             }
             parameters[name] = nameAndValue[1]
         }
         return parameters
+    }
+
+    private fun requireAllowedName(
+        name: String,
+        allowedNames: Set<String>,
+        allowedLowercase: Set<String>,
+    ) {
+        if (!PARAMETER_NAME.matches(name)) {
+            throw ConfigErrorException(
+                "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+            )
+        }
+        if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
+            throw ConfigErrorException(
+                if (allowedNames.isEmpty()) {
+                    "This connector does not accept JDBC URL parameters."
+                } else {
+                    "JDBC URL parameters contain a name that this connector does not accept. " +
+                        "Accepted names: ${allowedNames.sorted().joinToString(", ")}."
+                },
+            )
+        }
     }
 
     /**

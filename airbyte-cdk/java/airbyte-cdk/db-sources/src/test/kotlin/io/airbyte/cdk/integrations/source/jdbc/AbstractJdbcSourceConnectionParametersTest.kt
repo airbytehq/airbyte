@@ -10,6 +10,9 @@ import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.JDBC_URL_PARAMS_KEY
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
 import io.airbyte.commons.exceptions.ConfigErrorException
+import io.airbyte.commons.features.EnvVariableFeatureFlags
+import io.airbyte.commons.features.FeatureFlags
+import io.airbyte.commons.features.FeatureFlagsWrapper
 import io.airbyte.commons.json.Jsons
 import io.airbyte.protocol.models.v0.AirbyteStateMessage
 import java.sql.JDBCType
@@ -163,6 +166,40 @@ class AbstractJdbcSourceConnectionParametersTest {
     }
 
     @Test
+    fun offCloudEveryNameReachesTheDataSource() {
+        val source = TestSource(setOf("loginTimeout"), cloud = false)
+        source.createDatabase(
+            config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&$SECRET_NAME=x&user=y&a:b=1"),
+        )
+        assertEquals(
+            mapOf("loginTimeout" to "5", SECRET_NAME to "x", "user" to "y", "a:b" to "1"),
+            source.dataSourceProperties(),
+        )
+    }
+
+    @Test
+    fun offCloudAnEmptyAllowedListAcceptsEveryName() {
+        val source = TestSource(cloud = false)
+        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "$SECRET_NAME=x"))
+        assertEquals(mapOf(SECRET_NAME to "x"), source.dataSourceProperties())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["loginTimeout", "loginTimeout=", "=x", "a=1&&b=2"])
+    fun offCloudAPairThatIsNotNameAndValueIsStillRejected(jdbcUrlParams: String) {
+        val source = TestSource(setOf("loginTimeout"), cloud = false)
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
+            }
+        assertEquals(
+            "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
+            error.message,
+        )
+        assertTrue(source.dataSources.isEmpty())
+    }
+
+    @Test
     fun aRepeatedNameKeepsTheLastValue() {
         val source = TestSource(setOf("loginTimeout"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&loginTimeout=100"))
@@ -186,7 +223,10 @@ class AbstractJdbcSourceConnectionParametersTest {
             ) + extra,
         )
 
-    private class TestSource(override val allowedJdbcUrlParams: Set<String> = emptySet()) :
+    private class TestSource(
+        override val allowedJdbcUrlParams: Set<String> = emptySet(),
+        cloud: Boolean = true,
+    ) :
         AbstractJdbcSource<JDBCType>(
             DatabaseDriver.POSTGRESQL.driverClassName,
             Supplier { AdaptiveStreamingQueryConfig() },
@@ -196,6 +236,12 @@ class AbstractJdbcSourceConnectionParametersTest {
         override var quoteString: String? = "\""
 
         override val excludedInternalNameSpaces = emptySet<String>()
+
+        override val featureFlags: FeatureFlags =
+            FeatureFlagsWrapper.overridingDeploymentMode(
+                EnvVariableFeatureFlags(),
+                if (cloud) "CLOUD" else "OSS",
+            )
 
         override fun toDatabaseConfig(config: JsonNode): JsonNode =
             Jsons.jsonNode(

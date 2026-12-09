@@ -109,8 +109,9 @@ abstract class AbstractJdbcSource<Datatype>(
     }
 
     /**
-     * Parameter names that `jdbc_url_params` may set on the data source. Any other name is refused.
-     * A connector that accepts no `jdbc_url_params` returns an empty set.
+     * Parameter names that `jdbc_url_params` may set on the data source on Airbyte Cloud, where any
+     * other name is refused. Outside Airbyte Cloud every name is accepted. A connector that accepts
+     * no `jdbc_url_params` returns an empty set.
      *
      * The property is abstract so that each connector decides its list when it moves to this CDK
      * version.
@@ -788,6 +789,7 @@ abstract class AbstractJdbcSource<Datatype>(
                 sourceConfig,
                 delimiter,
                 allowedJdbcUrlParams,
+                enforceAllowedNames = isCloudDeployment,
             )
         // Create the data source
         val dataSource =
