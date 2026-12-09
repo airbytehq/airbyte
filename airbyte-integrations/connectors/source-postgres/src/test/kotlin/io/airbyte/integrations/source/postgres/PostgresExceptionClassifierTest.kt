@@ -22,7 +22,8 @@ import org.postgresql.util.PSQLState
 /**
  * Exercises the regex rules in `src/main/resources/application.yml`, in particular the
  * unreachable-host rules whose output must point the user at the host and port, the Postgres
- * remote-connection settings and the firewall / Airbyte Cloud IP allowlist.
+ * remote-connection settings and the firewall / Airbyte Cloud IP allowlist, and the connection
+ * timeout rules, which are transient so that a sync retries them.
  *
  * The [ExceptionHandler] tests cover the whole classifier chain: the connector orders the regex
  * classifier ahead of the default one so that a rule can refine a [ConfigErrorException] the CDK
@@ -59,7 +60,7 @@ class PostgresExceptionClassifierTest {
                 SocketTimeoutException("Connect timed out"),
             )
         val exception = RuntimeException("Failed to open a JDBC connection", driverException)
-        assertUnreachableHostConfigError(classifier.classify(exception))
+        assertConnectionTimeoutTransientError(classifier.classify(exception))
     }
 
     @Test
@@ -81,7 +82,53 @@ class PostgresExceptionClassifierTest {
         val driverException =
             PSQLException("Connection attempt timed out.", PSQLState.CONNECTION_UNABLE_TO_CONNECT)
         val exception = RuntimeException("Failed to open a JDBC connection", driverException)
-        assertUnreachableHostConfigError(classifier.classify(exception))
+        assertConnectionTimeoutTransientError(classifier.classify(exception))
+    }
+
+    @Test
+    fun testConnectTimeoutDuringSyncIsRetryable() {
+        val trace: AirbyteErrorTraceMessage = handler.handle(connectTimeoutException())
+        Assertions.assertEquals(
+            AirbyteErrorTraceMessage.FailureType.TRANSIENT_ERROR,
+            trace.failureType,
+        )
+        Assertions.assertTrue(
+            trace.message.startsWith(CONNECTION_TIMEOUT_GUIDANCE),
+            "Expected the timeout guidance in: ${trace.message}",
+        )
+    }
+
+    @Test
+    fun testCheckFailureOnConnectTimeoutIsConfigError() {
+        val (trace: AirbyteErrorTraceMessage, status: AirbyteConnectionStatus) =
+            handler.handleCheckFailure(connectTimeoutException())
+        Assertions.assertEquals(
+            AirbyteErrorTraceMessage.FailureType.CONFIG_ERROR,
+            trace.failureType,
+        )
+        Assertions.assertEquals(AirbyteConnectionStatus.Status.FAILED, status.status)
+        Assertions.assertTrue(
+            status.message.startsWith(
+                "Could not connect with provided configuration. Error: $CONNECTION_TIMEOUT_GUIDANCE",
+            ),
+            "Unexpected connection status message: ${status.message}",
+        )
+    }
+
+    @Test
+    fun testUnknownHostDuringSyncStaysConfigError() {
+        val driverException =
+            PSQLException(
+                "The connection attempt failed.",
+                PSQLState.CONNECTION_UNABLE_TO_CONNECT,
+                UnknownHostException("nonexistent-host.invalid"),
+            )
+        val trace: AirbyteErrorTraceMessage =
+            handler.handle(RuntimeException("Failed to open a JDBC connection", driverException))
+        Assertions.assertEquals(
+            AirbyteErrorTraceMessage.FailureType.CONFIG_ERROR,
+            trace.failureType,
+        )
     }
 
     @Test
@@ -205,6 +252,26 @@ class PostgresExceptionClassifierTest {
         )
     }
 
+    private fun connectTimeoutException(): Throwable =
+        RuntimeException(
+            "Failed to open a JDBC connection",
+            PSQLException(
+                "The connection attempt failed.",
+                PSQLState.CONNECTION_UNABLE_TO_CONNECT,
+                SocketTimeoutException("Connect timed out"),
+            ),
+        )
+
+    private fun assertConnectionTimeoutTransientError(result: ConnectorError?) {
+        Assertions.assertInstanceOf(TransientError::class.java, result)
+        val displayMessage: String = (result as TransientError).displayMessage
+        Assertions.assertEquals(
+            "$CONNECTION_TIMEOUT_GUIDANCE\n" +
+                "https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist",
+            displayMessage,
+        )
+    }
+
     private fun assertUnreachableHostConfigError(result: ConnectorError?) {
         Assertions.assertInstanceOf(ConfigError::class.java, result)
         val displayMessage: String = (result as ConfigError).displayMessage
@@ -225,6 +292,11 @@ class PostgresExceptionClassifierTest {
     }
 
     companion object {
+        const val CONNECTION_TIMEOUT_GUIDANCE: String =
+            "Timed out connecting to the database at the configured host and port. " +
+                "If this keeps happening, check that the host and port are correct " +
+                "and that your firewall or security group allows Airbyte's IP addresses."
+
         const val ZERO_TABLES_GUIDANCE: String =
             "No tables are visible to the configured user in the selected database and schemas. " +
                 "Grant USAGE on each schema and SELECT on the tables to sync " +
