@@ -38,6 +38,17 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.0.71 | 2026-12-08 | [94285](https://github.com/airbytehq/airbyte/pull/94285) | Validate `region` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
+| 0.0.70 | 2026-11-17 | [93375](https://github.com/airbytehq/airbyte/pull/93375) | Update dependencies |
+| 0.0.69 | 2026-11-10 | [91695](https://github.com/airbytehq/airbyte/pull/91695) | Update dependencies |
+| 0.0.68 | 2026-11-03 | [90727](https://github.com/airbytehq/airbyte/pull/90727) | Update dependencies |
+| 0.0.67 | 2026-10-20 | [89379](https://github.com/airbytehq/airbyte/pull/89379) | Update dependencies |
+| 0.0.66 | 2026-10-13 | [88803](https://github.com/airbytehq/airbyte/pull/88803) | Update dependencies |
+| 0.0.65 | 2026-10-06 | [88005](https://github.com/airbytehq/airbyte/pull/88005) | Update dependencies |
+| 0.0.64 | 2026-09-29 | [87346](https://github.com/airbytehq/airbyte/pull/87346) | Update dependencies |
+| 0.0.63 | 2026-09-22 | [86811](https://github.com/airbytehq/airbyte/pull/86811) | Update dependencies |
+| 0.0.62 | 2026-09-15 | [86220](https://github.com/airbytehq/airbyte/pull/86220) | Update dependencies |
+| 0.0.61 | 2026-09-08 | [85635](https://github.com/airbytehq/airbyte/pull/85635) | Update dependencies |
 | 0.0.60 | 2026-08-18 | [84728](https://github.com/airbytehq/airbyte/pull/84728) | Update dependencies |
 | 0.0.59 | 2026-08-11 | [84097](https://github.com/airbytehq/airbyte/pull/84097) | Update dependencies |
 | 0.0.58 | 2026-08-04 | [83598](https://github.com/airbytehq/airbyte/pull/83598) | Update dependencies |

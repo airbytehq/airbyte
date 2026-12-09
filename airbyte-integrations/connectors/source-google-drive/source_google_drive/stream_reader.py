@@ -4,7 +4,6 @@
 
 
 import io
-import json
 import logging
 import os
 from datetime import datetime
@@ -22,7 +21,7 @@ from airbyte_cdk.sources.file_based.exceptions import FileSizeLimitError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
 from airbyte_cdk.sources.file_based.file_record_data import FileRecordData
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
-from source_google_drive.utils import get_folder_id
+from source_google_drive.utils import get_folder_id, parse_service_account_info
 
 from .exceptions import ErrorDownloadingFile, ErrorFetchingMetadata
 from .spec import SourceGoogleDriveSpec
@@ -122,9 +121,11 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
                 creds = credentials.Credentials.from_authorized_user_info(self.config.credentials.dict())
             else:
                 creds = service_account.Credentials.from_service_account_info(
-                    json.loads(self.config.credentials.service_account_info), scopes=scopes
+                    parse_service_account_info(self.config.credentials.service_account_info), scopes=scopes
                 )
             google_service = build(service_name, version, credentials=creds)
+        except AirbyteTracedException:
+            raise
         except Exception as e:
             raise AirbyteTracedException(
                 internal_message=str(e),
@@ -157,8 +158,11 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
             # fetch all files in this folder (1000 is the max page size)
             # supportsAllDrives and includeItemsFromAllDrives are required to access files in shared drives
             # ref https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File
+            q = f"'{folder_id}' in parents"
+            if self.config.exclude_trashed_files:
+                q += " and trashed = false"
             request = service.files().list(
-                q=f"'{folder_id}' in parents",
+                q=q,
                 pageSize=1000,
                 fields="nextPageToken, files(id, name, modifiedTime, mimeType, webViewLink, driveId, createdTime)",
                 supportsAllDrives=True,

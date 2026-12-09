@@ -28,7 +28,7 @@ This page contains the setup guide and reference information for the Avni source
 
 ## Supported sync modes
 
-The Avni source connector supports the following[ sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Avni source connector supports the following[ sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 ​
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite)
@@ -57,6 +57,11 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
   <summary>Expand to review</summary>
 
 | Version | Date | Pull Request | Subject |
+| 0.1.2 | 2026-10-06 | [88141](https://github.com/airbytehq/airbyte/pull/88141) | Migrate to manifest-only and replace the custom Cognito authenticator with declarative authentication; removes the boto3 dependency. |
+| 0.1.6 | 2026-11-17 | [93066](https://github.com/airbytehq/airbyte/pull/93066) | Update dependencies |
+| 0.1.5 | 2026-11-10 | [91344](https://github.com/airbytehq/airbyte/pull/91344) | Update dependencies |
+| 0.1.4 | 2026-11-03 | [90466](https://github.com/airbytehq/airbyte/pull/90466) | Update dependencies |
+| 0.1.3 | 2026-10-27 | [78581](https://github.com/airbytehq/airbyte/pull/78581) | Update dependencies |
 | 0.1.1 | 2025-02-26 | [54696](https://github.com/airbytehq/airbyte/pull/54696) | Update requests-mock version |
 | 0.1.0 | 2023-09-07 | [30222](https://github.com/airbytehq/airbyte/pull/30222) | Avni Source Connector |
 

@@ -1,19 +1,14 @@
-# source-gitlab: Unique Behaviors
+# Contributing to source-gitlab
 
-## 1. Single-Use Rotating Refresh Tokens
+For general guidance on contributing to Airbyte connectors, see the [Connector Development documentation](https://docs.airbyte.com/connector-development/).
 
-GitLab's OAuth implementation issues single-use refresh tokens. Every time an access token is refreshed, the old refresh token is invalidated and a new one is returned. The connector uses `refresh_token_updater` to persist the new refresh token back to the connection configuration after each token exchange.
+## Unique behaviors (summary)
 
-**Why this matters:** If a token refresh succeeds but the new refresh token fails to persist (e.g., due to a crash or network issue between the exchange and the config update), the connection becomes permanently broken and requires re-authentication. Standard OAuth connectors can retry with the same refresh token, but GitLab cannot.
+Full technical detail for each item lives in [AGENTS.md](./AGENTS.md).
 
-## Incremental Stream Considerations
+1. **Single-Use Rotating Refresh Tokens** -- GitLab replaces the refresh token every time the access token is refreshed, and the connector saves the new one after each refresh. If that save fails, the connection has to be re-authenticated.
+2. **OAuth Sign-In Works With gitlab.com Only** -- OAuth is supported only for gitlab.com: with any other API URL the connector reports a configuration error, and self-hosted GitLab instances need a personal access token. OAuth for self-hosted instances isn't supported currently, but it could be considered in the future.
 
-The GitLab API supports `updated_after` filtering on many endpoints. The connector uses Python custom components (`GroupStreamsPartitionRouter`, `ProjectStreamsPartitionRouter`) referenced from the manifest. Streams are defined in Python code and partitioned by group/project.
+## Incremental stream considerations (summary)
 
-**Connector type:** Python custom components (hybrid manifest + Python)
-
-**Analysis status:** Streams are Python-defined via custom components with custom partition routers. Full stream-by-stream analysis requires Python code review.
-
-### Future incremental stream candidates
-
-- **All streams deferred for Python code review:** This connector defines its streams in Python code rather than declarative manifest YAML. A full stream-by-stream incremental analysis table (per the standard CONTRIBUTING.md schema) should be added by a future agent after reviewing the Python stream definitions, their `cursor_field` properties, and the API endpoints they call.
+Several child streams (`jobs`, `pipelines_extended`, `pipeline_trigger_jobs` and `merge_request_commits`) sync incrementally through their parent's `updated_at`, so changes that don't update the parent aren't picked up in incremental mode. [AGENTS.md](./AGENTS.md) has the cursor details.

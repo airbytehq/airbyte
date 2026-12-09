@@ -1,11 +1,17 @@
 name: Gradle Dependency Analysis
 on:
   pull_request:
+    paths-ignore:
+      - "**/*.md"
 
 jobs:
   dependencies-diff:
     name: Gradle Dependency Diff
     runs-on: ubuntu-latest
+    permissions:
+      checks: write
+      contents: read
+      pull-requests: write
     # As of now, the diff analysis does not work for forks.
     if: github.event.pull_request.head.repo.fork == false
     steps:

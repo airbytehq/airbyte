@@ -40,8 +40,8 @@ class S3Connect(private val configuration: RedshiftConfiguration) {
         if (authMode is S3AuthMode.StaticCredentials) {
             builder.credentialsProvider(
                 StaticCredentialsProvider.create(
-                    AwsBasicCredentials.create(authMode.accessKeyId, authMode.secretAccessKey)
-                )
+                    AwsBasicCredentials.create(authMode.accessKeyId, authMode.secretAccessKey),
+                ),
             )
         }
         return builder.build()

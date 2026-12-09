@@ -1,4 +1,4 @@
-version: 6.41.5
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -238,7 +238,7 @@ definitions:
   base_requester:
     type: HttpRequester
     url_base: >-
-      {{ ('https://' + config['domain'] + '.' if config.domain else '') +
+      {{ 'https://' + (config['domain'] + '.' if config.domain else '') +
       'rest.vitally.io/resources' }}
     authenticator:
       type: BasicHttpAuthenticator
@@ -255,6 +255,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["domain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)?"
+          error_message: Enter only your Vitally subdomain using letters, digits, and internal hyphens, without the scheme or domain. Leave it empty if you don't have a subdomain.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
@@ -287,6 +296,7 @@ spec:
         description: sk_live_secret_token
         order: 2
         title: Secret Token
+        airbyte_secret: true
       basic_auth_header:
         type: string
         description: Basic Auth Header

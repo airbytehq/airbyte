@@ -35,14 +35,14 @@ data class S3StagingConfiguration(
     @JsonProperty("s3_bucket_name")
     @get:JsonSchemaTitle("S3 Bucket Name")
     @get:JsonPropertyDescription(
-        "\"Enter the name of the <a href=\\\"https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html\\\">staging S3 bucket</a>."
+        "\"Enter the name of the <a href=\\\"https://docs.aws.amazon.com/AmazonS3/latest/userguide/create-bucket-overview.html\\\">staging S3 bucket</a>.",
     )
     @get:JsonSchemaInject(json = """{"order": 0, "examples":["airbyte.staging"]}""")
     val s3BucketName: String = "",
     @JsonProperty("s3_bucket_path")
     @get:JsonSchemaTitle("S3 Bucket Path")
     @get:JsonPropertyDescription(
-        "The directory under the S3 bucket where data will be written. If not provided, then defaults to the root directory. See <a href=\"https://docs.aws.amazon.com/prescriptive-guidance/latest/defining-bucket-names-data-lakes/faq.html#:~:text=be%20globally%20unique.-,For%20S3%20bucket%20paths,-%2C%20you%20can%20use\">path's name recommendations</a> for more details."
+        "The directory under the S3 bucket where data will be written. If not provided, then defaults to the root directory. See <a href=\"https://docs.aws.amazon.com/prescriptive-guidance/latest/defining-bucket-names-data-lakes/faq.html#:~:text=be%20globally%20unique.-,For%20S3%20bucket%20paths,-%2C%20you%20can%20use\">path's name recommendations</a> for more details.",
     )
     @get:JsonSchemaInject(json = """{"order": 1, "examples":["data_sync/test"]}""")
     val s3BucketPath: String? = null,
@@ -51,46 +51,46 @@ data class S3StagingConfiguration(
     @get:JsonPropertyDescription("Enter the region of the S3 staging bucket")
     @get:JsonSchemaInject(
         json =
-            """{"order": 2, "default": "", "enum": ["", "af-south-1", "ap-east-1", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-south-2", "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4", "ca-central-1", "ca-west-1", "cn-north-1", "cn-northwest-1", "eu-central-1", "eu-central-2", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3", "il-central-1", "me-central-1", "me-south-1", "sa-east-1", "us-east-1", "us-east-2", "us-gov-east-1", "us-gov-west-1", "us-west-1", "us-west-2"]}"""
+            """{"order": 2, "default": "", "enum": ["", "af-south-1", "ap-east-1", "ap-northeast-1", "ap-northeast-2", "ap-northeast-3", "ap-south-1", "ap-south-2", "ap-southeast-1", "ap-southeast-2", "ap-southeast-3", "ap-southeast-4", "ca-central-1", "ca-west-1", "cn-north-1", "cn-northwest-1", "eu-central-1", "eu-central-2", "eu-north-1", "eu-south-1", "eu-south-2", "eu-west-1", "eu-west-2", "eu-west-3", "il-central-1", "me-central-1", "me-south-1", "sa-east-1", "us-east-1", "us-east-2", "us-gov-east-1", "us-gov-west-1", "us-west-1", "us-west-2"]}""",
     )
     val s3BucketRegion: String = "",
     @JsonProperty("access_key_id")
     @get:JsonSchemaTitle("S3 Access Key Id")
     @get:JsonPropertyDescription(
-        "This ID grants access to the above S3 staging bucket. Airbyte requires Read and Write permissions to the given bucket. See <a href=\"https://docs.aws.amazon.com/general/latest/gr/aws-sec-cred-types.html#access-keys-and-secret-access-keys\">AWS docs</a> on how to generate an access key ID and secret access key. Leave empty to use the AWS default credential chain."
+        "This ID grants access to the above S3 staging bucket. Airbyte requires Read and Write permissions to the given bucket. See <a href=\"https://docs.aws.amazon.com/general/latest/gr/aws-sec-cred-types.html#access-keys-and-secret-access-keys\">AWS docs</a> on how to generate an access key ID and secret access key. Leave empty to use the AWS default credential chain.",
     )
     @get:JsonSchemaInject(json = """{"order": 3, "airbyte_secret": true}""")
     val accessKeyId: String? = null,
     @JsonProperty("secret_access_key")
     @get:JsonSchemaTitle("S3 Secret Access Key")
     @get:JsonPropertyDescription(
-        "The corresponding secret to the above access key id. See <a href=\"https://docs.aws.amazon.com/general/latest/gr/aws-sec-cred-types.html#access-keys-and-secret-access-keys\">AWS docs</a> on how to generate an access key ID and secret access key. Leave empty to use the AWS default credential chain."
+        "The corresponding secret to the above access key id. See <a href=\"https://docs.aws.amazon.com/general/latest/gr/aws-sec-cred-types.html#access-keys-and-secret-access-keys\">AWS docs</a> on how to generate an access key ID and secret access key. Leave empty to use the AWS default credential chain.",
     )
     @get:JsonSchemaInject(json = """{"order": 4, "airbyte_secret": true}""")
     val secretAccessKey: String? = null,
     @JsonProperty("iam_role_arn")
     @get:JsonSchemaTitle("IAM Role for COPY")
     @get:JsonPropertyDescription(
-        "Only used when no access key is configured. ARN of an <a href=\"https://docs.aws.amazon.com/redshift/latest/mgmt/copy-unload-iam-role.html\">IAM role attached to the Redshift cluster</a> that can read the staging bucket: the COPY command then runs as <code>IAM_ROLE '&lt;arn&gt;'</code>, or <code>IAM_ROLE default</code> when this field is also empty."
+        "Only used when no access key is configured. ARN of an <a href=\"https://docs.aws.amazon.com/redshift/latest/mgmt/copy-unload-iam-role.html\">IAM role attached to the Redshift cluster</a> that can read the staging bucket: the COPY command then runs as <code>IAM_ROLE '&lt;arn&gt;'</code>, or <code>IAM_ROLE default</code> when this field is also empty.",
     )
     @get:JsonSchemaInject(
-        json = """{"order": 5, "examples":["arn:aws:iam::123456789012:role/my-redshift-role"]}"""
+        json = """{"order": 5, "examples":["arn:aws:iam::123456789012:role/my-redshift-role"]}""",
     )
     val iamRoleArn: String? = null,
     @JsonProperty("file_name_pattern")
     @get:JsonSchemaTitle("S3 Filename pattern")
     @get:JsonPropertyDescription(
-        "The pattern allows you to set the file-name format for the S3 staging file(s)"
+        "The pattern allows you to set the file-name format for the S3 staging file(s)",
     )
     @get:JsonSchemaInject(
         json =
-            """{"order": 6, "examples":["{date}", "{date:yyyy_MM}", "{timestamp}", "{part_number}", "{sync_id}"]}"""
+            """{"order": 6, "examples":["{date}", "{date:yyyy_MM}", "{timestamp}", "{part_number}", "{sync_id}"]}""",
     )
     val fileNamePattern: String? = null,
     @JsonProperty("purge_staging_data")
     @get:JsonSchemaTitle("Purge Staging Files and Tables")
     @get:JsonPropertyDescription(
-        "Whether to delete the staging files from S3 after completing the sync. See <a href=\"https://docs.airbyte.com/integrations/destinations/redshift/#:~:text=the%20root%20directory.-,Purge%20Staging%20Data,-Whether%20to%20delete\"> docs</a> for details."
+        "Whether to delete the staging files from S3 after completing the sync. See <a href=\"https://docs.airbyte.com/integrations/destinations/redshift/#:~:text=the%20root%20directory.-,Purge%20Staging%20Data,-Whether%20to%20delete\"> docs</a> for details.",
     )
     @get:JsonSchemaInject(json = """{"order": 7, "default": true}""")
     val purgeStagingData: Boolean? = true,

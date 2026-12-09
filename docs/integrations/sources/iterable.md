@@ -23,7 +23,7 @@ To set up the Iterable source connector, you need:
 
 ## Supported sync modes
 
-The Iterable source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Iterable source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh - Overwrite
 - Full Refresh - Append
@@ -51,7 +51,7 @@ None of the incremental streams declares a primary key, so if you want to use In
 - [Message Types](https://api.iterable.com/api/docs#messageTypes_messageTypes)
 - [Metadata](https://api.iterable.com/api/docs#metadata_list_tables)
 - [Templates](https://api.iterable.com/api/docs#templates_getTemplates) \(Incremental\)
-- [Users](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
+- [Users](https://api.iterable.com/api/docs#export_startExport) \(Incremental\)
 - [PushSend](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
 - [PushSendSkip](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
 - [PushOpen](https://api.iterable.com/api/docs#export_exportDataJson) \(Incremental\)
@@ -89,12 +89,18 @@ Iterable hosts each project in either the US data center (USDC) or the European 
 
 Iterable's Export API limits requests to 4 per minute per project. The connector respects this limit and automatically adjusts the size of date range slices to stay within it. For most other endpoints, Iterable applies a rate limit of 100 requests per second per project. The connector retries rate-limited requests (HTTP 429) with exponential backoff.
 
+### Campaigns and Campaign Metrics
+
+The Campaigns stream requests campaigns from Iterable's `GET /api/campaigns` endpoint 1,000 at a time and continues until a page returns fewer than 1,000 campaigns. Starting in connector version 1.0.2, the connector always sends the `page` and `pageSize` parameters, because Iterable has deprecated returning every campaign in a single unpaginated response. On earlier versions, projects where Iterable doesn't allow unpaginated access receive only the first page of campaigns.
+
+The Campaign Metrics stream reads the same paginated campaign list, then requests metrics for 20 campaigns at a time from `GET /api/campaigns/metrics`. Each request covers the period from your **Start Date** to the time of the sync, so every sync re-reads metrics for the full period. Projects with many campaigns produce many metrics requests.
+
 ### Incremental sync behavior
 
 Streams that support incremental sync use the following approaches:
 
-- **Users**: Splits data retrieval into 90-day intervals. Uses `profileUpdatedAt` as the cursor.
-- **Export-based event streams** (Email, Push, SMS, In-App, Web Push, Inbox, Purchase, CustomEvent, HostedUnsubscribeClick): Use adaptive date range slicing. The connector starts with a 30-day slice, then adjusts subsequent slice sizes based on how long each request takes to process. If a request fails with a connection timeout (`ChunkedEncodingError`), the connector halves the slice size and retries up to 6 times.
+- **Users**: Splits data retrieval into 90-day intervals and reads each interval through Iterable's asynchronous Export API: the connector starts an export job (`POST /api/export/start`), polls `GET /api/export/{jobId}/files` every 15 seconds until the job completes, then downloads the files it produced. Uses `profileUpdatedAt` as the cursor. Versions before 1.1.0 read the synchronous `GET /api/export/data.json`, which Iterable closes before a large user export finishes.
+- **Export-based event streams** (Email, Push, SMS, In-App, Web Push, Inbox, Purchase, CustomEvent, HostedUnsubscribeClick): Use adaptive date range slicing. The connector starts with a 30-day slice, then adjusts subsequent slice sizes based on how long each request takes to process. If Iterable closes the connection before the export finishes (a `ChunkedEncodingError`), the connector halves the slice size and retries. If 6 consecutive attempts for the same window fail this way, the sync fails with the error `Iterable Export API response repeatedly closed for the selected event window.` The slice size resets on the next sync, so retry the sync before investigating further.
 - **Templates**: Uses 90-day fixed intervals. Uses `updatedAt` as the cursor.
 
 ### Custom fields and the `data` object
@@ -123,6 +129,8 @@ The List Users stream skips lists that return `500 - Generic Error` responses an
 
 For all streams, the connector retries failed requests with exponential backoff for rate limiting (HTTP 429) and server errors (HTTP 500–599), with up to 10 retries and delays ranging from 20 to 400 seconds.
 
+For the Users stream, a job that Iterable reports as `failed` or `cancelling`, or that is still running after the stream has gone four hours without a new record, fails the sync with a retryable error. The connector cancels a job it stops waiting for, so the job does not keep an export slot. If Iterable truncates a job because the export exceeds its 100 GB limit, the connector discards that job, splits its window in half, and exports each half separately. Iterable's download URLs expire after 30 minutes, so the connector lists the remaining files again before they expire. Iterable runs four export jobs at a time per organization and queues the rest, so a sync that starts while other exports run waits in that queue.
+
 ## IP allow list
 
 If you use Airbyte Cloud and your organization restricts access to specific IPs, add the [Airbyte Cloud IP addresses](https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist) to your allow list.
@@ -134,6 +142,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |:--------|:-----------|:---------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.0 | 2026-11-26 | [94078](https://github.com/airbytehq/airbyte/pull/94078) | Read the `users` stream through the asynchronous Export API (start a job, poll it, download its files) instead of the synchronous `GET /api/export/data.json`, which Iterable closes before large user exports finish. Record shape unchanged. |
+| 1.0.2 | 2026-11-11 | [85908](https://github.com/airbytehq/airbyte/pull/85908) | Paginate `GET /api/campaigns` (the `campaigns` stream and the campaign lookup used by `campaigns_metrics`) using the Iterable API's page and pageSize parameters. |
+| 1.0.1 | 2026-09-16 | [78129](https://github.com/airbytehq/airbyte/pull/78129) | Improve the error message for Iterable Export API response closures after retries. |
 | 1.0.0 | 2026-08-25 | [79635](https://github.com/airbytehq/airbyte/pull/79635) | 🚨 Breaking: Restructure `users` stream schema - standard Iterable fields stay top-level, custom fields move to a `data` object, `itblInternal` flattened to dotted keys, timestamp values (`signupDate`, `profileUpdatedAt`, `itblInternal` document timestamps) normalized to RFC3339 to match their `timestamp_with_timezone` typing, added `itblUserId`, `whatsAppPhoneNumber`, `city`, `region`. See the [migration guide](/integrations/sources/iterable-migrations). |
 | 0.7.2 | 2026-05-07 | [74702](https://github.com/airbytehq/airbyte/pull/74702) | Add optional `Region` parameter to support Iterable's EU data center |
 | 0.7.1 | 2026-04-07 | [76036](https://github.com/airbytehq/airbyte/pull/76036) | Fix `reduce_range()` to actually halve slice size on ChunkedEncodingError retry |
@@ -155,17 +166,17 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 | 0.6.40 | 2025-07-05 | [62665](https://github.com/airbytehq/airbyte/pull/62665) | Update dependencies |
 | 0.6.39 | 2025-06-28 | [62174](https://github.com/airbytehq/airbyte/pull/62174) | Update dependencies |
 | 0.6.38 | 2025-06-21 | [61814](https://github.com/airbytehq/airbyte/pull/61814) | Update dependencies |
-| 0.6.37 | 2025-06-14 | [61119](https://github.com/airbytehq/airbyte/pull/61119) | Update dependencies |
+| 0.6.37 | 2025-06-16 | [61119](https://github.com/airbytehq/airbyte/pull/61119) | Update dependencies |
 | 0.6.36 | 2025-05-24 | [58772](https://github.com/airbytehq/airbyte/pull/58772) | Update dependencies |
 | 0.6.35 | 2025-05-22 | [60854](https://github.com/airbytehq/airbyte/pull/60854) | Update dependencies and expected records |
 | 0.6.34 | 2025-04-12 | [57737](https://github.com/airbytehq/airbyte/pull/57737) | Update dependencies |
 | 0.6.33 | 2025-04-05 | [57057](https://github.com/airbytehq/airbyte/pull/57057) | Update dependencies |
 | 0.6.32 | 2025-03-29 | [56655](https://github.com/airbytehq/airbyte/pull/56655) | Update dependencies |
 | 0.6.31 | 2025-03-22 | [56015](https://github.com/airbytehq/airbyte/pull/56015) | Update dependencies |
-| 0.6.30 | 2025-03-08 | [55510](https://github.com/airbytehq/airbyte/pull/55510) | Update dependencies |
+| 0.6.30 | 2025-03-09 | [55510](https://github.com/airbytehq/airbyte/pull/55510) | Update dependencies |
 | 0.6.29 | 2025-03-01 | [54759](https://github.com/airbytehq/airbyte/pull/54759) | Update dependencies |
 | 0.6.28 | 2025-02-22 | [54287](https://github.com/airbytehq/airbyte/pull/54287) | Update dependencies |
-| 0.6.27 | 2025-02-15 | [53814](https://github.com/airbytehq/airbyte/pull/53814) | Update dependencies |
+| 0.6.27 | 2025-02-18 | [53814](https://github.com/airbytehq/airbyte/pull/53814) | Update dependencies |
 | 0.6.26 | 2025-02-01 | [52726](https://github.com/airbytehq/airbyte/pull/52726) | Update dependencies |
 | 0.6.25 | 2025-01-25 | [52277](https://github.com/airbytehq/airbyte/pull/52277) | Update dependencies |
 | 0.6.24 | 2025-01-11 | [51163](https://github.com/airbytehq/airbyte/pull/51163) | Update dependencies |

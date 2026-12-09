@@ -14,9 +14,6 @@ on:
         description: "Repo (passed by slash command dispatcher)"
         required: false
         default: "airbytehq/airbyte"
-      gitref:
-        description: "Git ref (passed by slash command dispatcher)"
-        required: false
 
 run-name: "AI Release Watch for PR #${{ github.event.inputs.pr }}"
 
@@ -48,7 +45,7 @@ jobs:
 
       - name: Post start comment
         if: inputs.comment-id != ''
-        uses: peter-evans/create-or-update-comment@v4
+        uses: peter-evans/create-or-update-comment@v4.0.0
         with:
           token: ${{ steps.get-app-token.outputs.token }}
           comment-id: ${{ inputs.comment-id }}
@@ -60,7 +57,7 @@ jobs:
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
       - name: Run AI Release Watch
-        uses: aaronsteers/devin-action@main
+        uses: airbytehq/devin-action@v1.1.3
         with:
           comment-id: ${{ inputs.comment-id }}
           issue-number: ${{ inputs.pr }}

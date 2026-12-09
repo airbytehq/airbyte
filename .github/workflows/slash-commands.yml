@@ -2,26 +2,35 @@ name: Slash Command Dispatch
 on:
   issue_comment:
     types: [created]
+permissions:
+  actions: write
+  checks: read
+  contents: read
+  issues: write
+  pull-requests: write
 jobs:
   slashCommandDispatch:
     name: Dispatch
     if: startsWith(github.event.comment.body, '/')
     runs-on: ubuntu-24.04
     steps:
-      - name: Authenticate as GitHub App
-        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
-        id: get-app-token
+      - name: Authorize slash command
+        id: authorize
+        uses: github/command@3442f3fa1efe01bdb024b157083c337902d17372 # v2.0.3
         with:
-          owner: "airbytehq"
-          repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
+          command: "/" # Check authorization if slash command (starts with "/")
+          allowed_contexts: issue,pull_request
+          permissions: write,admin
+          allow_drafts: "true"
+          allow_forks: "false" # Will consider enabling for forks in future iteration.
+          skip_ci: "true" # Default "false" would block commands when CI is pending or failing.
+          skip_reviews: "true" # Default "false" would block commands when approval is required or changes were requested.
 
-      - name: Get PR repo and ref
-        if: ${{ github.event.issue.pull_request }}
-        id: getref
+      - name: Get PR repo
+        if: steps.authorize.outputs.continue == 'true' && github.event.issue.pull_request
+        id: getrepo
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ github.event.issue.pull_request.url }}
         run: |
           set -euo pipefail
@@ -37,22 +46,16 @@ jobs:
             exit 1
           fi
 
-          # Extract fields with validation (jq -e fails if field is null)
-          REF=$(jq -er '.head.ref' /tmp/pr_info.json)
           REPO=$(jq -er '.head.repo.full_name' /tmp/pr_info.json)
-
-          # Log parsed values for debugging
-          echo "::notice::Parsed PR metadata - repo: '$REPO', ref: '$REF'"
-
-          echo "ref=$REF" >> $GITHUB_OUTPUT
-          echo "repo=$REPO" >> $GITHUB_OUTPUT
+          echo "repo=$REPO" | tee -a "$GITHUB_OUTPUT"
 
       - name: Slash Command Dispatch (Workflow)
+        if: steps.authorize.outputs.continue == 'true'
         id: scd
         uses: peter-evans/slash-command-dispatch@f996d7b7aae9059759ac55e978cff76d91853301 # v3.0.2
         with:
-          token: ${{ steps.get-app-token.outputs.token }}
-          permission: write
+          token: ${{ github.token }}
+          permission: none # NOTE: Permissions are checked above in the `github/command` step.
           dispatch-type: workflow
           issue-type: both
 
@@ -68,6 +71,7 @@ jobs:
             ai-resolve-conflicts
             ai-review
             approve-regression-tests
+            breaking-change-ready
             build-connector-images
             bump-progressive-rollout-version
             bump-version
@@ -90,8 +94,7 @@ jobs:
           # - If the slash command is invoked from an issue, we intentionally pass 'null' as the PR number.
           # - Comment ID will always be sent, and this is sufficient to post back status updates to the originating comment.
           static-args: |
-            repo=${{ steps.getref.outputs.repo }}
-            gitref=${{ steps.getref.outputs.ref }}
+            repo=${{ steps.getrepo.outputs.repo }}
             comment-id=${{ github.event.comment.id }}
             pr=${{ github.event.issue.pull_request != null && github.event.issue.number || '' }}
 

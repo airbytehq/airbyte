@@ -4,10 +4,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  S3_BUILD_CACHE_ACCESS_KEY_ID: ${{ secrets.SELF_RUNNER_AWS_ACCESS_KEY_ID }}
-  S3_BUILD_CACHE_SECRET_KEY: ${{ secrets.SELF_RUNNER_AWS_SECRET_ACCESS_KEY }}
-
 on:
   workflow_dispatch:
   push:
@@ -23,6 +19,9 @@ jobs:
   changes:
     name: Detect Changes
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       java: ${{ steps.changes.outputs.java }}
 
@@ -37,6 +36,13 @@ jobs:
             java:
               - 'airbyte-cdk/java/**/*'
               - 'airbyte-cdk/bulk/**/*'
+              # Shared JVM build configuration (compiler, plugins, dependency versions)
+              - 'build.gradle'
+              - 'settings.gradle'
+              - 'gradle.properties'
+              - 'gradle/wrapper/**'
+              - 'buildSrc/**'
+              - 'spotbugs-exclude-filter-file.xml'
 
   # Detect changes in base, extract, and load CDK packages.
   # If code changed in a package, we verify the version was bumped
@@ -44,6 +50,9 @@ jobs:
   changes-in-bulk-cdk-packages:
     name: Detect Bulk CDK Package Changes
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       base: ${{ steps.changes.outputs.base }}
       extract: ${{ steps.changes.outputs.extract }}

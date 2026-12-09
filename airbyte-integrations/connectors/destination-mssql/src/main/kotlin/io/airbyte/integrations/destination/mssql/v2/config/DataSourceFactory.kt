@@ -35,6 +35,12 @@ class DataSourceFactory {
 }
 
 fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
+    val validatedHost = MssqlConnectionValidation.host(host)
+    MssqlConnectionValidation.database(database)
+    val parameters = MssqlConnectionValidation.jdbcParameters(jdbcUrlParams)
+    MssqlConnectionValidation.validateDatabaseOverride(parameters, database)
+    MssqlConnectionValidation.validateEndpointOverrides(parameters, validatedHost, port)
+    val serverHost = validatedHost.substringBefore('\\')
     data class HostAndPort(
         val host: String,
         val port: Int,
@@ -45,33 +51,34 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
             when (ssh) {
                 is SshKeyAuthTunnelMethod,
                 is SshPasswordAuthTunnelMethod -> {
-                    val remote = SshdSocketAddress(host.trim(), port)
+                    val remote = SshdSocketAddress(serverHost, port)
                     val sshConnectionOptions: SshConnectionOptions =
                         SshConnectionOptions.fromAdditionalProperties(emptyMap())
                     val tunnel = createTunnelSession(remote, ssh, sshConnectionOptions)
                     HostAndPort(tunnel.address.hostName, tunnel.address.port)
                 }
                 else -> {
-                    HostAndPort(host.trim(), port)
+                    HostAndPort(serverHost, port)
                 }
             }
         } else {
-            HostAndPort(host.trim(), port)
+            HostAndPort(serverHost, port)
         }
     val connectionString =
         StringBuilder()
             .apply {
-                append(
-                    "jdbc:sqlserver://${hostAndPort.host}:${hostAndPort.port};databaseName=${database}"
-                )
+                append("jdbc:sqlserver://")
 
                 when (sslMethod) {
                     is EncryptedVerify -> {
                         append(";encrypt=true")
-                        sslMethod.trustStoreName?.let { append(";trustStoreName=$it") }
-                        sslMethod.trustStorePassword?.let { append(";trustStorePassword=$it") }
+                        sslMethod.trustStoreName?.let {
+                            append(";trustStoreName=${MssqlConnectionValidation.jdbcUrlValue(it)}")
+                        }
                         sslMethod.hostNameInCertificate?.let {
-                            append(";hostNameInCertificate=$it")
+                            append(
+                                ";hostNameInCertificate=${MssqlConnectionValidation.jdbcUrlValue(it)}",
+                            )
                         }
                     }
                     is EncryptedTrust -> {
@@ -82,12 +89,49 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                     }
                 }
 
-                jdbcUrlParams?.let { append(";$it") }
+                parameters.forEach { (key, value) ->
+                    if (
+                        !key.equals("trustStorePassword", ignoreCase = true) &&
+                            !key.equals("keyStoreSecret", ignoreCase = true) &&
+                            !key.equals("clientKeyPassword", ignoreCase = true) &&
+                            !key.equals("keyVaultProviderClientKey", ignoreCase = true) &&
+                            !key.equals("accessToken", ignoreCase = true)
+                    ) {
+                        append(";$key=${MssqlConnectionValidation.jdbcUrlValue(value)}")
+                    }
+                }
             }
             .toString()
 
+    val trustStorePassword =
+        parameters.entries
+            .lastOrNull { (key, _) ->
+                key.equals("trustStorePassword", ignoreCase = true)
+            }
+            ?.value ?: (sslMethod as? EncryptedVerify)?.trustStorePassword
+    val keyStoreSecret =
+        parameters.entries
+            .lastOrNull { (key, _) -> key.equals("keyStoreSecret", ignoreCase = true) }
+            ?.value
+    val clientKeyPassword =
+        parameters.entries.lastOrNull { (key, _) -> key.equals("clientKeyPassword", true) }?.value
+    val keyVaultProviderClientKey =
+        parameters.entries
+            .lastOrNull { (key, _) -> key.equals("keyVaultProviderClientKey", true) }
+            ?.value
+    val accessToken =
+        parameters.entries.lastOrNull { (key, _) -> key.equals("accessToken", true) }?.value
     return SQLServerDataSource().also {
         it.url = connectionString
+        it.serverName = hostAndPort.host
+        if ('\\' in validatedHost) it.instanceName = validatedHost.substringAfter('\\')
+        it.portNumber = hostAndPort.port
+        it.databaseName = database
+        trustStorePassword?.let(it::setTrustStorePassword)
+        keyStoreSecret?.let(it::setKeyStoreSecret)
+        clientKeyPassword?.let(it::setClientKeyPassword)
+        keyVaultProviderClientKey?.let(it::setKeyVaultProviderClientKey)
+        accessToken?.let(it::setAccessToken)
         it.user = user
         password?.let(it::setPassword)
     }

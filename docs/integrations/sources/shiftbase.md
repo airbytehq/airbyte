@@ -52,7 +52,7 @@ To set up the Shiftbase source connector, you'll need:
 
 ## Supported sync modes
 
-The Shiftbase source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Shiftbase source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -119,6 +119,16 @@ The Shiftbase API has rate limiting in place. The connector handles rate limits 
 
 | Version | Date | Pull Request | Subject |
 |:---|:---|:---|:---|
+| 0.0.11 | 2026-11-17 | [93355](https://github.com/airbytehq/airbyte/pull/93355) | Update dependencies |
+| 0.0.10 | 2026-11-10 | [91721](https://github.com/airbytehq/airbyte/pull/91721) | Update dependencies |
+| 0.0.9 | 2026-11-03 | [90745](https://github.com/airbytehq/airbyte/pull/90745) | Update dependencies |
+| 0.0.8 | 2026-10-20 | [89396](https://github.com/airbytehq/airbyte/pull/89396) | Update dependencies |
+| 0.0.7 | 2026-10-13 | [88794](https://github.com/airbytehq/airbyte/pull/88794) | Update dependencies |
+| 0.0.6 | 2026-10-06 | [88035](https://github.com/airbytehq/airbyte/pull/88035) | Update dependencies |
+| 0.0.5 | 2026-09-29 | [87329](https://github.com/airbytehq/airbyte/pull/87329) | Update dependencies |
+| 0.0.4 | 2026-09-22 | [86801](https://github.com/airbytehq/airbyte/pull/86801) | Update dependencies |
+| 0.0.3 | 2026-09-15 | [86200](https://github.com/airbytehq/airbyte/pull/86200) | Update dependencies |
+| 0.0.2 | 2026-09-08 | [85666](https://github.com/airbytehq/airbyte/pull/85666) | Update dependencies |
 | 0.0.1 | 2026-08-27 | [72899](https://github.com/airbytehq/airbyte/pull/72899) | Initial release |
 
 </details>

@@ -49,7 +49,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
         val finalSchema =
             mapOf(
                 "targetId" to ColumnType("varchar", true),
-                "sourceName" to ColumnType("varchar", false)
+                "sourceName" to ColumnType("varchar", false),
             )
         val columnSchema = ColumnSchema(emptyMap(), emptyMap(), finalSchema)
         val streamTableSchema =
@@ -65,7 +65,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             postgresDirectLoadSqlGenerator.createTable(
                 stream = stream,
                 tableName = tableName,
-                replace = true
+                replace = true,
             )
 
         val expectedTableSql =
@@ -116,7 +116,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             postgresDirectLoadSqlGenerator.createTable(
                 stream = stream,
                 tableName = tableName,
-                replace = false
+                replace = false,
             )
 
         val expectedTableSql =
@@ -147,7 +147,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             mapOf(
                 "id" to ColumnType("bigint", true),
                 "name" to ColumnType("varchar", true),
-                "updatedAt" to ColumnType("timestamp with time zone", true)
+                "updatedAt" to ColumnType("timestamp with time zone", true),
             )
         val columnSchema = ColumnSchema(emptyMap(), emptyMap(), finalSchema)
         val streamTableSchema =
@@ -163,7 +163,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             postgresDirectLoadSqlGenerator.createTable(
                 stream = stream,
                 tableName = tableName,
-                replace = true
+                replace = true,
             )
 
         val expectedTableSql =
@@ -280,7 +280,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "_airbyte_extracted_at",
                 "_airbyte_meta",
                 "_airbyte_generation_id",
-                "targetId"
+                "targetId",
             )
         val sourceTableName = TableName(namespace = "namespace", name = "source")
         val destinationTableName = TableName(namespace = "namespace", name = "target")
@@ -289,7 +289,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             postgresDirectLoadSqlGenerator.copyTable(
                 columnNames = columnNames,
                 sourceTableName = sourceTableName,
-                targetTableName = destinationTableName
+                targetTableName = destinationTableName,
             )
 
         val expected =
@@ -317,6 +317,16 @@ internal class PostgresDirectLoadSqlGeneratorTest {
     }
 
     @Test
+    fun testTableIsEmpty() {
+        val tableName = TableName(namespace = "namespace", name = "name")
+        val sql = postgresDirectLoadSqlGenerator.tableIsEmpty(tableName)
+        assertEquals(
+            "SELECT NOT EXISTS(SELECT 1 FROM \"namespace\".\"name\" LIMIT 1) AS \"is_empty\";",
+            sql,
+        )
+    }
+
+    @Test
     fun testCreateNamespace() {
         val namespace = "namespace"
         val sql = postgresDirectLoadSqlGenerator.createNamespace(namespace)
@@ -339,7 +349,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "id" to ColumnType("bigint", false),
                 "name" to ColumnType("varchar", true),
                 "updatedAt" to ColumnType("timestamp with time zone", true),
-                CDC_DELETED_AT_COLUMN to ColumnType("timestamp with time zone", true)
+                CDC_DELETED_AT_COLUMN to ColumnType("timestamp with time zone", true),
             )
         val inputSchema = mapOf(CDC_DELETED_AT_COLUMN to FieldType(TimestampTypeWithTimezone, true))
         val columnSchema = ColumnSchema(inputSchema, emptyMap(), finalSchema)
@@ -360,7 +370,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             postgresDirectLoadSqlGenerator.upsertTable(
                 stream = stream,
                 sourceTableName = sourceTableName,
-                targetTableName = targetTableName
+                targetTableName = targetTableName,
             )
 
         val expected =
@@ -373,10 +383,10 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             PARTITION BY "id"
             ORDER BY
             "updatedAt" DESC NULLS LAST, "_airbyte_extracted_at" DESC
-            ) AS row_number
+            ) AS _airbyte_row_number
             FROM "test_schema"."staging_table"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
             ),
 
             deleted AS (
@@ -462,7 +472,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 postgresDirectLoadSqlGenerator.upsertTable(
                     stream = stream,
                     sourceTableName = sourceTableName,
-                    targetTableName = targetTableName
+                    targetTableName = targetTableName,
                 )
             }
 
@@ -481,7 +491,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 primaryKeyColumns,
                 cursorColumn,
                 allColumns,
-                sourceTable
+                sourceTable,
             )
 
         val expected =
@@ -493,10 +503,10 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             PARTITION BY id
             ORDER BY
             updatedAt DESC NULLS LAST, "_airbyte_extracted_at" DESC
-            ) AS row_number
+            ) AS _airbyte_row_number
             FROM "test_schema"."staging_table"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
             """
 
         assertEqualsIgnoreWhitespace(expected, sql)
@@ -513,7 +523,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 primaryKeyColumns,
                 null,
                 allColumns,
-                sourceTable
+                sourceTable,
             )
 
         val expected =
@@ -525,10 +535,44 @@ internal class PostgresDirectLoadSqlGeneratorTest {
             PARTITION BY id
             ORDER BY
             "_airbyte_extracted_at" DESC
-            ) AS row_number
+            ) AS _airbyte_row_number
             FROM "test_schema"."staging_table"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
+            """
+
+        assertEqualsIgnoreWhitespace(expected, sql)
+    }
+
+    @Test
+    fun testSelectDedupedWithRowNumberColumn() {
+        // A user column named row_number must not collide with the dedup helper column
+        val primaryKeyColumns = listOf("\"id\"")
+        val cursorColumn = "\"updatedAt\""
+        val allColumns = listOf("\"id\"", "\"row_number\"", "\"updatedAt\"")
+        val sourceTable = TableName(namespace = "test_schema", name = "staging_table")
+
+        val sql =
+            postgresDirectLoadSqlGenerator.selectDeduped(
+                primaryKeyColumns,
+                cursorColumn,
+                allColumns,
+                sourceTable,
+            )
+
+        val expected =
+            """
+            SELECT "id", "row_number", "updatedAt"
+            FROM (
+            SELECT *,
+            ROW_NUMBER() OVER (
+            PARTITION BY "id"
+            ORDER BY
+            "updatedAt" DESC NULLS LAST, "_airbyte_extracted_at" DESC
+            ) AS _airbyte_row_number
+            FROM "test_schema"."staging_table"
+            ) AS deduplicated
+            WHERE _airbyte_row_number = 1
             """
 
         assertEqualsIgnoreWhitespace(expected, sql)
@@ -547,7 +591,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 cursorColumn,
                 targetTable,
                 primaryKeyColumns,
-                true
+                true,
             )
 
         val expected =
@@ -581,7 +625,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 null,
                 targetTable,
                 primaryKeyColumns,
-                true
+                true,
             )
 
         val expected =
@@ -610,7 +654,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "updatedAt",
                 targetTable,
                 primaryKeyColumns,
-                false
+                false,
             )
 
         assertEquals("", sql)
@@ -630,7 +674,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 allColumns,
                 primaryKeyColumns,
                 null,
-                false
+                false,
             )
 
         val expected =
@@ -662,7 +706,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 allColumns,
                 primaryKeyColumns,
                 cursorColumn,
-                false
+                false,
             )
 
         val expected =
@@ -699,7 +743,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 allColumns,
                 primaryKeyColumns,
                 null,
-                true
+                true,
             )
 
         val expected =
@@ -730,7 +774,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 targetTable,
                 allColumns,
                 primaryKeyColumns,
-                false
+                false,
             )
 
         val expected =
@@ -767,7 +811,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 targetTable,
                 allColumns,
                 primaryKeyColumns,
-                true
+                true,
             )
 
         val expected =
@@ -793,12 +837,39 @@ internal class PostgresDirectLoadSqlGeneratorTest {
     }
 
     @Test
+    fun testAddMetaColumns() {
+        val tableName = TableName(namespace = "test_schema", name = "test_table")
+        val columns =
+            linkedMapOf(
+                "_airbyte_meta" to ColumnType("jsonb", false),
+                "_airbyte_generation_id" to ColumnType("bigint", false),
+            )
+
+        val sql = postgresDirectLoadSqlGenerator.addMetaColumns(tableName, columns)
+
+        assert(sql.contains("BEGIN TRANSACTION;"))
+        assert(sql.contains("COMMIT;"))
+        // Intentionally no NOT NULL: preexisting records have no value for these columns.
+        assert(
+            sql.contains(
+                """ALTER TABLE "test_schema"."test_table" ADD COLUMN IF NOT EXISTS "_airbyte_meta" jsonb;""",
+            ),
+        )
+        assert(
+            sql.contains(
+                """ALTER TABLE "test_schema"."test_table" ADD COLUMN IF NOT EXISTS "_airbyte_generation_id" bigint;""",
+            ),
+        )
+        assert(!sql.contains("NOT NULL"))
+    }
+
+    @Test
     fun testMatchSchemasAddColumns() {
         val tableName = TableName(namespace = "test_schema", name = "test_table")
         val columnsToAdd =
             mapOf(
                 "new_column1" to ColumnType("varchar", true),
-                "new_column2" to ColumnType("bigint", true)
+                "new_column2" to ColumnType("bigint", true),
             )
         val columnsToModify = emptyMap<String, ColumnTypeChange>()
 
@@ -810,7 +881,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("BEGIN TRANSACTION;"))
@@ -828,8 +899,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "column_a" to
                     ColumnTypeChange(
                         originalType = ColumnType("varchar", true),
-                        newType = ColumnType("jsonb", true)
-                    )
+                        newType = ColumnType("jsonb", true),
+                    ),
             )
 
         val sql =
@@ -840,7 +911,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("ALTER COLUMN \"column_a\" TYPE jsonb"))
@@ -856,8 +927,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "column_b" to
                     ColumnTypeChange(
                         originalType = ColumnType("jsonb", true),
-                        newType = ColumnType("varchar", true)
-                    )
+                        newType = ColumnType("varchar", true),
+                    ),
             )
 
         val sql =
@@ -868,7 +939,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("ALTER COLUMN \"column_b\" TYPE varchar"))
@@ -884,8 +955,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "column_c" to
                     ColumnTypeChange(
                         originalType = ColumnType("jsonb", true),
-                        newType = ColumnType("character varying", true)
-                    )
+                        newType = ColumnType("character varying", true),
+                    ),
             )
 
         val sql =
@@ -896,7 +967,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("ALTER COLUMN \"column_c\" TYPE character varying"))
@@ -912,8 +983,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "column_d" to
                     ColumnTypeChange(
                         originalType = ColumnType("bigint", true),
-                        newType = ColumnType("varchar", true)
-                    )
+                        newType = ColumnType("varchar", true),
+                    ),
             )
 
         val sql =
@@ -924,7 +995,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("ALTER COLUMN \"column_d\" TYPE varchar"))
@@ -940,8 +1011,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "modified_col" to
                     ColumnTypeChange(
                         originalType = ColumnType("varchar", true),
-                        newType = ColumnType("jsonb", true)
-                    )
+                        newType = ColumnType("jsonb", true),
+                    ),
             )
 
         val sql =
@@ -952,7 +1023,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("BEGIN TRANSACTION;"))
@@ -976,7 +1047,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = true,
                 primaryKeyColumnNames = primaryKeyColumnNames,
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("BEGIN TRANSACTION;"))
@@ -985,8 +1056,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
         assert(sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_pk_test_table\""))
         assert(
             sql.contains(
-                "CREATE INDEX IF NOT EXISTS \"idx_pk_test_table\" ON \"test_schema\".\"test_table\" (\"id\", \"user_id\")"
-            )
+                "CREATE INDEX IF NOT EXISTS \"idx_pk_test_table\" ON \"test_schema\".\"test_table\" (\"id\", \"user_id\")",
+            ),
         )
     }
 
@@ -1005,7 +1076,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = true,
-                cursorColumnName = cursorColumnName
+                cursorColumnName = cursorColumnName,
             )
 
         assert(sql.contains("BEGIN TRANSACTION;"))
@@ -1014,8 +1085,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
         assert(sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_cursor_test_table\""))
         assert(
             sql.contains(
-                "CREATE INDEX IF NOT EXISTS \"idx_cursor_test_table\" ON \"test_schema\".\"test_table\" (\"updated_at\")"
-            )
+                "CREATE INDEX IF NOT EXISTS \"idx_cursor_test_table\" ON \"test_schema\".\"test_table\" (\"updated_at\")",
+            ),
         )
     }
 
@@ -1028,8 +1099,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "modified_col" to
                     ColumnTypeChange(
                         originalType = ColumnType("varchar", true),
-                        newType = ColumnType("jsonb", true)
-                    )
+                        newType = ColumnType("jsonb", true),
+                    ),
             )
         val primaryKeyColumnNames = listOf("id")
         val cursorColumnName = "updated_at"
@@ -1042,7 +1113,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = true,
                 primaryKeyColumnNames = primaryKeyColumnNames,
                 recreateCursorIndex = true,
-                cursorColumnName = cursorColumnName
+                cursorColumnName = cursorColumnName,
             )
 
         assert(sql.contains("BEGIN TRANSACTION;"))
@@ -1051,14 +1122,14 @@ internal class PostgresDirectLoadSqlGeneratorTest {
         assert(sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_pk_test_table\""))
         assert(
             sql.contains(
-                "CREATE INDEX IF NOT EXISTS \"idx_pk_test_table\" ON \"test_schema\".\"test_table\" (\"id\")"
-            )
+                "CREATE INDEX IF NOT EXISTS \"idx_pk_test_table\" ON \"test_schema\".\"test_table\" (\"id\")",
+            ),
         )
         assert(sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_cursor_test_table\""))
         assert(
             sql.contains(
-                "CREATE INDEX IF NOT EXISTS \"idx_cursor_test_table\" ON \"test_schema\".\"test_table\" (\"updated_at\")"
-            )
+                "CREATE INDEX IF NOT EXISTS \"idx_cursor_test_table\" ON \"test_schema\".\"test_table\" (\"updated_at\")",
+            ),
         )
     }
 
@@ -1084,8 +1155,8 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 "modified_col" to
                     ColumnTypeChange(
                         originalType = ColumnType("varchar", true),
-                        newType = ColumnType("jsonb", true)
-                    )
+                        newType = ColumnType("jsonb", true),
+                    ),
             )
 
         val sql =
@@ -1096,7 +1167,7 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = false,
                 primaryKeyColumnNames = emptyList(),
                 recreateCursorIndex = false,
-                cursorColumnName = null
+                cursorColumnName = null,
             )
 
         assert(sql.contains("BEGIN TRANSACTION;"))
@@ -1104,13 +1175,13 @@ internal class PostgresDirectLoadSqlGeneratorTest {
         // CASCADE should NOT be on ALTER COLUMN TYPE
         assert(
             sql.contains(
-                "ALTER COLUMN \"modified_col\" TYPE jsonb USING to_jsonb(\"modified_col\");"
-            )
+                "ALTER COLUMN \"modified_col\" TYPE jsonb USING to_jsonb(\"modified_col\");",
+            ),
         )
         assert(
             !sql.contains(
-                "ALTER COLUMN \"modified_col\" TYPE jsonb USING to_jsonb(\"modified_col\") CASCADE"
-            )
+                "ALTER COLUMN \"modified_col\" TYPE jsonb USING to_jsonb(\"modified_col\") CASCADE",
+            ),
         )
     }
 
@@ -1141,24 +1212,24 @@ internal class PostgresDirectLoadSqlGeneratorTest {
                 recreatePrimaryKeyIndex = true,
                 primaryKeyColumnNames = primaryKeyColumnNames,
                 recreateCursorIndex = true,
-                cursorColumnName = cursorColumnName
+                cursorColumnName = cursorColumnName,
             )
 
         // Verify DROP INDEX statements include CASCADE
         assert(sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_pk_test_table\" CASCADE"))
         assert(
-            sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_cursor_test_table\" CASCADE")
+            sql.contains("DROP INDEX IF EXISTS \"test_schema\".\"idx_cursor_test_table\" CASCADE"),
         )
         // Verify CREATE INDEX statements are still present
         assert(
             sql.contains(
-                "CREATE INDEX IF NOT EXISTS \"idx_pk_test_table\" ON \"test_schema\".\"test_table\" (\"id\")"
-            )
+                "CREATE INDEX IF NOT EXISTS \"idx_pk_test_table\" ON \"test_schema\".\"test_table\" (\"id\")",
+            ),
         )
         assert(
             sql.contains(
-                "CREATE INDEX IF NOT EXISTS \"idx_cursor_test_table\" ON \"test_schema\".\"test_table\" (\"updated_at\")"
-            )
+                "CREATE INDEX IF NOT EXISTS \"idx_cursor_test_table\" ON \"test_schema\".\"test_table\" (\"updated_at\")",
+            ),
         )
     }
 }

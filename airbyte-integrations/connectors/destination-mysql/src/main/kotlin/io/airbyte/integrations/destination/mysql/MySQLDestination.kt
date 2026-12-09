@@ -42,7 +42,7 @@ class MySQLDestination :
     AbstractJdbcDestination<MinimumDestinationState>(
         DRIVER_CLASS,
         MySQLNameTransformer(),
-        MySQLSqlOperations()
+        MySQLSqlOperations(),
     ),
     Destination {
     override val configSchemaKey: String
@@ -61,7 +61,7 @@ class MySQLDestination :
                 database,
                 namingResolver,
                 mySQLSqlOperations,
-                false
+                false,
             )
 
             mySQLSqlOperations.verifyLocalFileEnabled(database)
@@ -71,8 +71,8 @@ class MySQLDestination :
                 throw RuntimeException(
                     String.format(
                         "Your MySQL version %s is not compatible with Airbyte",
-                        compatibility.version
-                    )
+                        compatibility.version,
+                    ),
                 )
             }
 
@@ -92,7 +92,8 @@ class MySQLDestination :
                     """
                     Could not connect with provided configuration. 
                     ${e.message}
-                    """.trimIndent()
+                    """
+                        .trimIndent(),
                 )
         } finally {
             try {
@@ -104,20 +105,23 @@ class MySQLDestination :
     }
 
     public override fun getDefaultConnectionProperties(config: JsonNode): Map<String, String> {
-        return if (JdbcUtils.useSsl(config)) {
-            DEFAULT_SSL_JDBC_PARAMETERS
-        } else {
-            DEFAULT_JDBC_PARAMETERS
-        }
+        val defaults =
+            if (JdbcUtils.useSsl(config)) {
+                DEFAULT_SSL_JDBC_PARAMETERS
+            } else {
+                DEFAULT_JDBC_PARAMETERS
+            }
+        // LOAD DATA LOCAL INFILE may send files from the connector's load directory only.
+        return defaults + (LOAD_DIRECTORY_PARAMETER to MySQLLoadFiles.directory.toString())
     }
 
     override fun toJdbcConfig(config: JsonNode): JsonNode {
-        val jdbcUrl =
-            String.format(
-                "jdbc:mysql://%s:%s",
-                config[JdbcUtils.HOST_KEY].asText(),
-                config[JdbcUtils.PORT_KEY].asText()
-            )
+        val host = config[JdbcUtils.HOST_KEY].asText()
+        rejectUnsupportedHost(host)
+        val port = config[JdbcUtils.PORT_KEY].asText()
+        rejectUnsupportedPort(port)
+
+        val jdbcUrl = String.format("jdbc:mysql://%s:%s", host, port)
 
         val configBuilder =
             ImmutableMap.builder<Any, Any>()
@@ -128,6 +132,7 @@ class MySQLDestination :
             configBuilder.put(JdbcUtils.PASSWORD_KEY, config[JdbcUtils.PASSWORD_KEY].asText())
         }
         if (config.has(JdbcUtils.JDBC_URL_PARAMS_KEY)) {
+            rejectRestrictedJdbcUrlParams(config[JdbcUtils.JDBC_URL_PARAMS_KEY].asText())
             configBuilder.put(JdbcUtils.JDBC_URL_PARAMS_KEY, config[JdbcUtils.JDBC_URL_PARAMS_KEY])
         }
 
@@ -141,7 +146,7 @@ class MySQLDestination :
     override fun getDestinationHandler(
         databaseName: String,
         database: JdbcDatabase,
-        rawTableSchema: String
+        rawTableSchema: String,
     ): JdbcDestinationHandler<MinimumDestinationState> {
         return MysqlDestinationHandler(database, rawTableSchema)
     }
@@ -150,21 +155,21 @@ class MySQLDestination :
         database: JdbcDatabase,
         databaseName: String,
         sqlGenerator: SqlGenerator,
-        destinationHandler: DestinationHandler<MinimumDestinationState>
+        destinationHandler: DestinationHandler<MinimumDestinationState>,
     ): List<Migration<MinimumDestinationState>> {
         return emptyList()
     }
 
     override fun getV1V2Migrator(
         database: JdbcDatabase,
-        databaseName: String
+        databaseName: String,
     ): DestinationV1V2Migrator {
         return MysqlV1V2Migrator(database)
     }
 
     override fun getDataTransformer(
         parsedCatalog: ParsedCatalog?,
-        defaultNamespace: String?
+        defaultNamespace: String?,
     ): StreamAwareDataTransformer {
         return PropertyNameSimplifyingDataTransformer()
     }
@@ -175,22 +180,27 @@ class MySQLDestination :
     companion object {
         private val LOGGER: Logger = LoggerFactory.getLogger(MySQLDestination::class.java)
         val DRIVER_CLASS: String = DatabaseDriver.MYSQL.driverClassName
+        const val LOAD_DIRECTORY_PARAMETER: String = "allowLoadLocalInfileInPath"
 
         @JvmField
         val DEFAULT_JDBC_PARAMETERS: Map<String, String> =
-            ImmutableMap
-                .of( // zero dates by default cannot be parsed into java date objects (they will
-                    // throw an error)
-                    // in addition, users don't always have agency in fixing them e.g: maybe they
-                    // don't own the database
-                    // and can't
-                    // remove zero date values.
-                    // since zero dates are placeholders, we convert them to null by default
-                    "zeroDateTimeBehavior",
-                    "convertToNull",
-                    "allowLoadLocalInfile",
-                    "true"
-                )
+            mapOf(
+                // zero dates by default cannot be parsed into java date objects (they will throw
+                // an error). in addition, users don't always have agency in fixing them e.g: maybe
+                // they don't own the database and can't remove zero date values. since zero dates
+                // are placeholders, we convert them to null by default
+                "zeroDateTimeBehavior" to "convertToNull",
+                // The driver defaults, set here so that JDBC URL Params cannot change them. The
+                // load directory is added per connection, see getDefaultConnectionProperties.
+                "allowLoadLocalInfile" to "false",
+                "allowUrlInLocalInfile" to "false",
+                // _airbyte_extracted_at is written as a JVM-local wall-clock string (LOAD DATA)
+                // and read back through getTimestamp(); both sides must use the JVM zone or the
+                // typing watermark shifts by the server's UTC offset. LOCAL also skips server
+                // time-zone detection, which fails on zone names the driver cannot map (MSK,
+                // CEST, IST).
+                "connectionTimeZone" to "LOCAL",
+            )
 
         @JvmField
         val DEFAULT_SSL_JDBC_PARAMETERS: Map<String, String> =
@@ -201,16 +211,16 @@ class MySQLDestination :
                     "requireSSL",
                     "true",
                     "verifyServerCertificate",
-                    "false"
+                    "false",
                 ),
-                DEFAULT_JDBC_PARAMETERS
+                DEFAULT_JDBC_PARAMETERS,
             )
 
         fun sshWrappedDestination(): Destination {
             return SshWrappedDestination(
                 MySQLDestination(),
                 JdbcUtils.HOST_LIST_KEY,
-                JdbcUtils.PORT_LIST_KEY
+                JdbcUtils.PORT_LIST_KEY,
             )
         }
 

@@ -1,4 +1,4 @@
-version: 3.0.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -21,18 +21,15 @@ definitions:
           path: '{{ config["comic_number"] or 1 }}/info.0.json'
           http_method: GET
           error_handler:
-            type: CompositeErrorHandler
-            error_handlers:
-              - type: DefaultErrorHandler
-                max_retries: 5
-                backoff_strategies:
-                  - type: ExponentialBackoffStrategy
-              - type: DefaultErrorHandler
-                response_filters:
-                  - type: HttpResponseFilter
-                    action: IGNORE
-                    http_codes:
-                      - 404
+            type: DefaultErrorHandler
+            max_retries: 5
+            backoff_strategies:
+              - type: ExponentialBackoffStrategy
+            response_filters:
+              - type: HttpResponseFilter
+                action: IGNORE
+                http_codes:
+                  - 404
         record_selector:
           type: RecordSelector
           extractor:
@@ -61,6 +58,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["comic_number"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[0-9]*"
+          error_message: Enter only the digits of the xkcd comic number, not a URL.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

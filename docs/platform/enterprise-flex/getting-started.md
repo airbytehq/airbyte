@@ -33,9 +33,7 @@ Managed data planes need no additional infrastructure. Begin adding sources, des
 
 ## Self-managed data planes
 
-The following diagram illustrates a typical Enterprise Flex deployment running a self-managed data plane.
-
-![Airbyte Enterprise Flex Architecture Diagram](./img/enterprise-flex-architecture.png)
+See the [architecture diagram](/platform/hybrid-deployment#control-plane-and-data-plane) for an overview of a hybrid deployment.
 
 You can deploy a self-managed data plane in Airbyte two ways.
 
@@ -51,11 +49,9 @@ You can deploy a self-managed data plane in Airbyte two ways.
 
 - The Connector Builder processes all data through the control plane, regardless of workspace settings. This limitation applies to the development and testing phase only; published connectors respect workspace data residency settings during syncs.
 
-- If you want to run multiple data planes in the same region for higher availability, both must be part of the same region in Airbyte and use the same secrets manager to ensure connection credentials are the same.
+- For higher availability, assign multiple data planes to the same Airbyte region and make sure each can read the same connector credentials.
 
-- Data planes and the control plane must be configured to use the same secrets manager.
-
-    - This ensures that when you enter credentials in the UI, they are written to the secrets manager and available to the data plane when running syncs.
+- Data planes read connector credentials from an external secrets manager during syncs. See [Secrets manager requirements](./data-plane.md#secrets-manager-requirements) for the configuration modes.
 
 - Data planes must be able to communicate with the control plane.
 
