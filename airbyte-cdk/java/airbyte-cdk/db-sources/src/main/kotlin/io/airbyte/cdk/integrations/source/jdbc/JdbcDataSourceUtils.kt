@@ -8,6 +8,8 @@ import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.parseJdbcParameters
 import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.map.MoreMaps
+import io.airbyte.commons.resources.MoreResources
+import io.airbyte.commons.yaml.Yamls
 import java.util.Locale
 
 object JdbcDataSourceUtils {
@@ -54,20 +56,37 @@ object JdbcDataSourceUtils {
         return MoreMaps.merge(customProperties, defaultProperties)
     }
 
+    private const val UNIVERSAL_DENYLIST_RESOURCE =
+        "io/airbyte/cdk/integrations/source/jdbc/jdbc_url_params_denylist.yaml"
+
+    private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
+
     /**
-     * Returns the `jdbc_url_params` pairs of [config], checked against the connector's lists.
-     *
-     * With no [allowedNames] and no [deniedNames], the pairs are parsed by
-     * [JdbcUtils.parseJdbcParameters], as before these lists existed.
-     *
-     * With either list:
+     * `jdbc_url_params` names that no source accepts, read from [UNIVERSAL_DENYLIST_RESOURCE]. A
+     * missing or unreadable file fails the connector instead of accepting every name.
+     */
+    @JvmStatic
+    val universalDeniedJdbcUrlParams: Set<String> by lazy {
+        val deny =
+            Yamls.deserialize(MoreResources.readResource(UNIVERSAL_DENYLIST_RESOURCE)).path("deny")
+        check(deny.isArray && deny.size() > 0) {
+            "$UNIVERSAL_DENYLIST_RESOURCE must have a non-empty 'deny' list."
+        }
+        deny.map { it.asText() }.toSet()
+    }
+
+    /**
+     * Returns the `jdbc_url_params` pairs of [config], checked against the universal deny list and
+     * the connector's lists.
      * - Rejects the config when a pair is not `name=value` with exactly one `=`, a name and a
      *   value. Spaces around a name are removed; a value is kept as written.
-     * - Rejects the config when a name is in [deniedNames], or when [allowedNames] is set and the
-     *   name is not in it. Names match without regard to case, because drivers commonly treat them
-     *   that way. A denied name is refused even when [allowedNames] lists it.
-     * - Returns each name in the spelling of [allowedNames] when it is set. When a name repeats,
-     *   the last value replaces the earlier one.
+     * - Rejects the config when a name has a character other than an ASCII letter, a digit, `.`,
+     *   `_` or `-`. This keeps Unicode case rules from matching a name to a listed one.
+     * - Rejects the config when a name is in [universalDeniedJdbcUrlParams] or [deniedNames], or
+     *   when [allowedNames] is set and the name is not in it. Names match without regard to case. A
+     *   denied name is refused even when [allowedNames] lists it.
+     * - Returns each name as the config spells it. When a name repeats with the same spelling, the
+     *   last value replaces the earlier one.
      * - Ignores every other key of [config].
      *
      * The error messages never contain text from the config, because a parameter value can be a
@@ -80,18 +99,16 @@ object JdbcDataSourceUtils {
         allowedNames: Set<String>?,
         deniedNames: Set<String>,
     ): Map<String, String> {
-        if (allowedNames == null && deniedNames.isEmpty()) {
-            return parseJdbcParameters(config, JdbcUtils.JDBC_URL_PARAMS_KEY, parameterDelimiter)
-        }
         val jdbcUrlParams = config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText("")
         if (jdbcUrlParams.isBlank()) {
             return emptyMap()
         }
-        val deniedLowercase = deniedNames.map { it.lowercase(Locale.ROOT) }.toSet()
+        val deniedLowercase =
+            (universalDeniedJdbcUrlParams + deniedNames).map { it.lowercase(Locale.ROOT) }.toSet()
         val acceptedNames =
             allowedNames?.filterNot { it.lowercase(Locale.ROOT) in deniedLowercase }?.toSet()
-        val acceptedByLowercase = acceptedNames?.associateBy { it.lowercase(Locale.ROOT) }
-        val parameters = HashMap<String, String>()
+        val acceptedLowercase = acceptedNames?.map { it.lowercase(Locale.ROOT) }?.toSet()
+        val parameters = LinkedHashMap<String, String>()
         for (pair in
             jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=")
@@ -102,16 +119,20 @@ object JdbcDataSourceUtils {
                         "'$parameterDelimiter'.",
                 )
             }
+            if (!PARAMETER_NAME.matches(name)) {
+                throw ConfigErrorException(
+                    "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' " +
+                        "and '-'.",
+                )
+            }
             val lowercaseName = name.lowercase(Locale.ROOT)
-            if (lowercaseName in deniedLowercase) {
+            if (
+                lowercaseName in deniedLowercase ||
+                    (acceptedLowercase != null && lowercaseName !in acceptedLowercase)
+            ) {
                 throw ConfigErrorException(rejectedNameMessage(acceptedNames))
             }
-            val acceptedName =
-                if (acceptedByLowercase == null) name
-                else
-                    acceptedByLowercase[lowercaseName]
-                        ?: throw ConfigErrorException(rejectedNameMessage(acceptedNames))
-            parameters[acceptedName] = nameAndValue[1]
+            parameters[name] = nameAndValue[1]
         }
         return parameters
     }

@@ -1,0 +1,19 @@
+# jdbc_url_params names that no source built on AbstractJdbcSource accepts.
+#
+# Names match without regard to case. A connector adds its own names with
+# deniedJdbcUrlParams and cannot remove a name listed here.
+#
+# Only names with the same meaning across JDBC drivers belong here. Names that
+# one driver defines go in that connector's deniedJdbcUrlParams.
+deny:
+  # Credentials, set by the connector.
+  - user
+  - password
+  # Class names that the driver loads.
+  - socketFactory
+  - sslfactory
+  # Key and trust stores.
+  - javax.net.ssl.trustStore
+  - javax.net.ssl.trustStorePassword
+  - javax.net.ssl.keyStore
+  - javax.net.ssl.keyStorePassword

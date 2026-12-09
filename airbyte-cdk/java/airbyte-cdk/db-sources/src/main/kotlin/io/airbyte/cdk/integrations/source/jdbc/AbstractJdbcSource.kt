@@ -110,14 +110,14 @@ abstract class AbstractJdbcSource<Datatype>(
 
     /**
      * Parameter names that `jdbc_url_params` may set on the data source. When set, any other name
-     * is refused. The default, `null`, accepts every name that [deniedJdbcUrlParams] does not
-     * refuse.
+     * is refused. The default, `null`, accepts every name that is not denied.
      */
     protected open val allowedJdbcUrlParams: Set<String>? = null
 
     /**
-     * Parameter names that `jdbc_url_params` may not set on the data source. A denied name is
-     * refused even when [allowedJdbcUrlParams] lists it.
+     * Parameter names that `jdbc_url_params` may not set on the data source, in addition to
+     * [JdbcDataSourceUtils.universalDeniedJdbcUrlParams]. A denied name is refused even when
+     * [allowedJdbcUrlParams] lists it.
      */
     protected open val deniedJdbcUrlParams: Set<String> = emptySet()
 
