@@ -359,7 +359,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :--------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 4.0.0 | 2026-12-08 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | Remove advertiser-editable settings from report stream primary keys so edits no longer create duplicate rows under append+dedup |
+| 4.0.0 | 2026-12-09 | [94337](https://github.com/airbytehq/airbyte/pull/94337) | Remove advertiser-editable settings from report stream primary keys so edits no longer create duplicate rows under append+dedup |
 | 3.0.26 | 2026-11-17 | [93079](https://github.com/airbytehq/airbyte/pull/93079) | Update dependencies |
 | 3.0.25 | 2026-11-16 | [79187](https://github.com/airbytehq/airbyte/pull/79187) | Fail report streams with a clear config error when the authenticated user lacks access to an account (Bing Ads error 2003), instead of a generic async job failure |
 | 3.0.24 | 2026-11-16 | [92762](https://github.com/airbytehq/airbyte/pull/92762) | Prevent bulk sync failures when saved timestamps approach the 30-day limit. |
