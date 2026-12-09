@@ -19,6 +19,7 @@ import io.airbyte.protocol.models.v0.AirbyteConnectionStatus.Status;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.Properties;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -94,22 +95,22 @@ class TiDBJdbcUrlParamsTest {
 
   @Test
   void rejectsPropertiesTransformInDatabaseWithoutCreatingIt() {
-    RecordingTransform.created = false;
+    RecordingTransform.CREATED.set(false);
     final String database = "db?propertiesTransform=" + RecordingTransform.class.getName() + "&ignored=";
 
     final ConfigErrorException error =
         assertThrows(ConfigErrorException.class, () -> new TiDBSource().toDatabaseConfig(config("127.0.0.1", database, null)));
 
     assertEquals(MESSAGE, error.getMessage());
-    assertFalse(RecordingTransform.created);
+    assertFalse(RecordingTransform.CREATED.get());
   }
 
   public static class RecordingTransform implements ConnectionPropertiesTransform {
 
-    static boolean created = false;
+    static final AtomicBoolean CREATED = new AtomicBoolean();
 
     public RecordingTransform() {
-      created = true;
+      CREATED.set(true);
     }
 
     @Override
