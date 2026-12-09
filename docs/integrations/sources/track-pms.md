@@ -141,7 +141,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Subject |
 | ------------------ | ------------ | ---------------- |
-| 4.5.0 | 2026-12-08 | [94094](https://github.com/airbytehq/airbyte/pull/94094): Added `units_availability` and `nodes_availability` streams and a `unit_id` field to `groups_blocks`. `reservations` and `reservations_v2` now restart from the first page when Track returns HTTP 422 "Scroll ID has expired." The `users` and `users_pii_redacted` streams now send `page=1` on the first request. |
+| 4.5.0 | 2026-12-09 | [94094](https://github.com/airbytehq/airbyte/pull/94094): Added `units_availability` and `nodes_availability` streams and a `unit_id` field to `groups_blocks`. `reservations` and `reservations_v2` now restart from the first page when Track returns HTTP 422 "Scroll ID has expired." The `users` and `users_pii_redacted` streams now send `page=1` on the first request. |
 | 4.4.0 | 2026-11-11 | [91833](https://github.com/airbytehq/airbyte/pull/91833): Added housekeeping zones and reservation fees and tags streams. `units_daily_pricing_parent` and `units_types_daily_pricing_parent` no longer drop units and unit types without a lodging type, so they now emit the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now include those units' rates. |
 | 4.3.22 | 2026-10-20 | Update dependencies |
 | 4.3.21 | 2026-10-13 | Update dependencies |
