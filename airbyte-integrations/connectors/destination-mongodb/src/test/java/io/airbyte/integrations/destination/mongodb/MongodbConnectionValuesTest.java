@@ -81,7 +81,8 @@ class MongodbConnectionValuesTest {
 
   @ParameterizedTest
   @ValueSource(strings = {
-    "localhost", "mongo.example.com", "My-Host.Example.COM", "my_host", "10.0.0.5", "[::1]", "[2001:db8::1]", "möngo.example.com"
+    "localhost", "mongo.example.com", "My-Host.Example.COM", "my_host", "10.0.0.5", "[::1]", "[2001:db8::1]", "[fe80::1%en0]", "[fe80::1%1]",
+    "[::ffff:10.0.0.5]", "möngo.example.com"
   })
   void hostNamesAndAddressesAreAccepted(final String host) {
     final ConnectionString connectionString = parsed(standalone(host, 27017));
@@ -93,7 +94,8 @@ class MongodbConnectionValuesTest {
   @ParameterizedTest
   @ValueSource(strings = {
     "localhost:27017/dbName?ssl=false&x=", "localhost/admin", "localhost?tls=false", "localhost#x", "user@localhost", "localhost&tls=false",
-    "localhost;tls=false", "localhost%2Fadmin", "local=host", "local\\host", "local'host", "local\"host"
+    "localhost;tls=false", "localhost%2Fadmin", "fe80::1%en0", "[fe80::1%en0/admin]", "[fe80::1%en0?tls=false]", "[localhost/admin]", "local=host",
+    "local\\host", "local'host", "local\"host"
   })
   void hostWithACharacterOutsideAHostNameIsRejected(final String host) {
     assertRejected(standalone(host, 27017), MongodbConnectionValues.INVALID_HOST_MESSAGE, host);

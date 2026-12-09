@@ -36,9 +36,11 @@ final class MongodbConnectionValues {
   static final String INVALID_CREDENTIALS_MESSAGE =
       "The username and password must not contain '/'. Write it as %2F.";
 
-  // The driver parses the host list, so this pattern only limits the characters: host names, IPv4
-  // and bracketed IPv6 addresses, ports, and the commas and spaces of a list.
-  private static final Pattern HOSTS = Pattern.compile("[\\p{L}\\p{N}._:,\\[\\]\\s-]+");
+  // The driver parses the host list, so this pattern only limits the characters: host names and
+  // IPv4 addresses, ports, the commas and spaces of a list, and bracketed IPv6 addresses. A '%' is
+  // accepted only as the start of the scope identifier of a bracketed IPv6 address.
+  private static final Pattern HOSTS = Pattern.compile(
+      "(?:\\[[\\p{XDigit}:.]+(?:%[\\p{L}\\p{N}._-]+)?]|[\\p{L}\\p{N}._:,\\s-])+");
   private static final Pattern PORT = Pattern.compile("\\d+");
   private static final Pattern DATABASE = Pattern.compile("[^/?\\s]*");
   // The driver separates connection options with '&' and with ';'.
