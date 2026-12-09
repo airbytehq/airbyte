@@ -510,9 +510,13 @@ def test_conversions_resume_from_0_1_x_per_entity_state(
 def test_conversions_resume_from_the_global_state_of_a_new_connection(requests_mock: Mocker) -> None:
     _mock_campaign_ad_group_ad(requests_mock)
     _mock_one_conversions_row_per_entity(requests_mock)
-    state = StateBuilder().with_stream_state(
-        "campaign_conversions", {"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 0, "parent_state": {}}
-    ).build()
+    state = (
+        StateBuilder()
+        .with_stream_state(
+            "campaign_conversions", {"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 0, "parent_state": {}}
+        )
+        .build()
+    )
 
     output = _read("campaign_conversions", SyncMode.incremental, state, {**_CONFIG, "lookback_window": 2})
 
@@ -538,7 +542,9 @@ def test_upgraded_state_gains_one_entry_when_a_new_campaign_is_listed_last(reque
     def group_keys(stream_state: dict) -> list:
         return [entry["partition"]["entity_id"] for entry in stream_state["states"] if isinstance(entry["partition"]["entity_id"], list)]
 
-    first = sync(campaign_ids, StateBuilder().with_stream_state("campaign_conversions", _state_written_by_0_1_x(("cmpn_000", "cmpn_001"))).build())
+    first = sync(
+        campaign_ids, StateBuilder().with_stream_state("campaign_conversions", _state_written_by_0_1_x(("cmpn_000", "cmpn_001"))).build()
+    )
     second = sync(campaign_ids + ["cmpn_150"], StateBuilder().with_stream_state("campaign_conversions", first).build())
 
     assert first["use_global_cursor"] is False
