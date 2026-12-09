@@ -12,5 +12,5 @@ package-mode = false
 [tool.poetry.dependencies]
 python = "^3.10,<3.13"
 airbyte-cdk = "^7"
-pytest = "^8"
+pytest = "^9.0.3"
 requests-mock = "^1"
