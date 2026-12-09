@@ -88,6 +88,6 @@ A sync makes at least one request for each workspace, each folder and each proje
 
 | Version | Date       | Pull Request                                             | Subject                                                   |
 | ------- | ---------- | -------------------------------------------------------- | --------------------------------------------------------- |
-| 0.0.1   | 2026-12-09 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Initial release by [@johnxie](https://github.com/johnxie) |
+| 0.0.1   | 2026-12-09 | [94334](https://github.com/airbytehq/airbyte/pull/94334) | Initial release by [@johnxie](https://github.com/johnxie) |
 
 </details>
