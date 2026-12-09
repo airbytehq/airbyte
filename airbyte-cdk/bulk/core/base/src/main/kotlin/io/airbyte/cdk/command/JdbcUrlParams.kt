@@ -15,10 +15,10 @@ import java.util.Locale
  *   is refused.
  * - Spaces around a name and around a value are removed. The value is then URL-decoded, so `%26`,
  *   `%3D`, `%25` and `%20` stand for `&`, `=`, `%` and a space.
- * - A name may contain only ASCII letters, digits, `.`, `_` and `-`. This keeps Unicode case rules
- *   from matching a name to a listed one.
- * - A name that is not in the connector's `allowed` list is refused. Names match without regard to
- *   case.
+ * - On Airbyte Cloud ([FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT]), a name that is not in the
+ *   connector's `allowed` list is refused. Names match without regard to case. A name may contain
+ *   only ASCII letters, digits, `.`, `_` and `-`, so that Unicode case rules cannot match a name to
+ *   a listed one. Outside Airbyte Cloud every name is accepted.
  * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
  *   last value replaces the earlier one.
  *
@@ -30,17 +30,23 @@ object JdbcUrlParams {
     private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
 
     /**
-     * Returns the driver properties in [jdbcUrlParams]. [allowed] is the connector's list of the
-     * names it accepts; a connector that accepts no parameters passes an empty set.
+     * Returns the driver properties in [jdbcUrlParams].
+     *
+     * @param allowed the names the connector accepts on Airbyte Cloud; a connector that accepts no
+     *   parameters passes an empty set.
+     * @param featureFlags the active feature flags; [allowed] is enforced only with
+     *   [FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT].
      */
     @JvmStatic
     fun parse(
         jdbcUrlParams: String?,
         allowed: Set<String>,
+        featureFlags: Set<FeatureFlag>,
     ): Map<String, String> {
         if (jdbcUrlParams.isNullOrBlank()) {
             return emptyMap()
         }
+        val enforceAllowed = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
         val allowedLowercase = allowed.map { it.lowercase(Locale.ROOT) }.toSet()
         val properties = LinkedHashMap<String, String>()
         for (pair in jdbcUrlParams.split("&").dropLastWhile { it.isEmpty() }) {
@@ -51,25 +57,30 @@ object JdbcUrlParams {
                     "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
                 )
             }
-            if (!PARAMETER_NAME.matches(name)) {
-                throw ConfigErrorException(
-                    "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' " +
-                        "and '-'.",
-                )
-            }
-            if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
-                throw ConfigErrorException(
-                    if (allowed.isEmpty()) {
-                        "This connector does not accept JDBC URL parameters."
-                    } else {
-                        "JDBC URL parameters contain a name that this connector does not " +
-                            "accept. Accepted names: ${allowed.sorted().joinToString(", ")}."
-                    },
-                )
+            if (enforceAllowed) {
+                requireAllowed(name, allowed, allowedLowercase)
             }
             properties[name] = decode(nameAndValue[1].trim())
         }
         return properties
+    }
+
+    private fun requireAllowed(name: String, allowed: Set<String>, allowedLowercase: Set<String>) {
+        if (!PARAMETER_NAME.matches(name)) {
+            throw ConfigErrorException(
+                "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+            )
+        }
+        if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
+            throw ConfigErrorException(
+                if (allowed.isEmpty()) {
+                    "This connector does not accept JDBC URL parameters."
+                } else {
+                    "JDBC URL parameters contain a name that this connector does not accept. " +
+                        "Accepted names: ${allowed.sorted().joinToString(", ")}."
+                },
+            )
+        }
     }
 
     private fun decode(value: String): String =
