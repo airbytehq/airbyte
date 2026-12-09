@@ -327,10 +327,10 @@ We are happy to take feedback on preferred mappings.
 
 The connector is still incubating, this section only exists to satisfy Airbyte's QA checks.
 
-| Version | Date       | Pull Request                                                   | Subject                                               |
-|:--------|:-----------|:---------------------------------------------------------------|:------------------------------------------------------|
-| 0.1.6   | 2026-12-09 | [520](https://github.com/airbytehq/airbyte-enterprise/pull/520) | Validate Host, Port, Service name and SID; pass only reviewed Oracle JDBC driver properties from JDBC URL Params, for regular reads and CDC |
+| Version | Date       | Pull Request                                                    | Subject                                                               |
+|:--------|:-----------|:----------------------------------------------------------------|:----------------------------------------------------------------------|
+| 0.1.6   | 2026-12-09 | [520](https://github.com/airbytehq/airbyte-enterprise/pull/520) | Validate connection settings and JDBC URL Params                      |
 | 0.1.4   | 2026-06-16 | [443](https://github.com/airbytehq/airbyte-enterprise/pull/443) | Make CDC heartbeat timeout configurable via `initial_waiting_seconds` |
-| 0.1.3   | -          | -                                                              | Previous changes                                      |
+| 0.1.3   | -          | -                                                               | Previous changes                                                      |
 
 </details>

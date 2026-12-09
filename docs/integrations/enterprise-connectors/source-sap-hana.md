@@ -145,7 +145,7 @@ SAP HANA data types are mapped to the following Airbyte data types when synchron
 ### Configuration
 
 | Input | Type | Description | Default Value |
-|-------|------|-------------|---------------|
+| ------- | ------ | ------------- | --------------- |
 | `host` | string | Hostname of the database. One hostname, IPv4 address, or IPv6 address. Without an SSH tunnel, it can also be a list of `host` or `host:port` entries separated by semicolons. | |
 | `port` | integer | Port of the database, from 1 to 65535. | `443` |
 | `username` | string | The username which is used to access the database. | |
