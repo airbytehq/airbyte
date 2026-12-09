@@ -369,6 +369,37 @@ class TestIssueWorklogsStream(TestCase):
         assert len(output.errors) > 0
 
     @HttpMocker()
+    def test_issue_errors_on_project_request_fail_the_sync(self, http_mocker: HttpMocker):
+        """
+        Jira puts an issue in `issueErrors` when a retriable error prevents its read. The stream fails, so that
+        the cursor does not move past the worklogs of that issue.
+        """
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_10_MS]]))
+        http_mocker.post(
+            _list_request([100001, 100002]),
+            _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10002", _JAN_10)]),
+        )
+        http_mocker.post(
+            _projects_request(["10001", "10002"]),
+            JiraSimpleResponseBuilder()
+            .with_body(
+                {
+                    "issues": [{"id": "10001", "key": "PROJ1-1", "fields": {"project": {"id": "1", "key": "PROJ1"}}}],
+                    "issueErrors": [{"id": "10002", "errorMessage": "Timeout"}],
+                }
+            )
+            .build(),
+        )
+
+        output = _read(_config().with_projects(["PROJ1"]).build(), sync_mode=SyncMode.incremental, expecting_exception=True)
+
+        assert len(output.records) == 0
+        assert len(output.errors) > 0
+        assert not any(
+            message.state.stream.stream_state.__dict__.get("parent_state") for message in output.state_messages
+        ), "the parent cursor must not move past worklogs that the stream did not emit"
+
+    @HttpMocker()
     def test_http_400_on_project_request_fails_the_sync(self, http_mocker: HttpMocker):
         """An ignored 400 on the project request would drop each worklog of the page, so the stream fails."""
         http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS]]))

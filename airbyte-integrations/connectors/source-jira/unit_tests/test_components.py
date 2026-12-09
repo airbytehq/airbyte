@@ -6,7 +6,9 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.types import StreamSlice
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 @pytest.mark.parametrize(
@@ -183,6 +185,32 @@ def test_worklog_project_filter_sends_at_most_1000_issue_ids_per_request(compone
 
     assert list(record_filter.filter_records(iter(worklogs), stream_state={})) == worklogs
     assert [len(call.kwargs["request_body_json"]["issueIdsOrKeys"]) for call in requester.send_request.call_args_list] == [1000, 1]
+
+
+@pytest.mark.parametrize(
+    "issue_errors, fails",
+    [
+        pytest.param([{"id": "10002", "errorMessage": "Timeout"}], True, id="one_issue_error_fails_the_sync"),
+        pytest.param([], False, id="empty_issue_errors_list"),
+        pytest.param(None, False, id="null_issue_errors"),
+    ],
+)
+def test_worklog_project_filter_fails_when_jira_returns_issue_errors(issue_errors, fails, components_module):
+    response = _projects_response({"10001": "PROJ1"})
+    response.json.return_value["issueErrors"] = issue_errors
+    requester = MagicMock()
+    requester.send_request.return_value = response
+    record_filter = components_module.WorklogProjectFilter(config={"projects": ["PROJ1"]}, parameters={}, requester=requester)
+    worklogs = [_worklog("1", "10001"), _worklog("2", "10002")]
+
+    if fails:
+        with pytest.raises(AirbyteTracedException) as error:
+            list(record_filter.filter_records(iter(worklogs), stream_state={}))
+        assert error.value.failure_type == FailureType.transient_error
+        assert "could not return the project" in error.value.message
+        assert "10002" in error.value.internal_message
+    else:
+        assert [worklog["id"] for worklog in record_filter.filter_records(iter(worklogs), stream_state={})] == ["1"]
 
 
 def test_worklog_project_filter_fails_without_a_response(components_module):

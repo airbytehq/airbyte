@@ -10,6 +10,7 @@ from typing import Any, ClassVar, Iterable, List, Mapping, Optional
 
 from requests_cache import Response
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
 from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
@@ -19,6 +20,7 @@ from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
 from airbyte_cdk.sources.declarative.validators import ValidationStrategy
 from airbyte_cdk.utils.datetime_helpers import ab_datetime_try_parse
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 # One or more RFC 1123 hostname labels separated by single dots, followed by
@@ -217,7 +219,12 @@ class WorklogProjectFilter(RecordFilter):
     `POST /issue/bulkfetch` request with the issue IDs of the page and reads the project key of each issue.
 
     The filter sends no request when the config has no `projects`. The filter drops a worklog when the response
-    does not contain its issue, because the project of that issue is not known.
+    does not contain its issue, because the project of that issue is not known. Jira leaves out an issue that
+    does not exist or that the user cannot see.
+
+    Jira puts an issue in `issueErrors` when a retriable error prevents the read of that issue. The filter then
+    fails the sync. If it dropped the worklogs of that issue, the cursor would move past them and no later sync
+    would read them.
     """
 
     # 1000 is the documented maximum of `issueIdsOrKeys` when the request names its fields.
@@ -254,7 +261,15 @@ class WorklogProjectFilter(RecordFilter):
             )
             if response is None:
                 raise ValueError("Jira returned no response for the projects of the worklog issues.")
-            for issue in response.json().get("issues") or []:
+            body = response.json()
+            issue_errors = body.get("issueErrors") or []
+            if issue_errors:
+                raise AirbyteTracedException(
+                    message="Jira could not return the project of some issues. The sync stops so that it does not skip their worklogs. Run the sync again.",
+                    internal_message=f"issue/bulkfetch returned {len(issue_errors)} issueErrors. First entry: {issue_errors[0]}",
+                    failure_type=FailureType.transient_error,
+                )
+            for issue in body.get("issues") or []:
                 project = (issue.get("fields") or {}).get("project") or {}
                 if project.get("key") in projects:
                     allowed.add(str(issue.get("id")))
