@@ -47,7 +47,7 @@ Before you begin, make sure you've completed the following:
 
 ### Secrets manager requirements {#secrets-manager-requirements}
 
-Enterprise Flex data planes require an external secrets manager for connector credentials. If Airbyte sets up the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
+Enterprise Flex data planes require an external secrets manager for connector credentials. If Airbyte registers the store configuration in the control plane, the data plane gets that configuration from the control plane. If Airbyte registers your store to use the configuration in your data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in either setup, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
 
 - Use one of Airbyte's supported secrets managers: AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault. For Kubernetes secret manifests and `values.yaml` examples, see [Secret Management](/platform/deploying-airbyte/integrations/secrets).
 - Only access key authentication is supported on data planes at this time.
@@ -57,12 +57,12 @@ See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started
 
 #### Use secret references {#use-secret-references}
 
-Airbyte registers the secret store and sets its mode. Contact Airbyte to change the mode; changing your Helm values alone doesn't change it.
+Airbyte registers your secret store and determines where its configuration comes from. To switch between the two setups below, contact Airbyte. Changing your Helm values alone doesn't switch your setup.
 
-- **Data Plane Environment**: You configure the store in the data plane's Helm values. The control plane can't write connector credentials to that store, so you must use secret references instead of entering credential values.
-- **Control Plane Config**: Secret references are optional. You can also enter credential values directly.
+- If Airbyte registers your store to use the configuration in your data plane environment, you configure the store in the data plane's Helm values. The control plane can't write connector credentials to that store, so you must use secret references instead of entering credential values.
+- If Airbyte registers the store configuration in the control plane, secret references are optional. You can also enter credential values directly.
 
-If you use chart `airbyte-data-plane` version `2.6.0` in Data Plane Environment mode with AWS or Google credentials stored in a Kubernetes Secret, set the following entries under `workloadLauncher.extraEnv` in `values.yaml`. For each entry, set `name` to the variable below and `value` to the Kubernetes Secret name or key, not to the credential itself. The launcher uses these entries to give the job pod's `init` container access to the credentials.
+If your store uses the configuration in your data plane environment and you use chart `airbyte-data-plane` version `2.6.0` with AWS or Google credentials stored in a Kubernetes Secret, set the following entries under `workloadLauncher.extraEnv` in `values.yaml`. For each entry, set `name` to the variable below and `value` to the Kubernetes Secret name or key, not to the credential itself. The launcher uses these entries to give the job pod's `init` container access to the credentials.
 
 - **AWS Secrets Manager**: Set `AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_NAME` and `AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_NAME` to `secretsManager.secretName`. Set `AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_KEY` and `AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_KEY` to the keys that hold the access key ID and secret access key, respectively.
 - **Google Secret Manager**: Set `SECRET_STORE_GCP_SECRET_NAME` to `secretsManager.secretName` and `SECRET_STORE_GCP_SECRET_KEY` to the key that holds the credentials JSON.
@@ -84,7 +84,7 @@ To use a secret reference:
 
    The secret field is masked by default when you read back the configuration. To see the reference rather than the mask, use `includeSecretCoordinates=true` on a [supported API endpoint](../operating-airbyte/external-secrets.md#external-secret-references).
 
-If saving fails, confirm that Airbyte registered a secret store for your workspace or organization. The public API can return HTTP 500 (`unexpected-problem`) if no store is registered or if you send a raw credential in Data Plane Environment mode. A pattern in the connector's schema can also reject the prefixed string.
+If saving fails, confirm that Airbyte registered a secret store for your workspace or organization. The public API can return HTTP 500 (`unexpected-problem`) if no store is registered or if you send a credential value when only the data plane can access the store. A pattern in the connector's schema can also reject the prefixed string.
 
 Saving a reference doesn't verify that the secret exists. If a check or sync reports `That secret was not found in the store! Coordinate: <name>`, check the job pod's `init` container logs. Confirm that the data plane uses the intended store, the secret exists under the specified name, and the `init` container has credentials with permission to read it.
 
