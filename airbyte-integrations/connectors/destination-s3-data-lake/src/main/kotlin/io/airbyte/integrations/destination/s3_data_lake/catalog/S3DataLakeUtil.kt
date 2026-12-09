@@ -53,6 +53,16 @@ class S3DataLakeUtil(
     fun <K, V : Any> mapOfNotNull(vararg pairs: Pair<K, V?>): Map<K, V> =
         pairs.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
 
+    fun createCatalog(catalogName: String, properties: Map<String, String>): Catalog =
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                properties[CatalogUtil.ICEBERG_CATALOG_TYPE] == ICEBERG_CATALOG_TYPE_REST
+        ) {
+            PinnedS3RestCatalog().apply { initialize(catalogName, properties) }
+        } else {
+            icebergUtil.createCatalog(catalogName, properties)
+        }
+
     fun createNamespaceWithGlueHandling(
         streamDescriptor: DestinationStream.Descriptor,
         catalog: Catalog,
