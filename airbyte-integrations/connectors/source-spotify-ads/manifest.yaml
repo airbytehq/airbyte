@@ -197,42 +197,42 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'IMPRESSIONS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - clicks
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'CLICKS')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - spend
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'SPEND') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - ctr
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'CTR') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - reach
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'REACH') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - frequency
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'FREQUENCY') | map(attribute='field_value') | first | default(0)
+                'FREQUENCY') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -241,14 +241,14 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'COMPLETION_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - completes
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'COMPLETES') | map(attribute='field_value') | first | default(0)
+                'COMPLETES') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -257,21 +257,21 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'CONVERSION_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - e_cpm
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'E_CPM') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - e_cpcl
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'E_CPCL')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -279,7 +279,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'FIRST_QUARTILES') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -287,14 +287,14 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'INTENT_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - listeners
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'LISTENERS') | map(attribute='field_value') | first | default(0)
+                'LISTENERS') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -302,7 +302,7 @@ definitions:
                 - midpoints
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'MIDPOINTS') | map(attribute='field_value') | first | default(0)
+                'MIDPOINTS') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -311,7 +311,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'NEW_LISTENERS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -319,7 +319,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'NEW_LISTENER_CONVERSION_RATE') | map(attribute='field_value') |
-                first | default(0) }}
+                first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -327,7 +327,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'NEW_LISTENER_STREAMS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -335,7 +335,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'OFF_SPOTIFY_IMPRESSIONS') | map(attribute='field_value') |
-                first | default(0) }}
+                first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -343,7 +343,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'PAID_LISTENS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -351,7 +351,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'PAID_LISTENS_FREQUENCY') | map(attribute='field_value') | first
-                | default(0) }}
+                | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -359,28 +359,28 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'PAID_LISTENS_REACH') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - skips
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'SKIPS') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - starts
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'STARTS')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - streams
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'STREAMS')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -388,7 +388,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'STREAMS_PER_NEW_LISTENER') | map(attribute='field_value') |
-                first | default(0) }}
+                first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -396,7 +396,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'STREAMS_PER_USER') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -404,7 +404,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'THIRD_QUARTILES') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -412,7 +412,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'VIDEO_VIEWS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -420,7 +420,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'VIDEO_EXPANDS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -428,14 +428,14 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'VIDEO_EXPAND_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - unmutes
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'UNMUTES')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: RemoveFields
           field_pointers:
             - - stats
