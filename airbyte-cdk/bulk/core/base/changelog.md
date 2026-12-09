@@ -1,6 +1,6 @@
 ## Version 1.0.9
 
-[#TBD](https://github.com/airbytehq/airbyte/pull/TBD) — New `JdbcUrlParams.parse` for the `jdbc_url_params` value, with optional `allowed`, `denied` and `reserved` name lists (compared without regard to case). With no list it parses the way the bulk JDBC connectors do today; connectors adopt it one at a time.
+[#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse` for the `jdbc_url_params` value, with optional `allowed`, `denied` and `reserved` name lists (compared without regard to case). With no list it parses the way the bulk JDBC connectors do today; connectors adopt it one at a time.
 
 ## Version 1.0.8
 
