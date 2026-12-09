@@ -183,8 +183,20 @@ class JdbcUrlParamsTest {
                 JdbcUrlParams.parse(jdbcUrlParams, setOf("user", "key", "a"), CLOUD)
             }
         assertEquals(
-            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
             error.message,
+        )
+    }
+
+    @Test
+    fun onCloudANameMayContainDollarSigns() {
+        assertEquals(
+            mapOf("oracle.jdbc.\$x" to "1", "A\$B" to "2"),
+            JdbcUrlParams.parse(
+                "oracle.jdbc.\$x=1&A\$B=2",
+                setOf("oracle.jdbc.\$x", "a\$b"),
+                CLOUD,
+            ),
         )
     }
 

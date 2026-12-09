@@ -17,8 +17,8 @@ import java.util.Locale
  *   `%3D`, `%25` and `%20` stand for `&`, `=`, `%` and a space.
  * - On Airbyte Cloud ([FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT]), a name that is not in the
  *   connector's `allowed` list is refused. Names match without regard to case. A name may contain
- *   only ASCII letters, digits, `.`, `_` and `-`, so that Unicode case rules cannot match a name to
- *   a listed one. Outside Airbyte Cloud every name is accepted.
+ *   only ASCII letters, digits, `.`, `_`, `-` and `$`, so that Unicode case rules cannot match a
+ *   name to a listed one. Outside Airbyte Cloud every name is accepted.
  * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
  *   last value replaces the earlier one.
  *
@@ -27,7 +27,7 @@ import java.util.Locale
  */
 object JdbcUrlParams {
 
-    private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
+    private val PARAMETER_NAME = "^[A-Za-z0-9._\$-]+\$".toRegex()
 
     /**
      * Returns the driver properties in [jdbcUrlParams].
@@ -68,7 +68,7 @@ object JdbcUrlParams {
     private fun requireAllowed(name: String, allowed: Set<String>, allowedLowercase: Set<String>) {
         if (!PARAMETER_NAME.matches(name)) {
             throw ConfigErrorException(
-                "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+                "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
             )
         }
         if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
