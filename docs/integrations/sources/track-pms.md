@@ -135,7 +135,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Subject |
 | ------------------ | ------------ | ---------------- |
-| 4.6.0 | 2026-12-09 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER): Added an `_airbyte_record_md5` field, a hash of the record contents, to every stream to detect changes that Track doesn't reflect in `updatedAt`. |
+| 4.6.0 | 2026-12-09 | Added an `_airbyte_record_md5` field, a hash of the record contents, to every stream to detect changes that Track doesn't reflect in `updatedAt`. |
 | 4.4.0 | 2026-11-11 | [91833](https://github.com/airbytehq/airbyte/pull/91833): Added housekeeping zones and reservation fees and tags streams. `units_daily_pricing_parent` and `units_types_daily_pricing_parent` no longer drop units and unit types without a lodging type, so they now emit the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now include those units' rates. |
 | 4.3.22 | 2026-10-20 | Update dependencies |
 | 4.3.21 | 2026-10-13 | Update dependencies |
