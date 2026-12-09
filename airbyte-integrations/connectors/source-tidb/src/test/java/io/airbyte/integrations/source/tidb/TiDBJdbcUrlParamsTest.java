@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.mysql.cj.conf.ConnectionPropertiesTransform;
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.commons.exceptions.ConfigErrorException;
 import io.airbyte.commons.json.Jsons;
@@ -17,6 +18,7 @@ import io.airbyte.protocol.models.v0.AirbyteConnectionStatus;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus.Status;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Properties;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -88,6 +90,33 @@ class TiDBJdbcUrlParamsTest {
         assertThrows(ConfigErrorException.class, () -> new TiDBSource().toDatabaseConfig(Jsons.jsonNode(config)));
 
     assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @Test
+  void rejectsPropertiesTransformInDatabaseWithoutCreatingIt() {
+    RecordingTransform.created = false;
+    final String database = "db?propertiesTransform=" + RecordingTransform.class.getName() + "&ignored=";
+
+    final ConfigErrorException error =
+        assertThrows(ConfigErrorException.class, () -> new TiDBSource().toDatabaseConfig(config("127.0.0.1", database, null)));
+
+    assertEquals(MESSAGE, error.getMessage());
+    assertFalse(RecordingTransform.created);
+  }
+
+  public static class RecordingTransform implements ConnectionPropertiesTransform {
+
+    static boolean created = false;
+
+    public RecordingTransform() {
+      created = true;
+    }
+
+    @Override
+    public Properties transformProperties(final Properties properties) {
+      return properties;
+    }
+
   }
 
   @Test

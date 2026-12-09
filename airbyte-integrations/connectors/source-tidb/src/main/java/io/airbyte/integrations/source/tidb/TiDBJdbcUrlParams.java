@@ -4,13 +4,12 @@
 
 package io.airbyte.integrations.source.tidb;
 
-import com.mysql.cj.conf.ConnectionUrl;
+import com.mysql.cj.conf.ConnectionUrlParser;
 import com.mysql.cj.conf.HostInfo;
 import com.mysql.cj.conf.PropertyKey;
 import io.airbyte.commons.exceptions.ConfigErrorException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.Properties;
 import java.util.Set;
 
 final class TiDBJdbcUrlParams {
@@ -85,9 +84,14 @@ final class TiDBJdbcUrlParams {
    * check covers options that one of them adds to the URL.
    */
   static void rejectRestrictedUrlProperties(final String jdbcUrl) {
-    for (final HostInfo host : ConnectionUrl.getConnectionUrlInstance(jdbcUrl, new Properties()).getHostsList()) {
+    // Only parse the URL: building a ConnectionUrl would already create the propertiesTransform class.
+    final ConnectionUrlParser url = ConnectionUrlParser.parseConnectionString(jdbcUrl);
+    for (final String name : url.getProperties().keySet()) {
+      rejectRestrictedName(name.trim());
+    }
+    for (final HostInfo host : url.getHosts()) {
       for (final String name : host.getHostProperties().keySet()) {
-        rejectRestrictedName(name);
+        rejectRestrictedName(name.trim());
       }
     }
   }
