@@ -185,7 +185,7 @@ jobs:
       contents: read
       pull-requests: read
       id-token: write
-    uses: $/.github/workflows/publish_connectors.yml
+    uses: airbytehq/airbyte/.github/workflows/publish_connectors.yml@master
     with:
       connectors: ${{ format('--name={0}', needs.init.outputs.connector-name) }}
       with-semver-suffix: preview

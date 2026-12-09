@@ -235,7 +235,7 @@ jobs:
       max-parallel: 5 # Limit number of parallel jobs
       fail-fast: false # Don't stop on first failure
     name: Test ${{ matrix.connector }} Connector ${{ ! matrix.connector && ' (no connectors modified)' || ( needs.generate-matrix.outputs.creds-available == 'false' && ' [No Creds]' || '') }}
-    uses: $/.github/workflows/connector-tests.yml
+    uses: airbytehq/airbyte/.github/workflows/connector-tests.yml@master
     permissions:
       contents: read
       checks: write
