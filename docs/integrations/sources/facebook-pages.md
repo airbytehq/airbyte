@@ -38,7 +38,7 @@ After all the steps, it should look something like this:
 2. Select **Facebook Pages** and enter a name for the source.
 3. For **Page Access Token**, enter the long-lived Page token you generated in Step 1. The connector also accepts a long-lived User token, as long as that user can generate a Page token for the Page you configure.
 4. For **Page ID**, enter the Page's ID or username. If your Page URL is `https://www.facebook.com/Test-1111111111`, use `Test-1111111111`.
-5. (Optional) Set **Page Size** to control the number of records requested per API call for every paginated stream: `post`, `post_insights`, `video_insights`, `reel_insights`, `comment`, and `rating`. The default is 100, and valid values are 1 through 100. Decrease it if you see "Please reduce the amount of data you're asking for" errors.
+5. (Optional) Set **Page Size** to control the number of records requested per API call for every paginated stream: `post`, `post_insights`, `video_insights`, `reel_insights`, `reels`, `comment`, and `rating`. The default is 100, and valid values are 1 through 100. Decrease it if you see "Please reduce the amount of data you're asking for" errors.
 6. (Optional) Set **Page Insights Metrics**, **Post Insights Metrics**, **Video Insights Metrics**, or **Reel Insights Metrics** to choose which metrics each insights stream requests. See [Insights metrics and period](#insights-metrics-and-period).
 7. (Optional) Set **Page Insights Period** to request a single aggregation period, such as `day`, for the `page_insights` stream. Valid values are `day`, `week`, `days_28`, `month`, `lifetime`, and `total_over_range`.
 8. (Optional) Set **Start Date** to the earliest date the `page_insights` stream reads, in the format `YYYY-MM-DDTHH:MM:SSZ`, for example `2024-01-01T00:00:00Z`. Meta keeps about two years of Page Insights history. See [Supported sync modes](#supported-sync-modes).
@@ -59,7 +59,7 @@ If you encounter permission errors for specific Page fields, see [Meta's Permiss
 
 ## Supported sync modes
 
-The Facebook Pages source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Facebook Pages source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -71,7 +71,7 @@ The `page_insights` stream is full refresh by default, which asks Facebook for i
 
 ## Supported Streams
 
-The `video_insights`, `reel_insights`, `comment`, and `rating` streams were added in version 3.1.0 and need permissions that older tokens might not have. If Facebook rejects one of their requests with a permission error (error code `10`, a code from `200` to `299`, or a message that mentions a permission), the connector logs the error and skips the request instead of failing the sync, so these streams can sync zero records without an error. If one of them is empty, check that your token has the permissions listed in [Step 1](#step-1-set-up-facebook-pages).
+The `video_insights`, `reel_insights`, `comment`, and `rating` streams were added in version 3.1.0 and need permissions that older tokens might not have. If Facebook rejects one of their requests with a permission error (error code `10`, a code from `200` to `299`, or a message that mentions a permission), the connector logs the error and skips the request instead of failing the sync, so these streams can sync zero records without an error. If one of them is empty, check that your token has the permissions listed in [Step 1](#step-1-set-up-facebook-pages). The `reels` stream, added in version 3.4.0, handles a missing permission the same way. Facebook rejects the whole `reels` request if the token can't read one of the requested fields, so if `reels` is empty, find Facebook's message in the sync logs and deselect the field it names in the **Schema** tab.
 
 | Stream | Graph API endpoint | Notes |
 | :--- | :--- | :--- |
@@ -81,6 +81,7 @@ The `video_insights`, `reel_insights`, `comment`, and `rating` streams were adde
 | `post_insights` | [`/{page-id}/feed`](https://developers.facebook.com/docs/graph-api/reference/v26.0/page/feed) with an `insights.metric(...)` field selection | Post-level [insights](https://developers.facebook.com/docs/graph-api/reference/v26.0/insights), one record per metric and period. Paginated, so **Page Size** applies. Metrics are configurable. |
 | `video_insights` | [`/{page-id}/videos`](https://developers.facebook.com/docs/graph-api/reference/page/videos/) with a `video_insights.metric(...)` field selection | Lifetime [video insights](https://developers.facebook.com/docs/graph-api/reference/video/video_insights/) per Page video, one record per metric. Paginated, so **Page Size** applies. Metrics are configurable. |
 | `reel_insights` | [`/{page-id}/video_reels`](https://developers.facebook.com/docs/video-api/guides/reels-publishing/) with a `video_insights.metric(...)` field selection | Lifetime [Reels insights](https://developers.facebook.com/docs/graph-api/reference/video/video_insights/#reels-metrics) per Page reel, such as `blue_reels_play_count`, one record per metric. Paginated, so **Page Size** applies. Metrics are configurable. |
+| `reels` | [`/{page-id}/video_reels`](https://developers.facebook.com/docs/video-api/guides/reels-publishing/) | One record per Page reel with its [Video](https://developers.facebook.com/docs/graph-api/reference/video/) fields, such as `created_time`, `description`, `permalink_url`, `length` and `content_category`. Reels shared to the feed also appear in `post`, but not every reel is. Paginated, so **Page Size** applies. Airbyte requests only the fields you select. |
 | `comment` | [`/{post-id}/comments`](https://developers.facebook.com/docs/graph-api/reference/post/comments/) for each post in `/{page-id}/feed` | One record per comment, including replies, with the parent `post_id` added. This makes one request per post, so a Page with many posts uses many API calls. Needs `pages_read_user_content`. |
 | `rating` | [`/{page-id}/ratings`](https://developers.facebook.com/docs/graph-api/reference/page/ratings/) | One record per recommendation or review. Recommendations have no ID of their own, so this stream has no primary key. Needs `pages_read_user_content`. |
 
@@ -110,7 +111,7 @@ For programmatic configuration, use these parameter names:
 | :--- | :---: | :--- |
 | `access_token` | Yes | Long-lived Page access token for the Facebook Page. The connector also accepts a long-lived User access token that can generate a Page access token for the configured Page. |
 | `page_id` | Yes | Facebook Page ID. |
-| `page_size` | No | Number of records to request per page for the paginated streams: `post`, `post_insights`, `video_insights`, `reel_insights`, `comment`, and `rating`. Defaults to `100`. Valid values are `1` through `100`. |
+| `page_size` | No | Number of records to request per page for the paginated streams: `post`, `post_insights`, `video_insights`, `reel_insights`, `reels`, `comment`, and `rating`. Defaults to `100`. Valid values are `1` through `100`. |
 | `page_insights_metrics` | No | Array of metrics for the `page_insights` stream. Replaces the defaults. |
 | `post_insights_metrics` | No | Array of metrics for the `post_insights` stream. Replaces the defaults. |
 | `video_insights_metrics` | No | Array of lifetime metrics for the `video_insights` stream. Replaces the defaults. |
@@ -150,8 +151,8 @@ The Graph API returns this error (error code 1, often with HTTP 500) when a resp
 
 If the error keeps recurring, reduce the size of each response:
 
-- **Deselect fields in the Schema tab.** Open your connection's **Schema** tab and deselect fields you don't need for the affected stream. The connector requests only the selected fields. Applies to the `page` and `post` streams.
-- **Reduce the page size.** Set **Page Size** in the source settings to a lower value, such as 25 or 50. Applies to the `post`, `post_insights`, `video_insights`, `reel_insights`, `comment`, and `rating` streams.
+- **Deselect fields in the Schema tab.** Open your connection's **Schema** tab and deselect fields you don't need for the affected stream. The connector requests only the selected fields. Applies to the `page`, `post`, and `reels` streams.
+- **Reduce the page size.** Set **Page Size** in the source settings to a lower value, such as 25 or 50. Applies to the `post`, `post_insights`, `video_insights`, `reel_insights`, `reels`, `comment`, and `rating` streams.
 
 ### `page` stream fails for New Pages Experience Pages
 
@@ -223,6 +224,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                                   | Subject                                                                                                                                                                |
 |:--------|:-----------|:---------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.4.1   | 2026-12-07 | [94165](https://github.com/airbytehq/airbyte/pull/94165)       | Request `attachments` with explicit subfields on the `post` stream so that each top-level attachment's `media_type` and `unshimmed_url` are returned, and declare the `attachments.data` array in the schema. |
+| 3.4.0   | 2026-12-03 | [94164](https://github.com/airbytehq/airbyte/pull/94164)       | Add a `reels` stream with the reel fields (`created_time`, `description`, `permalink_url`, `length`, `content_category` and others) from `/{page-id}/video_reels`. |
 | 3.3.1   | 2026-12-02 | [92589](https://github.com/airbytehq/airbyte/pull/92589)       | End pagination instead of failing when a Graph API response has no `paging` object, which failed the `comment` stream with `'dict object' has no attribute 'paging'`. |
 | 3.3.0   | 2026-11-10 | [90129](https://github.com/airbytehq/airbyte/pull/90129)       | Move from Graph API v24.0 to v26.0.                                                                                                                                    |
 | 3.2.0   | 2026-11-09 | [90124](https://github.com/airbytehq/airbyte/pull/90124)       | Add an optional incremental sync mode and a `start_date` setting to the `page_insights` stream, which reads a `since` and `until` date range in 90-day windows.        |

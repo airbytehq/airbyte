@@ -39,7 +39,7 @@ The **custom_reports_include_default_fields** option appears in the configuratio
 
 ## Supported sync modes
 
-The BambooHR source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The BambooHR source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                   | Supported? |
 | :------------------------ | :--------- |

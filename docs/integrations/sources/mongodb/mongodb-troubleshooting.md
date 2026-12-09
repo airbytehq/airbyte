@@ -101,7 +101,7 @@ These approaches do not reduce the discovery workload itself, but can help isola
 
    This fully isolates the discovery workload from your production traffic.
 
-3. **Schedule syncs during off-peak hours.** If you cannot isolate the read workload, [schedule your Airbyte syncs](https://docs.airbyte.com/cloud/managing-airbyte-cloud/configuring-connections#connection-schedule) to run during periods of low production traffic. Before a sync, Airbyte can run schema discovery to [check for schema changes](/platform/using-airbyte/schema-change-management), so the discovery queries also run at sync time. The sync itself reads the schema from the connection and does not sample documents.
+3. **Schedule syncs during off-peak hours.** If you cannot isolate the read workload, [schedule your Airbyte syncs](https://docs.airbyte.com/platform/cloud/managing-airbyte-cloud/configuring-connections#connection-settings) to run during periods of low production traffic. Before a sync, Airbyte can run schema discovery to [check for schema changes](/platform/using-airbyte/schema-change-management), so the discovery queries also run at sync time. The sync itself reads the schema from the connection and does not sample documents.
 
 4. **Reduce the number of configured databases.** The connector discovers collections across all configured databases. If you only need data from specific databases, remove unnecessary databases from your source configuration to reduce the total number of collections discovered.
 
