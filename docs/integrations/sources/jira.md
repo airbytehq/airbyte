@@ -283,8 +283,8 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 <details>
   <summary>Expand to review</summary>
 
-| Version    | Date       | Pull Request                                               | Subject                                                                                                                                                                |
-|:-----------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :----------- | :----------- | :----------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 6.2.0 | 2026-12-09 | [94346](https://github.com/airbytehq/airbyte/pull/94346) | Add the optional `issues_expand` field to select the expands of the `issues` stream. The default keeps the current behavior |
 | 6.1.1 | 2026-11-10 | [91822](https://github.com/airbytehq/airbyte/pull/91822) | Update to source-declarative-manifest 7.47.0 base image |
 | 6.1.0 | 2026-10-20 | [80198](https://github.com/airbytehq/airbyte/pull/80198) | Migrate `board_issues` and `sprint_issues` from the deprecated `/rest/agile/1.0/` issue endpoints to `/rest/software/1.0/` before Atlassian removes them after 2026-11-01. `board_issues` now retries HTTP 500 errors instead of skipping the board; boards with no columns with a mapped status are still skipped |
