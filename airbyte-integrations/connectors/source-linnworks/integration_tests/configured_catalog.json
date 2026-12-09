@@ -1786,6 +1786,78 @@
       },
       "sync_mode": "incremental",
       "destination_sync_mode": "append_dedup"
+    },
+    {
+      "stream": {
+        "name": "stock_item_compositions",
+        "json_schema": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "additionalProperties": true,
+          "properties": {
+            "LinkedStockItemId": {
+              "type": ["null", "string"],
+              "description": "Stock item ID of the linked component product"
+            },
+            "StockItemId": {
+              "type": ["null", "string"],
+              "description": "Stock item ID of the composite (kit) parent"
+            },
+            "StockItemIntId": {
+              "type": ["null", "integer"],
+              "description": "Stock item integer ID"
+            },
+            "ItemTitle": {
+              "type": ["null", "string"],
+              "description": "Product title"
+            },
+            "SKU": {
+              "type": ["null", "string"],
+              "description": "Product SKU"
+            },
+            "Quantity": {
+              "type": ["null", "integer"],
+              "description": "Quantity of the component in the composite item"
+            },
+            "PurchasePrice": {
+              "type": ["null", "number"],
+              "description": "Item purchase price"
+            },
+            "InventoryTrackingType": {
+              "type": ["null", "integer"],
+              "description": "Tracking type of the item"
+            },
+            "DimHeight": {
+              "type": ["null", "number"],
+              "description": "Height"
+            },
+            "DimWidth": {
+              "type": ["null", "number"],
+              "description": "Width"
+            },
+            "DimDepth": {
+              "type": ["null", "number"],
+              "description": "Depth"
+            },
+            "Weight": {
+              "type": ["null", "number"],
+              "description": "Weight"
+            },
+            "PackageGroupId": {
+              "type": ["null", "string"],
+              "description": "Package group ID"
+            },
+            "TaxRate": {
+              "type": ["null", "number"],
+              "description": "Tax rate"
+            }
+          }
+        },
+        "supported_sync_modes": ["full_refresh"],
+        "source_defined_primary_key": [["StockItemId"], ["LinkedStockItemId"]]
+      },
+      "sync_mode": "full_refresh",
+      "destination_sync_mode": "overwrite"
     }
   ]
 }
