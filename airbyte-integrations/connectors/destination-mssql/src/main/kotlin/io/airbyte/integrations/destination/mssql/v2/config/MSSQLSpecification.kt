@@ -159,14 +159,16 @@ class EncryptedVerify(
         "Specifies the host name of the server. The value of this property must match the subject property of the certificate.",
     )
     @get:JsonProperty("hostNameInCertificate")
-    @get:JsonSchemaInject(json = """{"order":0}""")
+    @get:JsonSchemaInject(json = """{"order":0,"always_show":true}""")
     val hostNameInCertificate: String? = null,
     @get:JsonSchemaTitle("Certificate")
     @get:JsonPropertyDescription(
         "Certificate of the server, or of the CA that signed the server certificate, in PEM format. Leave empty when a public certificate authority signed the server certificate.",
     )
     @get:JsonProperty("certificate")
-    @get:JsonSchemaInject(json = """{"order":1,"airbyte_secret":true,"multiline":true}""")
+    @get:JsonSchemaInject(
+        json = """{"order":1,"airbyte_secret":true,"multiline":true,"always_show":true}""",
+    )
     val certificate: String? = null,
 ) : EncryptionMethod {
     companion object {
