@@ -45,6 +45,7 @@ Alternatively, you can use Airbyte with an existing user in your database.
 The connector validates the following settings before it connects. A value that doesn't meet these rules returns a configuration error.
 
 - **Host**: One hostname, IPv4 address, or IPv6 address. Enter the port in **Port**.
+- **Port**: A number from 0 to 65535.
 - **Database**: The database name or alias, made of letters, digits, and the characters `_ @ $ # -`. The connector removes surrounding spaces.
 
 ### JDBC URL Params
