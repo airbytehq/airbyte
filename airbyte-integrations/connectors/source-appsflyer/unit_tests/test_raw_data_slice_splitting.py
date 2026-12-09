@@ -2,6 +2,8 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 #
 
+import sys
+
 import pendulum
 import pytest
 import requests_mock
@@ -105,3 +107,22 @@ def test_split_stops_at_the_minimum_window_and_fails():
         with pytest.raises(AirbyteTracedException):
             read(make_stream(), start, end)
     assert m.call_count == 2
+
+
+def test_halves_are_read_after_the_truncated_response_is_released():
+    start, end = pendulum.datetime(2026, 1, 1), pendulum.datetime(2026, 1, 3)
+    full_window = csv_body(*[f"2026-01-02 0{i}:00:00" for i in range(MAX_ROWS)])
+    active_exceptions = []
+
+    def respond(request, context):
+        if request.qs["from"][0] == "2026-01-01 00:00:00" and request.qs["to"][0] == "2026-01-03 00:00:00":
+            return full_window
+        active_exceptions.append(sys.exc_info()[1])
+        return csv_body("2026-01-01 01:00:00")
+
+    with requests_mock.Mocker() as m:
+        m.get(URL, text=respond)
+        read(make_stream(), start, end)
+
+    assert m.call_count == 3
+    assert active_exceptions == [None, None]
