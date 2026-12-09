@@ -96,7 +96,7 @@ class EnabledSnowflakeS3Copy(
             val runPath = runPaths.getValue(stream)
             putJson("${runPath}schema.json", metadata.schema(stream, schema, schemaId))
             log.info {
-                "Fusion S3 stream prepared: run=$runId job_id=${stream.syncId} path=$runPath"
+                "Fusion GCS stream prepared: run=$runId job_id=${stream.syncId} path=$runPath"
             }
             contexts[stream] =
                 CsvCopyContext(key, stream.generationId, stream.syncId, schemaId, runPath)
@@ -106,7 +106,7 @@ class EnabledSnowflakeS3Copy(
     override suspend fun complete(stream: DestinationStream) {
         val key = "${contexts.getValue(stream).runPath}batches/stream_complete.json"
         withContext(Dispatchers.IO) { putJson(key, metadata.streamComplete(stream)) }
-        log.info { "Fusion S3 stream complete: run=$runId job_id=${stream.syncId} key=$key" }
+        log.info { "Fusion GCS stream complete: run=$runId job_id=${stream.syncId} key=$key" }
     }
 
     override fun context(stream: DestinationStream) = contexts[stream]
