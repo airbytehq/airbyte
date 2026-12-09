@@ -33,7 +33,13 @@ class RedshiftConnectionConfigTest {
 
   @Test
   void cloudRejectsEmbeddedJdbcOptions() {
-    assertThrows(ConfigErrorException.class, () -> CLOUD.toDatabaseConfig(config("database;", "")));
+    for (final String delimiter : List.of(";", "?")) {
+      assertThrows(ConfigErrorException.class, () -> CLOUD.toDatabaseConfig(config("database" + delimiter, "")),
+          "database delimiter: " + delimiter);
+      final ObjectNode config = (ObjectNode) config("database", "");
+      config.put("host", "redshift.example.com" + delimiter);
+      assertThrows(ConfigErrorException.class, () -> CLOUD.toDatabaseConfig(config), "host delimiter: " + delimiter);
+    }
   }
 
   @Test
