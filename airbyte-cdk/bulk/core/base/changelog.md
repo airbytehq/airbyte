@@ -1,6 +1,6 @@
-## Version 1.0.9
+## Version 1.1.0
 
-[#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse` for the `jdbc_url_params` value. It parses strictly (`name=value` pairs separated by `&`, URL-decoded values), accepts only ASCII names, refuses the names in `jdbc_url_params_denylist.yaml`, and takes optional connector `allowed` and `denied` lists (names compared without regard to case). No connector calls it yet.
+[#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse(jdbcUrlParams, allowed)` for the `jdbc_url_params` value. The connector must pass the names it accepts; any other name, a pair without `=` or without a name, or a non-ASCII name is refused. Values are trimmed and URL-decoded and may contain `=`. No connector calls it yet.
 
 ## Version 1.0.8
 

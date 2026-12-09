@@ -3,9 +3,7 @@
  */
 package io.airbyte.cdk.command
 
-import com.fasterxml.jackson.dataformat.yaml.YAMLMapper
 import io.airbyte.cdk.ConfigErrorException
-import io.airbyte.cdk.util.ResourceUtils
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.util.Locale
@@ -19,9 +17,8 @@ import java.util.Locale
  *   `%3D`, `%25` and `%20` stand for `&`, `=`, `%` and a space.
  * - A name may contain only ASCII letters, digits, `.`, `_` and `-`. This keeps Unicode case rules
  *   from matching a name to a listed one.
- * - A name in [universalDenied] or in the connector's `denied` list is refused. When the connector
- *   gives an `allowed` list, any other name is refused. A denied name is refused even when
- *   `allowed` lists it. Names match without regard to case.
+ * - A name that is not in the connector's `allowed` list is refused. Names match without regard to
+ *   case.
  * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
  *   last value replaces the earlier one.
  *
@@ -30,40 +27,21 @@ import java.util.Locale
  */
 object JdbcUrlParams {
 
-    private const val UNIVERSAL_DENYLIST_RESOURCE =
-        "io/airbyte/cdk/command/jdbc_url_params_denylist.yaml"
-
     private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
 
     /**
-     * Names that no connector accepts, read from [UNIVERSAL_DENYLIST_RESOURCE]. A missing or
-     * unreadable file fails the connector instead of accepting every name.
+     * Returns the driver properties in [jdbcUrlParams]. [allowed] is the connector's list of the
+     * names it accepts; a connector that accepts no parameters passes an empty set.
      */
     @JvmStatic
-    val universalDenied: Set<String> by lazy {
-        val deny =
-            YAMLMapper()
-                .readTree(ResourceUtils.readResource(UNIVERSAL_DENYLIST_RESOURCE))
-                .path("deny")
-        check(deny.isArray && deny.size() > 0) {
-            "$UNIVERSAL_DENYLIST_RESOURCE must have a non-empty 'deny' list."
-        }
-        deny.map { it.asText() }.toSet()
-    }
-
-    @JvmStatic
-    @JvmOverloads
     fun parse(
         jdbcUrlParams: String?,
-        allowed: Set<String>? = null,
-        denied: Set<String> = emptySet(),
+        allowed: Set<String>,
     ): Map<String, String> {
         if (jdbcUrlParams.isNullOrBlank()) {
             return emptyMap()
         }
-        val deniedLowercase = (universalDenied + denied).map { it.lowercase(Locale.ROOT) }.toSet()
-        val accepted = allowed?.filterNot { it.lowercase(Locale.ROOT) in deniedLowercase }?.toSet()
-        val acceptedLowercase = accepted?.map { it.lowercase(Locale.ROOT) }?.toSet()
+        val allowedLowercase = allowed.map { it.lowercase(Locale.ROOT) }.toSet()
         val properties = LinkedHashMap<String, String>()
         for (pair in jdbcUrlParams.split("&").dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=", limit = 2)
@@ -79,12 +57,15 @@ object JdbcUrlParams {
                         "and '-'.",
                 )
             }
-            val lowercaseName = name.lowercase(Locale.ROOT)
-            if (
-                lowercaseName in deniedLowercase ||
-                    (acceptedLowercase != null && lowercaseName !in acceptedLowercase)
-            ) {
-                throw ConfigErrorException(rejectedNameMessage(accepted))
+            if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
+                throw ConfigErrorException(
+                    if (allowed.isEmpty()) {
+                        "This connector does not accept JDBC URL parameters."
+                    } else {
+                        "JDBC URL parameters contain a name that this connector does not " +
+                            "accept. Accepted names: ${allowed.sorted().joinToString(", ")}."
+                    },
+                )
             }
             properties[name] = decode(nameAndValue[1].trim())
         }
@@ -98,15 +79,5 @@ object JdbcUrlParams {
             throw ConfigErrorException(
                 "A JDBC URL parameter value is not valid URL encoding. Write '%' as '%25'.",
             )
-        }
-
-    private fun rejectedNameMessage(accepted: Set<String>?): String =
-        when {
-            accepted == null ->
-                "JDBC URL parameters contain a name that this connector does not accept."
-            accepted.isEmpty() -> "This connector does not accept JDBC URL parameters."
-            else ->
-                "JDBC URL parameters contain a name that this connector does not accept. " +
-                    "Accepted names: ${accepted.sorted().joinToString(", ")}."
         }
 }

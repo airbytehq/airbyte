@@ -89,7 +89,6 @@ dependencies {
 
     implementation("com.datadoghq:dd-trace-api:1.39.0")
     implementation("com.datadoghq:dd-trace-ot:1.39.0")
-    implementation("com.fasterxml.jackson.dataformat:jackson-dataformat-yaml")
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("com.fasterxml.jackson.module:jackson-module-afterburner")
     implementation("info.picocli:picocli:4.7.6")
