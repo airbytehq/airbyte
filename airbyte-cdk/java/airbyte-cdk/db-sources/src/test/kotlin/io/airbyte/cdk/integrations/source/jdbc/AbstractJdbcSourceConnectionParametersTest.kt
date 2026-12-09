@@ -227,15 +227,11 @@ class AbstractJdbcSourceConnectionParametersTest {
             listOf(
                 "loginTimeout",
                 "loginTimeout=",
-                "loginTimeout=5=",
-                "loginTimeout=5===",
                 "=$SECRET_VALUE",
                 " =$SECRET_VALUE",
                 "loginTimeout=5&&loginTimeout=6",
                 "&loginTimeout=5",
                 SECRET_NAME,
-                "loginTimeout=5=$SECRET_VALUE",
-                "loginTimeout=5;$SECRET_NAME=$SECRET_VALUE",
             )
         for (jdbcUrlParams in malformed) {
             val source = TestSource(allowed = if (withAllowedNames) setOf("loginTimeout") else null)
@@ -249,6 +245,24 @@ class AbstractJdbcSourceConnectionParametersTest {
             )
             assertTrue(source.dataSources.isEmpty())
         }
+    }
+
+    @Test
+    fun aValueMayContainEqualsSigns() {
+        val source = TestSource()
+        source.createDatabase(
+            config(
+                JDBC_URL_PARAMS_KEY to "options=-c search_path=myschema&loginTimeout=5=&a=b=c;d=e",
+            ),
+        )
+        assertEquals(
+            mapOf(
+                "options" to "-c search_path=myschema",
+                "loginTimeout" to "5=",
+                "a" to "b=c;d=e",
+            ),
+            source.dataSourceProperties(),
+        )
     }
 
     @Test

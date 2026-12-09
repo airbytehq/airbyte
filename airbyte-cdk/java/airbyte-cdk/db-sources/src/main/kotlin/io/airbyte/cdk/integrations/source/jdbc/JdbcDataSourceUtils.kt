@@ -78,8 +78,9 @@ object JdbcDataSourceUtils {
     /**
      * Returns the `jdbc_url_params` pairs of [config], checked against the universal deny list and
      * the connector's lists.
-     * - Rejects the config when a pair is not `name=value` with exactly one `=`, a name and a
-     *   value. Spaces around a name are removed; a value is kept as written.
+     * - Splits each pair at its first `=`, so a value may contain `=`. Rejects the config when a
+     *   pair has no `=`, no name or no value. Spaces around a name are removed; a value is kept as
+     *   written.
      * - Rejects the config when a name has a character other than an ASCII letter, a digit, `.`,
      *   `_` or `-`. This keeps Unicode case rules from matching a name to a listed one.
      * - Rejects the config when a name is in [universalDeniedJdbcUrlParams] or [deniedNames], or
@@ -111,7 +112,7 @@ object JdbcDataSourceUtils {
         val parameters = LinkedHashMap<String, String>()
         for (pair in
             jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
-            val nameAndValue = pair.split("=")
+            val nameAndValue = pair.split("=", limit = 2)
             val name = nameAndValue[0].trim()
             if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {
                 throw ConfigErrorException(
