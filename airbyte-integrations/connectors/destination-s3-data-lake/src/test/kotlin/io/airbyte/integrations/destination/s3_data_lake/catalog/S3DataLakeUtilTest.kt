@@ -4,6 +4,9 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import com.sun.net.httpserver.HttpServer
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.Append
 import io.airbyte.cdk.load.command.Dedupe
 import io.airbyte.cdk.load.command.DestinationStream
@@ -33,12 +36,15 @@ import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeConfigura
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.net.InetSocketAddress
 import org.apache.iceberg.CatalogProperties
 import org.apache.iceberg.CatalogUtil
 import org.apache.iceberg.FileFormat
 import org.apache.iceberg.Schema
 import org.apache.iceberg.TableProperties
+import org.apache.iceberg.aws.AwsClientProperties
 import org.apache.iceberg.aws.s3.S3FileIO
+import org.apache.iceberg.aws.s3.S3FileIOProperties
 import org.apache.iceberg.catalog.Catalog
 import org.apache.iceberg.nessie.NessieCatalog
 import org.junit.jupiter.api.Assertions
@@ -97,6 +103,56 @@ internal class S3DataLakeUtilTest {
         Assertions.assertNotNull(catalog)
         Assertions.assertEquals(catalogName, catalog.name())
         Assertions.assertEquals(NessieCatalog::class.java, catalog.javaClass)
+    }
+
+    @Test
+    fun testCloudRestCatalogUsesLocalFileIo() {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/config") { exchange ->
+            val response = """{"defaults":{},"overrides":{"io-impl":"unused"}}""".toByteArray()
+            exchange.responseHeaders.set("Content-Type", "application/json")
+            exchange.sendResponseHeaders(200, response.size.toLong())
+            exchange.responseBody.use { it.write(response) }
+        }
+        server.start()
+        try {
+            val cloudUtil =
+                S3DataLakeUtil(
+                    icebergUtil,
+                    assumeRoleCredentials = null,
+                    featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+                )
+            val props =
+                mapOf(
+                    CatalogUtil.ICEBERG_CATALOG_TYPE to CatalogUtil.ICEBERG_CATALOG_TYPE_REST,
+                    CatalogProperties.URI to "http://127.0.0.1:${server.address.port}",
+                    AwsClientProperties.CLIENT_REGION to "us-east-1",
+                    S3FileIOProperties.ACCESS_KEY_ID to "access-key",
+                    S3FileIOProperties.SECRET_ACCESS_KEY to "secret-key",
+                )
+            (cloudUtil.createCatalog("test-catalog", props) as PinnedS3RestCatalog).use {
+                Assertions.assertEquals("test-catalog", it.name())
+            }
+            assertThrows<ConfigErrorException> {
+                cloudUtil.createCatalog(
+                    "test-catalog",
+                    props + (S3FileIOProperties.ACCESS_KEY_ID to " "),
+                )
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    @Test
+    fun testSelfManagedRestCatalogUsesDefaultIcebergFactory() {
+        val factory = mockk<IcebergUtil>()
+        val props = mapOf(CatalogUtil.ICEBERG_CATALOG_TYPE to CatalogUtil.ICEBERG_CATALOG_TYPE_REST)
+        val catalog = mockk<Catalog>()
+        every { factory.createCatalog("test-catalog", props) } returns catalog
+
+        val util = S3DataLakeUtil(factory, assumeRoleCredentials = null)
+        Assertions.assertSame(catalog, util.createCatalog("test-catalog", props))
     }
 
     @Test

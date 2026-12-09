@@ -4,6 +4,7 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.command.iceberg.parquet.GlueCatalogConfiguration
@@ -45,10 +46,21 @@ private val logger = KotlinLogging.logger {}
 class S3DataLakeUtil(
     private val icebergUtil: IcebergUtil,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) {
     /** Filters out any entry from the map that has a null value */
     fun <K, V : Any> mapOfNotNull(vararg pairs: Pair<K, V?>): Map<K, V> =
         pairs.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+
+    fun createCatalog(catalogName: String, properties: Map<String, String>): Catalog =
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                properties[CatalogUtil.ICEBERG_CATALOG_TYPE] == ICEBERG_CATALOG_TYPE_REST
+        ) {
+            PinnedS3RestCatalog().apply { initialize(catalogName, properties) }
+        } else {
+            icebergUtil.createCatalog(catalogName, properties)
+        }
 
     fun createNamespaceWithGlueHandling(
         streamDescriptor: DestinationStream.Descriptor,
