@@ -1898,6 +1898,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_logs:
       type: DeclarativeStream
       name: reservations_logs
@@ -1987,6 +1988,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_notes:
       type: DeclarativeStream
       name: reservations_notes
@@ -2076,6 +2078,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_fees:
       type: DeclarativeStream
       name: reservations_fees
@@ -7153,6 +7156,16 @@ definitions:
       type: BasicHttpAuthenticator
       password: "{{ config[\"api_secret\"] }}"
       username: "{{ config[\"api_key\"] }}"
+  record_md5_property:
+    type: string
+  record_md5_transformation:
+    type: AddFields
+    fields:
+      - type: AddedFieldDefinition
+        path:
+          - _airbyte_record_md5
+        value: "{{ record | hash('md5') }}"
+        value_type: string
 
 streams:
   - $ref: "#/definitions/streams/accounting_accounts"
@@ -7966,6 +7979,8 @@ schemas:
           - "null"
       reservation_id:
         type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
     additionalProperties: true
   reservations_logs:
     type: object
@@ -8120,6 +8135,8 @@ schemas:
           - "null"
       reservation_id:
         type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
     additionalProperties: true
   reservations_notes:
     type: object
@@ -8156,6 +8173,8 @@ schemas:
           - "null"
       reservation_id:
         type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
     additionalProperties: true
 
   reservations_fees:
