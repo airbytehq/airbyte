@@ -74,13 +74,20 @@ class S3V2ConfigurationFactory(
         val hasAccessKey =
             !pojo.accessKeyId.isNullOrBlank() && !pojo.secretAccessKey.isNullOrBlank()
         val hasRole = !pojo.roleArn.isNullOrBlank()
-        if (
-            featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT) && !hasAccessKey && !hasRole
-        ) {
+        val isCloud = featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
+        if (isCloud && !hasAccessKey && !hasRole) {
             throw ConfigErrorException(CLOUD_CREDENTIALS_REQUIRED_MESSAGE)
         }
+        // The S3 client uses static credentials whenever the access key ID is not null, even an
+        // empty one, and then ignores the role.
+        val accessKeyConfiguration =
+            if (isCloud && hasRole && !hasAccessKey) {
+                AWSAccessKeyConfiguration(accessKeyId = null, secretAccessKey = null)
+            } else {
+                pojo.toAWSAccessKeyConfiguration()
+            }
         return S3V2Configuration(
-            awsAccessKeyConfiguration = pojo.toAWSAccessKeyConfiguration(),
+            awsAccessKeyConfiguration = accessKeyConfiguration,
             awsArnRoleConfiguration = pojo.toAWSArnRoleConfiguration(),
             s3BucketConfiguration = pojo.toS3BucketConfiguration(),
             objectStoragePathConfiguration = pojo.toObjectStoragePathConfiguration(),

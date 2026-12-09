@@ -89,4 +89,49 @@ class S3V2ConfigurationFactoryTest {
         assertNull(config.awsAccessKeyConfiguration.secretAccessKey)
         assertNull(config.awsArnRoleConfiguration.roleArn)
     }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                """"access_key_id": "", "secret_access_key": "",""",
+                """"access_key_id": " ", "secret_access_key": " ",""",
+                """"access_key_id": "AKIAEXAMPLE",""",
+                """"secret_access_key": "secret",""",
+            ],
+    )
+    fun `cloud uses the role when the access key pair is incomplete`(keyFields: String) {
+        val config =
+            make("""$keyFields "role_arn": "arn:aws:iam::123456789012:role/example",""", cloud)
+
+        assertNull(config.awsAccessKeyConfiguration.accessKeyId)
+        assertNull(config.awsAccessKeyConfiguration.secretAccessKey)
+        assertEquals(
+            "arn:aws:iam::123456789012:role/example",
+            config.awsArnRoleConfiguration.roleArn,
+        )
+    }
+
+    @Test
+    fun `cloud keeps a complete access key pair when a role is also set`() {
+        val config =
+            make(
+                """"access_key_id": "AKIAEXAMPLE", "secret_access_key": "secret", "role_arn": "arn:aws:iam::123456789012:role/example",""",
+                cloud,
+            )
+
+        assertEquals("AKIAEXAMPLE", config.awsAccessKeyConfiguration.accessKeyId)
+        assertEquals("secret", config.awsAccessKeyConfiguration.secretAccessKey)
+    }
+
+    @Test
+    fun `self-managed deployments pass the access key fields through unchanged`() {
+        val config =
+            make(
+                """"access_key_id": "", "role_arn": "arn:aws:iam::123456789012:role/example",""",
+                selfManaged,
+            )
+
+        assertEquals("", config.awsAccessKeyConfiguration.accessKeyId)
+    }
 }
