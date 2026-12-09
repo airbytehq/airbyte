@@ -42,6 +42,8 @@ public class TiDBSource extends AbstractJdbcSource<MysqlType> implements Source 
   @Override
   public JsonNode toDatabaseConfig(final JsonNode config) {
     TiDBJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
+    // The CDK passes connection_properties from the configuration to the driver as well.
+    TiDBJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.CONNECTION_PROPERTIES_KEY).asText(null));
 
     final StringBuilder jdbcUrl = new StringBuilder(String.format("jdbc:mysql://%s:%s/%s?",
         config.get(JdbcUtils.HOST_KEY).asText(),

@@ -76,6 +76,21 @@ class TiDBJdbcUrlParamsTest {
   }
 
   @Test
+  void rejectsRestrictedParameterInConnectionProperties() {
+    final Map<String, Object> config = new HashMap<>(Map.of(
+        JdbcUtils.HOST_KEY, "127.0.0.1",
+        JdbcUtils.PORT_KEY, 1,
+        JdbcUtils.DATABASE_KEY, "db",
+        JdbcUtils.USERNAME_KEY, "user",
+        JdbcUtils.CONNECTION_PROPERTIES_KEY, "useUnicode=true&allowLoadLocalInfile=true"));
+
+    final ConfigErrorException error =
+        assertThrows(ConfigErrorException.class, () -> new TiDBSource().toDatabaseConfig(Jsons.jsonNode(config)));
+
+    assertEquals(MESSAGE, error.getMessage());
+  }
+
+  @Test
   void rejectsRestrictedParameterAddedByHost() {
     final ConfigErrorException error = assertThrows(ConfigErrorException.class,
         () -> new TiDBSource().toDatabaseConfig(config("127.0.0.1/db?allowLoadLocalInfile=true&ignored=", "db", null)));
