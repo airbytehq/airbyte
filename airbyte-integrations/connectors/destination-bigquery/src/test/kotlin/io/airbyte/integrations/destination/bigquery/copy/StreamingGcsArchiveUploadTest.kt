@@ -14,6 +14,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
+import java.time.Duration
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.zip.CRC32C
@@ -38,14 +39,14 @@ class StreamingGcsArchiveUploadTest {
         ArchiveStorageFake().use { fake ->
             val credentials = credentials()
             val budget = StreamingArchiveDiskBudget()
-            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.transportFactory)
-                .use { storage ->
-                    streaming(storage, credentials, budget).use { upload ->
-                        upload.append(bytes)
-                        upload.seal()
-                        upload.finish()
-                    }
+            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.clientTls).use {
+                storage ->
+                streaming(storage, credentials, budget).use { upload ->
+                    upload.append(bytes)
+                    upload.seal()
+                    upload.finish()
                 }
+            }
             val (start, chunk, finalize) = fake.requests
             assertEquals(3, fake.requests.size)
             assertTrue(start.query!!.contains("ifGenerationMatch=0"))
@@ -85,7 +86,7 @@ class StreamingGcsArchiveUploadTest {
                     GcsArchiveUploader.createStorage(
                             fake.endpoint,
                             credentials,
-                            fake.transportFactory,
+                            fake.clientTls,
                         )
                         .use { storage ->
                             streaming(storage, credentials, StreamingArchiveDiskBudget()).use {
@@ -118,13 +119,13 @@ class StreamingGcsArchiveUploadTest {
         val bytes = ByteArray(GcsArchiveUploader.PART_SIZE) { (it % 251).toByte() }
         val credentials = credentials()
         ArchiveStorageFake(chunkCodes = listOf(503, second, 308)).use { fake ->
-            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.transportFactory)
-                .use { storage ->
-                    streaming(storage, credentials, StreamingArchiveDiskBudget()).use { upload ->
-                        upload.append(bytes)
-                        assertEquals(succeeds, runCatching { upload.finish() }.isSuccess)
-                    }
+            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.clientTls).use {
+                storage ->
+                streaming(storage, credentials, StreamingArchiveDiskBudget()).use { upload ->
+                    upload.append(bytes)
+                    assertEquals(succeeds, runCatching { upload.finish() }.isSuccess)
                 }
+            }
             assertEquals(1, fake.requests.count { it.path.startsWith("/upload/") })
             val chunks = fake.requests.drop(1).filter { it.range?.endsWith("/*") == true }
             assertEquals(if (succeeds) 3 else 2, chunks.size)
@@ -140,6 +141,7 @@ class StreamingGcsArchiveUploadTest {
     @ParameterizedTest
     @CsvSource(
         "412, 200, 1, false",
+        "408, 412, 2, true",
         "503, 412, 2, true",
         "401, 412, 2, false",
         "403, 200, 1, false",
@@ -153,25 +155,25 @@ class StreamingGcsArchiveUploadTest {
         ArchiveStorageFake(finalizeCodes = listOf(first, second)).use { fake ->
             val credentials = credentials()
             val budget = StreamingArchiveDiskBudget()
-            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.transportFactory)
-                .use { storage ->
-                    streaming(storage, credentials, budget).use { upload ->
-                        upload.append("records".toByteArray())
-                        val result = runCatching { upload.finish() }
-                        assertEquals(
-                            succeeds,
-                            result.isSuccess,
-                            result.exceptionOrNull()?.stackTraceToString(),
-                        )
-                        assertFalse(
-                            result
-                                .exceptionOrNull()
-                                ?.stackTraceToString()
-                                .orEmpty()
-                                .contains("original-token"),
-                        )
-                    }
+            GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.clientTls).use {
+                storage ->
+                streaming(storage, credentials, budget).use { upload ->
+                    upload.append("records".toByteArray())
+                    val result = runCatching { upload.finish() }
+                    assertEquals(
+                        succeeds,
+                        result.isSuccess,
+                        result.exceptionOrNull()?.stackTraceToString(),
+                    )
+                    assertFalse(
+                        result
+                            .exceptionOrNull()
+                            ?.stackTraceToString()
+                            .orEmpty()
+                            .contains("original-token"),
+                    )
                 }
+            }
             assertEquals(1, fake.requests.count { it.path.startsWith("/upload/") })
             val finalizes = fake.requests.filter { it.path == "/session" }
             assertEquals(attempts, finalizes.size)
@@ -183,6 +185,46 @@ class StreamingGcsArchiveUploadTest {
             assertSpoolEmpty()
         }
     }
+
+    @Test
+    fun `streaming finalization times out even while the response body is arriving`() =
+        runBlocking {
+            ArchiveStorageFake(
+                    finalizeCodes = listOf(200, 412),
+                    respondToFirstFinalize = { exchange ->
+                        exchange.responseHeaders.set("Content-Type", "application/json")
+                        exchange.sendResponseHeaders(200, 0)
+                        repeat(200) {
+                            exchange.responseBody.write(' '.code)
+                            exchange.responseBody.flush()
+                            Thread.sleep(50)
+                        }
+                    },
+                )
+                .use { fake ->
+                    val credentials = credentials()
+                    val budget = StreamingArchiveDiskBudget()
+                    GcsArchiveUploader.createStorage(fake.endpoint, credentials, fake.clientTls)
+                        .use { storage ->
+                            streaming(
+                                    storage,
+                                    credentials,
+                                    budget,
+                                    callTimeout = Duration.ofSeconds(2),
+                                )
+                                .use { upload ->
+                                    upload.append("records".toByteArray())
+                                    withTimeout(6_000) { upload.finish() }
+                                }
+                        }
+                    assertEquals(
+                        listOf("/upload/storage/v1/b/platform-bucket/o", "/session", "/session"),
+                        fake.requests.map { it.path },
+                    )
+                    assertEquals(0L, budget.retainedBytes())
+                    assertSpoolEmpty()
+                }
+        }
 
     @Test
     fun `an unsealed upload releases both queued parts without finalizing`() = runBlocking {
@@ -263,11 +305,12 @@ class StreamingGcsArchiveUploadTest {
         budget: StreamingArchiveDiskBudget,
         partSize: Int = GcsArchiveUploader.PART_SIZE,
         metadata: Map<String, String> = mapOf("stream-key" to "test"),
+        callTimeout: Duration = GcsArchiveWrite.CALL_TIMEOUT,
     ): StreamingGcsArchiveUpload =
         StreamingGcsArchiveUpload(
             storage,
             archiveBlob("platform-bucket", key, "application/x-ndjson", metadata).build(),
-            GcsArchiveWrite("platform-bucket", key, credentials),
+            GcsArchiveWrite("platform-bucket", key, credentials, callTimeout),
             directory,
             budget,
             Semaphore(8),

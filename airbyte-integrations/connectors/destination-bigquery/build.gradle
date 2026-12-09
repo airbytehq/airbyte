@@ -40,6 +40,8 @@ dependencies {
     // so for now, use a specific bigquery version.
     // https://github.com/airbytehq/airbyte-internal-issues/issues/13662
     implementation 'com.google.cloud:google-cloud-bigquery:2.73.0'
+    implementation 'com.google.http-client:google-http-client-apache-v2'
+    implementation 'org.apache.logging.log4j:log4j-core'
 
     integrationTestImplementation 'com.google.cloud:google-cloud-bigquery'
     testImplementation "io.mockk:mockk:1.14.11"

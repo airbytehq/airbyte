@@ -3,8 +3,6 @@
  */
 package io.airbyte.integrations.destination.bigquery.copy
 
-import com.google.api.client.http.javanet.NetHttpTransport
-import com.google.auth.http.HttpTransportFactory
 import com.google.auth.oauth2.OAuth2CredentialsWithRefresh
 import com.google.cloud.storage.Blob
 import com.google.cloud.storage.BlobInfo
@@ -95,6 +93,7 @@ class GcsArchiveUploaderTest {
     @ParameterizedTest
     @CsvSource(
         "412, 200, 1, false",
+        "408, 412, 2, true",
         "503, 412, 2, true",
         "401, 412, 2, false",
         "403, 200, 1, false",
@@ -307,7 +306,7 @@ class GcsArchiveUploaderTest {
         val env = fusionEnvironment(path) + ("AIRBYTE_FUSION_GCS_ENDPOINT" to fake.endpoint)
         return GcsArchiveUploader(
             requireNotNull(FusionConfiguration.fromEnvironment(env)),
-            fake.transportFactory,
+            fake.clientTls,
         )
     }
 
@@ -328,6 +327,7 @@ internal class ArchiveStorageFake(
     private val finalizeCodes: List<Int> = emptyList(),
     private val onStart: (Int) -> Unit = {},
     private val onChunk: (Int) -> Unit = {},
+    private val respondToFirstFinalize: ((HttpExchange) -> Unit)? = null,
 ) : AutoCloseable {
     data class Request(
         val path: String,
@@ -340,9 +340,9 @@ internal class ArchiveStorageFake(
 
     private val server = HttpsServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val endpoint = "https://127.0.0.1:${server.address.port}"
-    val transportFactory = HttpTransportFactory {
-        NetHttpTransport.Builder().setSslSocketFactory(tls.second.socketFactory).build()
-    }
+    val clientTls: SSLContext
+        get() = tls.second
+
     val requests = CopyOnWriteArrayList<Request>()
     private var starts = 0
     private var chunks = 0
@@ -382,7 +382,12 @@ internal class ArchiveStorageFake(
                 exchange.reply(code, if (code == 200) "" else errorBody(code))
             }
             exchange.requestMethod == "PUT" && request.path == "/session" && size != null -> {
-                val code = finalizeCodes.getOrElse(finalizes++) { 200 }
+                val index = finalizes++
+                if (index == 0 && respondToFirstFinalize != null) {
+                    respondToFirstFinalize.invoke(exchange)
+                    return
+                }
+                val code = finalizeCodes.getOrElse(index) { 200 }
                 exchange.reply(
                     code,
                     if (code == 200)

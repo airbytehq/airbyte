@@ -4,8 +4,8 @@
 package io.airbyte.integrations.destination.bigquery.copy
 
 import com.google.api.client.http.HttpRequestInitializer
+import com.google.api.client.http.apache.v2.ApacheHttpTransport
 import com.google.api.gax.retrying.RetrySettings
-import com.google.auth.http.HttpTransportFactory
 import com.google.auth.oauth2.OAuth2CredentialsWithRefresh
 import com.google.cloud.ServiceOptions
 import com.google.cloud.http.HttpTransportOptions
@@ -25,10 +25,13 @@ import java.nio.file.Path
 import java.time.Duration
 import java.util.Base64
 import java.util.concurrent.FutureTask
+import java.util.concurrent.ScheduledFuture
+import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32C
+import javax.net.ssl.SSLContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -43,6 +46,12 @@ import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
+import org.apache.http.HttpRequestInterceptor
+import org.apache.http.client.methods.HttpRequestBase
+import org.apache.http.client.methods.HttpRequestWrapper
+import org.apache.http.conn.ssl.SSLConnectionSocketFactory
+import org.apache.logging.log4j.Level
+import org.apache.logging.log4j.core.config.Configurator
 
 @SuppressFBWarnings(
     value = ["NP_NONNULL_PARAM_VIOLATION"],
@@ -60,11 +69,11 @@ internal constructor(
     private constructor(
         config: FusionConfiguration,
         credentials: OAuth2CredentialsWithRefresh,
-        transportFactory: HttpTransportFactory?,
+        sslContext: SSLContext?,
     ) : this(
         config.bucket,
         credentials,
-        createStorage(config.endpoint, credentials, transportFactory),
+        createStorage(config.endpoint, credentials, sslContext),
         installShutdownHook = true,
     )
 
@@ -72,7 +81,7 @@ internal constructor(
 
     internal constructor(
         configuration: FusionConfiguration,
-        transportFactory: HttpTransportFactory?,
+        sslContext: SSLContext?,
     ) : this(
         configuration,
         FusionGcsCredentials(
@@ -81,7 +90,7 @@ internal constructor(
                 configuration.objectPrefix,
             )
             .credentials(),
-        transportFactory,
+        sslContext,
     )
 
     private val lock = Any()
@@ -230,75 +239,105 @@ internal constructor(
         internal fun createStorage(
             endpoint: String?,
             credentials: OAuth2CredentialsWithRefresh,
-            transportFactory: HttpTransportFactory? = null,
-        ): Storage =
-            StorageOptions.newBuilder()
-                .setProjectId("airbyte-fusion")
-                .setCredentials(credentials)
-                .setRetrySettings(
-                    RetrySettings.newBuilder()
-                        .setMaxAttempts(1)
-                        .setTotalTimeoutDuration(GcsArchiveWrite.CALL_TIMEOUT)
-                        .setInitialRpcTimeoutDuration(GcsArchiveWrite.CALL_TIMEOUT)
-                        .setMaxRpcTimeoutDuration(GcsArchiveWrite.CALL_TIMEOUT)
+            sslContext: SSLContext? = null,
+        ): Storage {
+            // Apache wire logs include bearer headers and resumable session URLs.
+            Configurator.setLevel("org.apache.http", Level.WARN)
+            val transport =
+                ApacheHttpTransport(
+                    ApacheHttpTransport.newDefaultHttpClientBuilder()
+                        .apply {
+                            sslContext?.let { setSSLSocketFactory(SSLConnectionSocketFactory(it)) }
+                        }
+                        .disableContentCompression()
+                        .addInterceptorFirst(
+                            HttpRequestInterceptor { request, _ ->
+                                val original =
+                                    (request as HttpRequestWrapper).original as HttpRequestBase
+                                GcsArchiveWrite.currentRequest
+                                    .get()
+                                    ?.abortAtDeadline(original::abort)
+                            },
+                        )
                         .build(),
                 )
-                .setTransportOptions(
-                    object :
-                        HttpTransportOptions(
-                            HttpTransportOptions.newBuilder().apply {
-                                transportFactory?.let { setHttpTransportFactory(it) }
-                            },
-                        ) {
-                        override fun getHttpRequestInitializer(
-                            serviceOptions: ServiceOptions<*, *>,
-                        ): HttpRequestInitializer {
-                            val initialize = super.getHttpRequestInitializer(serviceOptions)
-                            return HttpRequestInitializer { request ->
-                                initialize.initialize(request)
-                                request.unsuccessfulResponseHandler = null
-                                request.numberOfRetries = 0
-                                request.followRedirects = false
-                                request.isLoggingEnabled = false
-                                request.isCurlLoggingEnabled = false
-                                val authenticate = request.interceptor
-                                request.interceptor = { outgoing ->
-                                    authenticate?.intercept(outgoing)
-                                    val attempt = GcsArchiveWrite.currentRequest.get()
-                                    val remaining =
-                                        attempt?.deadline?.minus(System.nanoTime())
-                                            ?: GcsArchiveWrite.CALL_TIMEOUT.toNanos()
-                                    if (remaining <= 0) {
-                                        throw SocketTimeoutException(
-                                            "Fusion GCS upload attempt timed out",
-                                        )
-                                    }
-                                    val millis =
-                                        TimeUnit.NANOSECONDS.toMillis(remaining)
-                                            .toInt()
-                                            .coerceAtLeast(1)
-                                    outgoing.connectTimeout = minOf(10_000, millis)
-                                    outgoing.readTimeout = minOf(120_000, millis)
-                                    outgoing.writeTimeout = millis
-                                    // Only the final JSON API PUT has a concrete total size.
-                                    val total =
-                                        outgoing.headers.contentRange?.substringAfterLast('/')
-                                    if (
-                                        outgoing.requestMethod == "PUT" &&
-                                            total?.toLongOrNull() != null
-                                    ) {
-                                        attempt?.checksum?.let {
-                                            outgoing.headers.set("X-Goog-Hash", "crc32c=$it")
+            val storage =
+                StorageOptions.newBuilder()
+                    .setProjectId("airbyte-fusion")
+                    .setCredentials(credentials)
+                    .setRetrySettings(
+                        RetrySettings.newBuilder()
+                            .setMaxAttempts(1)
+                            .setTotalTimeoutDuration(GcsArchiveWrite.CALL_TIMEOUT)
+                            .setInitialRpcTimeoutDuration(GcsArchiveWrite.CALL_TIMEOUT)
+                            .setMaxRpcTimeoutDuration(GcsArchiveWrite.CALL_TIMEOUT)
+                            .build(),
+                    )
+                    .setTransportOptions(
+                        object :
+                            HttpTransportOptions(
+                                HttpTransportOptions.newBuilder().setHttpTransportFactory {
+                                    transport
+                                },
+                            ) {
+                            override fun getHttpRequestInitializer(
+                                serviceOptions: ServiceOptions<*, *>,
+                            ): HttpRequestInitializer {
+                                val initialize = super.getHttpRequestInitializer(serviceOptions)
+                                return HttpRequestInitializer { request ->
+                                    initialize.initialize(request)
+                                    request.unsuccessfulResponseHandler = null
+                                    request.numberOfRetries = 0
+                                    request.followRedirects = false
+                                    request.isLoggingEnabled = false
+                                    request.isCurlLoggingEnabled = false
+                                    val authenticate = request.interceptor
+                                    request.interceptor = { outgoing ->
+                                        authenticate?.intercept(outgoing)
+                                        val attempt = GcsArchiveWrite.currentRequest.get()
+                                        val remaining =
+                                            attempt?.deadline?.minus(System.nanoTime())
+                                                ?: GcsArchiveWrite.CALL_TIMEOUT.toNanos()
+                                        if (remaining <= 0) {
+                                            throw SocketTimeoutException(
+                                                "Fusion GCS upload attempt timed out",
+                                            )
+                                        }
+                                        val millis =
+                                            TimeUnit.NANOSECONDS.toMillis(remaining)
+                                                .toInt()
+                                                .coerceAtLeast(1)
+                                        outgoing.connectTimeout = minOf(10_000, millis)
+                                        outgoing.readTimeout = minOf(120_000, millis)
+                                        // Only the final JSON API PUT has a concrete total size.
+                                        val total =
+                                            outgoing.headers.contentRange?.substringAfterLast('/')
+                                        if (
+                                            outgoing.requestMethod == "PUT" &&
+                                                total?.toLongOrNull() != null
+                                        ) {
+                                            attempt?.checksum?.let {
+                                                outgoing.headers.set("X-Goog-Hash", "crc32c=$it")
+                                            }
                                         }
                                     }
                                 }
                             }
-                        }
-                    },
-                )
-                .apply { endpoint?.let { setHost(it) } }
-                .build()
-                .service
+                        },
+                    )
+                    .apply { endpoint?.let { setHost(it) } }
+                    .build()
+                    .service
+            return object : Storage by storage {
+                override fun close() {
+                    try {
+                        storage.close()
+                    } finally {
+                        transport.shutdown()
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -331,8 +370,21 @@ internal class GcsArchiveWrite(
     private val bucket: String,
     private val key: String,
     private val credentials: OAuth2CredentialsWithRefresh,
+    private val callTimeout: Duration = CALL_TIMEOUT,
 ) {
-    internal data class Request(val deadline: Long, val checksum: String?)
+    internal class Request(val deadline: Long, val checksum: String?) : AutoCloseable {
+        private val aborts = mutableListOf<ScheduledFuture<*>>()
+
+        fun abortAtDeadline(abort: () -> Unit) {
+            // Keep the abort armed until the SDK has consumed the response body.
+            aborts +=
+                requestTimeouts.schedule(abort, deadline - System.nanoTime(), TimeUnit.NANOSECONDS)
+        }
+
+        override fun close() {
+            aborts.forEach { it.cancel(false) }
+        }
+    }
 
     fun <T> call(block: (Int) -> T): T =
         execute(Long.MAX_VALUE, null, onAmbiguousCollision = null, block)
@@ -371,7 +423,8 @@ internal class GcsArchiveWrite(
                     }
                     else -> {
                         ambiguous =
-                            (status != null && status in 500..599) ||
+                            status == 408 ||
+                                (status != null && status in 500..599) ||
                                 ((status == null || status == 0) &&
                                     causes(e).any { it is IOException })
                         if ((!ambiguous && status != 429) || attempt == 3) {
@@ -391,11 +444,13 @@ internal class GcsArchiveWrite(
         val now = System.nanoTime()
         if (Thread.currentThread().isInterrupted) throw InterruptedException()
         if (now >= deadline) throw SocketTimeoutException("Fusion GCS upload timed out")
-        currentRequest.set(Request(minOf(deadline, now + CALL_TIMEOUT.toNanos()), checksum))
-        try {
-            return block()
-        } finally {
-            currentRequest.remove()
+        Request(minOf(deadline, now + callTimeout.toNanos()), checksum).use { request ->
+            currentRequest.set(request)
+            try {
+                return block()
+            } finally {
+                currentRequest.remove()
+            }
         }
     }
 
@@ -426,5 +481,10 @@ internal class GcsArchiveWrite(
     companion object {
         val CALL_TIMEOUT: Duration = Duration.ofMinutes(7)
         val currentRequest = ThreadLocal<Request>()
+        private val requestTimeouts =
+            ScheduledThreadPoolExecutor(1) { runnable ->
+                    Thread(runnable, "fusion-gcs-request-timeout").apply { isDaemon = true }
+                }
+                .apply { removeOnCancelPolicy = true }
     }
 }
