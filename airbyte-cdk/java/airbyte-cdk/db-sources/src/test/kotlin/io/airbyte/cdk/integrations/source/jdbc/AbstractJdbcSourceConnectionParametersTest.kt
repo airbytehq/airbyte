@@ -24,85 +24,8 @@ import org.junit.jupiter.params.provider.ValueSource
 class AbstractJdbcSourceConnectionParametersTest {
 
     @Test
-    fun theUniversalDenyListIsLoaded() {
-        assertEquals(
-            setOf(
-                "user",
-                "password",
-                "socketFactory",
-                "sslfactory",
-            ),
-            JdbcDataSourceUtils.universalDeniedJdbcUrlParams,
-        )
-    }
-
-    @Test
-    fun withoutListsEveryOtherNameReachesTheDataSourceAsSpelled() {
-        val source = TestSource()
-        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "LoginTimeout=5&any.Name_1-x=a b&"))
-        assertEquals(
-            mapOf("LoginTimeout" to "5", "any.Name_1-x" to "a b"),
-            source.dataSourceProperties(),
-        )
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-        strings =
-            [
-                "user",
-                "USER",
-                "Password",
-                "socketfactory",
-                "SSLFactory",
-                " user ",
-            ],
-    )
-    fun aUniversallyDeniedNameIsRefusedWithoutConnectorLists(name: String) {
-        val source = TestSource()
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&$name=x"))
-            }
-        assertEquals(
-            "JDBC URL parameters contain a name that this connector does not accept.",
-            error.message,
-        )
-        assertTrue(source.dataSources.isEmpty())
-    }
-
-    @Test
-    fun aUniversallyDeniedNameIsRefusedEvenWhenAllowed() {
-        val source = TestSource(allowed = setOf("loginTimeout", "user"))
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(config(JDBC_URL_PARAMS_KEY to "user=x"))
-            }
-        assertEquals(
-            "JDBC URL parameters contain a name that this connector does not accept. " +
-                "Accepted names: loginTimeout.",
-            error.message,
-        )
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["u\u017Fer=x", "\u212Aey=x", "login Timeout=5", "a:b=1", "a/b=1"])
-    fun aNameWithOtherCharactersIsRefused(jdbcUrlParams: String) {
-        val source = TestSource()
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
-            }
-        assertEquals(
-            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
-            error.message,
-        )
-        assertTrue(source.dataSources.isEmpty())
-    }
-
-    @Test
     fun allowedNamesMatchInAnySpellingAndReachTheDataSourceAsSpelled() {
-        val source = TestSource(allowed = setOf("loginTimeout", "ApplicationName"))
+        val source = TestSource(setOf("loginTimeout", "ApplicationName"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "LOGINTIMEOUT=5&applicationname=x&"))
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationname" to "x"),
@@ -112,7 +35,7 @@ class AbstractJdbcSourceConnectionParametersTest {
 
     @Test
     fun spacesAroundANameAreRemovedAndTheValueIsKept() {
-        val source = TestSource(allowed = setOf("loginTimeout", "ApplicationName"))
+        val source = TestSource(setOf("loginTimeout", "ApplicationName"))
         source.createDatabase(
             config(JDBC_URL_PARAMS_KEY to "loginTimeout=5& ApplicationName =a b "),
         )
@@ -122,134 +45,9 @@ class AbstractJdbcSourceConnectionParametersTest {
         )
     }
 
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun connectionPropertiesInTheSourceConfigAreIgnored(withAllowedNames: Boolean) {
-        val source = TestSource(allowed = if (withAllowedNames) setOf("loginTimeout") else null)
-        source.createDatabase(
-            config(
-                JDBC_URL_PARAMS_KEY to "loginTimeout=5",
-                JdbcUtils.CONNECTION_PROPERTIES_KEY to "user=other",
-            ),
-        )
-        assertEquals(mapOf("loginTimeout" to "5"), source.dataSourceProperties())
-    }
-
-    @Test
-    fun noJdbcUrlParamsGivesNoDataSourceProperties() {
-        val source = TestSource(allowed = emptySet())
-        source.createDatabase(config())
-        source.createDatabase(config(JDBC_URL_PARAMS_KEY to ""))
-        assertEquals(2, source.dataSources.size)
-        source.dataSources.forEach {
-            assertTrue((it as HikariDataSource).dataSourceProperties.isEmpty)
-        }
-    }
-
-    @Test
-    fun anEmptyAllowedListRejectsJdbcUrlParams() {
-        val source = TestSource(allowed = emptySet())
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(config(JDBC_URL_PARAMS_KEY to "$SECRET_NAME=$SECRET_VALUE"))
-            }
-        assertEquals("This connector does not accept JDBC URL parameters.", error.message)
-        assertTrue(source.dataSources.isEmpty())
-    }
-
-    @ParameterizedTest
-    @ValueSource(
-        strings =
-            [
-                "$SECRET_NAME=$SECRET_VALUE",
-                "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE",
-                "$SECRET_NAME=$SECRET_VALUE&loginTimeout=5",
-            ],
-    )
-    fun aNameOutsideTheAllowedNamesIsRejected(jdbcUrlParams: String) {
-        val source = TestSource(allowed = setOf("loginTimeout", "ApplicationName"))
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
-            }
-        assertEquals(
-            "JDBC URL parameters contain a name that this connector does not accept. " +
-                "Accepted names: ApplicationName, loginTimeout.",
-            error.message,
-        )
-        assertTrue(source.dataSources.isEmpty())
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["$SECRET_NAME=$SECRET_VALUE", "NOTALLOWEDNAME=x", " notallowedname =x"])
-    fun aConnectorDeniedNameIsRejectedInAnySpelling(jdbcUrlParams: String) {
-        val source = TestSource(denied = setOf(SECRET_NAME))
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(
-                    config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&$jdbcUrlParams"),
-                )
-            }
-        assertEquals(
-            "JDBC URL parameters contain a name that this connector does not accept.",
-            error.message,
-        )
-        assertTrue(source.dataSources.isEmpty())
-    }
-
-    @Test
-    fun aConnectorDenyListAcceptsEveryOtherName() {
-        val source = TestSource(denied = setOf(SECRET_NAME))
-        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&anyName=x"))
-        assertEquals(mapOf("loginTimeout" to "5", "anyName" to "x"), source.dataSourceProperties())
-    }
-
-    @Test
-    fun aConnectorDeniedNameIsRejectedEvenWhenAllowed() {
-        val source =
-            TestSource(allowed = setOf("loginTimeout", SECRET_NAME), denied = setOf(SECRET_NAME))
-        val error =
-            assertThrows(ConfigErrorException::class.java) {
-                source.createDatabase(config(JDBC_URL_PARAMS_KEY to "$SECRET_NAME=$SECRET_VALUE"))
-            }
-        assertEquals(
-            "JDBC URL parameters contain a name that this connector does not accept. " +
-                "Accepted names: loginTimeout.",
-            error.message,
-        )
-        assertTrue(source.dataSources.isEmpty())
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun aPairThatIsNotNameAndValueIsRejected(withAllowedNames: Boolean) {
-        val malformed =
-            listOf(
-                "loginTimeout",
-                "loginTimeout=",
-                "=$SECRET_VALUE",
-                " =$SECRET_VALUE",
-                "loginTimeout=5&&loginTimeout=6",
-                "&loginTimeout=5",
-                SECRET_NAME,
-            )
-        for (jdbcUrlParams in malformed) {
-            val source = TestSource(allowed = if (withAllowedNames) setOf("loginTimeout") else null)
-            val error =
-                assertThrows(ConfigErrorException::class.java) {
-                    source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
-                }
-            assertEquals(
-                "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
-                error.message,
-            )
-            assertTrue(source.dataSources.isEmpty())
-        }
-    }
-
     @Test
     fun aValueMayContainEqualsSigns() {
-        val source = TestSource()
+        val source = TestSource(setOf("options", "loginTimeout", "a"))
         source.createDatabase(
             config(
                 JDBC_URL_PARAMS_KEY to "options=-c search_path=myschema&loginTimeout=5=&a=b=c;d=e",
@@ -266,15 +64,114 @@ class AbstractJdbcSourceConnectionParametersTest {
     }
 
     @Test
+    fun connectionPropertiesInTheSourceConfigAreIgnored() {
+        val source = TestSource(setOf("loginTimeout"))
+        source.createDatabase(
+            config(
+                JDBC_URL_PARAMS_KEY to "loginTimeout=5",
+                JdbcUtils.CONNECTION_PROPERTIES_KEY to "undeclared=value",
+            ),
+        )
+        assertEquals(mapOf("loginTimeout" to "5"), source.dataSourceProperties())
+    }
+
+    @Test
+    fun noJdbcUrlParamsGivesNoDataSourceProperties() {
+        val source = TestSource()
+        source.createDatabase(config())
+        source.createDatabase(config(JDBC_URL_PARAMS_KEY to ""))
+        assertEquals(2, source.dataSources.size)
+        source.dataSources.forEach {
+            assertTrue((it as HikariDataSource).dataSourceProperties.isEmpty)
+        }
+    }
+
+    @Test
+    fun anEmptyAllowedListRejectsJdbcUrlParams() {
+        val source = TestSource()
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to "$SECRET_NAME=$SECRET_VALUE"))
+            }
+        assertEquals("This connector does not accept JDBC URL parameters.", error.message)
+        assertTrue(source.dataSources.isEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "$SECRET_NAME=$SECRET_VALUE",
+                "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE",
+                "$SECRET_NAME=$SECRET_VALUE&loginTimeout=5",
+                "user=$SECRET_VALUE",
+            ],
+    )
+    fun aNameOutsideTheAllowedNamesIsRejected(jdbcUrlParams: String) {
+        val source = TestSource(setOf("loginTimeout", "ApplicationName"))
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
+            }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: ApplicationName, loginTimeout.",
+            error.message,
+        )
+        assertTrue(source.dataSources.isEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["u\u017Fer=x", "\u212Aey=x", "login Timeout=5", "a:b=1", "a/b=1"])
+    fun aNameWithOtherCharactersIsRefused(jdbcUrlParams: String) {
+        val source = TestSource(setOf("user", "key", "loginTimeout", "a"))
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
+            }
+        assertEquals(
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+            error.message,
+        )
+        assertTrue(source.dataSources.isEmpty())
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "loginTimeout",
+                "loginTimeout=",
+                "=$SECRET_VALUE",
+                " =$SECRET_VALUE",
+                "loginTimeout=5&&loginTimeout=6",
+                "&loginTimeout=5",
+                SECRET_NAME,
+            ],
+    )
+    fun aPairThatIsNotNameAndValueIsRejected(jdbcUrlParams: String) {
+        val source = TestSource(setOf("loginTimeout"))
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
+            }
+        assertEquals(
+            "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
+            error.message,
+        )
+        assertTrue(source.dataSources.isEmpty())
+    }
+
+    @Test
     fun aRepeatedNameKeepsTheLastValue() {
-        val source = TestSource(allowed = setOf("loginTimeout"))
+        val source = TestSource(setOf("loginTimeout"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&loginTimeout=100"))
         assertEquals(mapOf("loginTimeout" to "100"), source.dataSourceProperties())
     }
 
     @Test
     fun theDelimiterOfTheCallerSplitsThePairs() {
-        val source = TestSource(allowed = setOf("a", "b"))
+        val source = TestSource(setOf("a", "b"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "a=1;b=2"), ";")
         assertEquals(mapOf("a" to "1", "b" to "2"), source.dataSourceProperties())
     }
@@ -289,10 +186,7 @@ class AbstractJdbcSourceConnectionParametersTest {
             ) + extra,
         )
 
-    private class TestSource(
-        allowed: Set<String>? = null,
-        denied: Set<String> = emptySet(),
-    ) :
+    private class TestSource(override val allowedJdbcUrlParams: Set<String> = emptySet()) :
         AbstractJdbcSource<JDBCType>(
             DatabaseDriver.POSTGRESQL.driverClassName,
             Supplier { AdaptiveStreamingQueryConfig() },
@@ -302,10 +196,6 @@ class AbstractJdbcSourceConnectionParametersTest {
         override var quoteString: String? = "\""
 
         override val excludedInternalNameSpaces = emptySet<String>()
-
-        override val allowedJdbcUrlParams: Set<String>? = allowed
-
-        override val deniedJdbcUrlParams: Set<String> = denied
 
         override fun toDatabaseConfig(config: JsonNode): JsonNode =
             Jsons.jsonNode(

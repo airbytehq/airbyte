@@ -109,17 +109,13 @@ abstract class AbstractJdbcSource<Datatype>(
     }
 
     /**
-     * Parameter names that `jdbc_url_params` may set on the data source. When set, any other name
-     * is refused. The default, `null`, accepts every name that is not denied.
+     * Parameter names that `jdbc_url_params` may set on the data source. Any other name is refused.
+     * A connector that accepts no `jdbc_url_params` returns an empty set.
+     *
+     * The property is abstract so that each connector decides its list when it moves to this CDK
+     * version.
      */
-    protected open val allowedJdbcUrlParams: Set<String>? = null
-
-    /**
-     * Parameter names that `jdbc_url_params` may not set on the data source, in addition to
-     * [JdbcDataSourceUtils.universalDeniedJdbcUrlParams]. A denied name is refused even when
-     * [allowedJdbcUrlParams] lists it.
-     */
-    protected open val deniedJdbcUrlParams: Set<String> = emptySet()
+    protected abstract val allowedJdbcUrlParams: Set<String>
 
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
@@ -792,7 +788,6 @@ abstract class AbstractJdbcSource<Datatype>(
                 sourceConfig,
                 delimiter,
                 allowedJdbcUrlParams,
-                deniedJdbcUrlParams,
             )
         // Create the data source
         val dataSource =
