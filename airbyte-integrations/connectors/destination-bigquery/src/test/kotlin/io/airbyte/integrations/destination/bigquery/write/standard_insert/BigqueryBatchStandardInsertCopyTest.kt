@@ -1,7 +1,9 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.destination.bigquery.write.standard_insert
 
+import com.google.auth.oauth2.OAuth2CredentialsWithRefresh
 import com.google.cloud.RetryOption
+import com.google.cloud.WriteChannel
 import com.google.cloud.bigquery.BigQuery
 import com.google.cloud.bigquery.BigQueryError
 import com.google.cloud.bigquery.BigQueryException
@@ -12,6 +14,8 @@ import com.google.cloud.bigquery.JobStatus
 import com.google.cloud.bigquery.TableDataWriteChannel
 import com.google.cloud.bigquery.TableId
 import com.google.cloud.bigquery.WriteChannelConfiguration
+import com.google.cloud.storage.Storage
+import com.google.cloud.storage.StorageException
 import io.airbyte.cdk.data.LeafAirbyteSchemaType
 import io.airbyte.cdk.fusion.FusionConfiguration
 import io.airbyte.cdk.load.command.Append
@@ -37,7 +41,7 @@ import io.airbyte.cdk.load.write.StreamStateStore
 import io.airbyte.cdk.protocol.AirbyteValueProtobufEncoder
 import io.airbyte.integrations.destination.bigquery.copy.*
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryCopyContext
-import io.airbyte.integrations.destination.bigquery.copy.BigqueryS3Copy
+import io.airbyte.integrations.destination.bigquery.copy.BigqueryFusionCopy
 import io.airbyte.integrations.destination.bigquery.copy.StandardInsertArchiveBatch
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter
 import io.airbyte.integrations.destination.bigquery.formatter.ProtoToBigQueryStandardInsertRecordFormatter
@@ -56,8 +60,6 @@ import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
-import java.util.concurrent.CompletableFuture
-import java.util.concurrent.ConcurrentSkipListMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -80,21 +82,14 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.ValueSource
-import org.reactivestreams.Subscriber
-import org.reactivestreams.Subscription
-import software.amazon.awssdk.auth.credentials.AwsBasicCredentials
-import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider
-import software.amazon.awssdk.core.async.AsyncRequestBody
-import software.amazon.awssdk.services.s3.S3AsyncClient
-import software.amazon.awssdk.services.s3.model.*
 
 class BigqueryBatchStandardInsertCopyTest {
     @TempDir lateinit var directory: Path
 
     enum class StreamingOutcome {
-        S3_PENDING,
+        ARCHIVE_PENDING,
         BIGQUERY_PENDING,
-        S3_FAILURE,
+        ARCHIVE_FAILURE,
         BIGQUERY_FAILURE,
     }
 
@@ -105,62 +100,30 @@ class BigqueryBatchStandardInsertCopyTest {
     ) = runBlocking {
         val fixture = Fixture()
         every { fixture.statistics.outputRows } returns 1L
-        val client = mockk<S3AsyncClient>()
+        val storage = mockk<Storage>(relaxed = true)
+        val channel = mockk<WriteChannel>(relaxed = true)
         val partStarted = CountDownLatch(1)
         val completing = CountDownLatch(1)
         val bqEntered = CountDownLatch(1)
         val releaseBq = CountDownLatch(1)
-        val completion = CompletableFuture<CompleteMultipartUploadResponse>()
-        val uploaded = ConcurrentSkipListMap<Int, ByteArray>()
-        every { client.putObject(any<PutObjectRequest>(), any<AsyncRequestBody>()) } returns
-            CompletableFuture.completedFuture(PutObjectResponse.builder().build())
-        every { client.createMultipartUpload(any<CreateMultipartUploadRequest>()) } returns
-            CompletableFuture.completedFuture(
-                CreateMultipartUploadResponse.builder().uploadId("upload").build(),
-            )
-        every { client.abortMultipartUpload(any<AbortMultipartUploadRequest>()) } returns
-            CompletableFuture.completedFuture(AbortMultipartUploadResponse.builder().build())
-        every { client.completeMultipartUpload(any<CompleteMultipartUploadRequest>()) } answers
+        val releaseArchive = CountDownLatch(1)
+        val uploaded = ByteArrayOutputStream()
+        every { storage.writer(any(), any<Storage.BlobWriteOption>()) } returns channel
+        every { channel.write(any()) } answers
+            {
+                val source = firstArg<ByteBuffer>()
+                val bytes = ByteArray(source.remaining())
+                source.get(bytes)
+                uploaded.write(bytes)
+                partStarted.countDown()
+                bytes.size
+            }
+        every { channel.close() } answers
             {
                 completing.countDown()
-                completion
-            }
-        every { client.uploadPart(any<UploadPartRequest>(), any<AsyncRequestBody>()) } answers
-            {
-                val number = firstArg<UploadPartRequest>().partNumber()
-                val response = CompletableFuture<UploadPartResponse>()
-                secondArg<AsyncRequestBody>()
-                    .subscribe(
-                        object : Subscriber<ByteBuffer> {
-                            val bytes = ByteArrayOutputStream()
-
-                            override fun onSubscribe(subscription: Subscription) {
-                                subscription.request(Long.MAX_VALUE)
-                            }
-
-                            override fun onNext(buffer: ByteBuffer) {
-                                val chunk = ByteArray(buffer.remaining())
-                                buffer.get(chunk)
-                                bytes.write(chunk)
-                            }
-
-                            override fun onError(error: Throwable) {
-                                response.completeExceptionally(error)
-                            }
-
-                            override fun onComplete() {
-                                uploaded[number] = bytes.toByteArray()
-                                response.complete(
-                                    UploadPartResponse.builder()
-                                        .eTag("part-$number")
-                                        .checksumCRC32("checksum-$number")
-                                        .build(),
-                                )
-                                partStarted.countDown()
-                            }
-                        },
-                    )
-                response
+                check(releaseArchive.await(10, TimeUnit.SECONDS))
+                if (outcome == StreamingOutcome.ARCHIVE_FAILURE)
+                    throw StorageException(403, "denied")
             }
         every { fixture.job.waitFor(any<RetryOption>()) } answers
             {
@@ -173,15 +136,13 @@ class BigqueryBatchStandardInsertCopyTest {
         val config =
             FusionConfiguration(
                 bucket = "archive",
-                region = "us-east-2",
-                roleArn = "arn:aws:iam::123456789012:role/archive",
+                tokenFile = Path.of("/unused-fusion-token.json"),
                 connectionId = UUID.randomUUID(),
                 workspaceId = UUID.randomUUID(),
                 sourceId = UUID.randomUUID(),
                 organizationId = UUID.randomUUID(),
                 destinationId = UUID.randomUUID(),
                 prefix = "fusion",
-                externalId = null,
             )
         val configuration = mockk<BigqueryConfiguration>()
         every { configuration.loadingMethod } returns BatchedStandardInsertConfiguration
@@ -192,13 +153,12 @@ class BigqueryBatchStandardInsertCopyTest {
         every { metadata.descriptor(any()) } returns mapOf("schema_id" to "schema-id")
         every { metadata.serialize(any()) } answers { Jsons.writeValueAsBytes(firstArg<Any>()) }
         val uploader =
-            S3ArchiveUploader(
+            GcsArchiveUploader(
                 "archive",
-                client,
-                StaticCredentialsProvider.create(AwsBasicCredentials.create("test", "test")),
-                emptyList(),
+                mockk<OAuth2CredentialsWithRefresh>(relaxed = true),
+                storage,
             )
-        EnabledBigqueryS3Copy(
+        EnabledBigqueryFusionCopy(
                 config,
                 configuration,
                 metadata,
@@ -231,8 +191,11 @@ class BigqueryBatchStandardInsertCopyTest {
                             outcome == StreamingOutcome.BIGQUERY_PENDING ||
                                 outcome == StreamingOutcome.BIGQUERY_FAILURE
                         ) {
-                            completion.complete(CompleteMultipartUploadResponse.builder().build())
-                            assertFalse(finishing.isCompleted, "S3 completion alone cannot ACK")
+                            releaseArchive.countDown()
+                            assertFalse(
+                                finishing.isCompleted,
+                                "Archive completion alone cannot ACK",
+                            )
                             releaseBq.countDown()
                         } else {
                             releaseBq.countDown()
@@ -240,32 +203,23 @@ class BigqueryBatchStandardInsertCopyTest {
                                 finishing.isCompleted,
                                 "BigQuery completion alone cannot ACK",
                             )
-                            if (outcome == StreamingOutcome.S3_FAILURE)
-                                completion.completeExceptionally(
-                                    IOException("S3 rejected completion"),
-                                )
-                            else
-                                completion.complete(
-                                    CompleteMultipartUploadResponse.builder().build(),
-                                )
+                            releaseArchive.countDown()
                         }
                         val result = withTimeout(10000) { finishing.await() }
                         assertEquals(
-                            outcome == StreamingOutcome.S3_FAILURE ||
+                            outcome == StreamingOutcome.ARCHIVE_FAILURE ||
                                 outcome == StreamingOutcome.BIGQUERY_FAILURE,
                             result.isFailure,
                         )
-                        val bytes = ByteArrayOutputStream()
-                        uploaded.values.forEach { bytes.write(it) }
-                        assertArrayEquals(fixture.written.toByteArray(), bytes.toByteArray())
-                        if (outcome == StreamingOutcome.S3_FAILURE)
+                        assertArrayEquals(fixture.written.toByteArray(), uploaded.toByteArray())
+                        if (outcome == StreamingOutcome.ARCHIVE_FAILURE)
                             assertFalse(
                                 archive.metadataReady(),
                                 "Archive failure must poison subsequent success",
                             )
                     } finally {
                         releaseBq.countDown()
-                        completion.completeExceptionally(IOException("test cleanup"))
+                        releaseArchive.countDown()
                         finishing.cancelAndJoin()
                     }
                 } finally {
@@ -388,44 +342,53 @@ class BigqueryBatchStandardInsertCopyTest {
         }
 
     @Test
-    fun `finished S3 upload cannot acknowledge while BigQuery load is pending`() = runBlocking {
-        withTimeout(10_000) {
-            val fixture = Fixture()
-            val loadEntered = CountDownLatch(1)
-            val releaseLoad = CountDownLatch(1)
-            fixture.batch.gate = CompletableDeferred()
-            fixture.batch.onSeal = { fixture.batch.gate!!.complete(Unit) }
-            every { fixture.job.waitFor(any<RetryOption>()) } answers
-                {
-                    loadEntered.countDown()
-                    check(releaseLoad.await(5, TimeUnit.SECONDS))
-                    fixture.job
+    fun `finished archive upload cannot acknowledge while BigQuery load is pending`() =
+        runBlocking {
+            withTimeout(10_000) {
+                val fixture = Fixture()
+                val loadEntered = CountDownLatch(1)
+                val releaseLoad = CountDownLatch(1)
+                fixture.batch.gate = CompletableDeferred()
+                fixture.batch.onSeal = { fixture.batch.gate!!.complete(Unit) }
+                every { fixture.job.waitFor(any<RetryOption>()) } answers
+                    {
+                        loadEntered.countDown()
+                        check(releaseLoad.await(5, TimeUnit.SECONDS))
+                        fixture.job
+                    }
+                val loader = fixture.loader()
+                loader.accept(fixture.record())
+                val finish = async(Dispatchers.IO) { loader.finish() }
+                try {
+                    withContext(Dispatchers.IO) {
+                        assertTrue(loadEntered.await(5, TimeUnit.SECONDS))
+                    }
+                    assertEquals(1, fixture.batch.seals)
+                    assertTrue(
+                        fixture.batch.gate!!.isCompleted,
+                        "archive finished before the load job",
+                    )
+                    assertFalse(
+                        finish.isCompleted,
+                        "No successful finish until BigQuery also succeeds",
+                    )
+                    assertTrue(fixture.batch.completions.isEmpty())
+                    releaseLoad.countDown()
+                    finish.await()
+                    assertEquals(listOf(7L), fixture.batch.completions)
+                } finally {
+                    releaseLoad.countDown()
+                    finish.cancelAndJoin()
+                    loader.close()
                 }
-            val loader = fixture.loader()
-            loader.accept(fixture.record())
-            val finish = async(Dispatchers.IO) { loader.finish() }
-            try {
-                withContext(Dispatchers.IO) { assertTrue(loadEntered.await(5, TimeUnit.SECONDS)) }
-                assertEquals(1, fixture.batch.seals)
-                assertTrue(fixture.batch.gate!!.isCompleted, "S3 finished before the load job")
-                assertFalse(finish.isCompleted, "No successful finish until BigQuery also succeeds")
-                assertTrue(fixture.batch.completions.isEmpty())
-                releaseLoad.countDown()
-                finish.await()
-                assertEquals(listOf(7L), fixture.batch.completions)
-            } finally {
-                releaseLoad.countDown()
-                finish.cancelAndJoin()
-                loader.close()
             }
         }
-    }
 
     @Test
     fun `seal failure aborts finish before waiting for BigQuery and cleans up both resources`() =
         runTest {
             val fixture = Fixture()
-            val failure = IOException("final S3 upload could not start")
+            val failure = IOException("final archive upload could not start")
             fixture.batch.onSeal = { throw failure }
             val loader = fixture.loader()
             loader.accept(fixture.record())
@@ -751,7 +714,7 @@ class BigqueryBatchStandardInsertCopyTest {
     fun `factory starts batch only when catalog stream has archive context`(enabled: Boolean) =
         runTest {
             val fixture = Fixture()
-            val archive = mockk<BigqueryS3Copy>()
+            val archive = mockk<BigqueryFusionCopy>()
             val context =
                 BigqueryCopyContext("stream", 42L, 42L, "schema", UUID.randomUUID(), "run/path")
             every { archive.context(fixture.stream) } returns if (enabled) context else null

@@ -40,6 +40,7 @@ def _read(stream: str, responses: dict[str, list[dict[str, Any]]]) -> tuple[Entr
         ("post_insights", FEED_URL),
         ("video_insights", f"{GRAPH_URL}/1/videos"),
         ("reel_insights", f"{GRAPH_URL}/1/video_reels"),
+        ("reels", f"{GRAPH_URL}/1/video_reels"),
         ("rating", f"{GRAPH_URL}/1/ratings"),
     ],
 )
@@ -62,6 +63,33 @@ def test_cursor_is_followed_until_a_page_without_paging() -> None:
     assert not output.errors
     assert [message.record.data["id"] for message in output.records] == ["1_1", "1_2"]
     assert [query.get("after") for query in queries[FEED_URL]] == [None, ["cursor_1"]]
+
+
+def test_reels_follow_the_cursor_and_normalize_dates() -> None:
+    reels_url = f"{GRAPH_URL}/1/video_reels"
+    first_page = {
+        "data": [
+            {
+                "id": "10",
+                "created_time": "2024-01-01T00:00:00+0000",
+                "updated_time": "2024-01-02T03:04:05+0000",
+                "backdated_time": "2023-12-31T00:00:00+0000",
+            }
+        ],
+        "paging": {"cursors": {"before": "cursor_0", "after": "cursor_1"}, "next": f"{reels_url}?after=cursor_1"},
+    }
+
+    output, queries = _read("reels", {reels_url: [first_page, {"data": [{"id": "11"}]}]})
+
+    assert not output.errors
+    assert [message.record.data["id"] for message in output.records] == ["10", "11"]
+    assert [query.get("after") for query in queries[reels_url]] == [None, ["cursor_1"]]
+    reel = output.records[0].record.data
+    assert [reel["created_time"], reel["updated_time"], reel["backdated_time"]] == [
+        "2024-01-01T00:00:00+00:00",
+        "2024-01-02T03:04:05+00:00",
+        "2023-12-31T00:00:00+00:00",
+    ]
 
 
 def test_paging_without_next_stops_after_one_request() -> None:

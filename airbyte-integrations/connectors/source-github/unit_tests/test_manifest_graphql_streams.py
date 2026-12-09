@@ -984,6 +984,75 @@ def test_streams_post_to_the_graphql_endpoint(stream_name, rate_limit_mock_respo
     assert "query" in json.loads(requests[0].body)
 
 
+# --- GitHub Enterprise Server --------------------------------------------------------------
+
+_GHES_HOST = "ghe.example.com"
+_GHES_REST_URL = f"https://{_GHES_HOST}/api/v3"
+_GHES_GRAPHQL_URL = f"https://{_GHES_HOST}/api/graphql"
+_GRAPHQL_STREAMS = [
+    "releases",
+    "projects_v2",
+    "pull_request_stats",
+    "reviews",
+    "issue_reactions",
+    "pull_request_comment_reactions",
+]
+
+
+def _mock_github_enterprise(requests_mock):
+    """REST on GHES lives under `/api/v3`, so quota seeding and repository resolution stay there."""
+    quota = {"limit": 5000, "used": 0, "remaining": 5000, "reset": 4070908800}
+    requests_mock.get(f"{_GHES_REST_URL}/rate_limit", json={"resources": {"core": dict(quota), "graphql": dict(quota)}})
+    requests_mock.get(
+        f"{_GHES_REST_URL}/repos/{REPOSITORY}",
+        json={"id": 1, "full_name": REPOSITORY, "organization": {"login": REPOSITORY.split("/")[0]}},
+    )
+
+
+@pytest.mark.parametrize("api_url", [_GHES_REST_URL, f"{_GHES_REST_URL}/"])
+@pytest.mark.parametrize("stream_name", _GRAPHQL_STREAMS)
+def test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint(stream_name, api_url, requests_mock):
+    """GHES serves GraphQL at `/api/graphql`, outside the `/api/v3` REST prefix. Appending
+    `graphql` to `api_url` gives `/api/v3/graphql`, which GHES answers with 404, and the 404
+    skip filter turns that into a COMPLETE sync with no records."""
+    _mock_github_enterprise(requests_mock)
+    requests_mock.post(_GHES_GRAPHQL_URL, json={"data": {"repository": None}})
+
+    _, error = _read(_config(api_url=api_url), stream_name)
+
+    assert error is None
+    requests = [request for request in requests_mock.request_history if request.method == "POST"]
+    assert len(requests) == 1
+    assert requests[0].url == _GHES_GRAPHQL_URL
+    rest_paths = {request.path for request in requests_mock.request_history if request.method == "GET"}
+    assert rest_paths == {"/api/v3/rate_limit", f"/api/v3/repos/{REPOSITORY}"}
+    assert {request.hostname for request in requests_mock.request_history} == {_GHES_HOST}
+
+
+def test_pull_request_stats_reads_records_from_github_enterprise(requests_mock):
+    """The user-visible symptom: on GHES `pull_request_stats` used to finish with 0 records."""
+    _mock_github_enterprise(requests_mock)
+    node = {
+        "node_id": "PR_1",
+        "id": 21,
+        "number": 3,
+        "updated_at": "2022-06-06T00:00:00Z",
+        "changed_files": 4,
+        "deletions": 1,
+        "additions": 2,
+        "comments": {"totalCount": 0},
+        "commits": {"totalCount": 1},
+        "review_comments": {"totalCount": 0, "nodes": []},
+        "merged_by": None,
+    }
+    requests_mock.post(_GHES_GRAPHQL_URL, json=_repository_envelope("pullRequests", [node]))
+
+    records, error = _read(_config(api_url=_GHES_REST_URL), "pull_request_stats")
+
+    assert error is None
+    assert [(record["number"], record["additions"], record["deletions"]) for record in records] == [(3, 2, 1)]
+
+
 # --- Reviews (two-level traversal) ---------------------------------------------------------
 
 

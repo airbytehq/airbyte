@@ -62,8 +62,10 @@ definitions:
           remaining_header: "X-RateLimit-Remaining"
           reset_header: "X-RateLimit-Reset"
           limit_header: "X-RateLimit-Limit"
+          # POST: only GraphQL posts; a path match alone also books REST GETs for an org/repo named `graphql`.
           matchers:
             - type: HttpRequestRegexMatcher
+              method: POST
               url_path_pattern: "/graphql"
     request_headers:
       User-Agent: "PostmanRuntime/7.28.0"
@@ -18314,6 +18316,9 @@ definitions:
 
   graphql_requester:
     $ref: "#/definitions/requester_base"
+    # GHES serves REST under /api/v3 but GraphQL at /api/graphql; GitHub.com and GHE.com use <api_url>/graphql.
+    # Only a trailing /api/v3 is rewritten. See AGENTS.md "Manifest design notes › GraphQL endpoint".
+    url_base: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') | regex_replace('/api/v3$', '/api') }}"
     http_method: POST
     path: "graphql"
     error_handler:
@@ -20199,12 +20204,12 @@ spec:
       api_url:
         type: string
         examples:
-          - https://github.com
-          - https://github.company.org
+          - https://api.github.com/
           - https://github.company.org/api/v3/
+          - https://api.octocorp.ghe.com/
         title: API URL
         default: https://api.github.com/
-        description: Please enter your basic URL from self-hosted GitHub instance or leave it empty to use GitHub.
+        description: The REST API base URL. Leave it empty to use GitHub.com. For GitHub Enterprise Server, enter the URL ending in `/api/v3/`, for example `https://github.company.org/api/v3/`. For GHE.com, enter `https://api.<subdomain>.ghe.com/`.
         order: 3
       branch:
         type: string

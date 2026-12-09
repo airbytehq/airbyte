@@ -607,6 +607,30 @@ ends pagination.
   shape stays unbounded (no usable `run_attempt` plus a same-run link with a numeric segment);
   bounding it would mean stopping on a payload the connector cannot reason about.
 
+### GraphQL endpoint
+
+- GitHub.com (`https://api.github.com`) and GHE.com (`https://api.<subdomain>.ghe.com`) serve
+  GraphQL at `<api_url>/graphql`. GitHub Enterprise Server serves REST under `/api/v3` and
+  GraphQL beside it at `/api/graphql`, so `api_url` + `graphql` gives `/api/v3/graphql`, which
+  GHES answers with 404. `graphql_requester` therefore rewrites a trailing `/api/v3` to `/api`
+  in its own `url_base`, the same rule `@octokit/graphql` applies. Before 2.8.8 the legacy and
+  manifest connectors alike sent `/api/v3/graphql`, and every GraphQL stream on GHES finished
+  COMPLETE with zero records: `not_found_skip_filter` skips the 404 at INFO.
+- Only the GraphQL requester rewrites the URL. REST stays on `api_url`, and the GraphQL streams
+  still resolve their repositories through the REST `repository_partition_router`.
+- The pattern is anchored at the end (`/api/v3$`, after `rstrip('/')`), so only a trailing
+  `/api/v3` is rewritten: a path prefix (`https://proxy/gh/api/v3`) is kept and an `/api/v3`
+  earlier in the URL is left alone (test case `api_v3_not_at_the_end`).
+- The shared authenticator is unaffected: the factory's cache key does not include `url_base`.
+- The `graphql` quota pool matches `method: POST` plus `/graphql` (a `re.search`, so it matches
+  `/api/graphql`). The path alone also booked REST GETs for an org or repository named `graphql`
+  (`/orgs/graphql`, `/repos/graphql/graphql-js/pulls`) into the GraphQL pool, and `/graphql$`
+  would still catch `/orgs/graphql`; only `graphql_requester` posts.
+  `test_requests_are_charged_to_their_quota_pool` pins both pools.
+- `test_graphql_url_is_derived_from_the_rest_api_url` pins the mapping for GitHub.com, GHE.com
+  and GHES; `test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint` reads all six
+  GraphQL streams against a GHES host.
+
 ### GraphQL error handling
 
 - The GraphQL streams post a parameterized document and the paginator injects
