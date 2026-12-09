@@ -2,7 +2,7 @@ metadataSpecVersion: "1.0"
 data:
   allowedHosts:
     hosts:
-      - "zernio.com"
+      - "api.zernio.com"
   registryOverrides:
     oss:
       enabled: true
@@ -17,7 +17,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: 3bc6fadd-01d2-4694-9222-0822e02cc87c
-  dockerImageTag: 0.1.0
+  dockerImageTag: 1.0.0
   dockerRepository: airbyte/source-zernio
   githubIssueLabel: source-zernio
   icon: icon.svg
@@ -30,6 +30,11 @@ data:
   tags:
     - language:manifest-only
     - cdk:low-code
+  releases:
+    breakingChanges:
+      1.0.0:
+        message: "The connector now reads the Zernio API v2 (https://api.zernio.com/v2). Zernio calls API v1 legacy: it is supported until 2027-03-07 and new features ship in v2 only. Every stream changes: ids move from `_id` to `id`, and primary keys change on most streams. Analytics values move under `metrics`, the insight streams have one row per account and day instead of one row per account, `audience_demographics` has one row per segment, comment ids become `{accountId}:{platformPostId}:{platformCommentId}`, `post_timeline` becomes incremental, and `logs` uses `createdAt` as its cursor and `id` as its primary key. Refresh the source schema and clear every stream after upgrading. See the [Zernio migration guide](https://docs.airbyte.com/integrations/sources/zernio-migrations#upgrading-to-100) for the field mapping."
+        upgradeDeadline: "2027-03-07"
   ab_internal:
     ql: 100
     sl: 100
