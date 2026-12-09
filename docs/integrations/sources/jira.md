@@ -208,7 +208,7 @@ In the list above, a subset of streams makes one HTTP request per issue. These s
 * Issue watchers
 * Issue worklogs
 
-The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC.
+The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent. If the issues of one request have more than 10,000 changelog entries, Jira can return an entry two times, and a sync mode without deduplication then writes two rows for it.
 
 ### Entity-Relationship Diagram (ERD)
 <EntityRelationshipDiagram></EntityRelationshipDiagram>
@@ -267,7 +267,7 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                                                                |
 |:-----------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 6.2.0 | 2026-12-09 | [94349](https://github.com/airbytehq/airbyte/pull/94349) | `issue_changelogs` reads the changelogs of up to 1,000 issues per request through `POST /changelog/bulkfetch`. The connector converts the saved state, so no reset is necessary. The `created` and `updated` values are now in UTC (`+0000`) and no longer in the time zone of the authenticating user; the field types don't change. The stream now fails on HTTP 400. |
+| 6.2.0 | 2026-12-09 | [94349](https://github.com/airbytehq/airbyte/pull/94349) | `issue_changelogs` reads the changelogs of up to 1,000 issues per request through `POST /changelog/bulkfetch`. The connector converts the saved state, so no reset is necessary. The `created` and `updated` values are now in UTC (`+0000`) and no longer in the time zone of the authenticating user; the field types don't change. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is now absent and no longer `null`. The stream now fails on HTTP 400. |
 | 6.1.1 | 2026-11-10 | [91822](https://github.com/airbytehq/airbyte/pull/91822) | Update to source-declarative-manifest 7.47.0 base image |
 | 6.1.0 | 2026-10-20 | [80198](https://github.com/airbytehq/airbyte/pull/80198) | Migrate `board_issues` and `sprint_issues` from the deprecated `/rest/agile/1.0/` issue endpoints to `/rest/software/1.0/` before Atlassian removes them after 2026-11-01. `board_issues` now retries HTTP 500 errors instead of skipping the board; boards with no columns with a mapped status are still skipped |
 | 6.0.4 | 2026-10-13 | [88409](https://github.com/airbytehq/airbyte/pull/88409) | Type rendered comment bodies in `issues` (`renderedFields.comment.comments[].body`) as HTML strings. Avro/Parquet destinations now receive this value (previously null) as a string instead of a struct |
