@@ -117,9 +117,18 @@ def test_get_report_record_timestamp_without_aggregation(config, mock_user_query
     assert transformed_record["Date"] == expected_record["Date"]
 
 
+def _primary_key(stream):
+    """Source-defined primary key as a flat list of field names.
+
+    Read through the catalog because CDK 7 `DefaultStream` has no `primary_key` attribute.
+    """
+    return [path[0] for path in stream.as_airbyte_stream().source_defined_primary_key or []]
+
+
 def test_search_query_performance_primary_key_distinguishes_rows_by_all_requested_dimensions(config):
     stream = find_stream("search_query_performance_report_daily", config)
-    assert stream.primary_key == [
+    primary_key = _primary_key(stream)
+    assert primary_key == [
         "TimePeriod",
         "CustomerId",
         "AccountId",
@@ -139,7 +148,6 @@ def test_search_query_performance_primary_key_distinguishes_rows_by_all_requeste
         "BidMatchType",
         "DeliveredMatchType",
         "TopVsOther",
-        "DestinationUrl",
         "Goal",
         "GoalType",
     ]
@@ -181,7 +189,102 @@ def test_search_query_performance_primary_key_distinguishes_rows_by_all_requeste
         "GoalType": "Event",
     }
 
-    assert tuple(record[field] for field in stream.primary_key) != tuple(duplicate_old_key_record[field] for field in stream.primary_key)
+    assert tuple(record[field] for field in primary_key) != tuple(duplicate_old_key_record[field] for field in primary_key)
+
+
+# Advertiser-editable entity settings. Microsoft reports their current value at report time, so an
+# edit changes them on every lookback day that is re-pulled. Having them in the primary key made
+# append+dedup keep both the pre-edit and post-edit rows. See https://github.com/airbytehq/oncall/issues/14022.
+EDITABLE_SETTING_COLUMNS = {
+    "CampaignLabels",
+    "AdGroupLabels",
+    "KeywordLabels",
+    "BudgetName",
+    "BidStrategyType",
+    "CustomParameters",
+    "TrackingTemplate",
+    "FinalUrlSuffix",
+    "FinalUrl",
+    "FinalMobileUrl",
+    "FinalAppUrl",
+    "DestinationUrl",
+    "AdDescription",
+    "AdDescription2",
+}
+
+
+@pytest.mark.parametrize(
+    "stream_name",
+    [
+        f"{report}_{aggregation}"
+        for report in (
+            "campaign_performance_report",
+            "ad_group_performance_report",
+            "keyword_performance_report",
+            "ad_group_impression_performance_report",
+            "ad_performance_report",
+            "search_query_performance_report",
+            "product_search_query_performance_report",
+        )
+        for aggregation in ("hourly", "daily", "weekly", "monthly")
+    ],
+)
+def test_report_primary_key_excludes_editable_settings(config, stream_name):
+    stream = find_stream(stream_name, config)
+    primary_key = _primary_key(stream)
+    assert primary_key
+    assert not EDITABLE_SETTING_COLUMNS & set(primary_key)
+
+
+def test_campaign_performance_rows_dedupe_after_editable_setting_changes(config):
+    """Re-pulling a lookback day after an edit must produce the same key as the original row."""
+    stream = find_stream("campaign_performance_report_daily", config)
+    primary_key = _primary_key(stream)
+    # The grouping from the oncall 14022 reproduction steps, plus CampaignType.
+    assert primary_key == [
+        "TimePeriod",
+        "AccountId",
+        "CampaignId",
+        "CurrencyCode",
+        "AdDistribution",
+        "DeviceType",
+        "DeviceOS",
+        "Network",
+        "DeliveredMatchType",
+        "BidMatchType",
+        "TopVsOther",
+        "CampaignType",
+    ]
+    first_sync_row = {
+        "TimePeriod": "2026-11-20",
+        "AccountId": 222222,
+        "CampaignId": 333333,
+        "CurrencyCode": "USD",
+        "AdDistribution": "Search",
+        "DeviceType": "Computer",
+        "DeviceOS": "Windows",
+        "Network": "Microsoft sites and select traffic",
+        "DeliveredMatchType": "Exact",
+        "BidMatchType": "Exact",
+        "TopVsOther": "Microsoft sites and select traffic - top",
+        "CampaignType": "Search & content",
+        "CampaignLabels": "brand",
+        "BudgetName": "Q4 shared",
+        "CustomParameters": "{_promo}=fall",
+    }
+    resynced_row_after_edit = {
+        **first_sync_row,
+        "CampaignLabels": "brand;retargeting",
+        "BudgetName": "Q4 shared (renamed)",
+        "CustomParameters": "{_promo}=winter",
+    }
+    other_segment_row = {**first_sync_row, "DeviceType": "Smartphone"}
+
+    def key(row):
+        return tuple(row[field] for field in primary_key)
+
+    assert key(resynced_row_after_edit) == key(first_sync_row)
+    assert key(other_segment_row) != key(first_sync_row)
 
 
 @freeze_time("2024-01-01")
