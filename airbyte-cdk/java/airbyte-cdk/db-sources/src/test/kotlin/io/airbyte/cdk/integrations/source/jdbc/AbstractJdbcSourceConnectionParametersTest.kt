@@ -133,7 +133,7 @@ class AbstractJdbcSourceConnectionParametersTest {
                 source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
             }
         assertEquals(
-            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
             error.message,
         )
         assertTrue(source.dataSources.isEmpty())
@@ -163,6 +163,16 @@ class AbstractJdbcSourceConnectionParametersTest {
             error.message,
         )
         assertTrue(source.dataSources.isEmpty())
+    }
+
+    @Test
+    fun onCloudANameMayContainDollarSigns() {
+        val source = TestSource(setOf("oracle.jdbc.\$x", "a\$b"))
+        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "oracle.jdbc.\$x=1&A\$B=2"))
+        assertEquals(
+            mapOf("oracle.jdbc.\$x" to "1", "A\$B" to "2"),
+            source.dataSourceProperties(),
+        )
     }
 
     @Test

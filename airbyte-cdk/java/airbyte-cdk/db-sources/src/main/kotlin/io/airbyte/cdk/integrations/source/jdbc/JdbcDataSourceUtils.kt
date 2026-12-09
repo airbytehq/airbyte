@@ -54,7 +54,7 @@ object JdbcDataSourceUtils {
         return MoreMaps.merge(customProperties, defaultProperties)
     }
 
-    private val PARAMETER_NAME = "^[A-Za-z0-9._-]+$".toRegex()
+    private val PARAMETER_NAME = "^[A-Za-z0-9._\$-]+\$".toRegex()
 
     /**
      * Returns the `jdbc_url_params` pairs of [config].
@@ -63,8 +63,8 @@ object JdbcDataSourceUtils {
      *   written.
      * - With [enforceAllowedNames], which [AbstractJdbcSource] sets on Airbyte Cloud: rejects the
      *   config when a name is not in [allowedNames], or has a character other than an ASCII letter,
-     *   a digit, `.`, `_` or `-` (so that Unicode case rules cannot match a name to a listed one).
-     *   Names match without regard to case. Without it, every name is accepted.
+     *   a digit, `.`, `_`, `-` or `$` (so that Unicode case rules cannot match a name to a listed
+     *   one). Names match without regard to case. Without it, every name is accepted.
      * - Returns each name as the config spells it. When a name repeats with the same spelling, the
      *   last value replaces the earlier one.
      * - Ignores every other key of [config].
@@ -110,7 +110,7 @@ object JdbcDataSourceUtils {
     ) {
         if (!PARAMETER_NAME.matches(name)) {
             throw ConfigErrorException(
-                "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_' and '-'.",
+                "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
             )
         }
         if (name.lowercase(Locale.ROOT) !in allowedLowercase) {
