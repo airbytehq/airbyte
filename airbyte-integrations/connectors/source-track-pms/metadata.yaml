@@ -42,6 +42,7 @@ data:
       5.0.0:
         message: "The `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams were removed because they returned the same records as `units` and `units_types`, and `_links` was removed from the `quotes` stream. Remove the two removed streams from your connections and account for the removed `quotes._links` field downstream."
         upgradeDeadline: "2027-04-09"
+        deadlineAction: "auto_upgrade"
         scopedImpact:
           - scopeType: stream
             impactedScopes:

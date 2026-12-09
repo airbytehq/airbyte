@@ -131,7 +131,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Subject |
 | ------------------ | ------------ | ---------------- |
-| 5.0.0 | 2026-12-09 | Removed the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams, which returned the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now read from `units` and `units_types`. Removed `_links` from `quotes`. See the [migration guide](/integrations/sources/track-pms-migrations). |
+| 5.0.0 | 2026-12-09 | [94350](https://github.com/airbytehq/airbyte/pull/94350): Removed the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams, which returned the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now read from `units` and `units_types`. Removed `_links` from `quotes`. See the [migration guide](/integrations/sources/track-pms-migrations). |
 | 4.4.0 | 2026-11-11 | [91833](https://github.com/airbytehq/airbyte/pull/91833): Added housekeeping zones and reservation fees and tags streams. `units_daily_pricing_parent` and `units_types_daily_pricing_parent` no longer drop units and unit types without a lodging type, so they now emit the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now include those units' rates. |
 | 4.3.22 | 2026-10-20 | Update dependencies |
 | 4.3.21 | 2026-10-13 | Update dependencies |
