@@ -12,7 +12,19 @@ import boto3
 from botocore.exceptions import ClientError
 
 from airbyte_cdk.destinations import Destination
-from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, ConfiguredAirbyteCatalog, Status, Type
+from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, ConfiguredAirbyteCatalog, FailureType, Status, Type
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
+
+
+def _create_session(config: Mapping[str, Any]) -> boto3.Session:
+    access_key = config.get("access_key")
+    secret_key = config.get("secret_key")
+    if not isinstance(access_key, str) or not access_key.strip() or not isinstance(secret_key, str) or not secret_key.strip():
+        raise AirbyteTracedException(
+            message="Amazon SQS requires AWS credentials. Enter both an AWS IAM Access Key ID and an AWS IAM Secret Key.",
+            failure_type=FailureType.config_error,
+        )
+    return boto3.Session(aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=config["region"])
 
 
 class DestinationAmazonSqs(Destination):
@@ -83,7 +95,6 @@ class DestinationAmazonSqs(Destination):
     ) -> Iterable[AirbyteMessage]:
         # Required propeties
         queue_url = config["queue_url"]
-        queue_region = config["region"]
 
         # TODO: Implement optional params for batch
         # Optional Properties
@@ -95,15 +106,10 @@ class DestinationAmazonSqs(Destination):
         # FIFO Properties
         message_group_id = config.get("message_group_id")
 
-        # Senstive Properties
-        access_key = config["access_key"]
-        secret_key = config["secret_key"]
-
-        session = boto3.Session(aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=queue_region)
+        session = _create_session(config)
         sqs = session.resource("sqs")
         queue = sqs.Queue(url=queue_url)
 
-        # TODO: Make access/secret key optional, support public access & profiles
         # TODO: Support adding/setting attributes in the UI
         # TODO: Support extract a specific path as message attributes
 
@@ -132,14 +138,8 @@ class DestinationAmazonSqs(Destination):
             queue_region = config["region"]
             logger.debug("Amazon SQS Destination Config Check - region: " + queue_region)
 
-            # Senstive Properties
-            access_key = config["access_key"]
-            logger.debug("Amazon SQS Destination Config Check - access_key (ends with): " + access_key[-1])
-            secret_key = config["secret_key"]
-            logger.debug("Amazon SQS Destination Config Check - secret_key (ends with): " + secret_key[-1])
-
             logger.debug("Amazon SQS Destination Config Check - Starting connection test ---")
-            session = boto3.Session(aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=queue_region)
+            session = _create_session(config)
             sqs = session.resource("sqs")
             queue = sqs.Queue(url=queue_url)
             if hasattr(queue, "attributes"):
@@ -166,6 +166,8 @@ class DestinationAmazonSqs(Destination):
                 return AirbyteConnectionStatus(
                     status=Status.FAILED, message="Amazon SQS Destination Config Check - Could not connect to queue"
                 )
+        except AirbyteTracedException as e:
+            return AirbyteConnectionStatus(status=Status.FAILED, message=e.message)
         except ClientError as e:
             return AirbyteConnectionStatus(
                 status=Status.FAILED, message=f"Amazon SQS Destination Config Check - Error in AWS Client: {str(e)}"
