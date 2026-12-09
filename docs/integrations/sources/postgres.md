@@ -369,7 +369,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3.8.15 | 2026-12-09 | [94340](https://github.com/airbytehq/airbyte/pull/94340) | Classify connection timeouts (connect timeout and `loginTimeout`) as transient errors so that syncs retry them; a failed connection test still reports a configuration error. |
+| 3.8.15 | 2026-12-09 | [94340](https://github.com/airbytehq/airbyte/pull/94340) | Classify connection timeouts (connect timeout and `loginTimeout`) as transient errors so that syncs retry them; a failed connection test still reports a configuration error. Fix the misspelled pattern that kept `An I/O error occurred while sending to the backend.` from being classified as a transient error. |
 | 3.8.14 | 2026-12-02 | [94009](https://github.com/airbytehq/airbyte/pull/94009) | Update base image to java-connector-base 2.0.6. |
 | 3.8.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.8.12 | 2026-11-13 | [92647](https://github.com/airbytehq/airbyte/pull/92647) | Upgrade to Bulk CDK 1.2.4: exit when the output channel fails (e.g. Broken pipe after a destination failure) instead of hanging. |

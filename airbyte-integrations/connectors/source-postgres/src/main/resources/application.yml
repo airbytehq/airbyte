@@ -71,7 +71,7 @@ airbyte:
             group: Postgres SQL Exception
             output: Encountered an error while reading the database, will retry.
 
-          - pattern: (?i).*an i/o error occured while sending to the backend.*
+          - pattern: (?i).*an i/o error occurred while sending to the backend.*
             input-example: "org.postgresql.util.PSQLException: An I/O error occurred while sending to the backend."
             error: transient
             group: Postgres SQL Exception

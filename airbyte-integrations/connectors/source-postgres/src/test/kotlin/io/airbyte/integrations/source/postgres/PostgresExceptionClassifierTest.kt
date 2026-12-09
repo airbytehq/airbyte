@@ -13,6 +13,7 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import jakarta.inject.Inject
 import java.net.ConnectException
 import java.net.NoRouteToHostException
+import java.net.SocketException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import org.junit.jupiter.api.Assertions
@@ -183,6 +184,27 @@ class PostgresExceptionClassifierTest {
                 driverException,
             )
         Assertions.assertInstanceOf(TransientError::class.java, classifier.classify(exception))
+    }
+
+    @Test
+    fun testIoErrorWhileSendingToBackendIsTransient() {
+        // Exact PgJDBC wording, thrown when an established connection drops mid-sync.
+        val driverException =
+            PSQLException(
+                "An I/O error occurred while sending to the backend.",
+                PSQLState.CONNECTION_FAILURE,
+                SocketException("Connection reset"),
+            )
+        val trace: AirbyteErrorTraceMessage =
+            handler.handle(RuntimeException("Failed to read rows", driverException))
+        Assertions.assertEquals(
+            AirbyteErrorTraceMessage.FailureType.TRANSIENT_ERROR,
+            trace.failureType,
+        )
+        Assertions.assertEquals(
+            "Postgres SQL Exception: Encountered an error while reading the database, will retry.",
+            trace.message,
+        )
     }
 
     @Test
