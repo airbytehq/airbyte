@@ -4,6 +4,7 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
@@ -41,13 +42,21 @@ import java.net.InetSocketAddress
 import org.apache.iceberg.CatalogProperties
 import org.apache.iceberg.CatalogUtil
 import org.apache.iceberg.FileFormat
+import org.apache.iceberg.PartitionSpec
 import org.apache.iceberg.Schema
+import org.apache.iceberg.TableMetadata
 import org.apache.iceberg.TableProperties
 import org.apache.iceberg.aws.AwsClientProperties
 import org.apache.iceberg.aws.s3.S3FileIO
 import org.apache.iceberg.aws.s3.S3FileIOProperties
 import org.apache.iceberg.catalog.Catalog
+import org.apache.iceberg.catalog.TableIdentifier
 import org.apache.iceberg.nessie.NessieCatalog
+import org.apache.iceberg.rest.credentials.ImmutableCredential
+import org.apache.iceberg.rest.responses.ConfigResponse
+import org.apache.iceberg.rest.responses.ConfigResponseParser
+import org.apache.iceberg.rest.responses.LoadTableResponse
+import org.apache.iceberg.rest.responses.LoadTableResponseParser
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -110,12 +119,49 @@ internal class S3DataLakeUtilTest {
 
     @Test
     fun testCloudRestCatalogUsesLocalFileIo() {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        val overrides =
+            mapOf(
+                CatalogProperties.FILE_IO_IMPL to "unused",
+                AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER to "unused",
+                S3FileIOProperties.ACCESS_KEY_ID to "catalog-key",
+                S3FileIOProperties.SECRET_ACCESS_KEY to "catalog-secret",
+                S3FileIOProperties.ENDPOINT to "https://catalog.example.com",
+            )
+        val tableLocation = "s3://test/namespace/table"
+        val tableMetadata =
+            TableMetadata.newTableMetadata(
+                Schema(),
+                PartitionSpec.unpartitioned(),
+                tableLocation,
+                emptyMap(),
+            )
+        val tableResponse =
+            LoadTableResponse.builder()
+                .withTableMetadata(tableMetadata)
+                .addConfig(S3FileIOProperties.ENDPOINT, "https://table.example.com")
+                .addCredential(
+                    ImmutableCredential.builder()
+                        .prefix(tableLocation)
+                        .config(
+                            mapOf(
+                                S3FileIOProperties.ACCESS_KEY_ID to "vended-key",
+                                S3FileIOProperties.SECRET_ACCESS_KEY to "vended-secret",
+                                S3FileIOProperties.SESSION_TOKEN to "vended-token",
+                            ),
+                        )
+                        .build(),
+                )
+                .build()
+        val server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
         server.createContext("/v1/config") { exchange ->
-            val response = """{"defaults":{},"overrides":{"io-impl":"unused"}}""".toByteArray()
-            exchange.responseHeaders.set("Content-Type", "application/json")
-            exchange.sendResponseHeaders(200, response.size.toLong())
-            exchange.responseBody.use { it.write(response) }
+            exchange.respondWithJson(
+                ConfigResponseParser.toJson(
+                    ConfigResponse.builder().withOverrides(overrides).build(),
+                ),
+            )
+        }
+        server.createContext("/v1/namespaces/namespace/tables/table") { exchange ->
+            exchange.respondWithJson(LoadTableResponseParser.toJson(tableResponse))
         }
         server.start()
         try {
@@ -128,13 +174,23 @@ internal class S3DataLakeUtilTest {
             val props =
                 mapOf(
                     CatalogUtil.ICEBERG_CATALOG_TYPE to CatalogUtil.ICEBERG_CATALOG_TYPE_REST,
-                    CatalogProperties.URI to "http://127.0.0.1:${server.address.port}",
+                    CatalogProperties.URI to "http://localhost:${server.address.port}",
                     AwsClientProperties.CLIENT_REGION to "us-east-1",
                     S3FileIOProperties.ACCESS_KEY_ID to "access-key",
                     S3FileIOProperties.SECRET_ACCESS_KEY to "secret-key",
+                    S3FileIOProperties.ENDPOINT to "https://connector.example.com",
                 )
-            (cloudUtil.createCatalog("test-catalog", props) as PinnedS3RestCatalog).use {
-                Assertions.assertEquals("test-catalog", it.name())
+            (cloudUtil.createCatalog("test-catalog", props) as PinnedS3RestCatalog).use { catalog ->
+                Assertions.assertEquals("test-catalog", catalog.name())
+                val io =
+                    catalog.loadTable(TableIdentifier.of("namespace", "table")).io() as S3FileIO
+                Assertions.assertEquals(
+                    props.filterKeys {
+                        it != CatalogProperties.URI && it != CatalogUtil.ICEBERG_CATALOG_TYPE
+                    },
+                    io.properties(),
+                )
+                Assertions.assertTrue(io.credentials().isEmpty())
             }
             assertThrows<ConfigErrorException> {
                 cloudUtil.createCatalog(
@@ -145,6 +201,13 @@ internal class S3DataLakeUtilTest {
         } finally {
             server.stop(0)
         }
+    }
+
+    private fun HttpExchange.respondWithJson(json: String) {
+        val response = json.toByteArray()
+        responseHeaders.set("Content-Type", "application/json")
+        sendResponseHeaders(200, response.size.toLong())
+        responseBody.use { it.write(response) }
     }
 
     @Test
