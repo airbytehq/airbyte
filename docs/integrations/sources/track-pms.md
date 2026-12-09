@@ -27,7 +27,7 @@ In Airbyte, select **Track PMS** as your source and enter **Customer Domain**, *
 
 Streams marked as incremental in the table below use `updatedAt` as their cursor and send an `updatedSince` filter to Track. The first incremental sync reads historical records from January 1, 1900; subsequent syncs use the saved cursor. You can't configure the start date. The `units`, `units_daily_pricing_parent`, and `units_taxes_parent` streams support full refresh only.
 
-Every stream adds an `_airbyte_record_md5` field, an MD5 hash of the record as read from Track (after `_links` is removed). Track doesn't reliably update `updatedAt` when a record changes, so compare `_airbyte_record_md5` between syncs to detect changed records, including for streams that sync incrementally.
+Every stream adds an `_airbyte_record_md5` field, an MD5 hash of the record as read from Track. For streams that remove `_links` from their records, `_links` is excluded from the hash. The `quotes` stream keeps `_links` in its records, so `_links` is part of its hash. Track doesn't reliably update `updatedAt` when a record changes, so compare `_airbyte_record_md5` between syncs to detect changed records. The hash can only be compared for records that a sync reads. Incremental streams still send `updatedSince` with the saved cursor, so a changed record whose `updatedAt` stays behind the cursor is not read, and its change goes undetected. To detect those changes, use a full refresh sync.
 
 ### Rate limits and reservation substreams
 
