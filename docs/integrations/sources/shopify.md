@@ -287,6 +287,20 @@ Expand to see details about Shopify connector limitations and troubleshooting
 
 ### Connector limitations
 
+#### Expiring OAuth access tokens
+
+Shopify is replacing non-expiring offline access tokens with expiring ones. An expiring access token lasts one hour and comes with a refresh token. Starting in version 4.4.0, when a source's **OAuth2.0** credentials include a refresh token, the connector gets a new access token whenever the current one expires and saves the new refresh token that Shopify returns with it.
+
+A source whose **OAuth2.0** credentials hold only a non-expiring access token keeps using that token, and upgrading the connector doesn't convert it. Starting April 1, 2027, Shopify rejects Admin API requests made with a non-expiring token from a public app, such as the Airbyte Cloud app, with a `403` error. In Airbyte Cloud, re-authenticate each **OAuth2.0** source after it's upgraded to version 4.4.0 or later and before April 1, 2027, so that it gets an expiring token. After that, don't pin the source to a version earlier than 4.4.0, because earlier versions can't refresh the token.
+
+With expiring tokens, Shopify enforces these rules:
+
+- **One current token per app and store.** Authenticating or re-authenticating a source retires the tokens of every other source that connects to the same store through the same app. In Airbyte Cloud, **OAuth2.0** sources normally share the Airbyte app. The other sources then fail with `Refresh token was rejected by the OAuth provider` or `Shopify authentication failed`, and re-authenticating one of them retires the tokens of the rest. Use one source per store and share it between connections.
+- **A refresh token expires 90 days after it's issued.** Each sync that gets a new access token also gets a new refresh token. If a source's connections don't sync for 90 days, for example because they're paused, re-authenticate the source.
+- **One refresh at a time.** Two syncs that refresh the same source's tokens at once can leave the source with a refresh token that Shopify has already replaced. Schedule connections that share a source so their syncs don't overlap.
+
+On Airbyte Open Source, you can't use Airbyte's Shopify app (see [IP allow list](#ip-allow-list)). To use expiring tokens from your own Shopify app, select **OAuth2.0** and enter your app's **Client ID** and **Client Secret**, plus the **Access Token** and **Refresh Token** that Shopify's [authorization code grant](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens#authorization-code-grant) returns when you request it with `expiring=1`.
+
 #### Rate limiting
 
 Shopify has some [rate limit restrictions](https://shopify.dev/docs/api/usage/rate-limits). Typically, there should not be issues with throttling or exceeding the rate limits but, in some edge cases, you may encounter the following warning message:
@@ -380,7 +394,7 @@ If the stream still collides at 1,000,000, or if raising the value does not chan
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
-| 4.4.0 | 2026-11-10 | [78408](https://github.com/airbytehq/airbyte/pull/78408) | Add support for Shopify expiring offline access tokens with automatic refresh token rotation, required by Shopify starting January 1, 2027. |
+| 4.4.0 | 2026-12-09 | [78408](https://github.com/airbytehq/airbyte/pull/78408) | Add support for Shopify expiring offline access tokens with automatic refresh token rotation, required by Shopify starting January 1, 2027. |
 | 4.3.6 | 2026-11-10 | [91709](https://github.com/airbytehq/airbyte/pull/91709) | Update dependencies |
 | 4.3.5 | 2026-11-03 | [90900](https://github.com/airbytehq/airbyte/pull/90900) | Require Python 3.11 or newer, retaining support through Python 3.13 |
 | 4.3.4 | 2026-11-03 | [89704](https://github.com/airbytehq/airbyte/pull/89704) | Emit `transactions` of orders updated since the saved state so transaction status changes, such as refunds going from `PENDING` to `SUCCESS`, are captured by incremental syncs; refresh `transactions` to correct stale rows |
