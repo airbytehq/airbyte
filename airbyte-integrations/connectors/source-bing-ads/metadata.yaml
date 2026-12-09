@@ -136,9 +136,11 @@ data:
           performance report streams. Microsoft reports the current value of these
           settings, so after an edit the lookback window re-pulled rows under a new key
           and append+dedup kept both the old and the new row, double-counting metrics
-          (see https://github.com/airbytehq/oncall/issues/14022). Users must refresh the
-          source schema and clear the affected streams after upgrading.
+          (see https://github.com/airbytehq/oncall/issues/14022). Connections that sync
+          these streams with Incremental | Append + Deduped must refresh the source schema
+          and clear the affected streams after upgrading. Other sync modes need no action.
         upgradeDeadline: "2027-01-15"
+        deadlineAction: auto_upgrade
         scopedImpact:
           - scopeType: stream
             impactedScopes:

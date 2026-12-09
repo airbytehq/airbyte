@@ -20,7 +20,9 @@ The columns removed from the primary keys are:
 
 Each change applies to the `_hourly`, `_daily`, `_weekly` and `_monthly` streams of that report. The columns are still synced; they are no longer part of the primary key. Other report streams are not affected.
 
-After upgrading, refresh the source schema and clear the affected streams. Clearing removes the duplicate rows already in your destination and rebuilds the table under the new primary key.
+If you sync any of these streams with **Incremental | Append + Deduped**, refresh the source schema after upgrading and clear the affected streams. Clearing removes the duplicate rows already in your destination and rebuilds the table under the new primary key. Connections that use other sync modes don't need to do anything.
+
+Clearing re-syncs each cleared stream from your **Reports Replication Start Date**. If that field is blank, the re-sync starts on January 1 of the previous calendar year, so rows older than that are removed and not synced again. For hourly streams and long date ranges, the re-sync can take a long time. If you need rows older than your start date, or older than Microsoft still returns, back them up before you clear the stream.
 
 ### Connector upgrade guide
 
