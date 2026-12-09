@@ -236,11 +236,32 @@ class MongodbConnectionValuesTest {
   }
 
   @Test
-  void credentialsAreNotCheckedWithoutAuthentication() {
+  void credentialsThatTheNoneAuthorizationDoesNotUseAreNotChecked() {
     final ObjectNode config = standalone("localhost", 27017);
-    config.set("auth_type", Jsons.jsonNode(Map.of("authorization", "none")));
+    config.set("auth_type", Jsons.jsonNode(Map.of("authorization", "none", "username", "old/user", "password", "old/password")));
 
-    assertNull(parsed(config).getCredential());
+    final ConnectionString connectionString = parsed(config);
+
+    assertNull(connectionString.getCredential());
+    assertEquals(List.of("localhost:27017"), connectionString.getHosts());
+  }
+
+  @Test
+  void fieldsOfAnInstanceTypeThatIsNotSelectedAreNotChecked() {
+    final ObjectNode standalone = standalone("localhost", 27017);
+    ((ObjectNode) standalone.get("instance_type")).put("replica_set", "unused&name").put("server_addresses", "unused/addresses")
+        .put("cluster_url", "unused/cluster");
+    final ObjectNode replica = replica("host1:27017,host2:27017", "rs0");
+    ((ObjectNode) replica.get("instance_type")).put("host", "unused/host").put("port", "unused").put("cluster_url", "unused/cluster");
+    final ObjectNode atlas = atlas("cluster0.ab1cd.mongodb.net");
+    ((ObjectNode) atlas.get("instance_type")).put("host", "unused/host").put("port", "unused").put("replica_set", "unused&name")
+        .put("server_addresses", "unused/addresses");
+
+    assertEquals("mongodb://user:pass@localhost:27017/dbName?authSource=admin&ssl=true", destination.getConnectionString(standalone));
+    assertEquals("mongodb://user:pass@host1:27017,host2:27017/dbName?authSource=admin&directConnection=false&ssl=true&replicaSet=rs0",
+        destination.getConnectionString(replica));
+    assertEquals("mongodb+srv://user:pass@cluster0.ab1cd.mongodb.net/dbName?retryWrites=true&w=majority&tls=true",
+        destination.getConnectionString(atlas));
   }
 
   @Test

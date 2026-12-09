@@ -52,25 +52,40 @@ final class MongodbConnectionValues {
   /**
    * Rejects a configuration with a value that does not fit its part of the connection string.
    *
+   * Only the values that the connection string uses are checked: the credentials of the
+   * login/password authorization, and the fields of the selected instance type.
+   *
    * @throws ConfigErrorException with a fixed message that does not contain the value
    */
   static void validate(final JsonNode config) {
     require(DATABASE, config.get(JdbcUtils.DATABASE_KEY), INVALID_DATABASE_MESSAGE);
 
     final JsonNode authentication = config.get(MongoUtils.AUTH_TYPE);
-    if (authentication != null) {
+    if (authentication.get(MongoUtils.AUTHORIZATION).asText().equals(MongoUtils.LOGIN_AND_PASSWORD)) {
       require(CREDENTIAL, authentication.get(JdbcUtils.USERNAME_KEY), INVALID_CREDENTIALS_MESSAGE);
       require(CREDENTIAL, authentication.get(JdbcUtils.PASSWORD_KEY), INVALID_CREDENTIALS_MESSAGE);
     }
 
-    // A configuration written for the first version of the specification has the host and port at
-    // the top level.
-    final JsonNode instance = config.has(MongoUtils.INSTANCE_TYPE) ? config.get(MongoUtils.INSTANCE_TYPE) : config;
-    require(HOSTS, instance.get(JdbcUtils.HOST_KEY), INVALID_HOST_MESSAGE);
-    require(PORT, instance.get(JdbcUtils.PORT_KEY), INVALID_PORT_MESSAGE);
-    require(HOSTS, instance.get(MongoUtils.SERVER_ADDRESSES), INVALID_SERVER_ADDRESSES_MESSAGE);
-    require(HOSTS, instance.get(MongoUtils.CLUSTER_URL), INVALID_CLUSTER_URL_MESSAGE);
-    require(REPLICA_SET, instance.get(MongoUtils.REPLICA_SET), INVALID_REPLICA_SET_MESSAGE);
+    // A configuration written for the first version of the specification has no instance type, and
+    // has the host and port at the top level.
+    if (!config.has(MongoUtils.INSTANCE_TYPE)) {
+      validateHostAndPort(config);
+      return;
+    }
+    final JsonNode instance = config.get(MongoUtils.INSTANCE_TYPE);
+    switch (MongoUtils.MongoInstanceType.fromValue(instance.get(MongoUtils.INSTANCE).asText())) {
+      case STANDALONE -> validateHostAndPort(instance);
+      case REPLICA -> {
+        require(HOSTS, instance.get(MongoUtils.SERVER_ADDRESSES), INVALID_SERVER_ADDRESSES_MESSAGE);
+        require(REPLICA_SET, instance.get(MongoUtils.REPLICA_SET), INVALID_REPLICA_SET_MESSAGE);
+      }
+      case ATLAS -> require(HOSTS, instance.get(MongoUtils.CLUSTER_URL), INVALID_CLUSTER_URL_MESSAGE);
+    }
+  }
+
+  private static void validateHostAndPort(final JsonNode hostAndPort) {
+    require(HOSTS, hostAndPort.get(JdbcUtils.HOST_KEY), INVALID_HOST_MESSAGE);
+    require(PORT, hostAndPort.get(JdbcUtils.PORT_KEY), INVALID_PORT_MESSAGE);
   }
 
   private static void require(final Pattern pattern, final JsonNode value, final String message) {
