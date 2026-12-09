@@ -16,9 +16,9 @@ import java.util.Set;
 final class TiDBJdbcUrlParams {
 
   /**
-   * Driver properties that the JDBC URL Params field does not accept: they make the driver read a file
-   * or a URL on the machine that runs the connector, or load a class by name. The connector needs none
-   * of them to read from TiDB.
+   * Driver properties that the JDBC URL Params field does not accept: they make the driver read a
+   * file or a URL on the machine that runs the connector, or load a class by name. The connector
+   * needs none of them to read from TiDB.
    */
   private static final Set<PropertyKey> REJECTED_PROPERTIES = Set.of(
       // Files and URLs that the driver reads.
@@ -95,7 +95,8 @@ final class TiDBJdbcUrlParams {
     // fromValue returns null for a name that the driver does not know, and Set.of rejects null.
     final PropertyKey property = PropertyKey.fromValue(name);
     if (property != null && REJECTED_PROPERTIES.contains(property)) {
-      throw new ConfigErrorException("The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.");
+      throw new ConfigErrorException(
+          "The connection settings add a JDBC parameter that is not supported. Remove it from JDBC URL Params, Host or Database.");
     }
   }
 
