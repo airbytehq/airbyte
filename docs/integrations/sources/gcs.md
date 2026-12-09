@@ -242,6 +242,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.10.46 | 2026-12-08 | [94314](https://github.com/airbytehq/airbyte/pull/94314) | Update the CDK to 7.50.5: file transfer refuses a file whose path resolves outside its staging folder |
 | 0.10.45 | 2026-12-08 | [94249](https://github.com/airbytehq/airbyte/pull/94249) | Return a configuration error without library details when Google Auth fails to load a malformed or incomplete service account key. |
 | 0.10.44 | 2026-12-08 | [94239](https://github.com/airbytehq/airbyte/pull/94239) | Request tokens from Google's token endpoint for every service account key. A key whose `type`, `token_uri`, or `universe_domain` holds another value is rejected with a configuration error. |
 | 0.10.43 | 2026-11-17 | [93194](https://github.com/airbytehq/airbyte/pull/93194) | Update dependencies |
