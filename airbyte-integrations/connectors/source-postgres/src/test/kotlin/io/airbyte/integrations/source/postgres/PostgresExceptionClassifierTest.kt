@@ -12,6 +12,7 @@ import io.airbyte.protocol.models.v0.AirbyteErrorTraceMessage
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import jakarta.inject.Inject
 import java.net.ConnectException
+import java.net.NoRouteToHostException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
 import org.junit.jupiter.api.Assertions
@@ -83,6 +84,33 @@ class PostgresExceptionClassifierTest {
             PSQLException("Connection attempt timed out.", PSQLState.CONNECTION_UNABLE_TO_CONNECT)
         val exception = RuntimeException("Failed to open a JDBC connection", driverException)
         assertConnectionTimeoutTransientError(classifier.classify(exception))
+    }
+
+    @Test
+    fun testConnectionAttemptFailedOnNoRouteToHost() {
+        // A permanent network misconfiguration; must not be caught by the connect timeout rule.
+        val driverException =
+            PSQLException(
+                "The connection attempt failed.",
+                PSQLState.CONNECTION_UNABLE_TO_CONNECT,
+                NoRouteToHostException("No route to host"),
+            )
+        val exception = RuntimeException("Failed to open a JDBC connection", driverException)
+        assertUnreachableHostConfigError(classifier.classify(exception))
+    }
+
+    @Test
+    fun testConnectionAttemptFailedOnReadTimeoutIsNotReclassified() {
+        // A socketTimeout elapsing during connection setup is a read timeout, not a connect
+        // timeout, so the connect timeout rule leaves it to the unreachable-host rule.
+        val driverException =
+            PSQLException(
+                "The connection attempt failed.",
+                PSQLState.CONNECTION_UNABLE_TO_CONNECT,
+                SocketTimeoutException("Read timed out"),
+            )
+        val exception = RuntimeException("Failed to open a JDBC connection", driverException)
+        assertUnreachableHostConfigError(classifier.classify(exception))
     }
 
     @Test
