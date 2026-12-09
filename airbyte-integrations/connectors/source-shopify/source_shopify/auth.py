@@ -3,12 +3,18 @@
 #
 
 import logging
-from typing import Any, Mapping, Union
+from datetime import timedelta
+from typing import Any, Final, Mapping, Optional, Tuple, Union
 
+import requests
+
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.streams.http.requests_native_auth import TokenAuthenticator
 from airbyte_cdk.sources.streams.http.requests_native_auth.oauth import (
     SingleUseRefreshTokenOauth2Authenticator,
 )
+from airbyte_cdk.utils import AirbyteTracedException
+from airbyte_cdk.utils.datetime_helpers import AirbyteDateTime, ab_datetime_now
 
 
 class MissingAccessTokenError(Exception):
@@ -59,8 +65,35 @@ class ShopifyOAuth2Authenticator(SingleUseRefreshTokenOauth2Authenticator):
     `Authorization: Bearer` header used by the CDK's default OAuth authenticator.
     """
 
+    # The CDK stamps the expiry when the refresh response arrives, which is later than when Shopify
+    # expires the token. Refresh early so no request goes out with a token Shopify already rejects
+    # (a 401 that `ShopifyNonRetryableErrors` ignores). Shopify's reference client refreshes ~60 s early.
+    TOKEN_EXPIRY_MARGIN: Final[timedelta] = timedelta(seconds=60)
+
+    def token_has_expired(self) -> bool:
+        return ab_datetime_now() > self.get_token_expiry_date() - self.TOKEN_EXPIRY_MARGIN
+
     def get_auth_header(self) -> Mapping[str, Any]:
         return {"X-Shopify-Access-Token": self.get_access_token()}
+
+    def refresh_access_token(self) -> Tuple[str, AirbyteDateTime, Optional[str]]:
+        try:
+            return super().refresh_access_token()
+        except requests.exceptions.HTTPError as error:
+            # The CDK wraps only the configured 400/401 `error` bodies and re-raises any other 4xx
+            # unwrapped, such as the 403 Shopify returns for bad client credentials (body undocumented).
+            # Like `HttpClient._is_token_endpoint_rejection`, treat every non-429 4xx as rejected credentials.
+            response = error.response
+            if response is None or not 400 <= response.status_code < 500 or response.status_code == 429:
+                raise
+            raise AirbyteTracedException(
+                message=(
+                    f"Shopify rejected the access token refresh with HTTP {response.status_code}. "
+                    "Re-authenticate this source. If it uses your own Shopify app, check the app's Client ID and Client Secret."
+                ),
+                internal_message=f"Shopify token refresh failed: {error}",
+                failure_type=FailureType.config_error,
+            ) from error
 
 
 def build_shopify_authenticator(config: Mapping[str, Any]) -> Union[ShopifyAuthenticator, ShopifyOAuth2Authenticator]:

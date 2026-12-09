@@ -3,6 +3,8 @@
 #
 
 
+import logging
+from datetime import timedelta
 from urllib.parse import parse_qs
 
 import orjson
@@ -13,10 +15,16 @@ from source_shopify.auth import (
     ShopifyOAuth2Authenticator,
     build_shopify_authenticator,
 )
-from source_shopify.source import ConnectionCheckTest
+from source_shopify.source import ConnectionCheckTest, SourceShopify
+from source_shopify.streams.streams import Shop
 
 from airbyte_cdk.config_observation import create_connector_config_control_message
-from airbyte_cdk.models import AirbyteMessageSerializer
+from airbyte_cdk.models import AirbyteMessageSerializer, FailureType, SyncMode
+from airbyte_cdk.test.catalog_builder import CatalogBuilder
+from airbyte_cdk.test.entrypoint_wrapper import read
+from airbyte_cdk.test.models import ExpectedOutcome
+from airbyte_cdk.utils import AirbyteTracedException
+from airbyte_cdk.utils.datetime_helpers import ab_datetime_now
 
 
 TEST_ACCESS_TOKEN = "test_access_token"
@@ -128,6 +136,27 @@ def test_raises_missing_access_token(config_missing_access_token):
 def test_build_shopify_authenticator(config, expected_type):
     authenticator = build_shopify_authenticator(config)
     assert isinstance(authenticator, expected_type)
+
+
+def test_oauth2_blank_refresh_token_uses_static_token(requests_mock):
+    # `refresh_token` has no `minLength`, so a blank value is valid config and must keep the static token.
+    refresh_mock = requests_mock.post(
+        "https://my-store.myshopify.com/admin/oauth/access_token",
+        json={"access_token": "new_access_token", "expires_in": 3600, "refresh_token": "rotated_refresh_token"},
+    )
+    config = {
+        "shop": "my-store",
+        "credentials": {
+            "auth_method": "oauth2.0",
+            "access_token": TEST_ACCESS_TOKEN,
+            "refresh_token": "",
+            "client_id": TEST_CLIENT_ID,
+            "client_secret": TEST_CLIENT_SECRET,
+        },
+    }
+    authenticator = build_shopify_authenticator(config)
+    assert authenticator.get_auth_header() == {"X-Shopify-Access-Token": TEST_ACCESS_TOKEN}
+    assert refresh_mock.call_count == 0
 
 
 def test_oauth2_authenticator_uses_shopify_header():
@@ -252,3 +281,76 @@ def test_oauth2_authenticator_control_message_is_serializable(requests_mock):
     message = create_connector_config_control_message(emitted_config)
     # Serializes the same way the CDK emits the control message to stdout.
     orjson.dumps(AirbyteMessageSerializer.dump(message))
+
+
+def test_oauth2_authenticator_refreshes_before_shopify_expires_the_token(requests_mock):
+    config = _expiring_oauth_config()
+    # Still valid by the CDK's own `now > expiry` check, but inside the gap where Shopify can reject it.
+    config["credentials"]["token_expiry_date"] = str(ab_datetime_now() + timedelta(seconds=30))
+    authenticator = build_shopify_authenticator(config)
+    refresh_mock = requests_mock.post(
+        "https://my-store.myshopify.com/admin/oauth/access_token",
+        json={"access_token": "new_access_token", "expires_in": 3600, "refresh_token": "rotated_refresh_token"},
+    )
+
+    assert authenticator.get_auth_header() == {"X-Shopify-Access-Token": "new_access_token"}
+    # A freshly refreshed one-hour token is reused, not refreshed again on the next request.
+    assert authenticator.get_auth_header() == {"X-Shopify-Access-Token": "new_access_token"}
+    assert refresh_mock.call_count == 1
+
+
+# Shopify's one documented terminal refresh failure, returned for an unknown, already replaced,
+# expired, or revoked refresh token (shopify.dev response-codes, "401 Unauthorized").
+SHOPIFY_DEAD_REFRESH_TOKEN_RESPONSE = {"error": "invalid_request", "error_description": "This request requires an active refresh_token"}
+
+
+@pytest.mark.parametrize("command", ["check", "read"])
+def test_rejected_refresh_token_fails_as_config_error_asking_to_reauthenticate(requests_mock, command):
+    refresh_mock = requests_mock.post(
+        "https://my-store.myshopify.com/admin/oauth/access_token", status_code=401, json=SHOPIFY_DEAD_REFRESH_TOKEN_RESPONSE
+    )
+    shop_mock = requests_mock.get(f"https://my-store.myshopify.com/admin/api/{Shop.api_version}/shop.json", json={"shop": {"id": 1}})
+
+    if command == "check":
+        with pytest.raises(AirbyteTracedException) as raised:
+            SourceShopify().check_connection(logging.getLogger("airbyte"), _expiring_oauth_config())
+        failure_types, message = [raised.value.failure_type], raised.value.message
+    else:
+        catalog = CatalogBuilder().with_stream("shop", SyncMode.full_refresh).build()
+        output = read(SourceShopify(), _expiring_oauth_config(), catalog, expected_outcome=ExpectedOutcome.EXPECT_EXCEPTION)
+        failure_types = [error.trace.error.failure_type for error in output.errors]
+        message = output.errors[0].trace.error.message
+
+    assert failure_types == [FailureType.config_error]
+    assert "Re-authenticate" in message
+    # Only the CDK's mapped rejection (`refresh_token_error_*` in auth.py) appends the provider error, so this pins the mapping itself.
+    assert "Provider error: invalid_request" in message
+    assert TEST_REFRESH_TOKEN not in message
+    # Terminal: one refresh attempt, no retry, and no Admin API request with the stale token.
+    assert refresh_mock.call_count == 1
+    assert shop_mock.call_count == 0
+
+
+@pytest.mark.parametrize(
+    "status_code,refresh_response",
+    [
+        # Shopify's reference client treats a 403 from the token endpoint as bad client credentials. Its body is undocumented.
+        pytest.param(403, {"text": ""}, id="403_bad_client_credentials"),
+        pytest.param(400, {"json": {"error": "invalid_client"}}, id="400_unmapped_error"),
+    ],
+)
+def test_unmapped_token_endpoint_rejection_fails_as_config_error(requests_mock, status_code, refresh_response):
+    refresh_mock = requests_mock.post(
+        "https://my-store.myshopify.com/admin/oauth/access_token", status_code=status_code, **refresh_response
+    )
+    shop_mock = requests_mock.get(f"https://my-store.myshopify.com/admin/api/{Shop.api_version}/shop.json", json={"shop": {"id": 1}})
+
+    with pytest.raises(AirbyteTracedException) as raised:
+        SourceShopify().check_connection(logging.getLogger("airbyte"), _expiring_oauth_config())
+
+    assert raised.value.failure_type == FailureType.config_error
+    assert f"Shopify rejected the access token refresh with HTTP {status_code}" in raised.value.message
+    assert "Re-authenticate" in raised.value.message
+    assert TEST_CLIENT_SECRET not in raised.value.message
+    assert refresh_mock.call_count == 1
+    assert shop_mock.call_count == 0
