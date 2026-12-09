@@ -80,7 +80,7 @@ To use a secret reference:
 
    Each reference identifies a whole secret, not a field inside a JSON secret. Store each credential you need to reference separately.
 
-3. Save the connector. To verify the reference, run a connection check in the Airbyte UI or run a sync that uses the connector. If you save the connector through the public API or Terraform, use the UI for the connection check; the public API doesn't provide a check endpoint.
+3. In the Airbyte UI, select **Save & Test** when you create or edit the connector. If the form only offers **Save**, save the connector first. To verify a saved connector, including one configured through the public API or Terraform, open its settings and select **Retest saved source** or **Retest saved destination**, or run a sync that uses the connector. The public API doesn't provide a connection check endpoint.
 
    The secret field is masked by default when you read back the configuration. To see the reference rather than the mask, use `includeSecretCoordinates=true` on a [supported API endpoint](../operating-airbyte/external-secrets.md#external-secret-references).
 
