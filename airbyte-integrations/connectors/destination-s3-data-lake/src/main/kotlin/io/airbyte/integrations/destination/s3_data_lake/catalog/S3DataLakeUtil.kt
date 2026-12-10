@@ -194,23 +194,12 @@ class S3DataLakeUtil(
         catalogConfig: NessieCatalogConfiguration,
         s3Properties: Map<String, String>,
     ): Map<String, String> {
-        val credentials = config.awsAccessKeyConfiguration
-        if (
-            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
-                (credentials.accessKeyId.isNullOrBlank() ||
-                    credentials.secretAccessKey.isNullOrBlank())
-        ) {
-            throw ConfigErrorException(
-                "The Nessie catalog requires AWS access keys for S3. Enter both the AWS Access Key ID and AWS Secret Access Key.",
-            )
-        }
-
         val awsAccessKeyId =
-            requireNotNull(credentials.accessKeyId) {
+            requireNotNull(config.awsAccessKeyConfiguration.accessKeyId) {
                 "AWS Access Key ID is required for Nessie configuration"
             }
         val awsSecretAccessKey =
-            requireNotNull(credentials.secretAccessKey) {
+            requireNotNull(config.awsAccessKeyConfiguration.secretAccessKey) {
                 "AWS Secret Access Key is required for Nessie configuration"
             }
 
@@ -265,29 +254,17 @@ class S3DataLakeUtil(
         config: S3DataLakeConfiguration,
     ): Map<String, String> {
         val region = config.s3BucketConfiguration.s3BucketRegion
+        val accessKeyId = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
+        val secretAccessKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
+        val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
         if (
             FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
-                (assumeRoleCredentials == null ||
-                    assumeRoleCredentials.accessKey.isBlank() ||
-                    assumeRoleCredentials.secretKey.isBlank() ||
-                    assumeRoleCredentials.externalId.isBlank())
+                (accessKeyId == null || secretAccessKey == null || externalId == null)
         ) {
             throw ConfigErrorException(
                 "IAM Role authentication is unavailable on Airbyte Cloud. Use AWS access keys or contact Airbyte support.",
             )
         }
-        val (accessKeyId, secretAccessKey, externalId) =
-            if (assumeRoleCredentials != null) {
-                Triple(
-                    assumeRoleCredentials.accessKey,
-                    assumeRoleCredentials.secretKey,
-                    assumeRoleCredentials.externalId,
-                )
-            } else {
-                throw IllegalStateException(
-                    "Cannot assume role without system-provided credentials",
-                )
-            }
 
         return mapOfNotNull(
             // Note: no explicit credentials, whether on AwsProperties.REST_ACCESS_KEY_ID, or on
@@ -322,29 +299,27 @@ class S3DataLakeUtil(
     ): Map<String, String> {
         val clientCredentialsProviderPrefix = "${AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER}."
 
+        // Without both keys, the AWS clients use the default credential chain of the environment,
+        // such as an instance profile of a self-managed deployment. The configuration factory
+        // rejects that case on Airbyte Cloud. A blank key counts as missing, as in the factory.
+        val awsAccessKeyId =
+            config.awsAccessKeyConfiguration.accessKeyId?.takeUnless(String::isBlank)
+        val awsSecretAccessKey =
+            config.awsAccessKeyConfiguration.secretAccessKey?.takeUnless(String::isBlank)
+        val hasKeys = awsAccessKeyId != null && awsSecretAccessKey != null
+
         val properties =
             mapOfNotNull(
                 AwsClientProperties.CLIENT_REGION to config.s3BucketConfiguration.s3BucketRegion,
                 AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER to
                     GlueCredentialsProvider::class.java.name,
                 "${AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER}.$AWS_CREDENTIALS_MODE" to
-                    AWS_CREDENTIALS_MODE_STATIC_CREDS,
+                    if (hasKeys) AWS_CREDENTIALS_MODE_STATIC_CREDS
+                    else AWS_CREDENTIALS_MODE_DEFAULT_CHAIN,
             )
 
-        // If we don't have explicit S3 creds, fall back to the default creds provider chain.
-        // For example, this should allow us to use AWS instance profiles.
-        val awsAccessKeyId = config.awsAccessKeyConfiguration.accessKeyId
-        val awsSecretAccessKey = config.awsAccessKeyConfiguration.secretAccessKey
-        if (
-            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
-                (awsAccessKeyId.isNullOrBlank() || awsSecretAccessKey.isNullOrBlank())
-        ) {
-            throw ConfigErrorException(
-                "The Glue catalog requires AWS credentials on Airbyte Cloud. Enter both the AWS Access Key ID and AWS Secret Access Key, or set the Role ARN.",
-            )
-        }
         val credentialProperties =
-            if (awsAccessKeyId != null && awsSecretAccessKey != null) {
+            if (!awsAccessKeyId.isNullOrBlank() && !awsSecretAccessKey.isNullOrBlank()) {
                 mapOf(
                     S3FileIOProperties.ACCESS_KEY_ID to awsAccessKeyId,
                     S3FileIOProperties.SECRET_ACCESS_KEY to awsSecretAccessKey,
