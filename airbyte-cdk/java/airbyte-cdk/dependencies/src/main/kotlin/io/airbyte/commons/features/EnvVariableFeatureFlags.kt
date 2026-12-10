@@ -9,7 +9,8 @@ import java.util.function.Function
 
 private val log = KotlinLogging.logger {}
 
-class EnvVariableFeatureFlags internal constructor(
+class EnvVariableFeatureFlags
+internal constructor(
     private val getEnvironmentVariable: (String?) -> String?,
 ) : FeatureFlags {
     constructor() : this(System::getenv)
