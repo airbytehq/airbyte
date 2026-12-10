@@ -8,6 +8,7 @@ import threading
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Deque, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
+from urllib.parse import parse_qs, urlsplit
 
 from isodate import Duration, parse_duration
 
@@ -20,16 +21,30 @@ from airbyte_cdk.sources.declarative.models import DeclarativeStream as Declarat
 from airbyte_cdk.sources.declarative.models import MinMaxDatetime as MinMaxDatetimeModel
 from airbyte_cdk.sources.declarative.parsers.model_to_component_factory import ModelToComponentFactory
 from airbyte_cdk.sources.declarative.partition_routers import PartitionRouter
+from airbyte_cdk.sources.declarative.requesters import HttpRequester
 from airbyte_cdk.sources.message import MessageRepository
 from airbyte_cdk.sources.streams.concurrent.cursor import Cursor, CursorField
 from airbyte_cdk.sources.streams.concurrent.partitions.partition import Partition
-from airbyte_cdk.sources.types import Config, Record, StreamSlice
+from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
 
 
 EVENTS_STREAM_NAME = "events"
 PROJECT_ID_FIELD = "project_id"
 
 _SliceKey = Tuple[str, str, str]
+
+
+class EventsRequester(HttpRequester):
+    def get_request_params(
+        self,
+        *,
+        stream_state: Optional[StreamState] = None,
+        stream_slice: Optional[StreamSlice] = None,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+    ) -> MutableMapping[str, Any]:
+        query = parse_qs(urlsplit(next_page_token["next_page_token"]).query) if next_page_token else {}
+        # Descending pages can end within PostHog's recent-events probe window rather than at the end of the slice.
+        return {} if "orderBy" in query else {"orderBy": '["timestamp"]'}
 
 
 @dataclass
@@ -144,16 +159,16 @@ class EventsPerProjectCursor(Cursor):
         slices = []
         while start <= end_datetime:
             next_start = self._evaluate_next_start_date_safely(start)
-            slice_end = min(next_start - self._cursor_granularity, end_datetime)
-            slices.append({self._partition_field_start: self._format_date(start), self._partition_field_end: self._format_date(slice_end)})
+            # Both API bounds are exclusive. Include the shared boundary in the next slice only.
+            slice_start = start - self._cursor_granularity if slices else start
+            slice_end = min(next_start, end_datetime)
+            slices.append(
+                {self._partition_field_start: self._format_date(slice_start), self._partition_field_end: self._format_date(slice_end)}
+            )
             start = next_start
 
-        # Fix date ranges: the first slice starts exactly at the state value,
-        # and the start of each next slice is equal to the end of the previous slice
         if slices and project_state:
             slices[0][self._partition_field_start] = project_state[self._cursor_field.cursor_field_key]
-        for i in range(1, len(slices)):
-            slices[i][self._partition_field_start] = slices[i - 1][self._partition_field_end]
 
         return slices
 

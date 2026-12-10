@@ -130,10 +130,13 @@ definitions:
       $ref: "#/definitions/schema_loader"
     retriever:
       type: SimpleRetriever
+      ignore_stream_slicer_parameters_on_paginated_requests: true
       record_selector:
         $ref: "#/definitions/selector"
       requester:
         $ref: "#/definitions/requester"
+        type: CustomRequester
+        class_name: source_posthog.components.EventsRequester
         path: "/projects/{{ stream_slice.project_id }}/{{ parameters['name'] }}/"
       paginator:
         type: "DefaultPaginator"
@@ -142,12 +145,12 @@ definitions:
           inject_into: "request_parameter"
           field_name: "limit"
         pagination_strategy:
-          type: "OffsetIncrement"
-          page_size: 10000
+          type: CursorPagination
+          cursor_value: "{{ response.get('next') }}"
+          stop_condition: "{{ not response.get('next') }}"
+          page_size: 1000
         page_token_option:
-          type: RequestOption
-          field_name: "offset"
-          inject_into: "request_parameter"
+          type: RequestPath
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
