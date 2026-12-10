@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.4 — 2026-12-10
+
+[#94370](https://github.com/airbytehq/airbyte/pull/94370) — Fix: use strict equality (`==`) for generation ID comparison in the `legacy-task-load-db` truncate stream loaders, as [#82296](https://github.com/airbytehq/airbyte/pull/82296) did for `core/load`. Truncate refreshes on the legacy direct-load path (`destination-bigquery`) no longer append to a table that holds rows from a higher generation.
+
 ### 1.2.3 — 2026-12-10
 
 [#94372](https://github.com/airbytehq/airbyte/pull/94372) — Stop leaking secrets from destination test fixtures and AWS config: `DockerizedDestination` passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no secret values; `AWSAccessKeyConfiguration.toString()` is redacted.

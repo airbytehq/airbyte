@@ -151,7 +151,7 @@ class DirectLoadTableAppendTruncateStreamLoader(
                 nativeTableOperations.ensureSchemaMatches(stream, tempTableName, columnNameMapping)
             } else {
                 val generationId = nativeTableOperations.getGenerationId(tempTableName)
-                if (generationId >= stream.minimumGenerationId) {
+                if (generationId == stream.minimumGenerationId) {
                     nativeTableOperations.ensureSchemaMatches(
                         stream,
                         tempTableName,
@@ -188,7 +188,7 @@ class DirectLoadTableAppendTruncateStreamLoader(
                 isWritingToTemporaryTable = false
             } else if (
                 initialStatus.realTable.isEmpty ||
-                    nativeTableOperations.getGenerationId(realTableName) >=
+                    nativeTableOperations.getGenerationId(realTableName) ==
                         stream.minimumGenerationId
             ) {
                 nativeTableOperations.ensureSchemaMatches(stream, realTableName, columnNameMapping)
@@ -266,7 +266,7 @@ class DirectLoadTableDedupTruncateStreamLoader(
                 nativeTableOperations.ensureSchemaMatches(stream, tempTableName, columnNameMapping)
             } else {
                 val generationId = nativeTableOperations.getGenerationId(tempTableName)
-                if (generationId >= stream.minimumGenerationId) {
+                if (generationId == stream.minimumGenerationId) {
                     nativeTableOperations.ensureSchemaMatches(
                         stream,
                         tempTableName,
@@ -320,7 +320,7 @@ class DirectLoadTableDedupTruncateStreamLoader(
 
             // Case 2: Real table exists but is empty or has correct generation ID
             initialStatus.realTable.isEmpty ||
-                nativeTableOperations.getGenerationId(realTableName) >=
+                nativeTableOperations.getGenerationId(realTableName) ==
                     stream.minimumGenerationId -> true
 
             // Case 3: Real table exists with data - needs more stringent approach
