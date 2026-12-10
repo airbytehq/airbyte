@@ -119,6 +119,7 @@ internal class S3DataLakeUtilTest {
 
     @Test
     fun testCloudRestCatalogUsesLocalFileIo() {
+        val kmsKey = "alias/catalog-key"
         val overrides =
             mapOf(
                 CatalogProperties.FILE_IO_IMPL to "unused",
@@ -126,6 +127,11 @@ internal class S3DataLakeUtilTest {
                 S3FileIOProperties.ACCESS_KEY_ID to "catalog-key",
                 S3FileIOProperties.SECRET_ACCESS_KEY to "catalog-secret",
                 S3FileIOProperties.ENDPOINT to "https://catalog.example.com",
+                S3FileIOProperties.SESSION_TOKEN to "catalog-token",
+                S3FileIOProperties.CLIENT_FACTORY to "unused",
+                S3FileIOProperties.REMOTE_SIGNING_ENABLED to "true",
+                S3FileIOProperties.SSE_TYPE to S3FileIOProperties.SSE_TYPE_KMS,
+                S3FileIOProperties.SSE_KEY to kmsKey,
             )
         val tableLocation = "s3://test/namespace/table"
         val tableMetadata =
@@ -139,6 +145,7 @@ internal class S3DataLakeUtilTest {
             LoadTableResponse.builder()
                 .withTableMetadata(tableMetadata)
                 .addConfig(S3FileIOProperties.ENDPOINT, "https://table.example.com")
+                .addConfig(S3FileIOProperties.ACL, "bucket-owner-full-control")
                 .addCredential(
                     ImmutableCredential.builder()
                         .prefix(tableLocation)
@@ -187,7 +194,12 @@ internal class S3DataLakeUtilTest {
                 Assertions.assertEquals(
                     props.filterKeys {
                         it != CatalogProperties.URI && it != CatalogUtil.ICEBERG_CATALOG_TYPE
-                    },
+                    } +
+                        mapOf(
+                            S3FileIOProperties.SSE_TYPE to S3FileIOProperties.SSE_TYPE_KMS,
+                            S3FileIOProperties.SSE_KEY to kmsKey,
+                            S3FileIOProperties.ACL to "bucket-owner-full-control",
+                        ),
                     io.properties(),
                 )
                 Assertions.assertTrue(io.credentials().isEmpty())

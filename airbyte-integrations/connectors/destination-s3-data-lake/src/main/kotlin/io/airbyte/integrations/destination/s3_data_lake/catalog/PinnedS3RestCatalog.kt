@@ -25,8 +25,9 @@ internal class PinnedS3RestCatalog : RESTCatalog() {
     }
 
     override fun newSessionCatalog(clientBuilder: Function<Map<String, String>, RESTClient>) =
-        RESTSessionCatalog(clientBuilder) { _, _ ->
-            ExplicitS3FileIO().apply { initialize(localFileIoProperties) }
+        RESTSessionCatalog(clientBuilder) { _, mergedProperties ->
+            val s3Options = mergedProperties.filterKeys(::isServerS3Option)
+            ExplicitS3FileIO().apply { initialize(s3Options + localFileIoProperties) }
         }
 
     private class ExplicitS3FileIO : S3FileIO() {
@@ -34,7 +35,7 @@ internal class PinnedS3RestCatalog : RESTCatalog() {
     }
 
     companion object {
-        private val fileIoKeys =
+        private val localFileIoKeys =
             setOf(
                 S3FileIOProperties.ACCESS_KEY_ID,
                 S3FileIOProperties.SECRET_ACCESS_KEY,
@@ -42,6 +43,26 @@ internal class PinnedS3RestCatalog : RESTCatalog() {
                 S3FileIOProperties.PATH_STYLE_ACCESS,
                 AwsClientProperties.CLIENT_REGION,
             )
+
+        private val blockedServerS3Keys =
+            localFileIoKeys +
+                setOf(
+                    S3FileIOProperties.SESSION_TOKEN,
+                    S3FileIOProperties.SESSION_TOKEN_EXPIRES_AT_MS,
+                    S3FileIOProperties.CLIENT_FACTORY,
+                    S3FileIOProperties.REMOTE_SIGNING_ENABLED,
+                    S3FileIOProperties.USE_ARN_REGION_ENABLED,
+                    S3FileIOProperties.CROSS_REGION_ACCESS_ENABLED,
+                    S3FileIOProperties.ACCELERATION_ENABLED,
+                    S3FileIOProperties.DUALSTACK_ENABLED,
+                    S3FileIOProperties.STAGING_DIRECTORY,
+                )
+
+        private fun isServerS3Option(key: String): Boolean =
+            key.startsWith("s3.") &&
+                key !in blockedServerS3Keys &&
+                !key.startsWith("s3.access-grants.") &&
+                !key.startsWith(S3FileIOProperties.ACCESS_POINTS_PREFIX)
 
         internal fun pinnedFileIoProperties(props: Map<String, String>): Map<String, String> {
             if (
@@ -52,7 +73,7 @@ internal class PinnedS3RestCatalog : RESTCatalog() {
                     "S3 Data Lake requires AWS credentials for REST and Polaris catalogs on Airbyte Cloud. Enter both an AWS Access Key ID and an AWS Secret Access Key.",
                 )
             }
-            return props.filterKeys { it in fileIoKeys }
+            return props.filterKeys { it in localFileIoKeys }
         }
     }
 }
