@@ -66,6 +66,13 @@ class EventsRequester(HttpRequester):
         return {"orderBy": '["timestamp"]'}
 
 
+def _parse_event_timestamp(value: str) -> datetime.datetime:
+    timestamp = datetime.datetime.fromisoformat(value)
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=datetime.timezone.utc)
+    return timestamp.astimezone(datetime.timezone.utc)
+
+
 class EventsPaginationStrategy(PaginationStrategy):
     @property
     def initial_token(self) -> None:
@@ -87,12 +94,12 @@ class EventsPaginationStrategy(PaginationStrategy):
         if not payload.get("next") or last_record is None:
             return None
 
-        last_timestamp = datetime.datetime.fromisoformat(last_record.data["timestamp"])
-        first_timestamp = datetime.datetime.fromisoformat(payload["results"][0]["timestamp"])
+        last_timestamp = _parse_event_timestamp(last_record.data["timestamp"])
+        first_timestamp = _parse_event_timestamp(payload["results"][0]["timestamp"])
         request_url = urlsplit(response.request.url)
         query = dict(parse_qsl(request_url.query))
         next_after = last_timestamp - datetime.timedelta(microseconds=1)
-        if first_timestamp == last_timestamp or next_after <= datetime.datetime.fromisoformat(query["after"]):
+        if first_timestamp == last_timestamp or next_after <= _parse_event_timestamp(query["after"]):
             raise AirbyteTracedException(
                 message="PostHog cannot paginate the events stream because a full page shares one timestamp. "
                 "Use PostHog batch exports to retrieve these events.",
@@ -117,7 +124,7 @@ class EventsRetriever(SimpleRetriever):
         emitted_ids: set[str] = set()
         for record in super().read_records(records_schema, stream_slice):
             if isinstance(record, Record):
-                timestamp = datetime.datetime.fromisoformat(record.data["timestamp"])
+                timestamp = _parse_event_timestamp(record.data["timestamp"])
                 if timestamp != boundary_timestamp:
                     boundary_timestamp = timestamp
                     emitted_ids.clear()

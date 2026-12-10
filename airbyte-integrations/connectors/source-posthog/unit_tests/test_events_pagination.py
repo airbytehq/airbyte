@@ -37,13 +37,14 @@ LOGGER = logging.getLogger("airbyte")
 
 
 @pytest.mark.parametrize(
-    ("include_order_by", "full_page_tie", "retry_headers", "expected_wait"),
+    ("include_order_by", "full_page_tie", "retry_headers", "expected_wait", "event_timezone"),
     [
-        (True, False, None, None),
-        (False, False, None, None),
-        (True, True, None, None),
-        (True, False, {"Retry-After": "93"}, 94),
-        (True, False, {}, 3601),
+        (True, False, None, None, timezone.utc),
+        (False, False, None, None, timezone.utc),
+        (True, True, None, None, timezone.utc),
+        (True, False, {"Retry-After": "93"}, 94, timezone.utc),
+        (True, False, {}, 3601, timezone.utc),
+        pytest.param(True, False, None, None, timezone(timedelta(hours=5)), id="positive-event-offset"),
     ],
 )
 def test_events_pagination_preserves_each_slice(
@@ -53,6 +54,7 @@ def test_events_pagination_preserves_each_slice(
     full_page_tie: bool,
     retry_headers: dict[str, str] | None,
     expected_wait: int | None,
+    event_timezone: timezone,
 ) -> None:
     start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=36)
     boundary = start + timedelta(days=1)
@@ -67,7 +69,7 @@ def test_events_pagination_preserves_each_slice(
         timestamps[:PAGE_SIZE] = [timestamps[PAGE_SIZE - 1]] * PAGE_SIZE
     timestamps.extend([boundary - one_tick, boundary, boundary + one_tick])
     events = [
-        {"id": str(i), "timestamp": timestamp.isoformat(timespec="microseconds"), "event": "test_event"}
+        {"id": str(i), "timestamp": timestamp.astimezone(event_timezone).isoformat(timespec="microseconds"), "event": "test_event"}
         for i, timestamp in enumerate(timestamps)
     ]
 
@@ -97,6 +99,9 @@ def test_events_pagination_preserves_each_slice(
             context.headers.update(retry_headers)
             return {"detail": "Request was throttled."}
         after, before = (datetime.fromisoformat(params[key][0]) for key in ("after", "before"))
+        if event_timezone != timezone.utc:
+            # Older self-hosted PostHog can ignore the offset in `after`.
+            after = after.replace(tzinfo=timezone.utc)
         matching = [event for event, timestamp in zip(events, timestamps) if after < timestamp < before]
         results = matching[:PAGE_SIZE]
         if len(matching) > PAGE_SIZE:
@@ -105,7 +110,14 @@ def test_events_pagination_preserves_each_slice(
                 query["orderBy"] = ORDER_BY
             next_url = f"{EVENTS_URL}?{urlencode(query)}"
             expected_page_requests.append(
-                {**params, "after": [(datetime.fromisoformat(results[-1]["timestamp"]) - one_tick).isoformat(timespec="microseconds")]}
+                {
+                    **params,
+                    "after": [
+                        (datetime.fromisoformat(results[-1]["timestamp"]).astimezone(timezone.utc) - one_tick).isoformat(
+                            timespec="microseconds"
+                        )
+                    ],
+                }
             )
             return {"results": results, "next": next_url}
         return {"results": results, "next": None} if include_order_by else {"results": results}
