@@ -217,6 +217,7 @@ jobs:
         with:
           name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
           path: airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
+          retention-days: 1
           if-no-files-found: ignore
 
     outputs:
