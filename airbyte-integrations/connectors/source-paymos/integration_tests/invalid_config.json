@@ -1,0 +1,4 @@
+{
+  "payment_api_key": "pk_test_invalid_airbyte_cat_key",
+  "payment_api_secret": "invalid_airbyte_cat_secret_value"
+}
