@@ -21,7 +21,7 @@ from source_facebook_marketing.spec import TimeIncrementPeriod
 from source_facebook_marketing.streams.async_job import AsyncJob, InsightAsyncJob
 from source_facebook_marketing.streams.async_job_manager import InsightAsyncJobManager
 from source_facebook_marketing.streams.common import traced_exception
-from source_facebook_marketing.utils import DateInterval, validate_start_date
+from source_facebook_marketing.utils import INSIGHTS_RETENTION_PERIOD, DateInterval, validate_start_date
 
 from .base_streams import FBMarketingIncrementalStream
 
@@ -63,12 +63,6 @@ class AdsInsights(FBMarketingIncrementalStream):
         "title_asset": "title_asset_id",
         "video_asset": "video_asset_id",
     }
-
-    # Facebook store metrics maximum of 37 months old. Any time range that
-    # older than 37 months from current date would result in 400 Bad request HTTP response.
-    # https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/#overview
-    # Min number of days that can occur in 37 months is 1123 days.
-    INSIGHTS_RETENTION_PERIOD = timedelta(days=1123)
 
     action_attribution_windows = ALL_ACTION_ATTRIBUTION_WINDOWS
     time_increment = 1
@@ -578,7 +572,7 @@ class AdsInsights(FBMarketingIncrementalStream):
         :return: the first date to sync
         """
         today = ab_datetime_now().date()
-        oldest_date = today - self.INSIGHTS_RETENTION_PERIOD
+        oldest_date = today - INSIGHTS_RETENTION_PERIOD
 
         start_dates_for_account = {}
         for account_id in self._account_ids:
@@ -598,9 +592,7 @@ class AdsInsights(FBMarketingIncrementalStream):
                 logger.warning(f"Ignore provided state and start sync from start_date ({self._start_date}).")
             start_date = max(start_date, self._start_date)
             if start_date < oldest_date:
-                logger.warning(
-                    f"Loading insights older then {self.INSIGHTS_RETENTION_PERIOD} is not possible. Start sync from {oldest_date}."
-                )
+                logger.warning(f"Loading insights older then {INSIGHTS_RETENTION_PERIOD} is not possible. Start sync from {oldest_date}.")
             start_dates_for_account[account_id] = max(oldest_date, start_date)
         return start_dates_for_account
 
