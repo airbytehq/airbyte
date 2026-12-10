@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.4 — 2026-12-10
+
+[#94357](https://github.com/airbytehq/airbyte/pull/94357) - Pick up `bulk-cdk-core-base` 1.0.9, adding `JdbcUrlParams` ([#94327](https://github.com/airbytehq/airbyte/pull/94327)).
+
 ### 1.2.3 — 2026-12-10
 
 [#94372](https://github.com/airbytehq/airbyte/pull/94372) — Stop leaking secrets from destination test fixtures and AWS config: `DockerizedDestination` passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no secret values; `AWSAccessKeyConfiguration.toString()` is redacted.
