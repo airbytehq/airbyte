@@ -7,6 +7,7 @@ import logging
 import subprocess
 import sys
 from pathlib import Path
+from typing import Optional
 from unittest.mock import patch
 
 import pytest
@@ -49,7 +50,7 @@ def test_check_and_write_require_explicit_credentials(monkeypatch, deployment_mo
 
 @pytest.mark.parametrize("field", ["access_key", "secret_key"])
 @pytest.mark.parametrize("value", [pytest.param(None, id="missing"), pytest.param("", id="empty")])
-def test_cli_check_emits_failed_connection_status(tmp_path: Path, field: str, value: str | None) -> None:
+def test_cli_check_emits_failed_connection_status(tmp_path: Path, field: str, value: Optional[str]) -> None:
     config = {
         "queue_url": "https://sqs.example.com/queue",
         "region": "eu-west-1",
