@@ -156,8 +156,10 @@ When using the legacy "Raw tables only" mode, raw table and schema names are low
    - **require** to always require encryption. Note: The connection will fail if the destination doesn't
      support encryption.
    - **verify-ca** to always require encryption and verify that the destination has a valid SSL
-     certificate
-   - **verify-full** to always require encryption and verify the identity of the destination
+     certificate. Enter the **CA Certificate**.
+   - **verify-full** to always require encryption and verify the identity of the destination.
+     Enter the **CA Certificate**, **Client Certificate**, and **Client Key**. If your client key
+     is password-protected, enter its password in **Client Key Password**.
 10. To customize the JDBC connection beyond common options, specify additional supported
     [JDBC URL parameters](https://jdbc.postgresql.org/documentation/head/connect.html) as key-value
     pairs separated by the symbol & in the **JDBC URL Parameters (Advanced)** field.

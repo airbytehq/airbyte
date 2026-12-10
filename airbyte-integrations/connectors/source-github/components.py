@@ -81,6 +81,31 @@ def _is_rate_limited_response(response: requests.Response) -> bool:
     return isinstance(errors, list) and any(isinstance(error, Mapping) and error.get("type") == "RATE_LIMITED" for error in errors)
 
 
+def _graphql_response_body(response: requests.Response) -> Mapping[str, Any]:
+    """Parse a GraphQL page for pagination, failing loudly when the body is not a JSON object.
+
+    `unparseable_json_body_retry_filter` retries these before a paginator sees them; this covers a
+    body that reaches it anyway (for example without a JSON `Content-Type`). Returning no next page
+    would end the partition early and report success with records missing (airbytehq/oncall#13264).
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, Mapping):
+        return body
+    raise AirbyteTracedException(
+        message=(
+            "GitHub returned a GraphQL response that is not a JSON object (most likely cut off in transit), "
+            "so the next page could not be determined. The next sync attempt retries it."
+        ),
+        internal_message=(
+            f"Unparseable GraphQL response body from {response.url} (HTTP {response.status_code}, {len(response.content or b'')} bytes)"
+        ),
+        failure_type=FailureType.transient_error,
+    )
+
+
 @dataclass
 class RateLimitedResponseBackoffStrategy(BackoffStrategy):
     """Apply nested header waits only to responses GitHub identifies as rate limited."""
@@ -334,7 +359,7 @@ class NestedGraphQLPaginationStrategy(PaginationStrategy):
         pending = [list(item) for item in previous.get("pending", [])]
         list_after = previous.get("list_after")
 
-        repository = (response.json().get("data") or {}).get("repository")
+        repository = (_graphql_response_body(response).get("data") or {}).get("repository")
         if repository:
             if self.list_connection in repository:
                 connection = repository[self.list_connection] or {}
@@ -463,7 +488,7 @@ class DeepNestedGraphQLPaginationStrategy(PaginationStrategy):
         pending = [list(item) for item in previous.get("pending", [])]
         sequence = previous.get("sequence", 0)
 
-        data = response.json().get("data") or {}
+        data = _graphql_response_body(response).get("data") or {}
 
         repository = data.get("repository")
         if repository:

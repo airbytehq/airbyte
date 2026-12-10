@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.3 — 2026-12-10
+
+[#94372](https://github.com/airbytehq/airbyte/pull/94372) — Stop leaking secrets from destination test fixtures and AWS config: `DockerizedDestination` passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no secret values; `AWSAccessKeyConfiguration.toString()` is redacted.
+
 ### 1.2.2 — 2026-12-03
 
 [#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.

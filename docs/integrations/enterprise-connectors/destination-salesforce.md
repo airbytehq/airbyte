@@ -52,7 +52,9 @@ If you're using an S3 bucket to store rejected records, you also need the follow
       - **Access Key ID**
       - **Secret Access Key**
 
-    - If you are using an Instance Profile, you may omit the Access Key ID, Secret Access Key, and Role ARN.
+    - On a self-managed deployment, if you are using an Instance Profile, you may omit the Access Key ID, Secret Access Key, and Role ARN.
+
+    - On Airbyte Cloud, S3 storage needs either an Access Key ID together with a Secret Access Key, or a Role ARN. A configuration with neither returns a configuration error.
 
 ## Setup guide
 
@@ -204,6 +206,7 @@ Set up and authenticate this destination in the Airbyte UI. The public API's `in
 
 | Version | Date | Pull request | Subject |
 | :--- | :--- | :--- | :--- |
+| 0.0.9 | 2026-12-09 | [529](https://github.com/airbytehq/airbyte-enterprise/pull/529) | On Airbyte Cloud, require an access key pair or a role ARN for S3 object storage. |
 | 0.0.8 | 2025-09-26 | [240](https://github.com/airbytehq/airbyte-enterprise/pull/240) | Pin Salesforce connector dependencies. |
 | 0.0.7 | 2025-09-15 | [226](https://github.com/airbytehq/airbyte-enterprise/pull/226) | Use a declarative specification. |
 | 0.0.6 | 2025-07-30 | [209](https://github.com/airbytehq/airbyte-enterprise/pull/209) | Remove mandatory fields and fix discovery. |
