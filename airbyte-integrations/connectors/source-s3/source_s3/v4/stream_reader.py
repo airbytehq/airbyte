@@ -120,6 +120,9 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
                     failure_type=FailureType.config_error,
                 )
             bootstrap_credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}
+            session_token = getenv("AWS_SESSION_TOKEN")
+            if session_token and session_token.strip():
+                bootstrap_credentials["aws_session_token"] = session_token
 
         def refresh():
             client = boto3.client("sts", **bootstrap_credentials)

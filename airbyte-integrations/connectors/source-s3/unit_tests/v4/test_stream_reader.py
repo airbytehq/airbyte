@@ -353,6 +353,7 @@ def test_get_iam_s3_client(boto3_client_mock):
 def role_reader(monkeypatch):
     for name in ("AIRBYTE_EDITION", "DEPLOYMENT_MODE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ASSUME_ROLE_EXTERNAL_ID"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
     reader = SourceS3StreamReader()
     reader.config = Config(
         bucket="test",
@@ -388,9 +389,14 @@ def test_cloud_iam_role_rejects_incomplete_bootstrap_before_creating_clients(
     "cloud_signal, external_id",
     [("AIRBYTE_EDITION", "workspace-id"), ("DEPLOYMENT_MODE", "workspace-id"), (None, "custom-external-id"), (None, None)],
 )
-def test_iam_role_bootstrap_credentials_are_used_for_initial_assumption_and_refresh(role_reader, monkeypatch, cloud_signal, external_id):
+@pytest.mark.parametrize("session_token", [None, " \t", "bootstrap-token"], ids=["without-token", "blank-token", "with-token"])
+def test_iam_role_bootstrap_credentials_are_used_for_initial_assumption_and_refresh(
+    role_reader, monkeypatch, cloud_signal, external_id, session_token
+):
     if external_id:
         monkeypatch.setenv("AWS_ASSUME_ROLE_EXTERNAL_ID", external_id)
+    if session_token is not None:
+        monkeypatch.setenv("AWS_SESSION_TOKEN", session_token)
     if cloud_signal:
         monkeypatch.setenv(cloud_signal, "CLOUD")
         monkeypatch.setenv("AWS_ACCESS_KEY_ID", "bootstrap-key")
@@ -414,6 +420,8 @@ def test_iam_role_bootstrap_credentials_are_used_for_initial_assumption_and_refr
         assert refresh() == create_credentials.call_args.kwargs["metadata"]
 
     bootstrap_keys = {"aws_access_key_id": "bootstrap-key", "aws_secret_access_key": "bootstrap-secret"} if cloud_signal else {}
+    if cloud_signal and session_token and session_token.strip():
+        bootstrap_keys["aws_session_token"] = session_token
     assert client.call_args_list == [call("sts", **bootstrap_keys)] * 2
     assume_role = call(
         RoleArn="arn:aws:iam::123456789012:role/my-role",
