@@ -228,6 +228,41 @@ class JdbcUrlParamsTest {
     }
 
     @Test
+    fun theGlobalListIsEmpty() {
+        assertEquals(emptySet<String>(), JdbcUrlParams.GLOBAL_ALLOWED)
+    }
+
+    @Test
+    fun onCloudGlobalNamesAreAcceptedWithTheConnectorNames() {
+        assertEquals(
+            mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
+            JdbcUrlParams.parse(
+                "LOGINTIMEOUT=5&applicationName=x",
+                allowed = setOf("applicationName"),
+                featureFlags = CLOUD,
+                globalAllowed = setOf("loginTimeout"),
+            ),
+        )
+        assertEquals(
+            mapOf("loginTimeout" to "5"),
+            JdbcUrlParams.parse("loginTimeout=5", emptySet(), CLOUD, setOf("loginTimeout")),
+        )
+    }
+
+    @Test
+    fun onCloudTheRefusalListsGlobalAndConnectorNames() {
+        val error =
+            assertThrows<ConfigErrorException> {
+                JdbcUrlParams.parse("socketTimeout=5", setOf("b"), CLOUD, setOf("a"))
+            }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: a, b.",
+            error.message,
+        )
+    }
+
+    @Test
     fun offCloudEveryNameIsAccepted() {
         assertEquals(
             mapOf("loginTimeout" to "5", SECRET_NAME to "x", "user" to "y", "a:b" to "1"),

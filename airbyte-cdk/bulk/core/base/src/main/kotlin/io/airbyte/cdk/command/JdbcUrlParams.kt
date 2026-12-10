@@ -15,10 +15,10 @@ import java.util.Locale
  *   may contain `=` or be empty. A pair without `=` or without a name is refused.
  * - Spaces around a name and around a value are removed. The value is then URL-decoded, so `%26`,
  *   `%3D`, `%25` and `%20` stand for `&`, `=`, `%` and a space.
- * - On Airbyte Cloud ([FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT]), a name that is not in the
- *   connector's `allowed` list is refused. Names match without regard to case. A name may contain
- *   only ASCII letters, digits, `.`, `_`, `-` and `$`, so that Unicode case rules cannot match a
- *   name to a listed one. Outside Airbyte Cloud every name is accepted.
+ * - On Airbyte Cloud ([FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT]), a name that is neither in
+ *   [GLOBAL_ALLOWED] nor in the connector's `allowed` list is refused. Names match without regard
+ *   to case. A name may contain only ASCII letters, digits, `.`, `_`, `-` and `$`, so that Unicode
+ *   case rules cannot match a name to a listed one. Outside Airbyte Cloud every name is accepted.
  * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
  *   last value replaces the earlier one.
  *
@@ -30,10 +30,16 @@ object JdbcUrlParams {
     private val PARAMETER_NAME = "^[A-Za-z0-9._\$-]+\$".toRegex()
 
     /**
+     * Names every connector accepts on Airbyte Cloud, in addition to its own `allowed` list. A name
+     * belongs here only if it is harmless with every JDBC driver the connectors use.
+     */
+    val GLOBAL_ALLOWED: Set<String> = emptySet()
+
+    /**
      * Returns the driver properties in [jdbcUrlParams].
      *
-     * @param allowed the names the connector accepts on Airbyte Cloud; a connector that accepts no
-     *   parameters passes an empty set.
+     * @param allowed the names the connector accepts on Airbyte Cloud in addition to
+     *   [GLOBAL_ALLOWED]; a connector that accepts no other names passes an empty set.
      * @param featureFlags the active feature flags; [allowed] is enforced only with
      *   [FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT].
      */
@@ -42,12 +48,21 @@ object JdbcUrlParams {
         jdbcUrlParams: String?,
         allowed: Set<String>,
         featureFlags: Set<FeatureFlag>,
+    ): Map<String, String> = parse(jdbcUrlParams, allowed, featureFlags, GLOBAL_ALLOWED)
+
+    /** [parse] with the global list as a parameter, so tests can supply a non-empty one. */
+    internal fun parse(
+        jdbcUrlParams: String?,
+        allowed: Set<String>,
+        featureFlags: Set<FeatureFlag>,
+        globalAllowed: Set<String>,
     ): Map<String, String> {
+        val accepted = globalAllowed + allowed
         if (jdbcUrlParams.isNullOrBlank()) {
             return emptyMap()
         }
         val enforceAllowed = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
-        val allowedLowercase = allowed.map { it.lowercase(Locale.ROOT) }.toSet()
+        val allowedLowercase = accepted.map { it.lowercase(Locale.ROOT) }.toSet()
         val properties = LinkedHashMap<String, String>()
         val pairs = jdbcUrlParams.trim().removePrefix("?")
         for (pair in pairs.split("&").dropLastWhile { it.isEmpty() }) {
@@ -59,7 +74,7 @@ object JdbcUrlParams {
                 )
             }
             if (enforceAllowed) {
-                requireAllowed(name, allowed, allowedLowercase)
+                requireAllowed(name, accepted, allowedLowercase)
             }
             properties[name] = decode(nameAndValue[1].trim())
         }
