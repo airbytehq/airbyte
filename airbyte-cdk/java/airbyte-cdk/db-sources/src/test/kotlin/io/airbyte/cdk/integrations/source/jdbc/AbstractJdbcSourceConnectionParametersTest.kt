@@ -238,6 +238,54 @@ class AbstractJdbcSourceConnectionParametersTest {
     }
 
     @Test
+    fun theGlobalListIsEmpty() {
+        assertEquals(emptySet<String>(), JdbcDataSourceUtils.GLOBAL_ALLOWED_JDBC_URL_PARAMS)
+    }
+
+    @Test
+    fun onCloudGlobalNamesAreAcceptedWithTheConnectorNames() {
+        assertEquals(
+            mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
+            JdbcDataSourceUtils.getJdbcUrlParams(
+                config(JDBC_URL_PARAMS_KEY to "LOGINTIMEOUT=5&applicationName=x"),
+                "&",
+                setOf("applicationName"),
+                enforceAllowedNames = true,
+                globalAllowedNames = setOf("loginTimeout"),
+            ),
+        )
+        assertEquals(
+            mapOf("loginTimeout" to "5"),
+            JdbcDataSourceUtils.getJdbcUrlParams(
+                config(JDBC_URL_PARAMS_KEY to "loginTimeout=5"),
+                "&",
+                emptySet(),
+                enforceAllowedNames = true,
+                globalAllowedNames = setOf("loginTimeout"),
+            ),
+        )
+    }
+
+    @Test
+    fun onCloudTheRejectionListsGlobalAndConnectorNames() {
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                JdbcDataSourceUtils.getJdbcUrlParams(
+                    config(JDBC_URL_PARAMS_KEY to "socketTimeout=5"),
+                    "&",
+                    setOf("b"),
+                    enforceAllowedNames = true,
+                    globalAllowedNames = setOf("a"),
+                )
+            }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: a, b.",
+            error.message,
+        )
+    }
+
+    @Test
     fun aRepeatedNameKeepsTheLastValue() {
         val source = TestSource(setOf("loginTimeout"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&loginTimeout=100"))
