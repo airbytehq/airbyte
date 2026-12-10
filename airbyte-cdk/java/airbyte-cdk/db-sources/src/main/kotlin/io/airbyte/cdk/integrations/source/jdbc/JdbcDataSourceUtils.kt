@@ -122,14 +122,14 @@ object JdbcDataSourceUtils {
                 )
             }
             if (enforceAllowedNames) {
-                requireAllowedName(name, acceptedNames, allowedLowercase)
+                enforceAllowedName(name, acceptedNames, allowedLowercase)
             }
             parameters[name] = nameAndValue[1]
         }
         return parameters
     }
 
-    private fun requireAllowedName(
+    private fun enforceAllowedName(
         name: String,
         allowedNames: Set<String>,
         allowedLowercase: Set<String>,
