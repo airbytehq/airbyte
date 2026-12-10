@@ -80,7 +80,8 @@ class S3V2ConfigurationFactory(
         val isCloud = featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
         val (accessKeyConfiguration, arnRoleConfiguration) = resolveCredentials(pojo, isCloud)
         if (
-            accessKeyConfiguration.accessKeyId == null &&
+            isCloud &&
+                accessKeyConfiguration.accessKeyId == null &&
                 arnRoleConfiguration.roleArn != null &&
                 !hasCompleteAssumeRoleCredentials()
         ) {

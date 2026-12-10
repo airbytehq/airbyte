@@ -353,6 +353,30 @@ class S3V2ConfigurationFactoryTest {
         assertEquals("secret", config.awsAccessKeyConfiguration.secretAccessKey)
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = ["missing", "blankAccessKey", "blankSecretKey", "blankExternalId"])
+    fun `self-managed iam role succeeds without bootstrap credentials`(caseName: String) {
+        val explicitConfig =
+            make(
+                """"aws_authentication": {"authentication_type": "iam_role", "role_arn": "$ROLE_ARN"},""",
+                selfManaged,
+                S3V2SpecificationOss::class.java,
+                assumeRoleCredentials = incompleteBootstrapCredentials(caseName),
+            )
+        assertNull(explicitConfig.awsAccessKeyConfiguration.accessKeyId)
+        assertEquals(ROLE_ARN, explicitConfig.awsArnRoleConfiguration.roleArn)
+
+        val legacyConfig =
+            make(
+                """"role_arn": "$ROLE_ARN",""",
+                selfManaged,
+                S3V2SpecificationOss::class.java,
+                assumeRoleCredentials = incompleteBootstrapCredentials(caseName),
+            )
+        assertNull(legacyConfig.awsAccessKeyConfiguration.accessKeyId)
+        assertEquals(ROLE_ARN, legacyConfig.awsArnRoleConfiguration.roleArn)
+    }
+
     private fun incompleteBootstrapCredentials(caseName: String): AwsAssumeRoleCredentials? =
         when (caseName) {
             "missing" -> null
