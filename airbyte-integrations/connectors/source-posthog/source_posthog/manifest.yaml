@@ -139,6 +139,17 @@ definitions:
         type: CustomRequester
         class_name: source_posthog.components.EventsRequester
         path: "/projects/{{ stream_slice.project_id }}/{{ parameters['name'] }}/"
+        error_handler:
+          type: CustomErrorHandler
+          class_name: airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler.DefaultErrorHandler
+          max_retries: 10
+          max_time: 7200
+          backoff_strategies:
+            - type: WaitTimeFromHeader
+              header: Retry-After
+            - type: CustomBackoffStrategy
+              class_name: source_posthog.components.EventsRateLimitFallback
+              wait_seconds: 3600
       paginator:
         type: "DefaultPaginator"
         $parameters:
@@ -172,3 +183,15 @@ streams:
 check:
   type: CheckStream
   stream_names: ["projects"]
+
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+    # Pace the 1,200/hour analytics allowance across minutes instead of bursting at 240/minute.
+    - type: MovingWindowCallRatePolicy
+      rates:
+        - limit: 20
+          interval: PT1M
+      matchers:
+        - method: GET
+          url_path_pattern: '/api/projects/[^/]+/events/?$'

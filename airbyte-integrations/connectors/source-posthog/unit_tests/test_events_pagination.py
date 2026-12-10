@@ -5,11 +5,13 @@
 import logging
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from time import time
 from typing import Any
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 import pytest
 import requests_mock
+from pytest_mock import MockerFixture
 from source_posthog import SourcePosthog
 
 from airbyte_cdk.models import (
@@ -34,8 +36,24 @@ ORDER_BY = '["timestamp"]'
 LOGGER = logging.getLogger("airbyte")
 
 
-@pytest.mark.parametrize(("include_order_by", "full_page_tie"), [(True, False), (False, False), (True, True)])
-def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Mocker, include_order_by: bool, full_page_tie: bool) -> None:
+@pytest.mark.parametrize(
+    ("include_order_by", "full_page_tie", "retry_headers", "expected_wait"),
+    [
+        (True, False, None, None),
+        (False, False, None, None),
+        (True, True, None, None),
+        (True, False, {"Retry-After": "93"}, 94),
+        (True, False, {}, 3601),
+    ],
+)
+def test_events_pagination_preserves_each_slice(
+    requests_mock: requests_mock.Mocker,
+    mocker: MockerFixture,
+    include_order_by: bool,
+    full_page_tie: bool,
+    retry_headers: dict[str, str] | None,
+    expected_wait: int | None,
+) -> None:
     start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=36)
     boundary = start + timedelta(days=1)
     one_tick = timedelta(microseconds=1)
@@ -54,14 +72,30 @@ def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Moc
     ]
 
     expected_page_requests: list[dict[str, list[str]]] = []
+    rate_limited_url = None
+    elapsed_seconds = 0.0
+
+    def advance_clock(seconds: float) -> None:
+        nonlocal elapsed_seconds
+        elapsed_seconds += seconds
+
+    retry_sleep = mocker.patch("airbyte_cdk.sources.streams.http.rate_limiting.time").sleep
+    retry_sleep.side_effect = advance_clock
+    mocker.patch("pyrate_limiter.clocks.TimeClock.now", side_effect=lambda: int((time() + elapsed_seconds) * 1000))
 
     def get_events(request: Any, context: Any) -> dict[str, Any]:
+        nonlocal rate_limited_url
         params = parse_qs(urlsplit(request.url).query)
         assert set(params) == {"after", "before", "limit", "orderBy"}
         assert all(len(values) == 1 for values in params.values())
         assert params["limit"] == [str(PAGE_SIZE)]
         assert params["orderBy"] == [ORDER_BY]
         assert request.headers["Authorization"] == "Bearer test_api_key"
+        if retry_headers is not None and rate_limited_url is None and params in expected_page_requests:
+            rate_limited_url = request.url
+            context.status_code = 429
+            context.headers.update(retry_headers)
+            return {"detail": "Request was throttled."}
         after, before = (datetime.fromisoformat(params[key][0]) for key in ("after", "before"))
         matching = [event for event, timestamp in zip(events, timestamps) if after < timestamp < before]
         results = matching[:PAGE_SIZE]
@@ -115,7 +149,11 @@ def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Moc
         event["id"] for event in events[first_slice_count:]
     ]
 
-    assert events_mock.call_count == FULL_PAGES + 2
+    assert events_mock.call_count == FULL_PAGES + 2 + (retry_headers is not None)
+    if retry_headers is not None:
+        assert rate_limited_url is not None
+        assert sum(request.url == rate_limited_url for request in events_mock.request_history) == 2
+        retry_sleep.assert_called_once_with(expected_wait)
     assert len(expected_page_requests) == FULL_PAGES
     requests = [parse_qs(urlsplit(request.url).query) for request in events_mock.request_history]
     for query in expected_page_requests:

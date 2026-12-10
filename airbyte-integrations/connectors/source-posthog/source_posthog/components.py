@@ -31,6 +31,7 @@ from airbyte_cdk.sources.message import MessageRepository
 from airbyte_cdk.sources.streams.concurrent.cursor import Cursor, CursorField
 from airbyte_cdk.sources.streams.concurrent.partitions.partition import Partition
 from airbyte_cdk.sources.streams.core import StreamData
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
@@ -39,6 +40,18 @@ EVENTS_STREAM_NAME = "events"
 PROJECT_ID_FIELD = "project_id"
 
 _SliceKey = Tuple[str, str, str]
+
+
+@dataclass
+class EventsRateLimitFallback(BackoffStrategy):
+    wait_seconds: int
+
+    def backoff_time(
+        self, response_or_exception: Optional[Union[requests.Response, requests.RequestException]], attempt_count: int
+    ) -> Optional[float]:
+        if isinstance(response_or_exception, requests.Response) and response_or_exception.status_code == requests.codes.too_many_requests:
+            return self.wait_seconds
+        return None
 
 
 class EventsRequester(HttpRequester):
