@@ -9,6 +9,7 @@ import io.airbyte.cdk.load.orchestration.db.ColumnNameMapping
 import io.airbyte.cdk.load.orchestration.db.TableName
 import io.airbyte.cdk.load.orchestration.db.TempTableNameGenerator
 import io.airbyte.cdk.load.orchestration.db.direct_load_table.DirectLoadInitialStatus
+import io.airbyte.cdk.load.orchestration.db.direct_load_table.DirectLoadTableAppendTruncateStreamLoader
 import io.airbyte.cdk.load.orchestration.db.direct_load_table.DirectLoadTableDedupTruncateStreamLoader
 import io.airbyte.cdk.load.orchestration.db.direct_load_table.DirectLoadTableExecutionConfig
 import io.airbyte.cdk.load.orchestration.db.direct_load_table.DirectLoadTableNativeOperations
@@ -20,6 +21,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.runBlocking
+import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
 class DirectLoadTableStreamLoaderTest {
@@ -87,5 +89,215 @@ class DirectLoadTableStreamLoaderTest {
             }
             coVerify(exactly = 0) { sqlTableOperations.overwriteTable(any(), any()) }
             coVerify(exactly = 1) { sqlTableOperations.dropTable(tempTableName) }
+        }
+
+    @Test
+    fun `AppendTruncateStreamLoader overwrites when real table has a newer generation`() =
+        runBlocking {
+            val initialStatus =
+                DirectLoadInitialStatus(
+                    realTable = DirectLoadTableStatus(isEmpty = false),
+                    tempTable = null,
+                )
+
+            // e.g. the table was last written by another connection, whose generation counter
+            // is ahead of this stream's.
+            coEvery { nativeTableOperations.getGenerationId(realTableName) } returns 102L
+
+            val loader =
+                DirectLoadTableAppendTruncateStreamLoader(
+                    stream = stream,
+                    initialStatus = initialStatus,
+                    realTableName = realTableName,
+                    tempTableName = tempTableName,
+                    columnNameMapping = columnNameMapping,
+                    nativeTableOperations = nativeTableOperations,
+                    sqlTableOperations = sqlTableOperations,
+                    streamStateStore = streamStateStore,
+                )
+
+            loader.start()
+
+            coVerify(exactly = 1) {
+                sqlTableOperations.createTable(
+                    stream,
+                    tempTableName,
+                    columnNameMapping,
+                    replace = true,
+                )
+            }
+            assertEquals(
+                DirectLoadTableExecutionConfig(tempTableName),
+                streamStateStore.get(stream.mappedDescriptor),
+            )
+
+            loader.close(hadNonzeroRecords = true, streamFailure = null)
+
+            coVerify(exactly = 1) {
+                sqlTableOperations.overwriteTable(
+                    sourceTableName = tempTableName,
+                    targetTableName = realTableName,
+                )
+            }
+        }
+
+    @Test
+    fun `AppendTruncateStreamLoader writes directly when real table has current generation`() =
+        runBlocking {
+            val initialStatus =
+                DirectLoadInitialStatus(
+                    realTable = DirectLoadTableStatus(isEmpty = false),
+                    tempTable = null,
+                )
+
+            coEvery { nativeTableOperations.getGenerationId(realTableName) } returns 1L
+
+            val loader =
+                DirectLoadTableAppendTruncateStreamLoader(
+                    stream = stream,
+                    initialStatus = initialStatus,
+                    realTableName = realTableName,
+                    tempTableName = tempTableName,
+                    columnNameMapping = columnNameMapping,
+                    nativeTableOperations = nativeTableOperations,
+                    sqlTableOperations = sqlTableOperations,
+                    streamStateStore = streamStateStore,
+                )
+
+            loader.start()
+            loader.close(hadNonzeroRecords = true, streamFailure = null)
+
+            coVerify(exactly = 0) { sqlTableOperations.createTable(any(), any(), any(), any()) }
+            assertEquals(
+                DirectLoadTableExecutionConfig(realTableName),
+                streamStateStore.get(stream.mappedDescriptor),
+            )
+            coVerify(exactly = 0) { sqlTableOperations.overwriteTable(any(), any()) }
+        }
+
+    @Test
+    fun `AppendTruncateStreamLoader recreates temp table when it has a newer generation`() =
+        runBlocking {
+            val initialStatus =
+                DirectLoadInitialStatus(
+                    realTable = DirectLoadTableStatus(isEmpty = false),
+                    tempTable = DirectLoadTableStatus(isEmpty = false),
+                )
+
+            coEvery { nativeTableOperations.getGenerationId(tempTableName) } returns 102L
+
+            val loader =
+                DirectLoadTableAppendTruncateStreamLoader(
+                    stream = stream,
+                    initialStatus = initialStatus,
+                    realTableName = realTableName,
+                    tempTableName = tempTableName,
+                    columnNameMapping = columnNameMapping,
+                    nativeTableOperations = nativeTableOperations,
+                    sqlTableOperations = sqlTableOperations,
+                    streamStateStore = streamStateStore,
+                )
+
+            loader.start()
+
+            coVerify(exactly = 1) {
+                sqlTableOperations.createTable(
+                    stream,
+                    tempTableName,
+                    columnNameMapping,
+                    replace = true,
+                )
+            }
+            assertEquals(
+                DirectLoadTableExecutionConfig(tempTableName),
+                streamStateStore.get(stream.mappedDescriptor),
+            )
+        }
+
+    @Test
+    fun `DedupTruncateStreamLoader overwrites when real table has a newer generation`() =
+        runBlocking {
+            val initialStatus =
+                DirectLoadInitialStatus(
+                    realTable = DirectLoadTableStatus(isEmpty = false),
+                    tempTable = null,
+                )
+
+            coEvery { nativeTableOperations.getGenerationId(realTableName) } returns 102L
+
+            val loader =
+                DirectLoadTableDedupTruncateStreamLoader(
+                    stream = stream,
+                    initialStatus = initialStatus,
+                    realTableName = realTableName,
+                    tempTableName = tempTableName,
+                    columnNameMapping = columnNameMapping,
+                    nativeTableOperations = nativeTableOperations,
+                    sqlTableOperations = sqlTableOperations,
+                    streamStateStore = streamStateStore,
+                    tempTableNameGenerator = tempTableNameGenerator,
+                )
+
+            loader.start()
+            loader.close(hadNonzeroRecords = true, streamFailure = null)
+
+            coVerify(exactly = 1) {
+                sqlTableOperations.upsertTable(
+                    stream,
+                    columnNameMapping,
+                    sourceTableName = tempTableName,
+                    targetTableName = tempTempTableName,
+                )
+            }
+            coVerify(exactly = 1) {
+                sqlTableOperations.overwriteTable(
+                    sourceTableName = tempTempTableName,
+                    targetTableName = realTableName,
+                )
+            }
+            coVerify(exactly = 0) {
+                sqlTableOperations.upsertTable(
+                    stream,
+                    columnNameMapping,
+                    sourceTableName = tempTableName,
+                    targetTableName = realTableName,
+                )
+            }
+        }
+
+    @Test
+    fun `DedupTruncateStreamLoader recreates temp table when it has a newer generation`() =
+        runBlocking {
+            val initialStatus =
+                DirectLoadInitialStatus(
+                    realTable = DirectLoadTableStatus(isEmpty = false),
+                    tempTable = DirectLoadTableStatus(isEmpty = false),
+                )
+
+            coEvery { nativeTableOperations.getGenerationId(tempTableName) } returns 102L
+
+            val loader =
+                DirectLoadTableDedupTruncateStreamLoader(
+                    stream = stream,
+                    initialStatus = initialStatus,
+                    realTableName = realTableName,
+                    tempTableName = tempTableName,
+                    columnNameMapping = columnNameMapping,
+                    nativeTableOperations = nativeTableOperations,
+                    sqlTableOperations = sqlTableOperations,
+                    streamStateStore = streamStateStore,
+                    tempTableNameGenerator = tempTableNameGenerator,
+                )
+
+            loader.start()
+
+            coVerify(exactly = 1) {
+                sqlTableOperations.createTable(
+                    stream,
+                    tempTableName,
+                    columnNameMapping,
+                    replace = true,
+                )
+            }
         }
 }
