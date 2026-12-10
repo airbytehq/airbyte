@@ -8,6 +8,7 @@ import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.ValidatedJsonUtils
 import io.airbyte.cdk.load.command.DestinationCatalog
+import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.mockk.every
 import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -26,12 +27,14 @@ class S3V2ConfigurationFactoryTest {
         credentialFields: String,
         featureFlags: Set<FeatureFlag>,
         specClass: Class<out S3V2Specification> = S3V2SpecificationOss::class.java,
+        assumeRoleCredentials: AwsAssumeRoleCredentials? = VALID_ASSUME_ROLE_CREDENTIALS,
     ): S3V2Configuration<*> {
         val json =
             """{$credentialFields "s3_bucket_name": "bucket", "s3_bucket_path": "path",
                 "s3_bucket_region": "us-east-1", "format": {"format_type": "JSONL"}}"""
         val spec = ValidatedJsonUtils.parseUnvalidated(json, specClass)
-        return S3V2ConfigurationFactory(catalog, featureFlags).makeWithoutExceptionHandling(spec)
+        return S3V2ConfigurationFactory(catalog, featureFlags, assumeRoleCredentials)
+            .makeWithoutExceptionHandling(spec)
     }
 
     @ParameterizedTest
@@ -273,5 +276,102 @@ class S3V2ConfigurationFactoryTest {
         assertThrows<ConfigErrorException> {
             make(authField, selfManaged, S3V2SpecificationOss::class.java)
         }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "missing",
+                "emptyAccessKey",
+                "blankAccessKey",
+                "emptySecretKey",
+                "blankSecretKey",
+                "emptyExternalId",
+                "blankExternalId",
+            ],
+    )
+    fun `cloud explicit iam role rejects missing or blank bootstrap credentials`(caseName: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                make(
+                    """"aws_authentication": {"authentication_type": "iam_role", "role_arn": "$ROLE_ARN"},""",
+                    cloud,
+                    S3V2SpecificationCloud::class.java,
+                    assumeRoleCredentials = incompleteBootstrapCredentials(caseName),
+                )
+            }
+
+        assertEquals(ROLE_BOOTSTRAP_CREDENTIALS_MISSING_MESSAGE, error.message)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "missing",
+                "emptyAccessKey",
+                "blankAccessKey",
+                "emptySecretKey",
+                "blankSecretKey",
+                "emptyExternalId",
+                "blankExternalId",
+            ],
+    )
+    fun `cloud legacy role rejects missing or blank bootstrap credentials`(caseName: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                make(
+                    """"role_arn": "$ROLE_ARN", "access_key_id": " ",""",
+                    cloud,
+                    S3V2SpecificationCloud::class.java,
+                    assumeRoleCredentials = incompleteBootstrapCredentials(caseName),
+                )
+            }
+
+        assertEquals(ROLE_BOOTSTRAP_CREDENTIALS_MISSING_MESSAGE, error.message)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                """"aws_authentication": {"authentication_type": "access_key", "access_key_id": "AKIAEXAMPLE", "secret_access_key": "secret"},""",
+                """"access_key_id": "AKIAEXAMPLE", "secret_access_key": "secret", "role_arn": "$ROLE_ARN",""",
+            ],
+    )
+    fun `cloud access key auth succeeds without bootstrap credentials`(credentialFields: String) {
+        val config =
+            make(
+                credentialFields,
+                cloud,
+                S3V2SpecificationCloud::class.java,
+                assumeRoleCredentials = null,
+            )
+
+        assertEquals("AKIAEXAMPLE", config.awsAccessKeyConfiguration.accessKeyId)
+        assertEquals("secret", config.awsAccessKeyConfiguration.secretAccessKey)
+    }
+
+    private fun incompleteBootstrapCredentials(caseName: String): AwsAssumeRoleCredentials? =
+        when (caseName) {
+            "missing" -> null
+            "emptyAccessKey" -> VALID_ASSUME_ROLE_CREDENTIALS.copy(accessKey = "")
+            "blankAccessKey" -> VALID_ASSUME_ROLE_CREDENTIALS.copy(accessKey = " ")
+            "emptySecretKey" -> VALID_ASSUME_ROLE_CREDENTIALS.copy(secretKey = "")
+            "blankSecretKey" -> VALID_ASSUME_ROLE_CREDENTIALS.copy(secretKey = " ")
+            "emptyExternalId" -> VALID_ASSUME_ROLE_CREDENTIALS.copy(externalId = "")
+            "blankExternalId" -> VALID_ASSUME_ROLE_CREDENTIALS.copy(externalId = " ")
+            else -> throw IllegalArgumentException("Unknown case: $caseName")
+        }
+
+    companion object {
+        private const val ROLE_ARN = "arn:aws:iam::123456789012:role/example"
+        private val VALID_ASSUME_ROLE_CREDENTIALS =
+            AwsAssumeRoleCredentials(
+                accessKey = "bootstrap-key",
+                secretKey = "bootstrap-secret",
+                externalId = "external-id",
+            )
     }
 }

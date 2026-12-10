@@ -13,6 +13,7 @@ import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfiguration
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfiguration
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfigurationProvider
+import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.command.object_storage.ObjectStorageCompressionConfiguration
 import io.airbyte.cdk.load.command.object_storage.ObjectStorageCompressionConfigurationProvider
 import io.airbyte.cdk.load.command.object_storage.ObjectStorageFormatConfiguration
@@ -63,16 +64,28 @@ data class S3V2Configuration<T : OutputStream>(
 const val CLOUD_CREDENTIALS_REQUIRED_MESSAGE =
     "On Airbyte Cloud, provide an Access Key ID and a Secret Access Key, or a Role ARN."
 
+const val ROLE_BOOTSTRAP_CREDENTIALS_MISSING_MESSAGE =
+    "S3 IAM role authentication is unavailable for this destination because " +
+        "role-assumption credentials are missing. Provide an Access Key ID and Secret Access Key instead."
+
 @Singleton
 class S3V2ConfigurationFactory(
     private val destinationCatalog: DestinationCatalog,
     private val featureFlags: Set<FeatureFlag>,
+    private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
 ) : DestinationConfigurationFactory<S3V2Specification, S3V2Configuration<*>> {
     override fun makeWithoutExceptionHandling(pojo: S3V2Specification): S3V2Configuration<*> {
         // Without an access key or a role, the S3 client uses the AWS default credential chain,
         // which belongs to whoever operates the deployment. On Airbyte Cloud that is not the user.
         val isCloud = featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
         val (accessKeyConfiguration, arnRoleConfiguration) = resolveCredentials(pojo, isCloud)
+        if (
+            accessKeyConfiguration.accessKeyId == null &&
+                arnRoleConfiguration.roleArn != null &&
+                !hasCompleteAssumeRoleCredentials()
+        ) {
+            throw ConfigErrorException(ROLE_BOOTSTRAP_CREDENTIALS_MISSING_MESSAGE)
+        }
         return S3V2Configuration(
             awsAccessKeyConfiguration = accessKeyConfiguration,
             awsArnRoleConfiguration = arnRoleConfiguration,
@@ -135,6 +148,13 @@ class S3V2ConfigurationFactory(
                 accessKeyConfiguration to pojo.toAWSArnRoleConfiguration()
             }
         }
+    }
+
+    private fun hasCompleteAssumeRoleCredentials(): Boolean {
+        val bootstrapCredentials = assumeRoleCredentials ?: return false
+        return bootstrapCredentials.accessKey.isNotBlank() &&
+            bootstrapCredentials.secretKey.isNotBlank() &&
+            bootstrapCredentials.externalId.isNotBlank()
     }
 }
 
