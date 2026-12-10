@@ -4,6 +4,7 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
@@ -193,12 +194,23 @@ class S3DataLakeUtil(
         catalogConfig: NessieCatalogConfiguration,
         s3Properties: Map<String, String>,
     ): Map<String, String> {
+        val credentials = config.awsAccessKeyConfiguration
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                (credentials.accessKeyId.isNullOrBlank() ||
+                    credentials.secretAccessKey.isNullOrBlank())
+        ) {
+            throw ConfigErrorException(
+                "The Nessie catalog requires AWS access keys for S3. Enter both the AWS Access Key ID and AWS Secret Access Key.",
+            )
+        }
+
         val awsAccessKeyId =
-            requireNotNull(config.awsAccessKeyConfiguration.accessKeyId) {
+            requireNotNull(credentials.accessKeyId) {
                 "AWS Access Key ID is required for Nessie configuration"
             }
         val awsSecretAccessKey =
-            requireNotNull(config.awsAccessKeyConfiguration.secretAccessKey) {
+            requireNotNull(credentials.secretAccessKey) {
                 "AWS Secret Access Key is required for Nessie configuration"
             }
 

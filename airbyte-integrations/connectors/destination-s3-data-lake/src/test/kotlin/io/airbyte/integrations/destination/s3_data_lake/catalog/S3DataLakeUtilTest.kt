@@ -326,6 +326,49 @@ internal class S3DataLakeUtilTest {
     }
 
     @Test
+    fun testCloudNessieCatalogRejectsMissingOrBlankAwsKeys() {
+        val cloudUtil =
+            S3DataLakeUtil(
+                icebergUtil,
+                assumeRoleCredentials = null,
+                featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+            )
+        val configuration =
+            S3DataLakeConfiguration(
+                awsAccessKeyConfiguration = AWSAccessKeyConfiguration("access-key", "secret-key"),
+                icebergCatalogConfiguration =
+                    IcebergCatalogConfiguration(
+                        "s3://test/",
+                        "main",
+                        NessieCatalogConfiguration("http://localhost:8080", null, "namespace"),
+                    ),
+                s3BucketConfiguration = S3BucketConfiguration("test", "us-east-1", null),
+                flushBatchSizeMb = null,
+            )
+
+        cloudUtil.toCatalogProperties(configuration)
+        for (invalidKey in listOf(null, "", " ")) {
+            val credentials = configuration.awsAccessKeyConfiguration
+            for (invalidCredentials in
+                listOf(
+                    credentials.copy(accessKeyId = invalidKey),
+                    credentials.copy(secretAccessKey = invalidKey),
+                )) {
+                val exception =
+                    assertThrows<ConfigErrorException> {
+                        cloudUtil.toCatalogProperties(
+                            configuration.copy(awsAccessKeyConfiguration = invalidCredentials),
+                        )
+                    }
+                Assertions.assertEquals(
+                    "The Nessie catalog requires AWS access keys for S3. Enter both the AWS Access Key ID and AWS Secret Access Key.",
+                    exception.message,
+                )
+            }
+        }
+    }
+
+    @Test
     fun testCatalogProperties() {
         val awsAccessKey = "access-key"
         val awsSecretAccessKey = "secret-access-key"
