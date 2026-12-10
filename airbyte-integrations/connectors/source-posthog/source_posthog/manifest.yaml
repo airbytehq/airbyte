@@ -194,4 +194,4 @@ api_budget:
           interval: PT1M
       matchers:
         - method: GET
-          url_path_pattern: '/api/projects/[^/]+/events/?$'
+          url_path_pattern: "/api/projects/[^/]+/events/?$"
