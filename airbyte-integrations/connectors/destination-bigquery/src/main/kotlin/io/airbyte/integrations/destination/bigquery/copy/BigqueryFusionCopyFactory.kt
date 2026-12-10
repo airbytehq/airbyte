@@ -16,7 +16,7 @@ import jakarta.inject.Singleton
 import java.util.UUID
 
 @Factory
-class BigqueryS3CopyFactory {
+class BigqueryFusionCopyFactory {
     @Singleton
     fun create(
         @Value("\${${Operation.PROPERTY}}") operation: String,
@@ -24,10 +24,10 @@ class BigqueryS3CopyFactory {
         names: TableCatalogByDescriptor,
         configuredCatalog: ConfiguredAirbyteCatalog,
         @Named("dataChannelFormat") dataChannelFormat: DataChannelFormat,
-    ): BigqueryS3Copy =
+    ): BigqueryFusionCopy =
         createForOperation(operation) { config ->
             val runId = UUID.randomUUID()
-            EnabledBigqueryS3Copy(
+            EnabledBigqueryFusionCopy(
                 config,
                 bigqueryConfiguration,
                 BigqueryCopyMetadata(
@@ -47,20 +47,23 @@ class BigqueryS3CopyFactory {
         internal fun createForOperation(
             operation: String,
             environment: Map<String, String> = System.getenv(),
-            enabledFactory: (FusionConfiguration) -> BigqueryS3Copy,
-        ): BigqueryS3Copy {
-            if (operation != "write") return DisabledBigqueryS3Copy
+            enabledFactory: (FusionConfiguration) -> BigqueryFusionCopy,
+        ): BigqueryFusionCopy {
+            if (operation != "write") return DisabledBigqueryFusionCopy
             val config =
                 try {
                     FusionConfiguration.fromEnvironment(environment)
-                } catch (e: RuntimeException) {
+                } catch (e: InterruptedException) {
+                    Thread.currentThread().interrupt()
+                    throw e
+                } catch (e: Exception) {
                     throw SystemErrorException(
-                        "Invalid internal Fusion S3 archive configuration: ${e.message}",
+                        "Invalid internal Fusion archive configuration: ${e.message}",
                         e,
                     )
                 }
-            KotlinLogging.logger {}.info { "Fusion S3 copying enabled=${config != null}" }
-            return config?.let(enabledFactory) ?: DisabledBigqueryS3Copy
+            KotlinLogging.logger {}.info { "Fusion archive copying enabled=${config != null}" }
+            return config?.let(enabledFactory) ?: DisabledBigqueryFusionCopy
         }
     }
 }

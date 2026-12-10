@@ -24,7 +24,8 @@ Full technical detail for each item lives in [AGENTS.md](./AGENTS.md).
    nullable `custom_fields` object and schemas keep `additionalProperties: true`; tightening them
    drops every custom field. Lead custom fields arrive as top-level hash keys (API v1), the only
    undeclared fields a read returns, hence `fail_on_extra_columns: false`. `components.py` is gone;
-   plain `DpathExtractor` on `data` is correct. Details in AGENTS.md section 2.
+   plain `DpathExtractor` on `data` is correct. `activities.attendees` and `deals.source_lead_id`
+   arrive only through `include_fields`; keep that parameter. Details in AGENTS.md section 2.
 3. **Date Fields Are Typed to Their Actual Shape** -- RFC3339 values (API v2, `leads`, `lead_labels`,
    `mailThreads`, `call_logs`) are `date-time` + `timestamp_with_timezone`; `YYYY-MM-DD HH:MM:SS` values (API v1) are `date-time` +
    `timestamp_without_timezone`; `HH:MM` fields such as `activities.due_time`, and
