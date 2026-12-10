@@ -47,7 +47,7 @@ Provide the following configuration:
 
 - **Queue URL**: The full URL of the queue, for example `https://sqs.eu-west-1.amazonaws.com/1234567890/example-queue`. The connector treats the queue as a FIFO queue if the URL ends in `.fifo`.
 - **AWS Region**: The region of the queue, for example `eu-west-1`.
-- **AWS IAM Access Key ID** and **AWS IAM Secret Key**: The credentials from Step 1.
+- **AWS IAM Access Key ID** and **AWS IAM Secret Key** (required): The credentials from Step 1. The connector does not use environment credentials.
 - **Message Delay** (optional): The number of seconds to delay each message before consumers can receive it. Amazon SQS accepts values from 0 to 900. Don't set this for FIFO queues. See [Amazon SQS message timers](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/sqs-message-timers.html).
 - **Message Body Key** (optional): The name of a top-level field in the record to use as the message body. See [Use the Message Body Key](#use-the-message-body-key).
 - **Message Group Id**: Required for FIFO queues and ignored for standard queues. See [FIFO queues](#fifo-queues).
@@ -112,7 +112,7 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 
 | Version | Date       | Pull Request                                              | Subject                           |
 |:--------|:-----------| :-------------------------------------------------------- | :-------------------------------- |
-| 0.1.19 | 2026-12-09 | [94329](https://github.com/airbytehq/airbyte/pull/94329) | Reject missing or blank AWS keys instead of using environment credentials. |
+| 0.1.19 | 2026-12-09 | [94329](https://github.com/airbytehq/airbyte/pull/94329) | Require both AWS keys in the connector form and at runtime instead of using environment credentials. |
 | 0.1.18 | 2026-11-03 | [90866](https://github.com/airbytehq/airbyte/pull/90866) | Archive connector |
 | 0.1.17  | 2024-08-22 | [44530](https://github.com/airbytehq/airbyte/pull/44530) | Update test dependencies                                  |
 | 0.1.16  | 2024-08-03 | [43278](https://github.com/airbytehq/airbyte/pull/43278) | Update dependencies |
