@@ -176,6 +176,7 @@ jobs:
         run: poe test-unit-tests
 
       - name: Run Integration Tests ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        id: integration-tests
         if: ${{ !inputs.no-creds }}
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
@@ -202,6 +203,7 @@ jobs:
       # Use PYTEST_ADDOPTS because `airbyte-cdk image test` has no pytest passthrough.
       # https://github.com/airbytehq/airbyte-internal-issues/issues/17137
       - name: Container Tests
+        id: container-tests
         if: ${{ !inputs.needs-jvm }}
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
@@ -224,6 +226,10 @@ jobs:
       commit: ${{ steps.checkout.outputs.commit }}
       test-results-artifact-id: ${{ steps.upload-test-results.outputs.artifact-id }}
       test-results-artifact-name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
+      non-blocking-test-failure: >-
+        ${{ steps.integration-tests.outcome == 'failure' ||
+        steps.standard-tests.outcome == 'failure' ||
+        steps.container-tests.outcome == 'failure' }}
 
   publish-test-results:
     name: Publish ${{ inputs.connector }} Connector Test Results
@@ -253,7 +259,10 @@ jobs:
           files: test-results/**/*.xml
 
       - name: Delete published test results on success
-        if: success() && needs.connector-tests.result == 'success' && steps.publish-test-results.outcome == 'success'
+        if: >-
+          success() && needs.connector-tests.result == 'success' &&
+          needs.connector-tests.outputs.non-blocking-test-failure == 'false' &&
+          steps.publish-test-results.outcome == 'success'
         continue-on-error: true
         uses: geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118 # v6.0.0
         with:
