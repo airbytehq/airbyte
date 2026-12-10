@@ -24,6 +24,7 @@ import aws.smithy.kotlin.runtime.content.toInputStream
 import aws.smithy.kotlin.runtime.http.engine.crt.CrtHttpEngine
 import aws.smithy.kotlin.runtime.net.url.Url
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
@@ -203,16 +204,27 @@ class S3ClientFactory(
                     secretAccessKey = keyConfig.awsAccessKeyConfiguration.secretAccessKey
                 }
             } else if (arnRole.awsArnRoleConfiguration.roleArn != null) {
-                // The Platform is expected to inject via credentials if ROLE_ARN is present.
+                val bootstrapCredentials = assumeRoleCredentials
+                if (
+                    bootstrapCredentials == null ||
+                        bootstrapCredentials.accessKey.isBlank() ||
+                        bootstrapCredentials.secretKey.isBlank() ||
+                        bootstrapCredentials.externalId.isBlank()
+                ) {
+                    throw ConfigErrorException(
+                        "S3 IAM role authentication is unavailable for this destination because " +
+                            "role-assumption credentials are missing. Set both access_key_id and secret_access_key instead.",
+                    )
+                }
                 val assumeRoleParams =
                     AssumeRoleParameters(
                         roleArn = arnRole.awsArnRoleConfiguration.roleArn!!,
                         roleSessionName = AIRBYTE_STS_SESSION_NAME,
-                        externalId = assumeRoleCredentials!!.externalId,
+                        externalId = bootstrapCredentials.externalId,
                     )
                 val creds = StaticCredentialsProvider {
-                    accessKeyId = assumeRoleCredentials.accessKey
-                    secretAccessKey = assumeRoleCredentials.secretKey
+                    accessKeyId = bootstrapCredentials.accessKey
+                    secretAccessKey = bootstrapCredentials.secretKey
                 }
                 StsAssumeRoleCredentialsProvider(
                     bootstrapCredentialsProvider = creds,

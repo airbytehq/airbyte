@@ -9,7 +9,7 @@ The Load CDK provides functionality for destination connectors including stream-
 
 ### 1.2.4 — 2026-12-10
 
-Require an access-key pair or role ARN for S3 object storage in declarative destinations on Airbyte Cloud.
+Require a complete access-key pair or a role ARN with platform-provided role-assumption credentials for S3 error-record storage on Airbyte Cloud. When role assumption is unavailable, use an access-key pair; Cloud does not fall back to default AWS credentials.
 
 ### 1.2.3 — 2026-12-10
 
