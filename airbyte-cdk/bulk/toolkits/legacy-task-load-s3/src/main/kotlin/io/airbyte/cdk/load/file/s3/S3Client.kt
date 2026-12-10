@@ -25,6 +25,7 @@ import aws.smithy.kotlin.runtime.http.engine.crt.CrtHttpEngine
 import aws.smithy.kotlin.runtime.net.url.Url
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
@@ -167,16 +168,13 @@ class S3KotlinClient(
     }
 }
 
-/**
- * [assumeRoleCredentials] is required if [keyConfig] does not have an access key, _and_ [arnRole]
- * includes a nonnull role ARN. Otherwise, it is ignored.
- */
 @Factory
 class S3ClientFactory(
     private val arnRole: AWSArnRoleConfigurationProvider,
     private val keyConfig: AWSAccessKeyConfigurationProvider,
     private val bucketConfig: S3BucketConfigurationProvider,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -204,13 +202,10 @@ class S3ClientFactory(
                     secretAccessKey = keyConfig.awsAccessKeyConfiguration.secretAccessKey
                 }
             } else if (arnRole.awsArnRoleConfiguration.roleArn != null) {
-                val bootstrapCredentials = assumeRoleCredentials
-                if (
-                    bootstrapCredentials == null ||
-                        bootstrapCredentials.accessKey.isBlank() ||
-                        bootstrapCredentials.secretKey.isBlank() ||
-                        bootstrapCredentials.externalId.isBlank()
-                ) {
+                val accessKey = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
+                val secretKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
+                val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
+                if (isCloud() && (accessKey == null || secretKey == null || externalId == null)) {
                     throw ConfigErrorException(
                         "S3 IAM role authentication is unavailable for this destination because " +
                             "role-assumption credentials are missing. Set both access_key_id and secret_access_key instead.",
@@ -220,15 +215,22 @@ class S3ClientFactory(
                     AssumeRoleParameters(
                         roleArn = arnRole.awsArnRoleConfiguration.roleArn!!,
                         roleSessionName = AIRBYTE_STS_SESSION_NAME,
-                        externalId = bootstrapCredentials.externalId,
+                        externalId = externalId,
                     )
-                val creds = StaticCredentialsProvider {
-                    accessKeyId = bootstrapCredentials.accessKey
-                    secretAccessKey = bootstrapCredentials.secretKey
-                }
+                val region = bucketConfig.s3BucketConfiguration.s3BucketRegion
+                val creds =
+                    if (accessKey != null && secretKey != null) {
+                        StaticCredentialsProvider {
+                            accessKeyId = accessKey
+                            secretAccessKey = secretKey
+                        }
+                    } else {
+                        DefaultChainCredentialsProvider(region = region)
+                    }
                 StsAssumeRoleCredentialsProvider(
                     bootstrapCredentialsProvider = creds,
                     assumeRoleParameters = assumeRoleParams,
+                    region = region,
                 )
             } else {
                 DefaultChainCredentialsProvider()
@@ -268,5 +270,13 @@ class S3ClientFactory(
             s3SdkClient,
             bucketConfig.s3BucketConfiguration,
         )
+    }
+
+    private fun isCloud(): Boolean {
+        val flag = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT
+        return flag in featureFlags ||
+            listOf(flag.envVar.name, "DEPLOYMENT_MODE").any { name ->
+                System.getenv(name)?.trim()?.equals(flag.requiredEnvVarValue, ignoreCase = true) == true
+            }
     }
 }

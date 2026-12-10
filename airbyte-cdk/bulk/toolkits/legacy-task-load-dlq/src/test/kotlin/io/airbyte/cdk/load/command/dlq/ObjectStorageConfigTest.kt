@@ -5,6 +5,7 @@
 package io.airbyte.cdk.load.command.dlq
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.ValidatedJsonUtils
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.file.s3.S3ClientFactory
@@ -62,7 +63,7 @@ class ObjectStorageConfigTest {
                 )
                 .toObjectStorageConfig(isCloud = true) as S3ObjectStorageConfig<*>
 
-        S3ClientFactory(config, config, config, assumeRoleCredentials = null).make()
+        S3ClientFactory(config, config, config, assumeRoleCredentials = null, cloudFlags).make()
     }
 
     @ParameterizedTest
@@ -82,7 +83,7 @@ class ObjectStorageConfigTest {
 
         val exception =
             assertThrows(ConfigErrorException::class.java) {
-                S3ClientFactory(config, config, config, bootstrapCredentials).make()
+                S3ClientFactory(config, config, config, bootstrapCredentials, cloudFlags).make()
             }
 
         assertTrue(exception.message!!.contains("role-assumption credentials are missing"))
@@ -91,6 +92,15 @@ class ObjectStorageConfigTest {
     @Test
     fun `self-managed S3 object storage can omit credentials`() {
         assertTrue(s3Spec("").toObjectStorageConfig(isCloud = false) is S3ObjectStorageConfig<*>)
+    }
+
+    @Test
+    fun `self-managed S3 object storage can assume a role without injected credentials`() {
+        val config =
+            s3Spec(",\"role_arn\":\"$ROLE_ARN\"")
+                .toObjectStorageConfig(isCloud = false) as S3ObjectStorageConfig<*>
+
+        S3ClientFactory(config, config, config, assumeRoleCredentials = null).make()
     }
 
     private fun s3Spec(credentials: String): ObjectStorageSpec =
@@ -119,5 +129,6 @@ class ObjectStorageConfigTest {
 
     companion object {
         private const val ROLE_ARN = "arn:aws:iam::123456789012:role/example"
+        private val cloudFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
     }
 }
