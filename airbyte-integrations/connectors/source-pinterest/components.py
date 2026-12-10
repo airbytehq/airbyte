@@ -325,7 +325,11 @@ class CustomReportsValidationStrategy(ValidationStrategy):
         if value is None:
             return
         if not isinstance(value, list):
-            self._fail("custom_reports")
+            raise AirbyteTracedException(
+                message="Invalid custom report configuration at custom_reports: a list of reports is expected.",
+                internal_message="custom_reports is not a list",
+                failure_type=FailureType.config_error,
+            )
         for index, report in enumerate(value):
             position = f"custom_reports[{index}]"
             if not isinstance(report, Mapping):

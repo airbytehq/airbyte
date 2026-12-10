@@ -563,6 +563,7 @@ def test_strategy_rejects_custom_reports_that_is_not_a_list():
         CustomReportsValidationStrategy().validate({"name": "plain"})
 
     assert error.value.failure_type == FailureType.config_error
+    assert "a list of reports is expected" in error.value.message
 
 
 @pytest.mark.parametrize(
