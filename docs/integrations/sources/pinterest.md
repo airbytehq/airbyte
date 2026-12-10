@@ -195,7 +195,7 @@ Custom reports in the Pinterest connector allow you to create personalized analy
 your account. You can tailor these reports to your specific needs by choosing from various
 properties:
 
-1. **Name**: A unique identifier for the report.
+1. **Name**: A unique identifier for the report. A report name cannot contain `{` or `\`.
 2. **Level**: Specifies the data aggregation level, with options like ADVERTISER, CAMPAIGN,
    AD_GROUP, etc. The default level is ADVERTISER.
 3. **Granularity**: Determines the data granularity, such as TOTAL, DAY, HOUR, etc. The default is
@@ -271,6 +271,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 |:------------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.4.6 | 2026-12-10 | [PR_NUMBER_PLACEHOLDER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER_PLACEHOLDER) | Validate custom report values before streams are built. A report name can no longer contain `{` or `\`. |
 | 2.4.5 | 2026-11-17 | [93313](https://github.com/airbytehq/airbyte/pull/93313) | Update dependencies |
 | 2.4.4 | 2026-11-11 | [92017](https://github.com/airbytehq/airbyte/pull/92017) | Fixed OAuth re-authentication keeping a stale cached access token, which caused connection checks to fail after re-authenticating. |
 | 2.4.3 | 2026-11-10 | [91197](https://github.com/airbytehq/airbyte/pull/91197) | Declare the refreshed `access_token` and `token_expiry_date` in the spec so the access token is masked as a secret |
