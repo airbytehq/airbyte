@@ -654,6 +654,151 @@ def test_persistent_graphql_body_errors_fail_the_stream(rate_limit_mock_response
     assert any("GitHub GraphQL returned errors in the response body" in message for message in _trace_error_messages(messages))
 
 
+# A 200 whose body was cut off in transit, or arrived empty (airbytehq/oncall#13264: bodies cut
+# off at a consistent ~215-219K characters, and one empty body). The CDK hands every filter
+# predicate `{}` for a body it cannot parse, and its JSON decoder yields `{}` for the records, so
+# before `graphql_unparseable_body_reduce_page_size_filter` this page read as an empty success.
+_JSON_HEADERS = {"Content-Type": "application/json; charset=utf-8"}
+_UNPARSEABLE_BODIES = [
+    pytest.param('{"data": {"repository": {"name": "airbyte", "owner": {"login": "airby', id="truncated_body"),
+    pytest.param("", id="empty_body"),
+]
+
+
+@pytest.mark.parametrize("body", _UNPARSEABLE_BODIES)
+def test_unparseable_graphql_page_is_retried_on_the_same_cursor_with_a_smaller_page(body, rate_limit_mock_response, requests_mock):
+    """Before the filter, `releases` ended the partition at the bad page and the sync reported
+    success with every later page missing and nothing logged. The cursor comes from the body, so
+    unlike REST there was no next page to fall through to."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {"json": _repository_envelope("releases", [_release_node("RE_1", 11)], has_next_page=True, end_cursor="CUR")},
+            {"text": body, "headers": _JSON_HEADERS},
+            {"json": _repository_envelope("releases", [_release_node("RE_2", 12, tag="v2.0.0")])},
+        ],
+    )
+
+    records, error = _read(_config(), "releases")
+
+    assert error is None
+    assert sorted(record["id"] for record in records) == [11, 12], "the page behind the unparseable body must still be read"
+    requests = _graphql_requests(requests_mock)
+    assert len(requests) == 3
+    assert [_variables(request).get("after") for request in requests[1:]] == ["CUR", "CUR"], "the retry must resend the same cursor"
+    assert [_variables(request)["first"] for request in requests[1:]] == [10, 5], "the retry must ask for a smaller page"
+
+
+@pytest.mark.parametrize("body", _UNPARSEABLE_BODIES)
+def test_unparseable_graphql_page_on_a_nested_stream_is_retried(body, rate_limit_mock_response, requests_mock):
+    """`reviews` paginates through `NestedGraphQLPaginationStrategy`, which used to call
+    `response.json()` on the bad page and crash the stream with an uncaught JSONDecodeError."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {
+                "json": _reviews_listing(
+                    [_pull_request_node(4, [_review_node("PRR_1", 101)])],
+                    has_next_page=True,
+                    end_cursor="LIST_CUR",
+                )
+            },
+            {"text": body, "headers": _JSON_HEADERS},
+            {"json": _reviews_listing([_pull_request_node(5, [_review_node("PRR_2", 102)])])},
+        ],
+    )
+
+    records, error = _read(_config(), "reviews")
+
+    assert error is None
+    assert sorted(record["id"] for record in records) == [101, 102]
+    requests = _graphql_requests(requests_mock)
+    assert [_variables(request).get("after") for request in requests[1:]] == ["LIST_CUR", "LIST_CUR"]
+    assert [_variables(request)["first"] for request in requests[1:]] == [100, 50]
+
+
+@pytest.mark.parametrize("stream_name", ["releases", "reviews"])
+def test_size_dependent_cut_off_recovers_by_reducing_the_page_size(stream_name, rate_limit_mock_response, requests_mock):
+    """The oncall's bodies were cut at nearly the same length every time, which is what a
+    size-dependent cut looks like (GitHub terminates expensive queries with partial results).
+    Here every page at the starting size is cut off, as that would be. A same-size `RETRY` resent
+    the identical request until the attempts ran out and failed the stream; reducing the page
+    size gets the page through on the same cursor."""
+    _mock_repository_resolution(requests_mock)
+    first_page = {
+        "releases": _repository_envelope("releases", [_release_node("RE_1", 11)], has_next_page=True, end_cursor="CUR"),
+        "reviews": _reviews_listing([_pull_request_node(4, [_review_node("PRR_1", 101)])], has_next_page=True, end_cursor="CUR"),
+    }[stream_name]
+    last_page = {
+        "releases": _repository_envelope("releases", [_release_node("RE_2", 12, tag="v2.0.0")]),
+        "reviews": _reviews_listing([_pull_request_node(5, [_review_node("PRR_2", 102)])]),
+    }[stream_name]
+    starting_sizes = []
+
+    def respond(request, context):
+        variables = _variables(request)
+        starting_sizes.append(variables["first"])
+        context.headers.update(_JSON_HEADERS)
+        if variables.get("after") is None:
+            return json.dumps(first_page)
+        if variables["first"] >= starting_sizes[0]:
+            return '{"data": {"repository": {"name": "airbyte", "owner": {"login": "airby'
+        return json.dumps(last_page)
+
+    requests_mock.post(GRAPHQL_URL, text=respond)
+
+    records, error = _read(_config(), stream_name)
+
+    assert error is None
+    assert len(records) == 2
+    requests = _graphql_requests(requests_mock)
+    assert [_variables(request).get("after") for request in requests[1:]] == ["CUR", "CUR"]
+    assert [_variables(request)["first"] for request in requests[1:]] == [starting_sizes[0], starting_sizes[0] // 2]
+
+
+def test_persistent_unparseable_graphql_body_fails_the_stream(rate_limit_mock_response, requests_mock):
+    """If GitHub keeps cutting the page off at every size, the sync must fail rather than succeed
+    short. The reduction budget is shared with 502/504, so the terminal message is the same."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {"json": _repository_envelope("releases", [_release_node("RE_1", 11)], has_next_page=True, end_cursor="CUR")},
+            {"text": '{"data": {"repos', "headers": _JSON_HEADERS},
+        ],
+    )
+
+    messages, error = _read_messages(_config(), "releases")
+
+    assert error is not None
+    assert len(_graphql_requests(requests_mock)) > 2, "an unparseable body must be retried, not consumed once and dropped"
+    assert [_variables(request)["first"] for request in _graphql_requests(requests_mock)] == [10, 10, 5, 2, 1, 1, 1, 1]
+    assert any("GitHub kept rejecting this query at every page size" in message for message in _trace_error_messages(messages))
+
+
+def test_unparseable_graphql_body_without_a_json_content_type_fails_instead_of_ending_the_partition(
+    rate_limit_mock_response, requests_mock
+):
+    """The filter only claims bodies GitHub labelled JSON. A cut-off body without that label
+    passes `success_filter`; the nested paginator must then fail loudly rather than read the page
+    as the last one."""
+    _mock_repository_resolution(requests_mock)
+    requests_mock.post(
+        GRAPHQL_URL,
+        [
+            {"json": _reviews_listing([_pull_request_node(4, [_review_node("PRR_1", 101)])], has_next_page=True, end_cursor="LIST_CUR")},
+            {"text": '{"data": {"repos', "headers": {"Content-Type": "text/plain"}},
+        ],
+    )
+
+    messages, error = _read_messages(_config(), "reviews")
+
+    assert error is not None
+    assert any("not a JSON object" in message for message in _trace_error_messages(messages))
+
+
 def test_page_size_for_large_streams_config_is_inert(rate_limit_mock_response, requests_mock):
     """The deprecated knob no longer changes the page size, and reduction starts from the
     connector's own value rather than from whatever the config carried.
@@ -837,6 +982,75 @@ def test_streams_post_to_the_graphql_endpoint(stream_name, rate_limit_mock_respo
     assert len(requests) == 1
     assert requests[0].method == "POST"
     assert "query" in json.loads(requests[0].body)
+
+
+# --- GitHub Enterprise Server --------------------------------------------------------------
+
+_GHES_HOST = "ghe.example.com"
+_GHES_REST_URL = f"https://{_GHES_HOST}/api/v3"
+_GHES_GRAPHQL_URL = f"https://{_GHES_HOST}/api/graphql"
+_GRAPHQL_STREAMS = [
+    "releases",
+    "projects_v2",
+    "pull_request_stats",
+    "reviews",
+    "issue_reactions",
+    "pull_request_comment_reactions",
+]
+
+
+def _mock_github_enterprise(requests_mock):
+    """REST on GHES lives under `/api/v3`, so quota seeding and repository resolution stay there."""
+    quota = {"limit": 5000, "used": 0, "remaining": 5000, "reset": 4070908800}
+    requests_mock.get(f"{_GHES_REST_URL}/rate_limit", json={"resources": {"core": dict(quota), "graphql": dict(quota)}})
+    requests_mock.get(
+        f"{_GHES_REST_URL}/repos/{REPOSITORY}",
+        json={"id": 1, "full_name": REPOSITORY, "organization": {"login": REPOSITORY.split("/")[0]}},
+    )
+
+
+@pytest.mark.parametrize("api_url", [_GHES_REST_URL, f"{_GHES_REST_URL}/"])
+@pytest.mark.parametrize("stream_name", _GRAPHQL_STREAMS)
+def test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint(stream_name, api_url, requests_mock):
+    """GHES serves GraphQL at `/api/graphql`, outside the `/api/v3` REST prefix. Appending
+    `graphql` to `api_url` gives `/api/v3/graphql`, which GHES answers with 404, and the 404
+    skip filter turns that into a COMPLETE sync with no records."""
+    _mock_github_enterprise(requests_mock)
+    requests_mock.post(_GHES_GRAPHQL_URL, json={"data": {"repository": None}})
+
+    _, error = _read(_config(api_url=api_url), stream_name)
+
+    assert error is None
+    requests = [request for request in requests_mock.request_history if request.method == "POST"]
+    assert len(requests) == 1
+    assert requests[0].url == _GHES_GRAPHQL_URL
+    rest_paths = {request.path for request in requests_mock.request_history if request.method == "GET"}
+    assert rest_paths == {"/api/v3/rate_limit", f"/api/v3/repos/{REPOSITORY}"}
+    assert {request.hostname for request in requests_mock.request_history} == {_GHES_HOST}
+
+
+def test_pull_request_stats_reads_records_from_github_enterprise(requests_mock):
+    """The user-visible symptom: on GHES `pull_request_stats` used to finish with 0 records."""
+    _mock_github_enterprise(requests_mock)
+    node = {
+        "node_id": "PR_1",
+        "id": 21,
+        "number": 3,
+        "updated_at": "2022-06-06T00:00:00Z",
+        "changed_files": 4,
+        "deletions": 1,
+        "additions": 2,
+        "comments": {"totalCount": 0},
+        "commits": {"totalCount": 1},
+        "review_comments": {"totalCount": 0, "nodes": []},
+        "merged_by": None,
+    }
+    requests_mock.post(_GHES_GRAPHQL_URL, json=_repository_envelope("pullRequests", [node]))
+
+    records, error = _read(_config(api_url=_GHES_REST_URL), "pull_request_stats")
+
+    assert error is None
+    assert [(record["number"], record["additions"], record["deletions"]) for record in records] == [(3, 2, 1)]
 
 
 # --- Reviews (two-level traversal) ---------------------------------------------------------

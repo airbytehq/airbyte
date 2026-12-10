@@ -15,10 +15,14 @@ from google.oauth2.credentials import Credentials
 from googleapiclient.discovery import build
 from googleapiclient.errors import HttpError as GoogleApiHttpError
 
+from airbyte_cdk.models import FailureType
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
+
 from .utils import rate_limit_handling
 
 
 SCOPES = ["https://www.googleapis.com/auth/admin.directory.user.readonly", "https://www.googleapis.com/auth/admin.directory.group.readonly"]
+GOOGLE_TOKEN_URI = "https://oauth2.googleapis.com/token"
 
 
 class API:
@@ -29,7 +33,40 @@ class API:
 
     @staticmethod
     def _load_account_info(credentials_json: str) -> Dict:
-        account_info = json.loads(credentials_json)
+        try:
+            account_info = json.loads(credentials_json)
+        except (TypeError, json.JSONDecodeError):
+            raise AirbyteTracedException(
+                internal_message="Invalid credentials_json.", message="Invalid credentials_json.", failure_type=FailureType.config_error
+            ) from None
+        if not isinstance(account_info, dict):
+            raise AirbyteTracedException(
+                internal_message="Invalid credentials_json.", message="Invalid credentials_json.", failure_type=FailureType.config_error
+            )
+        if account_info.get("type") != "service_account":
+            raise AirbyteTracedException(
+                internal_message="Invalid service account key field: type.",
+                message="Invalid service account key field: type.",
+                failure_type=FailureType.config_error,
+            )
+        if "token_uri" in account_info and account_info["token_uri"] not in (
+            GOOGLE_TOKEN_URI,
+            "https://accounts.google.com/o/oauth2/token",
+        ):
+            raise AirbyteTracedException(
+                internal_message="Invalid service account key field: token_uri.",
+                message="Invalid service account key field: token_uri.",
+                failure_type=FailureType.config_error,
+            )
+        # Google Auth defaults an empty domain, but does not trim whitespace.
+        if "universe_domain" in account_info and account_info["universe_domain"] not in ("", "googleapis.com"):
+            raise AirbyteTracedException(
+                internal_message="Invalid service account key field: universe_domain.",
+                message="Invalid service account key field: universe_domain.",
+                failure_type=FailureType.config_error,
+            )
+        account_info["token_uri"] = GOOGLE_TOKEN_URI
+        account_info["universe_domain"] = "googleapis.com"
         return account_info
 
     def _obtain_service_account_creds(self) -> service_account.Credentials:

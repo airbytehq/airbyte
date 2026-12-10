@@ -6,7 +6,7 @@ Airbyte's certified Postgres connector offers the following features:
 
 - Replicate data from tables, views and materialized views. Other data objects won't be replicated to the destination like indexes, permissions.
 - Multiple methods of keeping your data fresh, including [Change Data Capture (CDC)](https://docs.airbyte.com/understanding-airbyte/cdc) and replication using the [xmin system column](#xmin).
-- All available [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes), providing flexibility in how data is delivered to your destination.
+- All available [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing flexibility in how data is delivered to your destination.
 - Reliable replication at any table size with [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing) and chunking of database reads.
 
 The contents below include a 'Quick Start' guide, advanced setup steps, and reference information (data type mapping, and changelogs). See [here](https://docs.airbyte.com/integrations/sources/postgres/postgres-troubleshooting) to troubleshoot issues with the Postgres connector.
@@ -61,7 +61,7 @@ To fill out the required information:
 </FieldAnchor>
 3. Enter the username you created in [Step 1](#step-1-create-a-dedicated-read-only-postgres-user). If your Postgres user authenticates with a password, enter it in the **Password** field. The password is optional — some PostgreSQL authentication methods (such as `trust`, `peer`, or certificate-based auth) do not require one.
 4. Select an SSL mode. You will most frequently choose `require` or `verify-ca`. Both of these always require encryption. `verify-ca` also requires certificates from your Postgres database. Airbyte Cloud never connects unencrypted: the unencrypted modes `disable`, `allow` and `prefer` are accepted on Airbyte Cloud only together with an SSH tunnel (see [Connecting with SSL or SSH Tunneling](#connecting-with-ssl-or-ssh-tunneling)).
-5. Select `Standard (xmin)` from available replication methods. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
+5. For **Update Method**, select **Detect Changes with Xmin System Column**. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
    1. If your database is particularly large (> 500 GB), you will benefit from [configuring your Postgres source using logical replication (CDC)](#cdc).
 
 <!-- env:cloud -->
@@ -369,6 +369,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.8.14 | 2026-12-02 | [94009](https://github.com/airbytehq/airbyte/pull/94009) | Update base image to java-connector-base 2.0.6. |
+| 3.8.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.8.12 | 2026-11-13 | [92647](https://github.com/airbytehq/airbyte/pull/92647) | Upgrade to Bulk CDK 1.2.4: exit when the output channel fails (e.g. Broken pipe after a destination failure) instead of hanging. |
 | 3.8.11 | 2026-10-30 | [89637](https://github.com/airbytehq/airbyte/pull/89637) | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; Kafka 4.1.2, Jetty 12.0.40, plexus-utils 3.6.2. |
 | 3.8.10 | 2026-10-23 | [89623](https://github.com/airbytehq/airbyte/pull/89623) | Upgrade to Bulk CDK 1.2.1, which brings Debezium 3.4.3 (CDC requires PostgreSQL 14 or later; the JDBC driver's keep-alive no longer advances the replication slot while the captured tables are idle, so configure the Debezium heartbeat query on low-activity databases), CDC records written while Debezium shuts down are counted in the final checkpoint, Kotlin 2.4 / K2 runtime, Micronaut 4.10.31, Jackson 2.21.7. |

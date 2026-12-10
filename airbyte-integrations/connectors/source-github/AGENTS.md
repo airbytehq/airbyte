@@ -607,6 +607,30 @@ ends pagination.
   shape stays unbounded (no usable `run_attempt` plus a same-run link with a numeric segment);
   bounding it would mean stopping on a payload the connector cannot reason about.
 
+### GraphQL endpoint
+
+- GitHub.com (`https://api.github.com`) and GHE.com (`https://api.<subdomain>.ghe.com`) serve
+  GraphQL at `<api_url>/graphql`. GitHub Enterprise Server serves REST under `/api/v3` and
+  GraphQL beside it at `/api/graphql`, so `api_url` + `graphql` gives `/api/v3/graphql`, which
+  GHES answers with 404. `graphql_requester` therefore rewrites a trailing `/api/v3` to `/api`
+  in its own `url_base`, the same rule `@octokit/graphql` applies. Before 2.8.8 the legacy and
+  manifest connectors alike sent `/api/v3/graphql`, and every GraphQL stream on GHES finished
+  COMPLETE with zero records: `not_found_skip_filter` skips the 404 at INFO.
+- Only the GraphQL requester rewrites the URL. REST stays on `api_url`, and the GraphQL streams
+  still resolve their repositories through the REST `repository_partition_router`.
+- The pattern is anchored at the end (`/api/v3$`, after `rstrip('/')`), so only a trailing
+  `/api/v3` is rewritten: a path prefix (`https://proxy/gh/api/v3`) is kept and an `/api/v3`
+  earlier in the URL is left alone (test case `api_v3_not_at_the_end`).
+- The shared authenticator is unaffected: the factory's cache key does not include `url_base`.
+- The `graphql` quota pool matches `method: POST` plus `/graphql` (a `re.search`, so it matches
+  `/api/graphql`). The path alone also booked REST GETs for an org or repository named `graphql`
+  (`/orgs/graphql`, `/repos/graphql/graphql-js/pulls`) into the GraphQL pool, and `/graphql$`
+  would still catch `/orgs/graphql`; only `graphql_requester` posts.
+  `test_requests_are_charged_to_their_quota_pool` pins both pools.
+- `test_graphql_url_is_derived_from_the_rest_api_url` pins the mapping for GitHub.com, GHE.com
+  and GHES; `test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint` reads all six
+  GraphQL streams against a GHES host.
+
 ### GraphQL error handling
 
 - The GraphQL streams post a parameterized document and the paginator injects
@@ -636,7 +660,9 @@ ends pagination.
   stops at the first match and a query timeout arrives as `errors` on a 200 _and_ on a 502/504:
   1. body predicates: rate limit first (a page-size reduction is the wrong answer to a spent
      quota), then page-size reduction (above the generic body filter, or a timed-out page is
-     retried at the same size), then not-found skip, then the generic body error;
+     retried at the same size), then not-found skip, then the generic body error, then
+     `graphql_unparseable_body_reduce_page_size_filter` (below the 502/504 reduction, so a
+     502/504 with an empty body keeps that filter's message);
   2. `success_filter`, which would stop the chain on every 200 but still has to run for a 200 with
      no `errors` to keep `Retry-After` on a 200 from reading as a rate limit;
   3. status-only filters, last because a 502/504 reaching one first would be retried unchanged or
@@ -650,7 +676,7 @@ ends pagination.
   50, 25, 12, 6, 3 and the sixth reduction is one past `max_attempts`, so those streams fail at 3
   and never reach the floor; no message may assume it was reached. Raising `max_attempts` to 6
   would let them reach it, but changes how long a stuck partition holds a sync open. `REDUCE_PAGE_SIZE` bypasses the error handler's retry
-  budget and backoff, so these settings are the whole GraphQL 502/504 contract, kept comparable
+  budget and backoff, so these settings are the whole GraphQL 502/504 and cut-off-body contract, kept comparable
   to other streams' (a 502/504 looks the same whether the query was too slow or GitHub had a
   passing problem). `reset_policy: NEVER` keeps the reduced size for the partition, since
   restoring it re-triggers the timeout on the next page; the size is local to one `_read_pages`
@@ -659,6 +685,51 @@ ends pagination.
   point at, and the smallest size tried differs per stream (the CDK's sentence states it). A more
   recent start date is deliberately not suggested: these streams filter client-side, so it would
   not make the query cheaper.
+
+### Unparseable response bodies
+
+- GitHub sometimes answers 200 with a body cut off in transit, or with an empty body
+  (airbytehq/oncall#13264: bodies cut off at a consistent ~215–219K characters, amid a run of
+  GraphQL 502/504s, plus one empty body). The CDK reads a body it cannot parse as `{}` in two
+  places: `HttpResponseFilter` hands `{}` to every predicate, and `JsonDecoder` yields `{}` as the
+  page. So `success_filter` accepted the page and the extractor found no records:
+  - GraphQL streams on the standard paginator (`releases`, `projects_v2`, `pull_request_stats`)
+    take the cursor from the body, so the paginator found no next page. The partition ended at
+    that page and the sync reported success with every later page missing and nothing logged.
+  - `reviews`, `issue_reactions` and `pull_request_comment_reactions` crashed instead, on
+    `response.json()` in their custom paginators.
+  - REST streams take the next page from the `Link` header, which arrives intact, so pagination
+    went on. Only that page's records (up to 100) were dropped, and the sync still reported
+    success. On an incremental stream the cursor then moves past them, so they are not reread.
+- Both filters claim the same responses: an empty mapping, a `Content-Type` containing `json`,
+  and no `Retry-After`. Both guards exist because the predicate cannot see the status code. The
+  `Content-Type` guard keeps 204s and HTML error pages from proxies on their status filters, so
+  a GHES 404 page is still skipped. The `Retry-After` guard leaves rate limits to the rate-limit
+  filters. A literal `{}` is never a valid page on these endpoints; the only place it is real is
+  `contributor_activity`'s 202 "still computing", so `contributor_activity_error_handler` has
+  neither filter.
+- REST: `unparseable_json_body_retry_filter` (`RETRY`) sits first in every REST handler, ahead of
+  `success_filter`, which matches on status alone. The retry replays the same prepared request,
+  so it is the same page. On a `use_cache: true` requester (`issues`, `pull_requests`,
+  `comments`, ...) the CDK request cache stored the bad 200 and answers every retry with it
+  (still with the usual exponential backoff between attempts). There the filter cannot recover
+  within the attempt; it fails the attempt once the retries run out, and the next attempt starts
+  in a fresh process with an empty cache. Recovering in place would need the CDK to evict a
+  cached response its error handler retried. A RETRY filter cannot set `failure_type` (the CDK
+  applies it to FAIL only), so exhausted retries surface as `system_error`.
+- GraphQL: `graphql_unparseable_body_reduce_page_size_filter` (`REDUCE_PAGE_SIZE`) sits just
+  above `success_filter` in `graphql_error_handler`. GitHub terminates queries that use too many
+  resources with partial results, and the oncall's bodies were cut at nearly the same length
+  every time, so a cut is most likely size-dependent and a same-size retry would be cut again.
+  Reducing keeps the cursor and shrinks `first`; it shares `graphql_page_size_reduction` (budget,
+  backoff, `reset_policy: NEVER`, terminal `transient_error`) with the 502/504 filter. GraphQL
+  requests are POSTs and are never cached.
+- `_graphql_response_body` in `components.py` is the fallback for the two custom GraphQL
+  paginators. A body the filter does not claim (no JSON `Content-Type`) fails with a
+  `transient_error` instead of an uncaught `JSONDecodeError`. It must not return "no next page",
+  which is the silent loss again. Known gap: on the standard-paginator GraphQL streams, such a
+  body (no JSON `Content-Type`) still ends the partition. GitHub labels its GraphQL 200s JSON, so
+  this has not been observed.
 
 ### GraphQL streams
 

@@ -1,4 +1,4 @@
-version: 5.11.1
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -379,7 +379,7 @@ definitions:
           $ref: "#/schemas/leave-requests"
   base_requester:
     type: HttpRequester
-    url_base: https://{{ config['subdomain'] | replace('https://', '') | replace('.sage.hr', '') | trim(' /') }}.sage.hr/api/
+    url_base: https://{{ config['subdomain'] }}.sage.hr/api/
     authenticator:
       type: ApiKeyAuthenticator
       api_token: "{{ config[\"api_key\"] }}"
@@ -404,6 +404,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["subdomain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Invalid Sage HR subdomain. Enter only the part before .sage.hr, using letters, digits, and internal hyphens, not the full URL.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

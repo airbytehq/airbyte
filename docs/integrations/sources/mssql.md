@@ -6,7 +6,7 @@ Airbyte's certified MSSQL connector offers the following features:
   [Change Data Capture (CDC)](https://docs.airbyte.com/understanding-airbyte/cdc) using
   [SQL Server's CDC feature](https://docs.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-data-capture-sql-server).
 - Incremental as well as Full Refresh
-  [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes), providing
+  [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing
   flexibility in how data is delivered to your destination.
 - Reliable replication at any table size with
   [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing)
@@ -378,6 +378,46 @@ GO
 
 - If you see something other than 'Running.' please follow the [Microsoft docs](https://docs.microsoft.com/en-us/sql/ssms/agent/start-stop-or-pause-the-sql-server-agent-service?view=sql-server-ver15) to start the service.
 
+## Host and JDBC URL parameters
+
+### Host
+
+Enter one hostname, IPv4 address, or IPv6 address in **Host**, and the port in **Port**. You can
+write an IPv6 address with or without square brackets.
+
+To name a SQL Server instance, enter `host\instance`. The connector always connects to the port in
+**Port**, so the instance name doesn't select a port.
+
+The connector checks **Host** before it connects:
+
+- A URL, credentials, or `host:port` fails with
+  `Enter only the hostname in Host; put the port in the Port field.`
+- Any other value that isn't a hostname or an IP address fails with
+  `Host must be one hostname, IPv4 address, or IPv6 address.`
+
+### JDBC URL parameters
+
+**JDBC URL Params** takes `key=value` pairs separated by `&`, for example
+`applicationIntent=ReadOnly&loginTimeout=30`. The keys are
+[connection properties of the Microsoft JDBC Driver for SQL Server](https://learn.microsoft.com/en-us/sql/connect/jdbc/setting-the-connection-properties).
+Keys aren't case-sensitive. URL-encode any special character in a value.
+
+The connector applies the same parameters to regular reads and to CDC. It handles some keys itself:
+
+| Key | What the connector does |
+| :-- | :---------------------- |
+| `user`, `password`, `encrypt`, `trustServerCertificate` | Ignores the value. The username, password, authentication, and **Encryption** options set these. |
+| `serverName`, `portNumber`, `databaseName`, and their aliases `server`, `port`, `database` | Accepts the key only when the value matches **Host**, **Port**, or **Database**. Otherwise the connection test fails, for example with `JDBC parameter 'serverName' must match Host.` |
+| `authentication`, `accessToken`, `accessTokenCallback`, `accessTokenCallbackClass`, `gsscredential` | Rejects the key. Choose the authentication method in the source configuration. |
+| `trustStore`, `trustStorePassword`, `serverCertificate`, `clientCertificate`, `clientKey`, `keyStoreLocation` | Rejects the key. These point to files on the machine that runs the connector. To verify the server certificate, paste it into the **Encryption** option. |
+| `socketFactoryClass`, `trustManagerClass` | Rejects the key. |
+| `failoverPartner`, `enclaveAttestationUrl`, `enclaveAttestationProtocol` | Rejects the key. The connector connects only to **Host** and **Port**. |
+| `fips`, `quotedIdentifier`, `concatNullYieldsNull` | Rejects the key. |
+| `keyStoreAuthentication` | Accepts only `KeyVaultClientSecret`. |
+| A key the driver doesn't define | Ignores the key and writes a warning to the log. |
+
+A rejected key fails the connection test with `JDBC parameter '<key>' is not supported.`
+
 ## Connection to MSSQL via an SSH Tunnel
 
 Airbyte has the ability to connect to a MSSQL instance via an SSH Tunnel. The reason you might want
@@ -557,7 +597,7 @@ Starting with version 0.4.18, `replication_method` configuration parameter is sa
 After upgrading Microsoft SQL Source connector from 0.4.17 or older version to 0.4.18 or newer
 version you need to fix source configurations in the `actor` table in Airbyte database. To do so,
 you need to run two SQL queries. Follow the instructions in
-[Airbyte documentation](https://docs.airbyte.com/operator-guides/configuring-airbyte-db/#accessing-the-default-database-located-in-docker-airbyte-db)
+[Airbyte documentation](https://docs.airbyte.com/platform/deploying-airbyte/integrations/database)
 to run SQL queries on Airbyte database.
 
 If you have connections with Microsoft SQL Source using _Standard_ replication method, run this SQL:
@@ -600,6 +640,9 @@ Cloud without an [SSH tunnel](#connection-to-mssql-via-an-ssh-tunnel); Airbyte C
 
 | Version     | Date       | Pull Request                                                                                                      | Subject                                                                                                                                                 |
 |:------------|:-----------|:------------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.1.8       | 2026-12-08 | [94232](https://github.com/airbytehq/airbyte/pull/94232)                                                          | Validate **Host** and **Database** before connecting. Accept IPv6 addresses in **Host**. Accept only supported Microsoft JDBC driver properties in **JDBC URL Params**, and apply them the same way to regular reads and CDC. See [Host and JDBC URL parameters](#host-and-jdbc-url-parameters). |
+| 5.1.7       | 2026-12-02 | [85246](https://github.com/airbytehq/airbyte/pull/85246)                                                  | Update base image to java-connector-base 2.0.6. Keep the TLS cipher suites and handshake signature algorithms the connector accepted on the previous base. |
+| 5.1.6 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 5.1.5       | 2026-11-09 | [89073](https://github.com/airbytehq/airbyte/pull/89073)                                                          | Fix CDC sync failure for columns using user-defined alias types over date, time, datetime, datetime2, or smalldatetime.                                 |
 | 5.1.4       | 2026-11-02 | [73349](https://github.com/airbytehq/airbyte/pull/73349)                                                          | Escape spaces and `$` in Debezium message keys, and quote schema names in the Debezium schema include list.                                             |
 | 5.1.3       | 2026-10-21 | [89634](https://github.com/airbytehq/airbyte/pull/89634)                                                          | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; Kafka 4.1.2, Jetty 12.0.40, plexus-utils 3.6.2. |
