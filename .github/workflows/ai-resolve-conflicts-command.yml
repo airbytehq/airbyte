@@ -71,7 +71,7 @@ jobs:
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
       - name: Run AI Resolve Conflicts
-        uses: airbytehq/devin-action@main
+        uses: airbytehq/devin-action@v1.1.3
         with:
           comment-id: ${{ inputs.comment-id }}
           issue-number: ${{ inputs.pr }}

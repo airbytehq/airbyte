@@ -394,7 +394,7 @@ class BigqueryCopyMetadata(
                 (stream.minimumGenerationId == 0L ||
                     stream.minimumGenerationId == stream.generationId),
         ) {
-            "BigQuery S3 copy supports minimum generation zero or equal to current generation"
+            "BigQuery Fusion archive supports minimum generation zero or equal to current generation"
         }
     }
 

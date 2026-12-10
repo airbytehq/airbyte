@@ -66,7 +66,10 @@ def test_runtime_rejects_invalid_domain_before_building_streams(domain):
         with pytest.raises(AirbyteTracedException) as error:
             source.streams(config)
     assert error.value.failure_type == FailureType.config_error
-    assert error.value.message == "Invalid domain. Enter a single Okta tenant name with letters, digits, and internal hyphens."
+    assert error.value.message == (
+        "Configuration field 'domain' does not match the required format. "
+        "Enter a single Okta tenant name with letters, digits, and internal hyphens."
+    )
     assert error.value.internal_message is None
     send.assert_not_called()
 
@@ -88,7 +91,7 @@ def test_check_rejects_invalid_domain_before_authentication(domain, auth_type):
     with patch("requests.sessions.Session.send", side_effect=AssertionError("Unexpected HTTP request")) as send:
         status = get_source(config).check(Mock(), config)
     assert status.status == Status.FAILED
-    assert "Invalid domain." in status.message
+    assert "Configuration field 'domain' does not match the required format." in status.message
     send.assert_not_called()
 
 

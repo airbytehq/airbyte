@@ -1,4 +1,4 @@
-version: "4.3.2"
+version: "7.50.5"
 definitions:
   selector:
     type: RecordSelector
@@ -359,6 +359,16 @@ check:
   - "management_events"
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+    - type: DpathValidator
+      field_path:
+      - aws_region_name
+      validation_strategy:
+        type: ValidateRegex
+        pattern: "[a-z]{2}(?:-[a-z]+)+-[0-9]"
+        error_message: Enter a valid AWS region name, such as us-east-1 or eu-west-1, without a URL or domain.
   documentation_url: https://docs.airbyte.com/integrations/sources/aws-cloudtrail
   connection_specification:
     $schema: http://json-schema.org/draft-07/schema#

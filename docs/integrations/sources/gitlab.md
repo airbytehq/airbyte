@@ -77,6 +77,8 @@ Use full paths, not display names or numeric IDs: `airbytehq` for a group and `a
 
 The **API URL** takes a host, not a full API endpoint. The connector appends `/api/v4/` itself, so `gitlab.company.org` and `https://gitlab.company.org` both work, but a value containing a path, such as `gitlab.company.org/api/v4`, fails validation. Only `http` and `https` schemes are accepted, and Airbyte Cloud rejects `http`.
 
+OAuth sign-in works with `gitlab.com` only. With OAuth, leave the **API URL** empty or set it to `gitlab.com` or `https://gitlab.com`. For a self-hosted instance, use a personal access token.
+
 ## Supported sync modes
 
 The GitLab source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
@@ -196,6 +198,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 4.7.0 | 2026-12-08 | [94254](https://github.com/airbytehq/airbyte/pull/94254) | Accept only `gitlab.com` as the API URL when the connection signs in with OAuth; self-hosted instances need a personal access token |
 | 4.6.0 | 2026-11-11 | [89052](https://github.com/airbytehq/airbyte/pull/89052) | Add incremental sync support to the `deployments`, `group_milestones`, `project_milestones`, and `merge_request_commits` streams |
 | 4.5.7 | 2026-11-03 | [90577](https://github.com/airbytehq/airbyte/pull/90577) | Update dependencies |
 | 4.5.6 | 2026-10-27 | [89911](https://github.com/airbytehq/airbyte/pull/89911) | Update dependencies |
