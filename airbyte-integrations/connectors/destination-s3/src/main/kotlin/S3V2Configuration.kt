@@ -72,8 +72,7 @@ class S3V2ConfigurationFactory(
         // Without an access key or a role, the S3 client uses the AWS default credential chain,
         // which belongs to whoever operates the deployment. On Airbyte Cloud that is not the user.
         val isCloud = featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
-        val (accessKeyConfiguration, arnRoleConfiguration) =
-            resolveCredentials(pojo, isCloud)
+        val (accessKeyConfiguration, arnRoleConfiguration) = resolveCredentials(pojo, isCloud)
         return S3V2Configuration(
             awsAccessKeyConfiguration = accessKeyConfiguration,
             awsArnRoleConfiguration = arnRoleConfiguration,
