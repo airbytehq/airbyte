@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.7 — 2026-12-10
+
+[#94379](https://github.com/airbytehq/airbyte/pull/94379) — `DockerProcessFactory` in the legacy source integration test toolkit passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no values: the log shows each variable as `KEY=***`.
+
 ### 1.2.6 — 2026-12-03
 
 [#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.
