@@ -210,6 +210,26 @@ jobs:
         run: |
           airbyte-cdk image test
 
+      # The artifact is public, and GitHub masks secrets in job logs but not in artifacts.
+      # Captured stdout/stderr can hold connector config and env values, so drop it from the
+      # JUnit XML before upload. Test names, results and failure messages are kept.
+      - name: Strip Captured Output From Test Results
+        if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
+        working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
+        shell: python3 {0}
+        run: |
+          import pathlib
+          import xml.etree.ElementTree as ET
+
+          for path in pathlib.Path("build/test-results").glob("**/*.xml"):
+              tree = ET.parse(path)
+              for parent in tree.iter():
+                  for child in list(parent):
+                      if child.tag in ("system-out", "system-err"):
+                          parent.remove(child)
+              tree.write(path, encoding="UTF-8", xml_declaration=True)
+              print(f"Stripped captured output from {path}")
+
       - name: Upload Test Results
         id: upload-test-results
         if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
@@ -218,6 +238,7 @@ jobs:
           name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
           path: airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
           if-no-files-found: ignore
+          retention-days: 1
 
     outputs:
       commit: ${{ steps.checkout.outputs.commit }}
