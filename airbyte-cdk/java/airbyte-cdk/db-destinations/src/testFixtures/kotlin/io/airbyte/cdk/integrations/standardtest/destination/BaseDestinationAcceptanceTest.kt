@@ -278,7 +278,8 @@ abstract class BaseDestinationAcceptanceTest(
                 localRoot.toString(),
                 fileTransferMountSource,
                 "host",
-                getConnectorEnv(),
+                mapOf(EnvVariableFeatureFlags.AIRBYTE_EDITION to featureFlags.deploymentMode().orEmpty()) +
+                    getConnectorEnv(),
             )
     }
 
