@@ -256,13 +256,12 @@ class DynamoDbSourceMetadataQuerier(
 
     companion object {
         /**
-         * Schema field types are inferred from the sampled [items], following the
-         * legacy connector's behavior: when an attribute has multiple types, the
-         * last sampled type wins.
+         * Schema field types are inferred from the sampled [items], following the legacy
+         * connector's behavior: when an attribute has multiple types, the last sampled type wins.
          *
-         * An exception is made for explicit DynamoDB `NULL` values, which do not
-         * overwrite a previously inferred non-null type. An attribute is therefore
-         * typed as `null` only when all its sampled values are `NULL`.
+         * An exception is made for explicit DynamoDB `NULL` values, which do not overwrite a
+         * previously inferred non-null type. An attribute is therefore typed as `null` only when
+         * all its sampled values are `NULL`.
          *
          * See [issue #13999](https://github.com/airbytehq/oncall/issues/13999) for context.
          */
