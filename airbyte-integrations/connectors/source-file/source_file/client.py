@@ -206,13 +206,32 @@ class URLFile:
         if service_account_json:
             try:
                 credentials = json.loads(self._provider["service_account_json"])
-            except json.decoder.JSONDecodeError as err:
-                error_msg = f"Failed to parse gcs service account json: {repr(err)}"
-                logger.error(f"{error_msg}\n{traceback.format_exc()}")
-                raise AirbyteTracedException(message=error_msg, internal_message=error_msg, failure_type=FailureType.config_error) from err
+            except (json.decoder.JSONDecodeError, TypeError):
+                message = "Invalid 'service_account_json'."
+                raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error) from None
+            if not isinstance(credentials, dict):
+                message = "Invalid 'service_account_json'."
+                raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
+            if credentials.get("type") != "service_account":
+                message = "Invalid 'type' in 'service_account_json'."
+                raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
+            token_uri = credentials.get("token_uri", "https://oauth2.googleapis.com/token")
+            if token_uri not in ("https://oauth2.googleapis.com/token", "https://accounts.google.com/o/oauth2/token"):
+                message = "Invalid 'token_uri' in 'service_account_json'."
+                raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
+            # Google Auth 2.41.1 defaults an empty string, but does not strip whitespace.
+            if credentials.get("universe_domain", "googleapis.com") not in ("", "googleapis.com"):
+                message = "Invalid 'universe_domain' in 'service_account_json'."
+                raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error)
+            credentials["token_uri"] = "https://oauth2.googleapis.com/token"
+            credentials["universe_domain"] = "googleapis.com"
+            try:
+                credentials = service_account.Credentials.from_service_account_info(credentials)
+            except (ValueError, TypeError, KeyError):
+                message = "Invalid 'service_account_json'."
+                raise AirbyteTracedException(message=message, internal_message=message, failure_type=FailureType.config_error) from None
 
         if credentials:
-            credentials = service_account.Credentials.from_service_account_info(credentials)
             client = GCSClient(credentials=credentials, project=credentials._project_id)
         else:
             client = GCSClient.create_anonymous_client()

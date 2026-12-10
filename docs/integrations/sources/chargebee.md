@@ -117,6 +117,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 0.11.5 | 2026-12-08 | [94304](https://github.com/airbytehq/airbyte/pull/94304) | Validate `site` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
 | 0.11.4 | 2026-11-17 | [93140](https://github.com/airbytehq/airbyte/pull/93140) | Update dependencies |
 | 0.11.3 | 2026-11-11 | [90376](https://github.com/airbytehq/airbyte/pull/90376) | Consolidate per-stream error handling into a single handler; retryable errors (including HTTP 429) now retry up to 10 times instead of 5 |
 | 0.11.2 | 2026-11-10 | [91456](https://github.com/airbytehq/airbyte/pull/91456) | Update dependencies |

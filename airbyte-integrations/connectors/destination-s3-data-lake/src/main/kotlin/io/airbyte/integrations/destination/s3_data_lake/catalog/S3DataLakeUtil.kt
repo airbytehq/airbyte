@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.command.iceberg.parquet.GlueCatalogConfiguration
@@ -45,6 +47,7 @@ private val logger = KotlinLogging.logger {}
 class S3DataLakeUtil(
     private val icebergUtil: IcebergUtil,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) {
     /** Filters out any entry from the map that has a null value */
     fun <K, V : Any> mapOfNotNull(vararg pairs: Pair<K, V?>): Map<K, V> =
@@ -241,11 +244,17 @@ class S3DataLakeUtil(
         config: S3DataLakeConfiguration,
     ): Map<String, String> {
         val region = config.s3BucketConfiguration.s3BucketRegion
-        // The platform only injects assume-role credentials on Airbyte Cloud. Without them,
-        // GlueCredentialsProvider assumes the role with the default AWS credentials chain.
         val accessKeyId = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
         val secretAccessKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
         val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                (accessKeyId == null || secretAccessKey == null || externalId == null)
+        ) {
+            throw ConfigErrorException(
+                "IAM Role authentication is unavailable on Airbyte Cloud. Use AWS access keys or contact Airbyte support.",
+            )
+        }
 
         return mapOfNotNull(
             // Note: no explicit credentials, whether on AwsProperties.REST_ACCESS_KEY_ID, or on

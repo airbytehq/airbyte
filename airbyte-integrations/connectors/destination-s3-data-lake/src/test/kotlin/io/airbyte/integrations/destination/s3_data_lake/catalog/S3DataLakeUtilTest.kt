@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.Append
 import io.airbyte.cdk.load.command.Dedupe
 import io.airbyte.cdk.load.command.DestinationStream
@@ -46,6 +48,8 @@ import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class S3DataLakeUtilTest {
 
@@ -442,6 +446,7 @@ internal class S3DataLakeUtilTest {
                         secretKey = "system-secret-key",
                         externalId = "system-external-id",
                     ),
+                featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
             )
         val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
         val catalogProperties = s3DataLakeUtilWithCreds.toCatalogProperties(config)
@@ -466,6 +471,24 @@ internal class S3DataLakeUtilTest {
             "arn:aws:iam::123456789012:role/test",
             catalogProperties["client.credentials-provider.role-arn"],
         )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["missing", "accessKey", "secretKey", "externalId"])
+    fun `Cloud Glue role requires complete platform credentials`(missing: String) {
+        val credentials =
+            if (missing == "missing") null
+            else
+                AwsAssumeRoleCredentials(
+                    accessKey = if (missing == "accessKey") " " else "system-access-key",
+                    secretKey = if (missing == "secretKey") " " else "system-secret-key",
+                    externalId = if (missing == "externalId") " " else "system-external-id",
+                )
+        val util =
+            S3DataLakeUtil(icebergUtil, credentials, setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+
+        assertThrows<ConfigErrorException> { util.toCatalogProperties(config) }
     }
 
     @Test

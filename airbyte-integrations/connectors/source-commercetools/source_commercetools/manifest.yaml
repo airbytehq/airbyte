@@ -1,4 +1,4 @@
-version: 6.33.0
+version: 7.50.5
 type: DeclarativeSource
 
 check:
@@ -126,6 +126,15 @@ streams:
 spec:
   documentation_url: https://docs.airbyte.com/integrations/sources/commercetools
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["region"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[a-z]+(?:-[a-z]+)+-?[0-9]+"
+          error_message: Enter only the commercetools region code, such as us-central1 or us-east-2, without the cloud provider, domain, or URL scheme.
   connection_specification:
     additionalProperties: true
     $schema: http://json-schema.org/draft-07/schema#

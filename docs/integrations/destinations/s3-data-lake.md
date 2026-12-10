@@ -489,9 +489,10 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                               | Subject                                                                                                                                                         |
-|:------------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 0.4.4 | 2026-12-07 | [92010](https://github.com/airbytehq/airbyte/pull/92010) | Glue catalog: support Role ARN on Self-Managed by assuming the role with the default AWS credentials chain (IRSA, EKS Pod Identity, instance profile) when Airbyte doesn't inject assume-role credentials. Treat blank access keys as missing. |
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4.5 | 2026-12-10 | [94218](https://github.com/airbytehq/airbyte/pull/94218) | Use the default AWS credentials chain to assume a Glue role on self-managed deployments only. |
+| 0.4.4 | 2026-12-10 | [94377](https://github.com/airbytehq/airbyte/pull/94377) | Upgrade to Bulk CDK 1.2.3: stop logging environment variable values from the test harness and redact credentials in config `toString()`. |
 | 0.4.3 | 2026-11-20 | [94022](https://github.com/airbytehq/airbyte/pull/94022) | Update base image to java-connector-base 2.0.6 |
 | 0.4.2 | 2026-10-22 | [89644](https://github.com/airbytehq/airbyte/pull/89644) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139, Hadoop 3.4.3, Parquet 1.18.1; AWS SDK 2.57.2; drop Jetty from the Hadoop client. |
 | 0.4.1 | 2026-10-09 | [87621](https://github.com/airbytehq/airbyte/pull/87621) | Upgrade to Bulk CDK 1.1.1. |
