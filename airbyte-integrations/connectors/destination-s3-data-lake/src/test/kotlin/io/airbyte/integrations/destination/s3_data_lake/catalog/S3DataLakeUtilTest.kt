@@ -530,6 +530,42 @@ internal class S3DataLakeUtilTest {
     }
 
     @Test
+    fun testCloudGlueCatalogRejectsMissingOrBlankAwsKeys() {
+        val cloudUtil =
+            S3DataLakeUtil(
+                icebergUtil,
+                assumeRoleCredentials = null,
+                featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+            )
+        cloudUtil.toCatalogProperties(createGlueTestConfiguration())
+        for (invalidKey in listOf(null, "", " ")) {
+            assertThrows<ConfigErrorException> {
+                cloudUtil.toCatalogProperties(createGlueTestConfiguration(accessKeyId = invalidKey))
+            }
+            assertThrows<ConfigErrorException> {
+                cloudUtil.toCatalogProperties(
+                    createGlueTestConfiguration(secretAccessKey = invalidKey),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun testCloudGlueRoleRejectsMissingBootstrapCredentials() {
+        val cloudUtil =
+            S3DataLakeUtil(
+                icebergUtil,
+                assumeRoleCredentials = null,
+                featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+            )
+        assertThrows<ConfigErrorException> {
+            cloudUtil.toCatalogProperties(
+                createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/example"),
+            )
+        }
+    }
+
+    @Test
     fun `testGlueCatalogPropertiesWithEmptyRoleArn`() {
         // Empty string role_arn should be treated as null and use key-based authentication
         val config = createGlueTestConfiguration(roleArn = "")

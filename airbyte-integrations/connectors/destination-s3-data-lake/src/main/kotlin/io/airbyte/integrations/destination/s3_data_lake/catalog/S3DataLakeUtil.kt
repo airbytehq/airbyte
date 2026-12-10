@@ -265,6 +265,17 @@ class S3DataLakeUtil(
         config: S3DataLakeConfiguration,
     ): Map<String, String> {
         val region = config.s3BucketConfiguration.s3BucketRegion
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                (assumeRoleCredentials == null ||
+                    assumeRoleCredentials.accessKey.isBlank() ||
+                    assumeRoleCredentials.secretKey.isBlank() ||
+                    assumeRoleCredentials.externalId.isBlank())
+        ) {
+            throw ConfigErrorException(
+                "IAM Role authentication is unavailable on Airbyte Cloud. Use AWS access keys or contact Airbyte support.",
+            )
+        }
         val (accessKeyId, secretAccessKey, externalId) =
             if (assumeRoleCredentials != null) {
                 Triple(
@@ -324,6 +335,14 @@ class S3DataLakeUtil(
         // For example, this should allow us to use AWS instance profiles.
         val awsAccessKeyId = config.awsAccessKeyConfiguration.accessKeyId
         val awsSecretAccessKey = config.awsAccessKeyConfiguration.secretAccessKey
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                (awsAccessKeyId.isNullOrBlank() || awsSecretAccessKey.isNullOrBlank())
+        ) {
+            throw ConfigErrorException(
+                "The Glue catalog requires AWS credentials on Airbyte Cloud. Enter both the AWS Access Key ID and AWS Secret Access Key, or set the Role ARN.",
+            )
+        }
         val credentialProperties =
             if (awsAccessKeyId != null && awsSecretAccessKey != null) {
                 mapOf(
