@@ -57,7 +57,8 @@ internal class GcsDataLakeCatalogUtilTest {
                     "${GCPProperties.GCS_SERVICE_HOST}": "https://catalog.example.com"
                   }
                 }
-                """.trimIndent(),
+                """
+                    .trimIndent(),
             )
         }
         server.createContext("/v1/namespaces/namespace/tables/table") { exchange ->
