@@ -168,7 +168,7 @@ The granularity for the cursor is 1 day, so Incremental Sync in Append mode may 
 Custom reports allow you to query the API with a custom set of dimensions to group results by. Results are grouped in the order that you supply these dimensions. Each custom report should be constructed like following:
 
 1. Click `Add` under the `Custom Reports` section
-2. Enter the `Name` of the report, this will be the name of the stream
+2. Enter the `Name` of the report, this will be the name of the stream. The name cannot contain `{` or `\`.
 3. Select one or more `Dimensions` from the available dropdown list
 
 The available `Dimensions` are:
@@ -283,6 +283,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.1.23 | 2026-12-10 | [PR_NUMBER_PLACEHOLDER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER_PLACEHOLDER) | Validate custom report names |
 | 2.1.22 | 2026-11-17 | [93216](https://github.com/airbytehq/airbyte/pull/93216) | Update dependencies |
 | 2.1.21 | 2026-11-10 | [89240](https://github.com/airbytehq/airbyte/pull/89240) | Update dependencies |
 | 2.1.20 | 2026-11-05 | [91063](https://github.com/airbytehq/airbyte/pull/91063) | Clarify Website URL Property formats for Domain and URL-prefix properties |

@@ -54,6 +54,34 @@ sends `auto` for those partitions. This is a Google API limitation, not customer
 `always_use_aggregation_type_auto` remains the escape hatch for other cases and overrides all
 stream-specific `aggregationType` values to `auto`.
 
+---
+
+## 4. Custom Report Names and Dimensions Are Held to Fixed Shapes by Validation
+
+Each entry of `custom_reports_array` (or of the deprecated `custom_reports` string, after the config
+migration) becomes a stream through the `components_mapping` of the `dynamic_streams` block. Three
+things about those mappings are not obvious:
+
+- **The report name is parsed, then rendered again.** The resolver renders the `name` mapping and parses
+  the result (a Python literal step, then YAML), which is why `Report #1` becomes the stream `Report`
+  and `2024` is refused. The CDK then evaluates the resolved stream name as a template again at runtime.
+  The `pattern` on `name` in `spec.config_normalization_rules.validations` refuses `{` and `\` so that
+  the name is plain text at both steps. Keep that pattern, and keep it inside the schema that validates
+  the whole array: `ValidateAdheresToSchema` parses a string value as JSON first, so a separate validator
+  on `["custom_reports_array", "*", "name"]` would refuse every ordinary name.
+- **The dimension list reaches custom components as an object.** Four mappings write it into the primary
+  key, the request body, `CustomReportExtractDimensionsFromKeys` and `CustomReportSchemaLoader`. It
+  resolves exactly only because the `enum` in the spec and in `validations` holds every item to the five
+  allowed strings. Review all four mappings before allowing a free-form dimension.
+- **Adding `| tojson` or `value_type: string` to the `name` mapping renames existing streams.** The
+  parsed names are the stream names that existing connections have configured (`Report #1` syncs as
+  `Report`, ` padded ` as `padded`, `"quoted"` as `quoted`). Do not change the mapping without a list of
+  the streams it renames.
+
+**Why this matters:** Validation runs before any stream is built, in `check`, `discover` and `read`, and
+it is the only place these rules are enforced. `unit_tests/test_custom_report_validation.py` pins the
+name pattern, the dimension `enum` and the resolved definitions for both config forms.
+
 ## Incremental Stream Considerations
 
 The Google Search Console API supports date-based filtering via `startDate`/`endDate` parameters. The connector uses Python custom components referenced from the manifest.
