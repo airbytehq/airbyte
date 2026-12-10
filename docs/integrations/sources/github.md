@@ -351,6 +351,7 @@ If you use your own OAuth app, do one of the following:
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.8.10 | 2026-12-10 | — | Use `AIRBYTE_EDITION` to detect Airbyte Cloud. |
 | 2.8.9 | 2026-12-09 | [94146](https://github.com/airbytehq/airbyte/pull/94146) | Retry responses with an empty or unparseable JSON body instead of ending the stream early or crashing |
 | 2.8.8 | 2026-12-04 | [94183](https://github.com/airbytehq/airbyte/pull/94183) | Send GraphQL requests to `/api/graphql` on GitHub Enterprise Server instead of `/api/v3/graphql`, which GHES answers with 404. The `pull_request_stats`, `reviews`, `releases`, `projects_v2`, `issue_reactions` and `pull_request_comment_reactions` streams now return records on GHES instead of completing with none. REST requests for an organization or repository named `graphql` are no longer counted in the connector's GraphQL quota tracking |
 | 2.8.7 | 2026-11-17 | [93190](https://github.com/airbytehq/airbyte/pull/93190) | Update dependencies |

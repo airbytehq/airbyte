@@ -36,16 +36,14 @@ class TestWeaviateIndexer(unittest.TestCase):
         MockClient.side_effect = Exception("Random exception")
         self.assertIsNotNone(self.indexer.check())
 
-    @patch("destination_weaviate.indexer.os.environ")
-    def test_failed_check_due_to_cloud_env_and_no_https_host(self, mock_os_environ):
-        mock_os_environ.get.return_value = "cloud"
+    @patch.dict("os.environ", {"AIRBYTE_EDITION": " cLoUd "})
+    def test_failed_check_due_to_cloud_env_and_no_https_host(self):
         self.indexer.config.host = "http://example.com"
         self.assertEqual(self.indexer.check(), "Host must start with https:// and authentication must be enabled on cloud deployment.")
 
-    @patch("destination_weaviate.indexer.os.environ")
-    def test_failed_check_due_to_cloud_env_and_no_auth(self, mock_os_environ):
-        mock_os_environ.get.return_value = "cloud"
-        self.indexer.config.host = "http://example.com"
+    @patch.dict("os.environ", {"AIRBYTE_EDITION": "CLOUD"})
+    def test_failed_check_due_to_cloud_env_and_no_auth(self):
+        self.indexer.config.host = "https://example.com"
         self.indexer.config.auth = NoAuth(mode="no_auth")
         self.assertEqual(self.indexer.check(), "Host must start with https:// and authentication must be enabled on cloud deployment.")
 

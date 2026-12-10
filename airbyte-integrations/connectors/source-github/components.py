@@ -786,7 +786,7 @@ class ApiUrlValidationStrategy(ValidationStrategy):
         api_url_parsed = urlparse(value)
         if not api_url_parsed.scheme.startswith("http"):
             message = "Please enter a full url for `API URL` field starting with `http`"
-        elif api_url_parsed.scheme == "http" and getenv("DEPLOYMENT_MODE", "").upper() == "CLOUD":
+        elif api_url_parsed.scheme == "http" and getenv("AIRBYTE_EDITION", "").strip().upper() == "CLOUD":
             message = "HTTP connection is insecure and is not allowed in this environment. Please use `https` instead."
         elif not api_url_parsed.netloc:
             message = "Please provide a correct API URL."
