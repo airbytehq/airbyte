@@ -23,7 +23,7 @@ from botocore.exceptions import ClientError
 from botocore.session import get_session
 from typing_extensions import override
 
-from airbyte_cdk import FailureType, is_cloud_environment
+from airbyte_cdk import AirbyteTracedException, FailureType, is_cloud_environment
 from airbyte_cdk.models import AirbyteRecordMessageFileReference
 from airbyte_cdk.sources.file_based.exceptions import CustomFileBasedException, ErrorListingFiles, FileBasedSourceError, FileSizeLimitError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
@@ -31,9 +31,6 @@ from airbyte_cdk.sources.file_based.file_record_data import FileRecordData
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
 from source_s3.v4.config import Config, DefaultCredentials, IAMRoleCredentials, IAMUserCredentials
 from source_s3.v4.zip_reader import DecompressedStream, RemoteFileInsideArchive, ZipContentReader, ZipFileHandler
-
-
-AWS_EXTERNAL_ID = getenv("AWS_ASSUME_ROLE_EXTERNAL_ID")
 
 
 class SourceS3StreamReader(AbstractFileBasedStreamReader):
@@ -108,23 +105,29 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
         :return: An instance of a boto3 S3 client with the assumed role credentials.
 
         The method assumes the role specified in `self.config.credentials.role_arn` and creates a session with the S3 service.
-        If `AWS_ASSUME_ROLE_EXTERNAL_ID` environment variable is set, it will be used during the role assumption for additional security.
+        On Cloud, the platform must supply the STS bootstrap keys and external ID. Self-managed deployments use the default
+        AWS credential chain and can optionally supply an external ID.
         """
         role_arn = self.config.credentials.role_arn
+        external_id = getenv("AWS_ASSUME_ROLE_EXTERNAL_ID")
+        bootstrap_credentials = {}
+        if is_cloud_environment():
+            access_key = getenv("AWS_ACCESS_KEY_ID")
+            secret_key = getenv("AWS_SECRET_ACCESS_KEY")
+            if not (access_key and access_key.strip() and secret_key and secret_key.strip() and external_id and external_id.strip()):
+                raise AirbyteTracedException(
+                    message="S3 IAM Role authentication is unavailable without Airbyte Cloud role credentials. Use IAM User authentication or contact Airbyte support.",
+                    failure_type=FailureType.config_error,
+                )
+            bootstrap_credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}
 
         def refresh():
-            client = boto3.client("sts")
-            if AWS_EXTERNAL_ID:
-                role = client.assume_role(
-                    RoleArn=role_arn,
-                    RoleSessionName="airbyte-source-s3",
-                    ExternalId=AWS_EXTERNAL_ID,
-                )
-            else:
-                role = client.assume_role(
-                    RoleArn=role_arn,
-                    RoleSessionName="airbyte-source-s3",
-                )
+            client = boto3.client("sts", **bootstrap_credentials)
+            role = client.assume_role(
+                RoleArn=role_arn,
+                RoleSessionName="airbyte-source-s3",
+                **({"ExternalId": external_id} if external_id else {}),
+            )
 
             creds = role.get("Credentials", {})
             return {
@@ -165,6 +168,8 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
                     f"Airbyte cannot list the bucket '{bucket}' with the configured credentials: {code} {error.get('Message', '')}".strip()
                 )
             raise CustomFileBasedException(message=message, internal_message=str(exc), failure_type=FailureType.config_error, exception=exc)
+        except AirbyteTracedException:
+            raise
         except Exception as exc:
             message = f"Airbyte could not reach the bucket '{bucket}': {exc}"
             raise CustomFileBasedException(message=message, internal_message=message, failure_type=FailureType.config_error, exception=exc)
