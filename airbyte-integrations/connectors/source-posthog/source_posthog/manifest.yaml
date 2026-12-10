@@ -129,7 +129,8 @@ definitions:
     schema_loader:
       $ref: "#/definitions/schema_loader"
     retriever:
-      type: SimpleRetriever
+      type: CustomRetriever
+      class_name: source_posthog.components.EventsRetriever
       ignore_stream_slicer_parameters_on_paginated_requests: true
       record_selector:
         $ref: "#/definitions/selector"
@@ -140,15 +141,15 @@ definitions:
         path: "/projects/{{ stream_slice.project_id }}/{{ parameters['name'] }}/"
       paginator:
         type: "DefaultPaginator"
+        $parameters:
+          url_base: "#/definitions/requester/url_base"
         page_size_option:
           type: RequestOption
           inject_into: "request_parameter"
           field_name: "limit"
         pagination_strategy:
-          type: CursorPagination
-          cursor_value: "{{ response.get('next') }}"
-          stop_condition: "{{ not response.get('next') }}"
-          page_size: 1000
+          type: CustomPaginationStrategy
+          class_name: source_posthog.components.EventsPaginationStrategy
         page_token_option:
           type: RequestPath
       partition_router:

@@ -12,10 +12,19 @@ import pytest
 import requests_mock
 from source_posthog import SourcePosthog
 
-from airbyte_cdk.models import ConfiguredAirbyteCatalog, ConfiguredAirbyteStream, DestinationSyncMode, SyncMode, Type
+from airbyte_cdk.models import (
+    ConfiguredAirbyteCatalog,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    FailureType,
+    SyncMode,
+    TraceType,
+    Type,
+)
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
-BASE_URL = "https://app.posthog.com"
+BASE_URL = "https://pagination.posthog.test"
 PROJECT_ID = 2331
 EVENTS_URL = f"{BASE_URL}/api/projects/{PROJECT_ID}/events/"
 PAGE_SIZE = 1000
@@ -25,8 +34,8 @@ ORDER_BY = '["timestamp"]'
 LOGGER = logging.getLogger("airbyte")
 
 
-@pytest.mark.parametrize("include_order_by", [True, False])
-def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Mocker, include_order_by: bool) -> None:
+@pytest.mark.parametrize(("include_order_by", "full_page_tie"), [(True, False), (False, False), (True, True)])
+def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Mocker, include_order_by: bool, full_page_tie: bool) -> None:
     start = datetime.now(timezone.utc).replace(microsecond=0) - timedelta(hours=36)
     boundary = start + timedelta(days=1)
     one_tick = timedelta(microseconds=1)
@@ -34,13 +43,17 @@ def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Moc
 
     first_slice_count = FULL_PAGES * PAGE_SIZE + LAST_PAGE_RECORDS
     timestamps = [start + timedelta(seconds=i) for i in range(1, first_slice_count)]
+    timestamps[PAGE_SIZE] = timestamps[PAGE_SIZE - 1]
+    timestamps[2 * PAGE_SIZE - 1] = timestamps[2 * PAGE_SIZE - 2]
+    if full_page_tie:
+        timestamps[:PAGE_SIZE] = [timestamps[PAGE_SIZE - 1]] * PAGE_SIZE
     timestamps.extend([boundary - one_tick, boundary, boundary + one_tick])
     events = [
         {"id": str(i), "timestamp": timestamp.isoformat(timespec="microseconds"), "event": "test_event"}
         for i, timestamp in enumerate(timestamps)
     ]
 
-    next_links: list[str] = []
+    expected_page_requests: list[dict[str, list[str]]] = []
 
     def get_events(request: Any, context: Any) -> dict[str, Any]:
         params = parse_qs(urlsplit(request.url).query)
@@ -57,7 +70,9 @@ def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Moc
             if include_order_by:
                 query["orderBy"] = ORDER_BY
             next_url = f"{EVENTS_URL}?{urlencode(query)}"
-            next_links.append(next_url)
+            expected_page_requests.append(
+                {**params, "after": [(datetime.fromisoformat(results[-1]["timestamp"]) - one_tick).isoformat(timespec="microseconds")]}
+            )
             return {"results": results, "next": next_url}
         return {"results": results, "next": None} if include_order_by else {"results": results}
 
@@ -76,7 +91,21 @@ def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Moc
             if stream.name == "events"
         ]
     )
-    messages = list(SourcePosthog(catalog=catalog, config=config).read(LOGGER, config, catalog, None))
+    read = SourcePosthog(catalog=catalog, config=config).read(LOGGER, config, catalog, None)
+    if full_page_tie:
+        errors = []
+        with pytest.raises(AirbyteTracedException, match="timestamp boundary cannot advance safely"):
+            for message in read:
+                if message.type == Type.TRACE and message.trace.type == TraceType.ERROR:
+                    errors.append(message.trace.error)
+        assert len(errors) == 1
+        assert errors[0].failure_type == FailureType.config_error
+        assert "full page shares one timestamp" in errors[0].message
+        assert "Use PostHog batch exports" in errors[0].message
+        assert not any(parse_qs(urlsplit(request.url).query) in expected_page_requests for request in events_mock.request_history)
+        return
+
+    messages = list(read)
     record_ids = [message.record.data["id"] for message in messages if message.type == Type.RECORD]
     assert Counter(record_ids) == Counter(event["id"] for event in events)
     assert [record_id for record_id in record_ids if int(record_id) < first_slice_count] == [
@@ -87,8 +116,7 @@ def test_events_pagination_preserves_each_slice(requests_mock: requests_mock.Moc
     ]
 
     assert events_mock.call_count == FULL_PAGES + 2
-    assert len(next_links) == FULL_PAGES
-    requests = [request.url for request in events_mock.request_history]
-    for next_url in next_links:
-        expected_url = next_url if include_order_by else f"{next_url}&{urlencode({'orderBy': ORDER_BY})}"
-        assert expected_url in requests
+    assert len(expected_page_requests) == FULL_PAGES
+    requests = [parse_qs(urlsplit(request.url).query) for request in events_mock.request_history]
+    for query in expected_page_requests:
+        assert query in requests

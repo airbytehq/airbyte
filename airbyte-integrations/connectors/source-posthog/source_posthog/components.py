@@ -8,10 +8,12 @@ import threading
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Deque, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
+import requests
 from isodate import Duration, parse_duration
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.connector_state_manager import ConnectorStateManager
 from airbyte_cdk.sources.declarative.datetime.datetime_parser import DatetimeParser
 from airbyte_cdk.sources.declarative.datetime.min_max_datetime import MinMaxDatetime
@@ -22,10 +24,15 @@ from airbyte_cdk.sources.declarative.models import MinMaxDatetime as MinMaxDatet
 from airbyte_cdk.sources.declarative.parsers.model_to_component_factory import ModelToComponentFactory
 from airbyte_cdk.sources.declarative.partition_routers import PartitionRouter
 from airbyte_cdk.sources.declarative.requesters import HttpRequester
+from airbyte_cdk.sources.declarative.requesters.paginators.strategies.pagination_strategy import PaginationStrategy
+from airbyte_cdk.sources.declarative.requesters.request_options.request_options_provider import RequestOptionsProvider
+from airbyte_cdk.sources.declarative.retrievers import SimpleRetriever
 from airbyte_cdk.sources.message import MessageRepository
 from airbyte_cdk.sources.streams.concurrent.cursor import Cursor, CursorField
 from airbyte_cdk.sources.streams.concurrent.partitions.partition import Partition
+from airbyte_cdk.sources.streams.core import StreamData
 from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 EVENTS_STREAM_NAME = "events"
@@ -42,9 +49,70 @@ class EventsRequester(HttpRequester):
         stream_slice: Optional[StreamSlice] = None,
         next_page_token: Optional[Mapping[str, Any]] = None,
     ) -> MutableMapping[str, Any]:
-        query = parse_qs(urlsplit(next_page_token["next_page_token"]).query) if next_page_token else {}
-        # Descending pages can end within PostHog's recent-events probe window rather than at the end of the slice.
-        return {} if "orderBy" in query else {"orderBy": '["timestamp"]'}
+        # Ascending order avoids PostHog's descending-only time-window probe.
+        return {"orderBy": '["timestamp"]'}
+
+
+class EventsPaginationStrategy(PaginationStrategy):
+    @property
+    def initial_token(self) -> None:
+        return None
+
+    def get_page_size(self) -> int:
+        return 1000
+
+    def next_page_token(
+        self,
+        response: requests.Response,
+        last_page_size: int,
+        last_record: Optional[Record],
+        last_page_token_value: Optional[Any],
+        page_size_override: Optional[int] = None,
+        stream_slice: Optional[StreamSlice] = None,
+    ) -> Optional[str]:
+        payload = response.json()
+        if not payload.get("next") or last_record is None:
+            return None
+
+        last_timestamp = datetime.datetime.fromisoformat(last_record.data["timestamp"])
+        first_timestamp = datetime.datetime.fromisoformat(payload["results"][0]["timestamp"])
+        request_url = urlsplit(response.request.url)
+        query = dict(parse_qsl(request_url.query))
+        next_after = last_timestamp - datetime.timedelta(microseconds=1)
+        if first_timestamp == last_timestamp or next_after <= datetime.datetime.fromisoformat(query["after"]):
+            raise AirbyteTracedException(
+                message="PostHog cannot paginate the events stream because a full page shares one timestamp. "
+                "Use PostHog batch exports to retrieve these events.",
+                internal_message="The PostHog events API returned a next link but its timestamp boundary cannot advance safely.",
+                failure_type=FailureType.config_error,
+            )
+        query["after"] = next_after.isoformat(timespec="microseconds")
+        return request_url._replace(scheme="", netloc="", query=urlencode(query)).geturl()
+
+
+@dataclass
+class EventsRetriever(SimpleRetriever):
+    request_options_provider: Optional[RequestOptionsProvider] = None
+
+    def __post_init__(self, parameters: Mapping[str, Any]) -> None:
+        super().__post_init__(parameters)
+        if self.request_options_provider is not None:
+            self.request_option_provider = self.request_options_provider
+
+    def read_records(self, records_schema: Mapping[str, Any], stream_slice: Optional[StreamSlice] = None) -> Iterable[StreamData]:
+        boundary_timestamp = None
+        emitted_ids: set[str] = set()
+        for record in super().read_records(records_schema, stream_slice):
+            if isinstance(record, Record):
+                timestamp = datetime.datetime.fromisoformat(record.data["timestamp"])
+                if timestamp != boundary_timestamp:
+                    boundary_timestamp = timestamp
+                    emitted_ids.clear()
+                record_id = record.data["id"]
+                if record_id in emitted_ids:
+                    continue
+                emitted_ids.add(record_id)
+            yield record
 
 
 @dataclass

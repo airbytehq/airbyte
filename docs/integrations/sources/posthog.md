@@ -72,7 +72,7 @@ The `events` stream uses the event `timestamp` field as its cursor. The connecto
 
 PostHog has [deprecated the events API](https://posthog.com/docs/api/events) that the `events` stream uses and plans to remove it at a future date. PostHog currently applies these restrictions to that API:
 
-- PostHog disables pagination offsets above 50,000 and returns at most 1,000 events per page. Starting in connector version 1.1.33, the connector follows the `next` link from PostHog to read every page in each time window without using offsets. PostHog builds the link using only a timestamp. If a page ends partway through a group of events with the same timestamp, the remaining events at that timestamp can be skipped.
+- PostHog disables pagination offsets above 50,000 and returns at most 1,000 events per page. Starting in connector version 1.1.33, the connector uses PostHog's `next` link to tell when more pages are available, without using offsets. It rereads events at each page boundary to keep events that share a timestamp. If an entire page shares one timestamp and PostHog reports more pages, the sync stops with an error. Use PostHog batch exports to retrieve those events.
 - The range between the `after` and `before` parameters must be less than one year. Normal windows are at most 91 days, but if a saved cursor is earlier than a newly configured **Start Date**, the first request can span from that cursor to the end of the new window and exceed this limit. Changing Start Date alone doesn't reset saved state. Keep it at or before saved cursors unless you deliberately restart the stream with cleared state.
 
 For large or recurring event exports, PostHog recommends [batch exports](https://posthog.com/docs/data-pipelines/batch-exports) instead of the events API.
