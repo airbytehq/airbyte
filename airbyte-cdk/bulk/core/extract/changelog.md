@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.3.0 — 2026-12-09
+
+[#94356](https://github.com/airbytehq/airbyte/pull/94356) — `JdbcSourceConfiguration` builds `jdbcProperties` itself from the new members `connectorJdbcProperties`, `jdbcUrlParams`, `allowedJdbcUrlParams` and `featureFlags`, using `JdbcUrlParams.parse` from base 1.0.9. A user pair replaces a connector property of the same name; on Airbyte Cloud, a name outside `allowedJdbcUrlParams` is refused. Implementations must replace their `jdbcProperties` override with the new members. Depends on base 1.0.9.
+
 ### 1.2.7 — 2026-12-10
 
 [#94379](https://github.com/airbytehq/airbyte/pull/94379) — `DockerProcessFactory` in the legacy source integration test toolkit passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no values: the log shows each variable as `KEY=***`.
