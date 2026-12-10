@@ -105,7 +105,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                              |
 |:--------| :--------- | :--------------------------------------------------------- | :--------------------------------------------------- |
-| 0.1.59 | 2026-12-08 | [94262](https://github.com/airbytehq/airbyte/pull/94262) | Require non-empty access keys for IAM User authentication and a non-empty role ARN for IAM Role authentication; on Airbyte Cloud, assume the IAM role with the platform credentials and external ID |
+| 0.1.59 | 2026-12-08 | [94262](https://github.com/airbytehq/airbyte/pull/94262) | Require non-blank IAM User access keys and IAM Role ARNs. On Airbyte Cloud, enforce these requirements in the spec and assume IAM roles with the platform credentials and external ID. |
 | 0.1.58 | 2025-05-24 | [59824](https://github.com/airbytehq/airbyte/pull/59824) | Update dependencies |
 | 0.1.57 | 2025-05-03 | [59366](https://github.com/airbytehq/airbyte/pull/59366) | Update dependencies |
 | 0.1.56 | 2025-04-26 | [58711](https://github.com/airbytehq/airbyte/pull/58711) | Update dependencies |

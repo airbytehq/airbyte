@@ -11,8 +11,16 @@ import pandas as pd
 from botocore.exceptions import ClientError, InvalidRegionError
 
 from airbyte_cdk.destinations import Destination
-from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, AirbyteStateType, ConfiguredAirbyteCatalog, Status, Type
-from airbyte_cdk.utils import AirbyteTracedException
+from airbyte_cdk.models import (
+    AirbyteConnectionStatus,
+    AirbyteMessage,
+    AirbyteStateType,
+    ConfiguredAirbyteCatalog,
+    ConnectorSpecification,
+    Status,
+    Type,
+)
+from airbyte_cdk.utils import AirbyteTracedException, is_cloud_environment
 
 from .aws import AwsHandler
 from .config_reader import ConnectorConfig
@@ -26,6 +34,15 @@ RECORD_FLUSH_INTERVAL = 25000
 
 
 class DestinationAwsDatalake(Destination):
+    def spec(self, logger: logging.Logger) -> ConnectorSpecification:
+        spec = super().spec(logger)
+        if is_cloud_environment():
+            for option in spec.connectionSpecification["properties"]["credentials"]["oneOf"]:
+                for name, field in option["properties"].items():
+                    if name in {"aws_access_key_id", "aws_secret_access_key", "role_arn"}:
+                        field["pattern"] = r"\S"
+        return spec
+
     def _flush_streams(self, streams: Dict[str, StreamWriter]) -> None:
         for stream in streams:
             streams[stream].flush()
