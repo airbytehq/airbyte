@@ -148,14 +148,12 @@ workflows:
         - 'peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad'
     '.github/workflows/connector-ci-checks.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
-        - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
         - 'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405'
         - 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
         - 'dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d'
         - 'gradle/actions@0723195856401067f7a2779048b490ace7a47d7c'
-        - 'louisbrunner/checks-action@dfcbcf801bff1ea7f1414824fc28f2cd697b35da'
     '.github/workflows/connector-image-build.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
