@@ -29,6 +29,8 @@ import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
+import io.airbyte.cdk.load.command.aws.AwsEnvVarConstants
+import io.airbyte.cdk.load.command.aws.EXTERNAL_ID_PROPERTY
 import io.airbyte.cdk.load.command.object_storage.ObjectStorageUploadConfigurationProvider
 import io.airbyte.cdk.load.command.s3.S3BucketConfiguration
 import io.airbyte.cdk.load.command.s3.S3BucketConfigurationProvider
@@ -38,6 +40,7 @@ import io.airbyte.cdk.load.file.object_storage.StreamingUpload
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Factory
 import io.micronaut.context.annotation.Secondary
+import io.micronaut.context.annotation.Value
 import jakarta.inject.Singleton
 import java.io.InputStream
 import kotlinx.coroutines.flow.flow
@@ -175,6 +178,9 @@ class S3ClientFactory(
     private val bucketConfig: S3BucketConfigurationProvider,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
     private val featureFlags: Set<FeatureFlag> = emptySet(),
+    @Value("\${$EXTERNAL_ID_PROPERTY:}")
+    private val assumeRoleExternalId: String? =
+        System.getenv(AwsEnvVarConstants.ASSUME_ROLE_EXTERNAL_ID.environmentVariable),
 ) {
     private val log = KotlinLogging.logger {}
 
@@ -204,19 +210,17 @@ class S3ClientFactory(
             } else if (arnRole.awsArnRoleConfiguration.roleArn != null) {
                 val accessKey = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
                 val secretKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
-                val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
-                if (isCloud() && (accessKey == null || secretKey == null || externalId == null)) {
+                if (
+                    isCloud() &&
+                        (accessKey == null ||
+                            secretKey == null ||
+                            assumeRoleCredentials?.externalId.isNullOrBlank())
+                ) {
                     throw ConfigErrorException(
                         "S3 IAM role authentication is unavailable for this destination because " +
                             "role-assumption credentials are missing. Set both access_key_id and secret_access_key instead.",
                     )
                 }
-                val assumeRoleParams =
-                    AssumeRoleParameters(
-                        roleArn = arnRole.awsArnRoleConfiguration.roleArn!!,
-                        roleSessionName = AIRBYTE_STS_SESSION_NAME,
-                        externalId = externalId,
-                    )
                 val region = bucketConfig.s3BucketConfiguration.s3BucketRegion
                 val creds =
                     if (accessKey != null && secretKey != null) {
@@ -229,7 +233,8 @@ class S3ClientFactory(
                     }
                 StsAssumeRoleCredentialsProvider(
                     bootstrapCredentialsProvider = creds,
-                    assumeRoleParameters = assumeRoleParams,
+                    assumeRoleParameters =
+                        assumeRoleParameters(arnRole.awsArnRoleConfiguration.roleArn!!),
                     region = region,
                 )
             } else {
@@ -271,6 +276,15 @@ class S3ClientFactory(
             bucketConfig.s3BucketConfiguration,
         )
     }
+
+    internal fun assumeRoleParameters(roleArn: String): AssumeRoleParameters =
+        AssumeRoleParameters(
+            roleArn = roleArn,
+            roleSessionName = AIRBYTE_STS_SESSION_NAME,
+            externalId =
+                assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
+                    ?: assumeRoleExternalId?.takeIf { it.isNotBlank() },
+        )
 
     private fun isCloud(): Boolean {
         val flag = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT
