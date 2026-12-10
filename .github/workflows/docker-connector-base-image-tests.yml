@@ -243,7 +243,8 @@ jobs:
           GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -341,7 +342,8 @@ jobs:
           GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
@@ -435,7 +437,8 @@ jobs:
           GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
 
       - name: Run container tests
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}

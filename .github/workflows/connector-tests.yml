@@ -123,7 +123,7 @@ jobs:
 
       - name: Authenticate to Google Cloud
         if: ${{ !inputs.no-creds }}
-        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
           workload_identity_provider: ${{ vars.GCP_CONNECTOR_CI_WIF_PROVIDER }}
           project_id: ${{ env.GCP_PROJECT_ID }}
