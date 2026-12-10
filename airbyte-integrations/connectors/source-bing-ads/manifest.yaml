@@ -6455,7 +6455,7 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["$parameters", "report_aggregation"]
-          value: "{{ '%r' | format(components_values['report_aggregation'] | trim(' \\t\\r\\n')) }}"
+          value: "{% set aggregation = components_values['report_aggregation'] | trim(' \\t\\r\\n') %}{{ '%r' | format(aggregation[1:-1] if (aggregation | length) >= 2 and aggregation[0] == aggregation[-1] and aggregation[0] in '\\'\"' and aggregation[1:-1].isalnum() else aggregation) }}"
           value_type: string
         - type: ComponentMappingDefinition
           create_or_update: true
@@ -6498,7 +6498,7 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: ["transformations", "0", "report_aggregation"]
-          value: "{{ '%r' | format(components_values['report_aggregation'] | trim(' \\t\\r\\n')) }}"
+          value: "{% set aggregation = components_values['report_aggregation'] | trim(' \\t\\r\\n') %}{{ '%r' | format(aggregation[1:-1] if (aggregation | length) >= 2 and aggregation[0] == aggregation[-1] and aggregation[0] in '\\'\"' and aggregation[1:-1].isalnum() else aggregation) }}"
           value_type: string
 
 streams:

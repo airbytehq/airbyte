@@ -110,6 +110,25 @@ def test_report_aggregation_probe_stays_one_string():
 
 
 @_NEEDS_CDK7
+@pytest.mark.parametrize("wrapped", ['"DayOfWeek"', "'HourOfDay'", ' "Daily" '])
+def test_report_aggregation_wrapped_in_quotes_resolves_to_the_plain_value(wrapped):
+    # A value saved with wrapping quotes used to lose them when it was parsed; the request, the
+    # transformation and the parameters must keep agreeing on the plain value.
+    stream = _resolved(_config(custom_reports=[_report(aggregation=wrapped, no_convert=True)]), "rep")
+    plain = wrapped.strip().strip("\"'")
+    assert stream["$parameters"]["report_aggregation"] == plain
+    assert stream["transformations"][0]["report_aggregation"] == plain
+
+
+@_NEEDS_CDK7
+@pytest.mark.parametrize("value", ['"Day Of Week"', "\"Daily'", '"', '""'])
+def test_report_aggregation_keeps_other_quoted_text_as_is(value):
+    stream = _resolved(_config(custom_reports=[_report(aggregation=value, no_convert=True)]), "rep")
+    assert stream["$parameters"]["report_aggregation"] == value
+    assert stream["transformations"][0]["report_aggregation"] == value
+
+
+@_NEEDS_CDK7
 def test_report_aggregation_coerced_to_string():
     stream = _resolved(_config(custom_reports=[_report(aggregation=5, no_convert=True)]), "rep")
     assert isinstance(stream["$parameters"]["report_aggregation"], str)
