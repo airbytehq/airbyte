@@ -14,8 +14,8 @@ through ``streams`` and ``check``, which run ``Spec.validate_config`` first.
 
 import logging
 
-import yaml
 import pytest
+import yaml
 
 from .conftest import _YAML_FILE_PATH, get_source
 
