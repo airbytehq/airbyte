@@ -9,6 +9,7 @@ import java.util.function.Function
 import org.apache.hadoop.conf.Configuration
 import org.apache.iceberg.gcp.GCPProperties
 import org.apache.iceberg.gcp.gcs.GCSFileIO
+import org.apache.iceberg.io.StorageCredential
 import org.apache.iceberg.rest.RESTCatalog
 import org.apache.iceberg.rest.RESTClient
 import org.apache.iceberg.rest.RESTSessionCatalog
@@ -28,8 +29,12 @@ internal class PinnedGcsRestCatalog : RESTCatalog() {
 
     override fun newSessionCatalog(clientBuilder: Function<Map<String, String>, RESTClient>) =
         RESTSessionCatalog(clientBuilder) { _, _ ->
-            GCSFileIO().apply { initialize(localFileIoProperties) }
+            ExplicitGcsFileIO().apply { initialize(localFileIoProperties) }
         }
+
+    private class ExplicitGcsFileIO : GCSFileIO() {
+        override fun setCredentials(credentials: List<StorageCredential>) = Unit
+    }
 
     companion object {
         private val fileIoKeys =

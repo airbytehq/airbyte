@@ -21,6 +21,7 @@ import org.apache.iceberg.catalog.Catalog
 import org.apache.iceberg.catalog.TableIdentifier
 import org.apache.iceberg.gcp.GCPProperties
 import org.apache.iceberg.gcp.gcs.GCSFileIO
+import org.apache.iceberg.rest.credentials.ImmutableCredential
 import org.apache.iceberg.rest.responses.LoadTableResponse
 import org.apache.iceberg.rest.responses.LoadTableResponseParser
 import org.junit.jupiter.api.Assertions
@@ -43,6 +44,12 @@ internal class GcsDataLakeCatalogUtilTest {
                     ),
                 )
                 .addConfig(GCPProperties.GCS_SERVICE_HOST, "https://table.example.com")
+                .addCredential(
+                    ImmutableCredential.builder()
+                        .prefix("gs://bucket")
+                        .putConfig(GCPProperties.GCS_OAUTH2_TOKEN, "catalog-token")
+                        .build(),
+                )
                 .build()
         val server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
         server.createContext("/v1/config") { exchange ->
@@ -90,6 +97,7 @@ internal class GcsDataLakeCatalogUtilTest {
                     ),
                     (io as GCSFileIO).properties(),
                 )
+                Assertions.assertEquals(emptyList<Any>(), io.credentials())
             }
             assertThrows<ConfigErrorException> {
                 cloudUtil.createCatalog(
