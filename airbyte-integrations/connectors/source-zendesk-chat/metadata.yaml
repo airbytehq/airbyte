@@ -53,8 +53,8 @@ data:
           The `agent_timeline` stream is removed. Zendesk is ending access to its Incremental APIs
           for third-party integrations such as Airbyte between December 2, 2026 and January 19, 2027.
           That includes the Chat incremental agent timeline export this stream reads from, and
-          Zendesk lists no alternative endpoint for it, so version 2.x has no supported way to sync
-          the stream. No other stream changes. On Airbyte Cloud, sources whose connections never
+          Zendesk lists no alternative endpoint for it, so syncs of the stream on 2.x fail after
+          Zendesk applies the change to your account. No other stream changes. On Airbyte Cloud, sources whose connections never
           select `agent_timeline` are upgraded automatically and need no action. A source with any
           connection that lists the stream, including paused connections, stays on 2.x until you
           upgrade it. Before upgrading, turn `agent_timeline` off in every connection on that
