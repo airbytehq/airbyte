@@ -17,11 +17,11 @@ other test runs on the CDK the unit-test lock pins as well.
 
 import logging
 
-import airbyte_cdk
 import pytest
+from conftest import get_source
 from packaging.version import Version
 
-from conftest import get_source
+import airbyte_cdk
 
 
 _LOGGER = logging.getLogger("airbyte")

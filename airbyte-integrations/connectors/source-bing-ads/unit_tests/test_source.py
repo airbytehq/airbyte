@@ -2,9 +2,9 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
-from airbyte_cdk.models import Status
-
 from conftest import get_source
+
+from airbyte_cdk.models import Status
 
 
 def test_streams_config_based(config):

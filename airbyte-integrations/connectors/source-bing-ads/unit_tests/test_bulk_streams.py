@@ -51,9 +51,7 @@ def test_bulk_stream_transform(mock_auth_token, mock_user_query, mock_account_qu
         extra_fields={"ParentCustomerId": "Parent_Customer_Id"},
     )
     transformed_record = list(
-        retriever.record_selector.filter_and_transform(
-            all_data=[record], stream_state={}, stream_slice=stream_slice, records_schema={}
-        )
+        retriever.record_selector.filter_and_transform(all_data=[record], stream_state={}, stream_slice=stream_slice, records_schema={})
     )[0]
     assert dict(sorted(transformed_record.items())) == dict(
         sorted(

@@ -93,8 +93,7 @@ class CustomReportsValidationStrategy(ValidationStrategy):
     def _fail(self, position: str) -> None:
         raise AirbyteTracedException(
             message=(
-                f"Invalid custom report configuration at {position}: the value contains "
-                "characters that are not permitted in this field."
+                f"Invalid custom report configuration at {position}: the value contains " "characters that are not permitted in this field."
             ),
             internal_message=f"Disallowed characters in custom report field at {position}",
             failure_type=FailureType.config_error,
