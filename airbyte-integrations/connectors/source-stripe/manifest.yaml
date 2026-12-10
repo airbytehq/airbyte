@@ -2016,8 +2016,9 @@ spec:
         title: Secret Key
         description: >-
           Create a restricted Stripe API key (starts with 'rk_') in your <a
-          href="https://dashboard.stripe.com/apikeys">Stripe Dashboard</a> and grant it
-          Read permissions for the resources you want to sync.
+          href="https://dashboard.stripe.com/apikeys">Stripe Dashboard</a>. Grant
+          Read permissions for all available resources, then select the streams
+          you want to sync in Airbyte.
         airbyte_secret: true
         order: 1
       start_date:

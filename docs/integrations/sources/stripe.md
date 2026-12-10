@@ -14,7 +14,7 @@ This page contains the setup guide and reference information for the [Stripe](ht
 ## Setup guide
 
 :::note
-Existing Stripe secret keys (`sk_`) still work; you don't need to replace a key that's already configured. For new setups, create a restricted API key (`rk_`) for Airbyte with **Read** permissions only.
+Existing Stripe secret keys (`sk_`) still work; you don't need to replace a key that's already configured. For new setups, create a restricted API key (`rk_`) for Airbyte and grant **Read** access for all available permissions. Then select the streams you want to sync in Airbyte.
 :::
 
 ### Step 1: Set up Stripe
