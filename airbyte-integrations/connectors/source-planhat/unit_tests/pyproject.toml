@@ -1,0 +1,24 @@
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+name = "source-planhat-tests"
+version = "0.0.1"
+description = "Unit tests for source-planhat"
+authors = ["Airbyte <contact@airbyte.io>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.11,<3.13"
+# Matches the CDK in the connector's base image (source-declarative-manifest:7.49.0).
+airbyte-cdk = "~7.49.0"
+pytest = "^8"
+# `airbyte_cdk.test.mock_http.HttpMocker` imports `requests_mock`, which the CDK does not
+# declare itself, so tests using it fail at collection without this.
+requests-mock = "^1"
+
+[tool.pytest.ini_options]
+filterwarnings = [
+    "ignore:This class is experimental*",
+]

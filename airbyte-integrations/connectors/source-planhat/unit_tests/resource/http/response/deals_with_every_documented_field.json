@@ -1,0 +1,30 @@
+[
+  {
+    "_id": "610091916d643a7c418aef42",
+    "name": "Acme Renewal 2026",
+    "companyId": "61006bc89a3e0b702ed8ea49",
+    "companyName": "Acme",
+    "externalId": "deal-001",
+    "sourceId": "hs-123",
+    "stage": "Closed Won",
+    "ownerId": "60f1b2c3d4e5f6a7b8c9d0e1",
+    "followers": ["60f1b2c3d4e5f6a7b8c9d0e1"],
+    "mrr": 5000,
+    "arr": 60000,
+    "total": 60000,
+    "fees": 0,
+    "currency": "USD",
+    "closeDate": "2026-05-10T00:00:00.000Z",
+    "renewalDate": "2027-05-10T00:00:00.000Z",
+    "startDate": "2026-06-01T00:00:00.000Z",
+    "endDate": "2027-05-31T00:00:00.000Z",
+    "subscriptionsCount": 1,
+    "feesCount": 0,
+    "activeSubscriptionsCount": 1,
+    "comment": "Signed after pilot",
+    "custom": { "Segment": "Enterprise" },
+    "path": [{ "id": "61006bc89a3e0b702ed8ea49", "model": "Company" }],
+    "createdAt": "2026-05-11T10:00:00.000Z",
+    "updatedAt": "2026-05-11T10:05:00.000Z"
+  }
+]
