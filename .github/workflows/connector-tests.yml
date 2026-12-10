@@ -212,27 +212,95 @@ jobs:
 
       # The artifact is public, and GitHub masks secrets in job logs but not in artifacts.
       # Captured stdout/stderr can hold connector config and env values, so drop it from the
-      # JUnit XML before upload. Test names, results and failure messages are kept.
+      # JUnit XML before upload, and replace every fetched secret value left in failure messages
+      # and stack traces with ***. Unparseable files are deleted. The step fails, and the upload
+      # is skipped, if an AWS key id or a private key block is still present. Never print a value.
       - name: Strip Captured Output From Test Results
+        id: strip-test-output
         if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
         shell: python3 {0}
         run: |
+          import base64
+          import json
           import pathlib
+          import re
+          import sys
+          import urllib.parse
           import xml.etree.ElementTree as ET
 
+          def string_values(node):
+              if isinstance(node, str):
+                  yield node
+              elif isinstance(node, dict):
+                  for value in node.values():
+                      yield from string_values(value)
+              elif isinstance(node, list):
+                  for value in node:
+                      yield from string_values(value)
+
+          # `airbyte-ops secrets fetch` writes secrets/*.json in the connector directory.
+          secret_values = set()
+          for secret_file in pathlib.Path("secrets").glob("**/*.json"):
+              secret_text = secret_file.read_text(encoding="utf-8", errors="replace")
+              try:
+                  secret_values.update(string_values(json.loads(secret_text)))
+              except json.JSONDecodeError:
+                  # Not valid JSON: redact the whole file text instead.
+                  secret_values.add(secret_text.strip())
+
+          forms = set()
+          for value in secret_values:
+              if len(value) < 6:
+                  continue
+              raw = value.encode("utf-8")
+              forms.update({
+                  value,
+                  urllib.parse.quote(value, safe=""),
+                  urllib.parse.quote_plus(value),
+                  json.dumps(value)[1:-1],
+                  base64.b64encode(raw).decode().rstrip("="),
+                  base64.urlsafe_b64encode(raw).decode().rstrip("="),
+              })
+          forms = sorted((form for form in forms if len(form) >= 6), key=len, reverse=True)
+
+          def redact(text):
+              if not text:
+                  return text
+              for form in forms:
+                  text = text.replace(form, "***")
+              return text
+
+          leak_pattern = re.compile(r"AKIA[0-9A-Z]{16}|-----BEGIN [A-Z ]*PRIVATE KEY")
+          leaking_files = []
           for path in pathlib.Path("build/test-results").glob("**/*.xml"):
-              tree = ET.parse(path)
+              try:
+                  tree = ET.parse(path)
+              except ET.ParseError:
+                  path.unlink()
+                  print(f"Deleted unparseable test result {path}")
+                  continue
               for parent in tree.iter():
                   for child in list(parent):
                       if child.tag in ("system-out", "system-err"):
                           parent.remove(child)
+              for element in tree.iter():
+                  element.text = redact(element.text)
+                  element.tail = redact(element.tail)
+                  for name, value in element.attrib.items():
+                      element.attrib[name] = redact(value)
               tree.write(path, encoding="UTF-8", xml_declaration=True)
-              print(f"Stripped captured output from {path}")
+              if leak_pattern.search(path.read_text(encoding="utf-8")):
+                  leaking_files.append(path)
+              print(f"Stripped and redacted {path}")
+
+          if leaking_files:
+              print(f"Credential pattern remains in {len(leaking_files)} file(s): {', '.join(map(str, leaking_files))}. Not uploading.")
+              sys.exit(1)
 
       - name: Upload Test Results
         id: upload-test-results
-        if: always() && !cancelled() && github.repository == 'airbytehq/airbyte'
+        if: always() && !cancelled() && github.repository == 'airbytehq/airbyte' && steps.strip-test-output.outcome == 'success'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
