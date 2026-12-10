@@ -2015,8 +2015,9 @@ spec:
         type: string
         title: Secret Key
         description: >-
-          Stripe API key (usually starts with 'sk_live_'; find yours <a
-          href="https://dashboard.stripe.com/apikeys">here</a>).
+          Create a restricted Stripe API key (starts with 'rk_') in your <a
+          href="https://dashboard.stripe.com/apikeys">Stripe Dashboard</a> and grant it
+          Read permissions for the resources you want to sync.
         airbyte_secret: true
         order: 1
       start_date:
