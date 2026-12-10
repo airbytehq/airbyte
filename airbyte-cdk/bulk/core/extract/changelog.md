@@ -19,14 +19,14 @@ The Extract CDK provides functionality for source connectors including schema di
 
 - `connectorJdbcProperties: Map<String, String>`: the properties the connector sets itself, such as credentials and TLS settings. This is the old `jdbcProperties` map without the `jdbc_url_params` pairs.
 - `jdbcUrlParams: String?`: the raw `jdbc_url_params` value from the specification, or `null`.
-- `allowedJdbcUrlParams: Set<String>`: the parameter names a user may set on Airbyte Cloud, matched without regard to case. Use an empty set to accept none there.
+- `allowedJdbcUrlParams: Set<String>`: the parameter names a user may set on Airbyte Cloud in addition to `JdbcUrlParams.GLOBAL_ALLOWED` (empty for now), matched without regard to case. Use an empty set to accept only the global names there.
 - `featureFlags: Set<FeatureFlag>`: inject `Set<FeatureFlag>` into the `SourceConfigurationFactory` and pass it through.
 
 To migrate:
 
 1. In the configuration class, rename the `jdbcProperties` constructor parameter to `connectorJdbcProperties`, and add `jdbcUrlParams`, `allowedJdbcUrlParams` and `featureFlags`.
 2. In the factory, delete the loop that parses `jdbc_url_params` into the properties map, and pass `pojo.jdbcUrlParams` and the injected feature flags to the configuration instead.
-3. Choose `allowedJdbcUrlParams` from the parameters stored configurations use today.
+3. Choose `allowedJdbcUrlParams` from the parameters stored configurations use today. Names in `JdbcUrlParams.GLOBAL_ALLOWED` need not be repeated.
 4. Keep reading `jdbcProperties` wherever the connector does today, for example in Debezium settings.
 
 A user pair now replaces a connector property of the same name. A connector that sets properties after parsing the pairs, for example TLS settings, no longer overrides the user's value. On Airbyte Cloud, leave such names out of `allowedJdbcUrlParams` to keep users from replacing them.

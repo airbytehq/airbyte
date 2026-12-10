@@ -23,8 +23,9 @@ interface JdbcSourceConfiguration : SourceConfiguration {
     val jdbcUrlParams: String?
 
     /**
-     * Names that [jdbcUrlParams] may set on Airbyte Cloud. A connector that accepts no
-     * `jdbc_url_params` returns an empty set. See [JdbcUrlParams.parse].
+     * Names that [jdbcUrlParams] may set on Airbyte Cloud, in addition to
+     * [JdbcUrlParams.GLOBAL_ALLOWED]. A connector that accepts no other names returns an empty set.
+     * See [JdbcUrlParams.parse].
      */
     val allowedJdbcUrlParams: Set<String>
 
