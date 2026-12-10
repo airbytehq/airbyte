@@ -223,6 +223,7 @@ jobs:
     outputs:
       commit: ${{ steps.checkout.outputs.commit }}
       test-results-artifact-id: ${{ steps.upload-test-results.outputs.artifact-id }}
+      test-results-artifact-name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
 
   publish-test-results:
     name: Publish ${{ inputs.connector }} Connector Test Results
@@ -243,9 +244,19 @@ jobs:
           path: test-results
 
       - name: Publish Test Results
+        id: publish-test-results
         uses: EnricoMi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6 # v2.20.0
         with:
           check_name: "`${{ inputs.connector }}` Connector Test Results"
           commit: ${{ needs.connector-tests.outputs.commit }}
           large_files: true
           files: test-results/**/*.xml
+
+      - name: Delete published test results on success
+        if: success() && needs.connector-tests.result == 'success' && steps.publish-test-results.outcome == 'success'
+        continue-on-error: true
+        uses: geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118 # v6.0.0
+        with:
+          name: ${{ needs.connector-tests.outputs.test-results-artifact-name }}
+          useGlob: false
+          failOnError: false
