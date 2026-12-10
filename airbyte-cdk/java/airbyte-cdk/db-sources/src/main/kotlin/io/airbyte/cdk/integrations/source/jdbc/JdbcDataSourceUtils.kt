@@ -58,6 +58,7 @@ object JdbcDataSourceUtils {
 
     /**
      * Returns the `jdbc_url_params` pairs of [config].
+     * - Ignores one leading `?`, as in a copied URL query string.
      * - Splits each pair at its first `=`, so a value may contain `=`. Rejects the config when a
      *   pair has no `=`, no name or no value. Spaces around a name are removed; a value is kept as
      *   written.
@@ -85,8 +86,8 @@ object JdbcDataSourceUtils {
         }
         val allowedLowercase = allowedNames.map { it.lowercase(Locale.ROOT) }.toSet()
         val parameters = LinkedHashMap<String, String>()
-        for (pair in
-            jdbcUrlParams.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
+        val pairs = jdbcUrlParams.trimStart().removePrefix("?")
+        for (pair in pairs.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=", limit = 2)
             val name = nameAndValue[0].trim()
             if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {

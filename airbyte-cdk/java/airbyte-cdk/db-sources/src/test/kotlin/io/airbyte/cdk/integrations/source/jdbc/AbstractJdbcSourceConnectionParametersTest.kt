@@ -209,6 +209,34 @@ class AbstractJdbcSourceConnectionParametersTest {
         assertTrue(source.dataSources.isEmpty())
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun oneLeadingQuestionMarkIsIgnored(cloud: Boolean) {
+        val source = TestSource(setOf("query_tag", "TIMEZONE"), cloud)
+        source.createDatabase(
+            config(JDBC_URL_PARAMS_KEY to " ?query_tag=nightly-sync&TIMEZONE=UTC"),
+        )
+        assertEquals(
+            mapOf("query_tag" to "nightly-sync", "TIMEZONE" to "UTC"),
+            source.dataSourceProperties(),
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["??query_tag=a", "TIMEZONE=UTC&?query_tag=a"])
+    fun onCloudAQuestionMarkElsewhereIsPartOfTheName(jdbcUrlParams: String) {
+        val source = TestSource(setOf("query_tag", "TIMEZONE"))
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to jdbcUrlParams))
+            }
+        assertEquals(
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
+            error.message,
+        )
+        assertTrue(source.dataSources.isEmpty())
+    }
+
     @Test
     fun aRepeatedNameKeepsTheLastValue() {
         val source = TestSource(setOf("loginTimeout"))
