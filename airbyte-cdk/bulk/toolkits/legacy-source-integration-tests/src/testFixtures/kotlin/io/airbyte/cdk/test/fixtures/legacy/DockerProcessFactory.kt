@@ -129,10 +129,14 @@ class DockerProcessFactory(
                 cmd.add("${EnvVariableFeatureFlags.USE_FILE_TRANSFER}=true")
             }
 
+            // Env vars can contain secrets. Pass them to docker by name only (`-e KEY`), and put
+            // the values in the docker CLI's own environment (see the ProcessBuilder below). This
+            // keeps the values off the command line, out of `docker inspect` args, and out of the
+            // logged command.
             val allEnvMap = MoreMaps.merge(jobMetadata, envMap, additionalEnvironmentVariables)
-            for ((key, value) in allEnvMap) {
+            for (key in allEnvMap.keys) {
                 cmd.add("-e")
-                cmd.add("$key=$value")
+                cmd.add(key)
             }
 
             if (!entrypoint.isNullOrEmpty()) {
@@ -159,9 +163,12 @@ class DockerProcessFactory(
             cmd.add(imageName)
             cmd.addAll(args)
 
+            // This command MUST NOT contain secret values: it is logged.
             LOGGER.info { "Preparing command: ${Joiner.on(" ").join(cmd)}" }
 
-            return ProcessBuilder(cmd).start()
+            val processBuilder = ProcessBuilder(cmd)
+            processBuilder.environment().putAll(allEnvMap)
+            return processBuilder.start()
         } catch (e: IOException) {
             throw TestHarnessException(e.message, e)
         }
