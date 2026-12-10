@@ -236,9 +236,11 @@ By specifying a cohort with a 7-day range and pivoting on the city dimension, th
     "dimensions": ["city"],
     "metrics": ["sessions", "bounceRate"],
     "cohortSpec": {
+      "enabled": "true",
       "cohorts": [
         {
           "name": "Last 7 Days",
+          "dimension": "firstSessionDate",
           "dateRange": {
             "startDate": "2023-07-27",
             "endDate": "2023-08-03"
