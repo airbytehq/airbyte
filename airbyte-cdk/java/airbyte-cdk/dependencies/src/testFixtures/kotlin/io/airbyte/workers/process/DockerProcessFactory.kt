@@ -143,7 +143,7 @@ class DockerProcessFactory(
 
             // Env vars can contain secrets. Pass them to docker by name only (`-e KEY`), and put
             // the values in the docker CLI's own environment (see the ProcessBuilder below). This
-            // keeps the values off the command line, out of `docker inspect` args, and out of the
+            // keeps the values out of the docker CLI's arguments and out of the
             // logged command.
             val allEnvMap = MoreMaps.merge(jobMetadata, envMap, additionalEnvironmentVariables)
             for (key in allEnvMap.keys) {
@@ -179,7 +179,15 @@ class DockerProcessFactory(
             LOGGER.info("Preparing command: {}", Joiner.on(" ").join(cmd))
 
             val processBuilder = ProcessBuilder(cmd)
-            processBuilder.environment().putAll(allEnvMap)
+            val processEnv = processBuilder.environment()
+            for ((key, value) in allEnvMap) {
+                try {
+                    processEnv[key] = value
+                } catch (e: IllegalArgumentException) {
+                    // The JDK message includes the value: report the name only.
+                    throw TestHarnessException("Invalid value for env var $key")
+                }
+            }
             return processBuilder.start()
         } catch (e: IOException) {
             throw TestHarnessException(e.message, e)
