@@ -23,8 +23,9 @@ data:
   releases:
     breakingChanges:
       1.0.0:
-        message: "The primary key of the `stock_items` stream changed from `StockItemIntId` to `StockItemId`. The Linnworks API returns `StockItemIntId` as `0` for every stock item, so deduplication collapsed all stock items into a single row. Users syncing `stock_items` in an incremental deduped mode must refresh the stream after upgrading."
+        message: "The primary key of the `stock_items` stream changed from `StockItemIntId` to `StockItemId`. The Linnworks API returns `StockItemIntId` as `0` for every stock item, so destinations that deduplicate on the primary key (for example, **Full Refresh | Overwrite + Deduped**) collapsed all stock items into a single row. Users must refresh the source schema to pick up the new primary key and reset the `stock_items` stream after upgrading."
         upgradeDeadline: "2027-01-10"
+        deadlineAction: "auto_upgrade"
         scopedImpact:
           - scopeType: stream
             impactedScopes:

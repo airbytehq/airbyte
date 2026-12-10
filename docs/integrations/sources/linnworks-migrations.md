@@ -6,7 +6,7 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 The primary key of the `stock_items` stream changed from `StockItemIntId` to `StockItemId`.
 
-The Linnworks `Stock/GetStockItemsFull` endpoint returns `StockItemIntId` as `0` for every stock item, so connections that synced `stock_items` in an **Incremental | Append + Deduped** mode collapsed all stock items into a single row. `StockItemId` is the stock item's unique GUID, which other Linnworks endpoints also use to reference stock items.
+The Linnworks `Stock/GetStockItemsFull` endpoint returns `StockItemIntId` as `0` for every stock item, so destinations that deduplicate on the primary key (for example, the **Full Refresh | Overwrite + Deduped** sync mode) collapsed all stock items into a single row. `stock_items` supports full refresh only. After upgrading, refresh the source schema so the connection picks up the new primary key, then reset the `stock_items` stream. `StockItemId` is the stock item's unique GUID, which other Linnworks endpoints also use to reference stock items.
 
 ### Affected streams
 
