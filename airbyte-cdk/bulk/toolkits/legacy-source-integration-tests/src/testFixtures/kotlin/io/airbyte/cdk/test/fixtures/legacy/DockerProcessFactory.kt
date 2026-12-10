@@ -134,8 +134,10 @@ class DockerProcessFactory(
             // keeps the values out of the docker CLI's arguments and out of the
             // logged command.
             val allEnvMap = MoreMaps.merge(jobMetadata, envMap, additionalEnvironmentVariables)
+            val envNameIndexes = mutableSetOf<Int>()
             for (key in allEnvMap.keys) {
                 cmd.add("-e")
+                envNameIndexes.add(cmd.size)
                 cmd.add(key)
             }
 
@@ -163,8 +165,12 @@ class DockerProcessFactory(
             cmd.add(imageName)
             cmd.addAll(args)
 
-            // This command MUST NOT contain secret values: it is logged.
-            LOGGER.info { "Preparing command: ${Joiner.on(" ").join(cmd)}" }
+            // This command MUST NOT contain secret values: it is logged. Docker gets env var names
+            // only. The log shows each one as `KEY=***`, so a reader sees that a value is passed.
+            val loggedCmd = cmd.mapIndexed { index, arg ->
+                if (index in envNameIndexes) "$arg=***" else arg
+            }
+            LOGGER.info { "Preparing command: ${Joiner.on(" ").join(loggedCmd)}" }
 
             val processBuilder = ProcessBuilder(cmd)
             val processEnv = processBuilder.environment()
