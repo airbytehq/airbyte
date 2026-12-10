@@ -72,7 +72,21 @@ Create a bucket policy.
 
 #### Authenticate {#authentication-s3}
 
-In most cases, you authenticate with an IAM user. If you're using Airbyte Cloud with the Glue catalog, you can authenticate with an IAM role.
+In the Airbyte destination form, enter the destination name, **S3 Bucket Name**, **S3 Bucket Region**, and **Warehouse Location**. If you use a custom S3 endpoint, also enter it in **S3 Endpoint**.
+
+Under **AWS Authentication**, choose one of these methods:
+
+| Method | What to enter | Supported catalogs |
+| :--- | :--- | :--- |
+| **Access Key** | **AWS Access Key ID** and **AWS Secret Access Key**, both required. Airbyte uses the pair for S3 and, if selected, AWS Glue. | Glue, Nessie, Polaris, REST |
+| **IAM Role** | **Role ARN**, required. Airbyte assumes the role and uses its temporary credentials for both S3 and AWS Glue. | Glue |
+| **Default AWS Credentials** | Nothing. Airbyte uses the AWS SDK's default credential chain, such as an instance profile, for both S3 and AWS Glue. This option is available only on self-managed open-source deployments. | Glue |
+
+Select **Access Key** or **IAM Role** on Airbyte Cloud. Don't enter both an access key pair and a role.
+
+After configuring AWS authentication, choose **Glue**, **Nessie**, **Polaris**, or **REST** under **Catalog Type** and complete its setup below. Nessie, Polaris, and REST use the AWS keys for S3; configure catalog authentication separately where applicable.
+
+Existing destinations continue to read their saved AWS credentials without a migration. A Cloud destination that lacks an access key pair or a role must add one. If you select a method in **AWS Authentication** when editing an existing destination, it replaces the legacy credential selection. A legacy Glue configuration with both a role and keys continues to use the role until you select a method.
 
 <details>
   <summary>Authenticate with an IAM user (Self-Managed or Cloud, with any catalog)</summary>
@@ -89,7 +103,7 @@ Use an existing or new [Access Key ID and Secret Access Key](https://docs.aws.am
 
 5. Click **Create access key**. Take note of your keys.
 
-6. In Airbyte, enter those keys into the Airbyte connector's **AWS Access Key ID** and **AWS Secret Access Key** fields.
+6. In Airbyte, select **Access Key** under **AWS Authentication** and enter both keys.
 
 </details>
 
@@ -131,19 +145,17 @@ To use S3 authentication with an IAM role, an Airbyte team member must enable it
 
 5. Select **Attach policies directly**, then find and check the box for your new policy. Click **Next**, then **Add permissions**.
 
-6. In Airbyte, select **Glue** as the catalog and enter the Role ARN into the **Role ARN** field.
+6. In Airbyte, select **IAM Role** under **AWS Authentication**, enter the **Role ARN**, and select **Glue** under **Catalog Type**.
 
 </details>
 
 <!-- /env:cloud -->
 
+On a self-managed deployment, to use **IAM Role** with Glue, provide the connector runtime with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_ASSUME_ROLE_EXTERNAL_ID` for the identity that assumes the role. The role's trust policy must allow that identity to call `sts:AssumeRole` with the configured external ID. These bootstrap credentials aren't entered in the destination form.
+
 ### Iceberg catalog setup and permissions
 
 The rest of the setup process differs depending on the catalog you're using.
-
-#### REST
-
-Enter the URI of your REST catalog. You may also need to enter the default namespace.
 
 #### AWS Glue
 
@@ -209,13 +221,11 @@ Enter the URI of your REST catalog. You may also need to enter the default names
 
 2. Set the **warehouse location** option to `s3://<bucket name>/path/within/bucket`.
 
-3. If you're using Airbyte Cloud and authenticating with an IAM role, set the **Role ARN** option to the value you noted earlier while [setting up authentication](#authentication-s3) on S3.
-
-4. If you have an existing Glue table, and you want to replace that table with an Airbyte-managed Iceberg table, drop the Glue table. If you don't, you'll encounter the error `Input Glue table is not an iceberg table: <your table name>`.
+3. If you have an existing Glue table, and you want to replace that table with an Airbyte-managed Iceberg table, drop the Glue table. If you don't, you'll encounter the error `Input Glue table is not an iceberg table: <your table name>`.
 
    Dropping Glue tables from the console [may not immediately delete them](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/glue/client/batch_delete_table.html). Either wait for AWS to finish their background processing, or use the AWS API to drop all table versions.
 
-5. If you are using [AWS Lake Formation](https://docs.aws.amazon.com/lake-formation/), you must grant some permissions via Lake Formation:
+4. If you are using [AWS Lake Formation](https://docs.aws.amazon.com/lake-formation/), you must grant some permissions via Lake Formation:
     1. You must grant `Data location_access` on the S3 path.
     2. If you intend to have the connector create the database(s) on your behalf, you must also grant `Create database` on the catalog.
     3. (Advanced option) If you want to create the database(s) manually, and have the connector write into only those specific database(s), then you must grant `Create table, Describe` on the database(s).
@@ -265,6 +275,10 @@ To authenticate with Apache Polaris, follow these steps.
 5. Set the **Warehouse location** option to `s3://<bucket name>/path/within/bucket`.
 
 6. Ensure that your Polaris catalog has been configured with the appropriate storage credentials to access your S3 bucket.
+
+#### REST
+
+Enter the URI of your REST catalog and the default namespace.
 
 ## Supported sync modes
 
@@ -371,6 +385,8 @@ An unknown number of API sources have streams that don't meet these conditions. 
 
 Iceberg supports [Git-like semantics](https://iceberg.apache.org/docs/latest/branching/) over your data. This connector leverages those semantics to provide resilient syncs.
 
+New destinations use the `main` branch. Existing destinations with a saved custom branch continue to use that branch.
+
 - In each sync, each microbatch creates a new snapshot.
 
 - During truncate syncs, the connector writes the refreshed data to a unique `airbyte_staging_<uuid>` branch and replaces the `main` branch with that staging branch at the end of a successful sync. Since most query engines target the `main` branch, people can query your data until the end of a truncate sync, at which point it's atomically swapped to the new version. The connector removes the staging branch after a successful promotion, and preserves it after failed syncs so retries can recover staged data.
@@ -433,7 +449,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0.4.5 | 2026-12-10 | [94261](https://github.com/airbytehq/airbyte/pull/94261) | Require AWS credentials for the Glue catalog on Airbyte Cloud: an access key pair or a Role ARN. A configuration without them is rejected with a configuration error. Self-managed deployments are not affected. |
+| 0.5.0 | 2026-12-10 | [94261](https://github.com/airbytehq/airbyte/pull/94261) | Add an AWS Authentication section with access keys, an IAM role for Glue, or default credentials for self-managed Glue. New destinations use the `main` branch; existing credentials and branch settings are still read. |
 | 0.4.4 | 2026-12-10 | [94377](https://github.com/airbytehq/airbyte/pull/94377) | Upgrade to Bulk CDK 1.2.3: stop logging environment variable values from the test harness and redact credentials in config `toString()`. |
 | 0.4.3 | 2026-11-20 | [94022](https://github.com/airbytehq/airbyte/pull/94022) | Update base image to java-connector-base 2.0.6 |
 | 0.4.2 | 2026-10-22 | [89644](https://github.com/airbytehq/airbyte/pull/89644) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139, Hadoop 3.4.3, Parquet 1.18.1; AWS SDK 2.57.2; drop Jetty from the Hadoop client. |
