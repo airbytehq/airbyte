@@ -32,6 +32,10 @@ def _non_blank_env(name: str) -> Optional[str]:
     return value if _is_non_blank_string(value) else None
 
 
+def is_airbyte_cloud() -> bool:
+    return is_cloud_environment() or os.environ.get("AIRBYTE_EDITION", "").strip().casefold() == "cloud"
+
+
 class CredentialsType(enum.Enum):
     IAM_ROLE = "IAM Role"
     IAM_USER = "IAM User"
@@ -151,7 +155,7 @@ class ConnectorConfig:
             self.assume_role_external_id = _non_blank_env(ASSUME_ROLE_EXTERNAL_ID_ENV)
             self.assume_role_access_key = None
             self.assume_role_secret_key = None
-            if is_cloud_environment():
+            if is_airbyte_cloud():
                 # On Airbyte Cloud the role is assumed only with the keys and the external id that the platform supplies.
                 self.assume_role_access_key = _non_blank_env(ASSUME_ROLE_ACCESS_KEY_ENV)
                 self.assume_role_secret_key = _non_blank_env(ASSUME_ROLE_SECRET_KEY_ENV)

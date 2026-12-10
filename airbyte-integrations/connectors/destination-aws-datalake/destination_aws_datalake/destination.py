@@ -20,10 +20,10 @@ from airbyte_cdk.models import (
     Status,
     Type,
 )
-from airbyte_cdk.utils import AirbyteTracedException, is_cloud_environment
+from airbyte_cdk.utils import AirbyteTracedException
 
 from .aws import AwsHandler
-from .config_reader import ConnectorConfig
+from .config_reader import ConnectorConfig, is_airbyte_cloud
 from .stream_writer import StreamWriter
 
 
@@ -36,7 +36,7 @@ RECORD_FLUSH_INTERVAL = 25000
 class DestinationAwsDatalake(Destination):
     def spec(self, logger: logging.Logger) -> ConnectorSpecification:
         spec = super().spec(logger)
-        if is_cloud_environment():
+        if is_airbyte_cloud():
             for option in spec.connectionSpecification["properties"]["credentials"]["oneOf"]:
                 for name, field in option["properties"].items():
                     if name in {"aws_access_key_id", "aws_secret_access_key", "role_arn"}:

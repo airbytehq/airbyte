@@ -49,7 +49,7 @@ def _role_config() -> Dict[str, Any]:
 
 @pytest.fixture(autouse=True)
 def isolated_aws_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in (*PLATFORM_ENV, "AWS_SESSION_TOKEN", "AWS_PROFILE", "DEPLOYMENT_MODE"):
+    for name in (*PLATFORM_ENV, "AWS_SESSION_TOKEN", "AWS_PROFILE", "DEPLOYMENT_MODE", "AIRBYTE_EDITION"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
     monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", "/nonexistent")
@@ -150,12 +150,13 @@ def test_role_mode_on_cloud_uses_the_platform_keys_and_external_id(monkeypatch: 
 
 
 @pytest.mark.parametrize("deployment_mode", ["cloud", "Cloud", "CLOUD"])
+@pytest.mark.parametrize("cloud_env", ["DEPLOYMENT_MODE", "AIRBYTE_EDITION"])
 @pytest.mark.parametrize("absent", [*PLATFORM_ENV, None])
 @pytest.mark.parametrize("absent_value", [None, "", "  "])
 def test_role_mode_on_cloud_requires_the_platform_environment(
-    monkeypatch: pytest.MonkeyPatch, deployment_mode: str, absent: str, absent_value: str
+    monkeypatch: pytest.MonkeyPatch, deployment_mode: str, cloud_env: str, absent: str, absent_value: str
 ):
-    monkeypatch.setenv("DEPLOYMENT_MODE", deployment_mode)
+    monkeypatch.setenv(cloud_env, deployment_mode)
     for name, value in PLATFORM_ENV.items():
         if absent is not None and name != absent:
             monkeypatch.setenv(name, value)
