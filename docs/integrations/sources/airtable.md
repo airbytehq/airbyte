@@ -165,7 +165,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                 |
 |:-----------|:-----------|:---------------------------------------------------------|:----------------------------------------------------------------------------------------|
-| 4.8.3 | 2026-12-10 | [](https://github.com/airbytehq/airbyte/pull/) | Pass table names to records as parameters and type dynamic stream mapping values as strings |
+| 4.8.3 | 2026-12-10 | [94367](https://github.com/airbytehq/airbyte/pull/94367) | Pass table names to records as parameters and type dynamic stream mapping values as strings |
 | 4.8.2 | 2026-11-17 | [93087](https://github.com/airbytehq/airbyte/pull/93087) | Update dependencies |
 | 4.8.1 | 2026-11-10 | [89120](https://github.com/airbytehq/airbyte/pull/89120) | Update dependencies |
 | 4.8.0 | 2026-11-04 | [90312](https://github.com/airbytehq/airbyte/pull/90312) | Add base_collaborators stream |
