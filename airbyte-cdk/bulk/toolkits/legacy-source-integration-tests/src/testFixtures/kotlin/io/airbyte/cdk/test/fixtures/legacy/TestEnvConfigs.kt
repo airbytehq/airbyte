@@ -18,7 +18,7 @@ private val LOGGER = KotlinLogging.logger {}
 // todo (cgardens) - this cloud_deployment implicit interface is going to bite us.
 class TestEnvConfigs private constructor(envMap: Map<String, String>) {
     enum class DeploymentMode {
-        OSS,
+        COMMUNITY,
         CLOUD,
     }
 
@@ -41,12 +41,11 @@ class TestEnvConfigs private constructor(envMap: Map<String, String>) {
 
     val deploymentMode: DeploymentMode
         get() =
-            getEnvOrDefault(DEPLOYMENT_MODE, DeploymentMode.OSS) { s: String ->
-                try {
-                    return@getEnvOrDefault DeploymentMode.valueOf(s)
-                } catch (e: IllegalArgumentException) {
-                    LOGGER.info { "$s not recognized, defaulting to ${DeploymentMode.OSS}" }
-                    return@getEnvOrDefault DeploymentMode.OSS
+            getEnvOrDefault(AIRBYTE_EDITION, DeploymentMode.COMMUNITY) { s: String ->
+                if (s.trim().equals("CLOUD", ignoreCase = true)) {
+                    DeploymentMode.CLOUD
+                } else {
+                    DeploymentMode.COMMUNITY
                 }
             }
 
@@ -119,7 +118,7 @@ class TestEnvConfigs private constructor(envMap: Map<String, String>) {
         const val AIRBYTE_ROLE: String = "AIRBYTE_ROLE"
         const val AIRBYTE_VERSION: String = "AIRBYTE_VERSION"
         const val WORKER_ENVIRONMENT: String = "WORKER_ENVIRONMENT"
-        const val DEPLOYMENT_MODE: String = "DEPLOYMENT_MODE"
+        const val AIRBYTE_EDITION: String = "AIRBYTE_EDITION"
         const val JOB_DEFAULT_ENV_PREFIX: String = "JOB_DEFAULT_ENV_"
 
         val JOB_SHARED_ENVS: Map<String, java.util.function.Function<TestEnvConfigs, String>> =
@@ -128,7 +127,7 @@ class TestEnvConfigs private constructor(envMap: Map<String, String>) {
                 Function { instance: TestEnvConfigs -> instance.airbyteVersion.serialize() },
                 AIRBYTE_ROLE,
                 Function { obj: TestEnvConfigs -> obj.airbyteRole },
-                DEPLOYMENT_MODE,
+                AIRBYTE_EDITION,
                 Function { instance: TestEnvConfigs -> instance.deploymentMode.name },
                 WORKER_ENVIRONMENT,
                 Function { instance: TestEnvConfigs -> instance.workerEnvironment.name },

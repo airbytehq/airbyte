@@ -9,7 +9,11 @@ import java.util.function.Function
 
 private val log = KotlinLogging.logger {}
 
-class EnvVariableFeatureFlags : FeatureFlags {
+class EnvVariableFeatureFlags internal constructor(
+    private val getEnvironmentVariable: (String?) -> String?,
+) : FeatureFlags {
+    constructor() : this(System::getenv)
+
     override fun autoDetectSchema(): Boolean {
         return getEnvOrDefault(AUTO_DETECT_SCHEMA, true) { s: String -> s.toBoolean() }
     }
@@ -44,7 +48,7 @@ class EnvVariableFeatureFlags : FeatureFlags {
     }
 
     override fun deploymentMode(): String? {
-        return getEnvOrDefault(DEPLOYMENT_MODE, "") { arg: String -> arg }
+        return getEnvOrDefault(AIRBYTE_EDITION, "") { arg: String -> arg.trim() }
     }
 
     override fun airbyteStagingDirectory(): Path? {
@@ -59,7 +63,7 @@ class EnvVariableFeatureFlags : FeatureFlags {
 
     // TODO: refactor in order to use the same method than the ones in EnvConfigs.java
     fun <T> getEnvOrDefault(key: String?, defaultValue: T, parser: Function<String, T>): T {
-        val value = System.getenv(key)
+        val value = getEnvironmentVariable(key)
         if (value != null && !value.isEmpty()) {
             return parser.apply(value)
         } else {
@@ -83,7 +87,7 @@ class EnvVariableFeatureFlags : FeatureFlags {
             "STRICT_COMPARISON_NORMALIZATION_WORKSPACES"
         const val STRICT_COMPARISON_NORMALIZATION_TAG: String =
             "STRICT_COMPARISON_NORMALIZATION_TAG"
-        const val DEPLOYMENT_MODE: String = "DEPLOYMENT_MODE"
+        const val AIRBYTE_EDITION: String = "AIRBYTE_EDITION"
         val DEFAULT_AIRBYTE_STAGING_DIRECTORY: Path = Path.of("/staging/files")
         const val AIRBYTE_STAGING_DIRECTORY_PROPERTY_NAME: String = "AIRBYTE_STAGING_DIRECTORY"
         const val USE_FILE_TRANSFER = "USE_FILE_TRANSFER"

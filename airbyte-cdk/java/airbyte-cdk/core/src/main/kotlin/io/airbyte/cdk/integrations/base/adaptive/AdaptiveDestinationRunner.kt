@@ -17,12 +17,12 @@ private val LOGGER = KotlinLogging.logger {}
  */
 object AdaptiveDestinationRunner {
 
-    private const val DEPLOYMENT_MODE_KEY = EnvVariableFeatureFlags.DEPLOYMENT_MODE
+    private const val AIRBYTE_EDITION_KEY: String = EnvVariableFeatureFlags.AIRBYTE_EDITION
     private const val CLOUD_MODE = "CLOUD"
 
     @JvmStatic
     fun baseOnEnv(): OssDestinationBuilder {
-        val mode = System.getenv(DEPLOYMENT_MODE_KEY)
+        val mode = System.getenv(AIRBYTE_EDITION_KEY)
         return OssDestinationBuilder(mode)
     }
 
@@ -53,11 +53,11 @@ object AdaptiveDestinationRunner {
         private val destination: Destination
             get() {
                 LOGGER.info { "Running destination under deployment mode: $deploymentMode" }
-                if (deploymentMode != null && deploymentMode == CLOUD_MODE) {
+                if (CLOUD_MODE.equals(deploymentMode?.trim(), ignoreCase = true)) {
                     return cloudDestinationSupplier.get()
                 }
                 if (deploymentMode == null) {
-                    LOGGER.warn { "Deployment mode is null, default to OSS mode" }
+                    LOGGER.warn { "AIRBYTE_EDITION is unset; using community behavior" }
                 }
                 return ossDestinationSupplier.get()
             }

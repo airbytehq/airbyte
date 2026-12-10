@@ -100,7 +100,7 @@ abstract class AbstractSourceConnectorTest {
             .thenReturn(DiscoverCatalogResult().catalogId(CATALOG_ID))
         mConnectorConfigUpdater = Mockito.mock(ConnectorConfigUpdater::class.java)
         val envMap = HashMap(TestEnvConfigs().jobDefaultEnvMap)
-        envMap[EnvVariableFeatureFlags.DEPLOYMENT_MODE] = featureFlags().deploymentMode()
+        envMap[EnvVariableFeatureFlags.AIRBYTE_EDITION] = featureFlags().deploymentMode()
         processFactory =
             DockerProcessFactory(
                 workspaceRoot,

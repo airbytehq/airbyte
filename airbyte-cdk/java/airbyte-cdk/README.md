@@ -174,6 +174,7 @@ corresponds to that version.
 
 | Version    | Date       | Pull Request                                                | Subject                                                                                                                                                        |
 |:-----------|:-----------|:------------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 0.48.20    | 2026-12-10 | —                                                           | Select Cloud connector behavior from `AIRBYTE_EDITION`.                                                                                                         |
 | 0.48.19    | 2026-12-10 | [\#94379](https://github.com/airbytehq/airbyte/pull/94379)  | `DockerProcessFactory` test fixture passes env vars to `docker run` by name only; values go in the docker CLI's environment.                                   |
 | 0.48.17    | 2025-06-26 | [\#62052](https://github.com/airbytehq/airbyte/pull/62015)  | Revert change to CDK interface signature.                                                                                                                      |
 | 0.48.16    | 2025-06-27 | [\#61729](https://github.com/airbytehq/airbyte/pull/61729)  | Make function used in testDiscover overridable.                                                                                                                |
