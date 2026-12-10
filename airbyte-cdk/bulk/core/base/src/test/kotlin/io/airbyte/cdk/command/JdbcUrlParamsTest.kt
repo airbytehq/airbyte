@@ -41,6 +41,33 @@ class JdbcUrlParamsTest {
         )
     }
 
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun oneLeadingQuestionMarkIsIgnored(cloud: Boolean) {
+        assertEquals(
+            mapOf("query_tag" to "nightly-sync", "TIMEZONE" to "UTC"),
+            JdbcUrlParams.parse(
+                " ?query_tag=nightly-sync&TIMEZONE=UTC",
+                allowed = setOf("query_tag", "TIMEZONE"),
+                featureFlags = flags(cloud),
+            ),
+        )
+        assertEquals(emptyMap<String, String>(), JdbcUrlParams.parse("?", emptySet(), flags(cloud)))
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["??query_tag=a", "TIMEZONE=UTC&?query_tag=a"])
+    fun onCloudAQuestionMarkElsewhereIsPartOfTheName(jdbcUrlParams: String) {
+        val error =
+            assertThrows<ConfigErrorException> {
+                JdbcUrlParams.parse(jdbcUrlParams, setOf("query_tag", "TIMEZONE"), CLOUD)
+            }
+        assertEquals(
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
+            error.message,
+        )
+    }
+
     @Test
     fun aNullValueGivesNoProperties() {
         assertEquals(emptyMap<String, String>(), JdbcUrlParams.parse(null, emptySet(), CLOUD))

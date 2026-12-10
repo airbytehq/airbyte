@@ -10,9 +10,9 @@ import java.util.Locale
 
 /**
  * Parses the `jdbc_url_params` value of a connector configuration into driver properties.
- * - The value is `name=value` pairs separated by `&`. A trailing `&` is allowed. Each pair is split
- *   at its first `=`, so a value may contain `=` or be empty. A pair without `=` or without a name
- *   is refused.
+ * - The value is `name=value` pairs separated by `&`. One leading `?`, as in a copied URL query
+ *   string, is ignored. A trailing `&` is allowed. Each pair is split at its first `=`, so a value
+ *   may contain `=` or be empty. A pair without `=` or without a name is refused.
  * - Spaces around a name and around a value are removed. The value is then URL-decoded, so `%26`,
  *   `%3D`, `%25` and `%20` stand for `&`, `=`, `%` and a space.
  * - On Airbyte Cloud ([FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT]), a name that is not in the
@@ -49,7 +49,8 @@ object JdbcUrlParams {
         val enforceAllowed = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
         val allowedLowercase = allowed.map { it.lowercase(Locale.ROOT) }.toSet()
         val properties = LinkedHashMap<String, String>()
-        for (pair in jdbcUrlParams.split("&").dropLastWhile { it.isEmpty() }) {
+        val pairs = jdbcUrlParams.trim().removePrefix("?")
+        for (pair in pairs.split("&").dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=", limit = 2)
             val name = nameAndValue[0].trim()
             if (nameAndValue.size != 2 || name.isEmpty()) {
