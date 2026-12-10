@@ -99,7 +99,7 @@ Audit logs deliberately omit sensitive material. Airbyte doesn't record the foll
 - **Credentials and secrets**. Airbyte never writes connector configurations to an audit log. For sources and destinations, entries contain only identifying fields, like the source ID, name, and definition ID. Values such as `connectionConfiguration` and `secretId` are omitted, and a new secret-bearing field is omitted by default rather than logged. Airbyte also masks the client secret in single sign-on entries.
 - **Your data**. Audit logs contain no records, no rows, and no schema contents from your sources and destinations.
 - **Request and response bodies for some operations**. Where a body is large or sensitive, the entry records the actor and the operation without the body.
-- **Activity in your data planes**. Audit logs cover the Airbyte control plane. Syncs produce their own logs, and if you run Enterprise Flex data planes in your own infrastructure, those logs stay with you.
+- **Activity in your data planes**. Audit logs cover the Airbyte control plane. Syncs produce their own logs. For self-managed Enterprise Flex data planes, sync logs stay in your environment unless Airbyte enables managed sync log storage for your data plane. Error details reach the control plane either way. See [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
 
 ## Storage and data residency
 

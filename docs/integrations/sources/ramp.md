@@ -56,7 +56,7 @@ The field is hidden in the Airbyte UI, so set it programmatically. For example, 
 
 ## Supported sync modes
 
-The Ramp source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Ramp source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Overwrite + Deduped](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-overwrite-deduped)
@@ -180,6 +180,8 @@ The connector reports these Ramp errors as configuration errors, so Airbyte does
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 1.1.5 | 2026-11-17 | [93346](https://github.com/airbytehq/airbyte/pull/93346) | Update dependencies |
+| 1.1.4 | 2026-11-10 | [91686](https://github.com/airbytehq/airbyte/pull/91686) | Update dependencies |
 | 1.1.3 | 2026-11-03 | [90728](https://github.com/airbytehq/airbyte/pull/90728) | Update dependencies |
 | 1.1.2 | 2026-10-27 | [90047](https://github.com/airbytehq/airbyte/pull/90047) | Update dependencies |
 | 1.1.1 | 2026-10-20 | [89387](https://github.com/airbytehq/airbyte/pull/89387) | Update dependencies |

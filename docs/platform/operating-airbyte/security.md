@@ -4,7 +4,7 @@ products: all
 
 # Security
 
-Airbyte is committed to keeping your data safe by following industry-standard practices for securing physical deployments, setting access policies, and leveraging the security features of leading Cloud providers.
+Airbyte is committed to keeping your data safe by following industry-standard practices for securing physical deployments, setting access policies, and leveraging the security features of leading Cloud providers. For actionable recommendations on hardening your deployment, see [Security best practices](./security-best-practices.md).
 
 If you believe you've found a security vulnerability in Airbyte, report it by following the instructions on [Report a security vulnerability](https://airbyte.com/security/vdp). For more information about Airbyte's security practices and compliance certifications, visit the [Airbyte Trust Center](https://trust.airbyte.com/).
 
@@ -44,12 +44,13 @@ You can secure access to Airbyte using the following methods:
 
 - Deploy Airbyte in a private network or use a firewall to filter which IP is allowed to access your host.
 - Deploy Airbyte behind a reverse proxy and handle the access control and SSL encryption on the reverse proxy side.
-  ```
+
+  ```nginx
   # Example nginx reverse proxy config
   server {
     listen 443 ssl;
     server_name airbyte.<your-domain>.com;
-    client_max_body_size 200M;  # required for Airbyte API
+    client_max_body_size 200M;  # Limit for this reverse proxy, not abctl's ingress
     ssl_certificate <path-to-your-cert>.crt.pem;
     ssl_certificate_key <path-to-your-key>.key.pem;
 
@@ -60,8 +61,11 @@ You can secure access to Airbyte using the following methods:
     }
   }
   ```
-- By default, Airbyte generates a secure password during a deploy (either via Helm or `abctl`). To change the default 
-password follow the instructions found [here](/platform/deploying-airbyte/integrations/authentication)
+
+  This example places a reverse proxy in front of an abctl installation. A larger limit on this proxy doesn't raise the limit on abctl's ingress. See [Request body size](../deploying-airbyte/integrations/ingress.md#request-body-size) for the limits that apply to your deployment.
+
+- By default, Airbyte generates a secure password during a deploy (either via Helm or `abctl`). To change the default
+password, follow the [authentication instructions](/platform/deploying-airbyte/integrations/authentication).
 
 - If you deployed Airbyte on a cloud provider:
   - GCP: use the [Identity-Aware proxy](https://cloud.google.com/iap) service

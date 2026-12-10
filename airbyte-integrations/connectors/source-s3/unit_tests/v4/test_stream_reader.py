@@ -8,17 +8,22 @@ import logging
 from datetime import datetime, timedelta
 from itertools import product
 from typing import Any, Dict, List, Optional, Set
-from unittest.mock import ANY, MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, PropertyMock, patch
 
+import boto3
 import pytest
+from botocore import UNSIGNED
+from botocore.awsrequest import AWSResponse
+from botocore.exceptions import ClientError, EndpointConnectionError
 from botocore.stub import Stubber
 from moto import mock_sts
 from pydantic.v1 import AnyUrl
 from source_s3.v4.config import Config
 from source_s3.v4.stream_reader import SourceS3StreamReader
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.file_based.config.abstract_file_based_spec import AbstractFileBasedSpec
-from airbyte_cdk.sources.file_based.exceptions import ErrorListingFiles, FileBasedSourceError
+from airbyte_cdk.sources.file_based.exceptions import CustomFileBasedException, ErrorListingFiles, FileBasedSourceError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import FileReadMode
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
 
@@ -368,6 +373,93 @@ def test_s3_client_uses_selected_non_role_credentials(boto3_client_mock, credent
     boto3_client_mock.assert_called_once_with("s3", **expected_kwargs)
 
 
+@pytest.mark.parametrize(
+    "endpoint, expected_addressing_style",
+    [
+        pytest.param(None, None, id="aws"),
+        pytest.param("https://s3.example.com", "auto", id="custom-endpoint"),
+    ],
+)
+@patch("source_s3.v4.stream_reader.is_cloud_environment", return_value=True)
+@patch("source_s3.v4.stream_reader.boto3.client")
+def test_s3_client_is_unsigned_for_default_credentials_on_cloud(boto3_client_mock, _, endpoint, expected_addressing_style):
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials={"auth_type": "default_credentials"}, streams=[], endpoint=endpoint)
+
+    reader.s3_client
+
+    boto3_client_mock.assert_called_once()
+    client_config = boto3_client_mock.call_args.kwargs["config"]
+    assert client_config.signature_version is UNSIGNED
+    assert (client_config.s3 or {}).get("addressing_style") == expected_addressing_style
+    assert boto3_client_mock.call_args.kwargs.get("endpoint_url") == endpoint
+
+
+@patch("source_s3.v4.stream_reader.is_cloud_environment", return_value=True)
+@patch("source_s3.v4.stream_reader.boto3.client")
+def test_s3_client_keeps_the_configured_keys_for_iam_user_on_cloud(boto3_client_mock, _):
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials=_iam_user_credentials(), streams=[])
+
+    reader.s3_client
+
+    boto3_client_mock.assert_called_once_with("s3", aws_access_key_id="test", aws_secret_access_key="test")
+
+
+def test_s3_client_rejects_an_unknown_credentials_type():
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials=_iam_user_credentials(), streams=[])
+    reader.config.credentials = object()
+
+    with pytest.raises(ValueError, match="Unsupported credentials type"):
+        reader.s3_client
+
+
+class _EmptyListingBody:
+    def stream(self, *args, **kwargs):
+        return iter(
+            [
+                b'<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                b"<Name>test</Name><KeyCount>0</KeyCount><IsTruncated>false</IsTruncated></ListBucketResult>"
+            ]
+        )
+
+
+@pytest.mark.parametrize(
+    "is_cloud, expect_signed_with_environment_keys",
+    [
+        pytest.param(True, False, id="cloud-sends-anonymous-requests"),
+        pytest.param(False, True, id="self-managed-uses-the-default-credential-chain"),
+    ],
+)
+def test_default_credentials_request_signing_with_keys_in_the_environment(monkeypatch, is_cloud, expect_signed_with_environment_keys):
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAENVIRONMENTKEY00")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "environment-secret")
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    # boto3.client() reuses a module-level session that caches the credentials it resolved first.
+    monkeypatch.setattr(boto3, "DEFAULT_SESSION", None)
+    sent_requests = []
+
+    def answer_without_network(request, **kwargs):
+        sent_requests.append(request)
+        return AWSResponse(request.url, 200, {"content-type": "application/xml"}, _EmptyListingBody())
+
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", region_name="us-east-1", credentials={"auth_type": "default_credentials"}, streams=[])
+
+    with patch("source_s3.v4.stream_reader.is_cloud_environment", return_value=is_cloud):
+        reader.s3_client.meta.events.register("before-send.s3.*", answer_without_network)
+        reader.check_bucket_access(logger)
+
+    assert len(sent_requests) == 1
+    authorization = sent_requests[0].headers.get("Authorization")
+    if expect_signed_with_environment_keys:
+        assert b"AKIAENVIRONMENTKEY00" in authorization
+    else:
+        assert authorization is None
+
+
 def test_s3_client_uses_assume_role_for_iam_role(mocker):
     reader = SourceS3StreamReader()
     reader.config = Config(
@@ -408,3 +500,66 @@ def test_filter_file_by_start_date(start_date: datetime, last_modified_date: dat
     )
 
     assert expected_result == reader.is_modified_after_start_date(last_modified_date)
+
+
+def _reader_for_bucket_check() -> SourceS3StreamReader:
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="acme-exports", credentials={"auth_type": "default_credentials"}, streams=[])
+    return reader
+
+
+def test_check_bucket_access_lists_one_object():
+    reader = _reader_for_bucket_check()
+    with patch.object(SourceS3StreamReader, "s3_client", new_callable=MagicMock) as s3_client:
+        s3_client.list_objects_v2 = MagicMock(return_value={"KeyCount": 0})
+
+        reader.check_bucket_access(logger)
+
+    s3_client.list_objects_v2.assert_called_once_with(Bucket="acme-exports", MaxKeys=1)
+
+
+@pytest.mark.parametrize(
+    "error, expected_message",
+    [
+        pytest.param(
+            ClientError({"Error": {"Code": "NoSuchBucket", "Message": "The specified bucket does not exist"}}, "ListObjectsV2"),
+            "The bucket acme-exports does not exist.",
+            id="no-such-bucket",
+        ),
+        pytest.param(
+            ClientError({"Error": {"Code": "AccessDenied", "Message": "Access Denied"}}, "ListObjectsV2"),
+            "Airbyte cannot list the bucket 'acme-exports' with the configured credentials: AccessDenied Access Denied",
+            id="access-denied",
+        ),
+        pytest.param(
+            ClientError({"Error": {"Code": "InvalidAccessKeyId"}}, "ListObjectsV2"),
+            "Airbyte cannot list the bucket 'acme-exports' with the configured credentials: InvalidAccessKeyId",
+            id="invalid-key-without-message",
+        ),
+        pytest.param(
+            EndpointConnectionError(endpoint_url="https://my-s3-endpoint.com"),
+            "Airbyte could not reach the bucket 'acme-exports': Could not connect to the endpoint URL: \"https://my-s3-endpoint.com\"",
+            id="unreachable-endpoint",
+        ),
+    ],
+)
+def test_check_bucket_access_raises_a_config_error(error, expected_message):
+    reader = _reader_for_bucket_check()
+    with patch.object(SourceS3StreamReader, "s3_client", new_callable=MagicMock) as s3_client:
+        s3_client.list_objects_v2 = MagicMock(side_effect=error)
+
+        with pytest.raises(CustomFileBasedException) as exc_info:
+            reader.check_bucket_access(logger)
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == expected_message
+
+
+def test_check_bucket_access_reports_a_client_creation_failure():
+    reader = _reader_for_bucket_check()
+    with patch.object(SourceS3StreamReader, "s3_client", new_callable=PropertyMock, side_effect=RuntimeError("STS says no")):
+        with pytest.raises(CustomFileBasedException) as exc_info:
+            reader.check_bucket_access(logger)
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.message == "Airbyte could not reach the bucket 'acme-exports': STS says no"

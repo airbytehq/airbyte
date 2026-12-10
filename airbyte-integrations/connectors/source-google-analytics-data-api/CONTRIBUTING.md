@@ -76,6 +76,10 @@ If rate-limited requests increase and a higher quota is needed, you must reach o
 
 **Why this matters:** Unlike most Google connectors where rate limit issues can be resolved by bumping quotas in the GCP console, GA4 rate limit issues require an external escalation through DoIT. This means rate limit problems cannot be quickly self-resolved and require coordination with external parties.
 
+## 7. Custom Report Values Are Serialized in Component Mappings and Validated
+
+Values from `custom_reports_array` feed the dynamic report streams through `components_mapping`, whose output the CDK parses into stream components and renders again at runtime. Every config-derived value in a mapping must be serialized so it stays data (`| tojson` inside a larger text; `{{ '%r' | format(x) }}` with `value_type: string` when it is the whole value). The stream name mapping is left unserialized on purpose, to preserve existing stream names, and is guarded by `CustomReportsValidationStrategy`, which rejects values carrying template syntax before any stream is built. It also rejects report keys named `source_config_<n>`, which the resolver reserves for its own values. The other config fields that the mappings read (property IDs, the start and end dates, One Stream per Report and Keep Empty Rows) are checked in the connector against the rules the spec declares. See AGENTS.md for the full rules.
+
 ## Incremental Stream Considerations
 
 The Google Analytics Data API v1 uses `runReport` and `runRealtimeReport` methods that accept date ranges. The connector dynamically generates report streams based on user configuration. The `google_analytics_stream_template` in the manifest defines the base template for these report streams. Report generation inherently uses date ranges and the connector handles incremental via date windowing.

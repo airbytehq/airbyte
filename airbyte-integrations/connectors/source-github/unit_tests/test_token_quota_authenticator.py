@@ -167,13 +167,23 @@ def test_quota_is_seeded_lazily_and_only_once_per_token(requests_mock):
     assert rate_limit_mock.call_count == 2  # one per token, not one per authenticator per token
 
 
-def test_graphql_requests_are_charged_to_the_graphql_quota(rate_limit_mock_response):
+@pytest.mark.parametrize(
+    ("method", "url", "pool", "other_pool"),
+    [
+        pytest.param("POST", "https://api.github.com/graphql", "graphql", "rest", id="github_com_graphql"),
+        pytest.param("POST", "https://ghe.example.com/api/graphql", "graphql", "rest", id="ghes_graphql"),
+        # REST paths of an org or repository named `graphql`; one ends in `/graphql`, so anchoring the path is not enough.
+        pytest.param("GET", "https://api.github.com/repos/graphql/graphql-js/pulls", "rest", "graphql", id="rest_org_named_graphql"),
+        pytest.param("GET", "https://api.github.com/orgs/graphql", "rest", "graphql", id="rest_path_ending_in_graphql"),
+    ],
+)
+def test_requests_are_charged_to_their_quota_pool(method, url, pool, other_pool, rate_limit_mock_response):
     _, authenticator = _source_and_authenticator("token1")
 
-    authenticator(_prepared_request("https://api.github.com/graphql"))
+    authenticator(requests.Request(method, url).prepare())
 
-    assert _remaining(authenticator, "token1", "graphql") == 4999
-    assert _remaining(authenticator, "token1", "rest") == 5000
+    assert _remaining(authenticator, "token1", pool) == 4999
+    assert _remaining(authenticator, "token1", other_pool) == 5000
 
 
 @patch("time.sleep")
