@@ -210,8 +210,9 @@ the change in the `_airbyte_meta` column.
 
 - **VARCHAR**: Maximum 65,535 bytes.
 - **SUPER**: Maximum 16 MB per record. Individual string scalars nested within a SUPER value are limited to
-  65,535 bytes. If any nested string exceeds this limit, Airbyte nulls the entire SUPER value and records the
-  change in `_airbyte_meta`. See the AWS documentation
+  65,535 bytes, or 16,000,000 bytes if the cluster has the `enable_large_strings_opt_in` parameter set to Yes
+  (Airbyte checks `SELECT is_large_string_enabled();` at the start of each sync). If any nested string exceeds
+  the applicable limit, Airbyte nulls the entire SUPER value and records the change in `_airbyte_meta`. See the AWS documentation
   on [SUPER type](https://docs.aws.amazon.com/redshift/latest/dg/r_SUPER_type.html)
   and [SUPER limitations](https://docs.aws.amazon.com/redshift/latest/dg/limitations-super.html).
 - **BIGINT**: Stores values in the range -2^63 to 2^63-1. If an integer value falls outside this range, Airbyte nulls
@@ -297,6 +298,7 @@ This is by design for performance reasons.
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                          |
 |:--------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 4.0.17 | 2026-12-10 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Allow SUPER strings up to 16,000,000 bytes when `enable_large_strings_opt_in` is enabled on the cluster. |
 | 4.0.16 | 2026-12-03 | [94178](https://github.com/airbytehq/airbyte/pull/94178) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 4.0.15 | 2026-12-03 | [94012](https://github.com/airbytehq/airbyte/pull/94012) | Update base image to java-connector-base 2.0.6 |
 | 4.0.14 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
