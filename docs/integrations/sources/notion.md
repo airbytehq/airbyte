@@ -126,7 +126,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 4.0.35 | 2026-12-10 | | Use sentence case for setup form labels. |
+| 4.0.35 | 2026-12-10 | [94373](https://github.com/airbytehq/airbyte/pull/94373) | Use sentence case for setup form labels. |
 | 4.0.34 | 2026-11-17 | [93282](https://github.com/airbytehq/airbyte/pull/93282) | Update dependencies |
 | 4.0.33 | 2026-11-10 | [91664](https://github.com/airbytehq/airbyte/pull/91664) | Update dependencies |
 | 4.0.32 | 2026-11-03 | [90393](https://github.com/airbytehq/airbyte/pull/90393) | Consolidate each stream's error handling into a single error handler |
