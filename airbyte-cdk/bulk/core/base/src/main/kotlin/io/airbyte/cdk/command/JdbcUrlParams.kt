@@ -61,7 +61,7 @@ object JdbcUrlParams {
         if (jdbcUrlParams.isNullOrBlank()) {
             return emptyMap()
         }
-        val enforceAllowed = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
+        val onCloud = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
         val allowedLowercase = accepted.map { it.lowercase(Locale.ROOT) }.toSet()
         val properties = LinkedHashMap<String, String>()
         val pairs = jdbcUrlParams.trim().removePrefix("?")
@@ -73,15 +73,15 @@ object JdbcUrlParams {
                     "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
                 )
             }
-            if (enforceAllowed) {
-                requireAllowed(name, accepted, allowedLowercase)
+            if (onCloud) {
+                enforceAllowed(name, accepted, allowedLowercase)
             }
             properties[name] = decode(nameAndValue[1].trim())
         }
         return properties
     }
 
-    private fun requireAllowed(name: String, allowed: Set<String>, allowedLowercase: Set<String>) {
+    private fun enforceAllowed(name: String, allowed: Set<String>, allowedLowercase: Set<String>) {
         if (!PARAMETER_NAME.matches(name)) {
             throw ConfigErrorException(
                 "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
