@@ -8,6 +8,7 @@ from common import catalog_path, config_path
 from source_gcs import Config, Cursor, SourceGCS, SourceGCSStreamReader
 
 from airbyte_cdk import AirbyteTracedException
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.file_based.availability_strategy import DefaultFileBasedAvailabilityStrategy
 
 
@@ -53,5 +54,8 @@ def test_check_connection_with_airbyte_traced_exception_multiple_failures(logger
 
 
 def test_read_config_with_invalid_legacy_config(logger):
-    with pytest.raises(ValueError):
+    with pytest.raises(AirbyteTracedException) as exc_info:
         SourceGCS.read_config(f"{config_path()}/config_legacy.json")
+
+    assert exc_info.value.failure_type == FailureType.config_error
+    assert exc_info.value.__cause__ is None

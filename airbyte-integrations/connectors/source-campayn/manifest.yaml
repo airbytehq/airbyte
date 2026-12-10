@@ -1,4 +1,4 @@
-version: 5.15.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -153,6 +153,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["sub_domain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Enter only your Campayn subdomain (1–63 letters, digits, or internal hyphens), without https:// or .campayn.com.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

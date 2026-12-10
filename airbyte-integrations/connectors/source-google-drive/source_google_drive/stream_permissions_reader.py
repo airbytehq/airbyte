@@ -1,6 +1,5 @@
 # Copyright (c) 2025 Airbyte, Inc., all rights reserved.
 
-import json
 import logging
 import uuid
 from datetime import datetime
@@ -16,6 +15,7 @@ from airbyte_cdk.sources.streams.core import package_name_from_class
 from airbyte_cdk.sources.utils.schema_helpers import ResourceSchemaLoader
 from source_google_drive.exceptions import ErrorFetchingMetadata
 from source_google_drive.spec import RemoteIdentity, RemoteIdentityType, RemotePermissions, SourceGoogleDriveSpec
+from source_google_drive.utils import parse_service_account_info
 
 
 DRIVE_SERVICE_SCOPES = [
@@ -61,9 +61,11 @@ class SourceGoogleDriveStreamPermissionsReader(AbstractFileBasedStreamPermission
                 creds = credentials.Credentials.from_authorized_user_info(self.config.credentials.dict())
             else:
                 creds = service_account.Credentials.from_service_account_info(
-                    json.loads(self.config.credentials.service_account_info), scopes=scopes
+                    parse_service_account_info(self.config.credentials.service_account_info), scopes=scopes
                 )
             google_service = build(service_name, version, credentials=creds)
+        except AirbyteTracedException:
+            raise
         except Exception as e:
             raise AirbyteTracedException(
                 internal_message=str(e),

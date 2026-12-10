@@ -1,4 +1,4 @@
-version: 0.52.0
+version: 7.50.5
 type: DeclarativeSource
 
 check:
@@ -4819,6 +4819,13 @@ spec:
         transformations:
           - type: CustomConfigTransformation
             class_name: source_declarative_manifest.components.ExtractAndSetDataCenterConfigValue
+    validations:
+      - type: DpathValidator
+        field_path: ["data_center"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Use a single Mailchimp data center label such as us10, taken from the end of the API key, without a scheme or the api.mailchimp.com domain.
   advanced_auth:
     auth_flow_type: oauth2.0
     predicate_key:

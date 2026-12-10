@@ -62,8 +62,10 @@ definitions:
           remaining_header: "X-RateLimit-Remaining"
           reset_header: "X-RateLimit-Reset"
           limit_header: "X-RateLimit-Limit"
+          # POST: only GraphQL posts; a path match alone also books REST GETs for an org/repo named `graphql`.
           matchers:
             - type: HttpRequestRegexMatcher
+              method: POST
               url_path_pattern: "/graphql"
     request_headers:
       User-Agent: "PostmanRuntime/7.28.0"
@@ -94,7 +96,7 @@ definitions:
       $ref: "#/definitions/skip_inaccessible_error_handler"
 
   # --- Error handling -------------------------------------------------------------
-  # First matching filter wins: `success_filter`, then rate-limit filters, then terminal 404/403/409/410.
+  # First matching filter wins (REST): unparseable-body retry, `success_filter`, then rate-limit filters, then terminal 404/403/409/410.
   # Deliberate divergences from legacy (502/504, 404/409, skip logging): AGENTS.md "Error handling".
   rate_limit_backoff_strategies:
     # Both waits are capped by Max Waiting Time (`check` overrides it to 1, a 61s cap). Needs CDK >= 7.28.1.
@@ -114,8 +116,28 @@ definitions:
           # 60s floor from the legacy backoff. Waited out only when rotating cannot help
           # (no spare token, or a secondary limit). See AGENTS.md "Backoff floor".
 
-  # Must stay first: filters run before `response.ok`, so a 200 with `Retry-After` would be rate-limited.
-  # 200 only: a 202 is `contributor_activity`'s "still computing, retry" signal.
+  # REST handlers only; GraphQL uses `graphql_unparseable_body_reduce_page_size_filter`.
+  # A JSON response whose body does not parse (cut off in transit, or empty) reaches every predicate as `{}`.
+  # Without this, `success_filter` accepts it and the page reads as empty. The `Link` header still leads to the
+  # next page, so that one page's records are dropped while the sync reports success (airbytehq/oncall#13264).
+  # Retrying sends the same request again, so the same page. On a `use_cache: true` requester the retry is
+  # answered from the cached bad page, so there it fails the attempt instead of recovering; the next attempt
+  # starts with an empty cache. `Content-Type` scopes it to bodies GitHub says are JSON (not 204s or HTML error
+  # pages); `Retry-After` leaves rate limits to their filters. Not on `contributor_activity_error_handler`: its
+  # 202 carries a real `{}`. See AGENTS.md "Unparseable response bodies".
+  unparseable_json_body_retry_filter:
+    type: HttpResponseFilter
+    predicate: >-
+      {{ response is mapping and not response
+         and 'json' in ((headers.get('Content-Type') or '') | lower)
+         and 'Retry-After' not in headers }}
+    action: RETRY
+    error_message: >-
+      GitHub returned a response whose body is empty or not valid JSON (most likely cut off in
+      transit), so the page was retried rather than read as empty.
+
+  # Must stay first (after `unparseable_json_body_retry_filter`): filters run before `response.ok`, so a 200
+  # with `Retry-After` would be rate-limited. 200 only: a 202 is `contributor_activity`'s "still computing, retry" signal.
   success_filter:
     type: HttpResponseFilter
     http_codes: [200]
@@ -237,6 +259,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -253,6 +276,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -272,6 +296,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -297,6 +322,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -338,6 +364,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -18218,6 +18245,22 @@ definitions:
       GitHub could not resolve the GraphQL query within its deadline. Retrying the same page
       with a smaller page size.
 
+  # `unparseable_json_body_retry_filter`'s predicate, but shrinking the page: GitHub cuts off the bodies of expensive
+  # queries (airbytehq/oncall#13264: consistently ~215-219K characters, amid 502/504s), so a same-size retry would
+  # likely be cut off again. Without it the partition ended at that page, because the cursor is in the body.
+  # Below `graphql_reduce_page_size_filter` and shares its budget. See AGENTS.md "Unparseable response bodies".
+  graphql_unparseable_body_reduce_page_size_filter:
+    type: HttpResponseFilter
+    predicate: >-
+      {{ response is mapping and not response
+         and 'json' in ((headers.get('Content-Type') or '') | lower)
+         and 'Retry-After' not in headers }}
+    action: REDUCE_PAGE_SIZE
+    failure_type: transient_error
+    error_message: >-
+      GitHub returned a GraphQL response whose body is empty or not valid JSON (most likely cut off
+      in transit). Retrying the same page with a smaller page size.
+
   # 200 + `data.repository: null` + a NOT_FOUND/FORBIDDEN error: skip the repository like a REST 404/403.
   # `selectattr('type', 'defined')` because `errors` is not always a list of objects.
   graphql_body_not_found_skip_filter:
@@ -18255,12 +18298,13 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
-      # Order is the contract: body filters (rate limit, page-size reduction, not-found, generic), then
-      # `success_filter`, then status-only filters. See AGENTS.md "GraphQL error handling" before reordering.
+      # Order is the contract: body filters (rate limit, page-size reduction, not-found, generic, unparseable),
+      # then `success_filter`, then status-only filters. See AGENTS.md "GraphQL error handling" before reordering.
       - $ref: "#/definitions/graphql_body_rate_limited_filter"
       - $ref: "#/definitions/graphql_reduce_page_size_filter"
       - $ref: "#/definitions/graphql_body_not_found_skip_filter"
       - $ref: "#/definitions/graphql_body_error_filter"
+      - $ref: "#/definitions/graphql_unparseable_body_reduce_page_size_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -18272,6 +18316,9 @@ definitions:
 
   graphql_requester:
     $ref: "#/definitions/requester_base"
+    # GHES serves REST under /api/v3 but GraphQL at /api/graphql; GitHub.com and GHE.com use <api_url>/graphql.
+    # Only a trailing /api/v3 is rewritten. See AGENTS.md "Manifest design notes › GraphQL endpoint".
+    url_base: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') | regex_replace('/api/v3$', '/api') }}"
     http_method: POST
     path: "graphql"
     error_handler:
@@ -18285,7 +18332,7 @@ definitions:
     minimum_page_size: 1
     max_attempts: 5
     reset_policy: NEVER
-    # The whole GraphQL 502/504 retry contract (bypasses the error handler's retries and backoff).
+    # The whole GraphQL 502/504 and cut-off-body retry contract (bypasses the error handler's retries and backoff).
     # From 10: 10, 5, 2, 1, then three more attempts at 1, about two minutes.
     backoff_seconds: 10
     retries_at_minimum_page_size: 3
@@ -20157,12 +20204,12 @@ spec:
       api_url:
         type: string
         examples:
-          - https://github.com
-          - https://github.company.org
+          - https://api.github.com/
           - https://github.company.org/api/v3/
+          - https://api.octocorp.ghe.com/
         title: API URL
         default: https://api.github.com/
-        description: Please enter your basic URL from self-hosted GitHub instance or leave it empty to use GitHub.
+        description: The REST API base URL. Leave it empty to use GitHub.com. For GitHub Enterprise Server, enter the URL ending in `/api/v3/`, for example `https://github.company.org/api/v3/`. For GHE.com, enter `https://api.<subdomain>.ghe.com/`.
         order: 3
       branch:
         type: string
