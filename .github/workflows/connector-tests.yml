@@ -176,6 +176,7 @@ jobs:
         run: poe test-unit-tests
 
       - name: Run Integration Tests ${{ inputs.no-creds && '[Non-Blocking (Unprivileged) Test From Fork, pls run `/run-connector-tests`]' || '' }}
+        id: integration-tests
         if: ${{ !inputs.no-creds }}
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
@@ -202,6 +203,7 @@ jobs:
       # Use PYTEST_ADDOPTS because `airbyte-cdk image test` has no pytest passthrough.
       # https://github.com/airbytehq/airbyte-internal-issues/issues/17137
       - name: Container Tests
+        id: container-tests
         if: ${{ !inputs.needs-jvm }}
         continue-on-error: ${{ steps.connector-test-policy.outputs.allow-test-failures == 'true' }}
         working-directory: airbyte-integrations/connectors/${{ inputs.connector }}
@@ -217,11 +219,17 @@ jobs:
         with:
           name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
           path: airbyte-integrations/connectors/${{ inputs.connector }}/build/test-results/**/*.xml
+          retention-days: 1
           if-no-files-found: ignore
 
     outputs:
       commit: ${{ steps.checkout.outputs.commit }}
       test-results-artifact-id: ${{ steps.upload-test-results.outputs.artifact-id }}
+      test-results-artifact-name: connector-test-results-${{ inputs.connector }}-${{ inputs.needs-jvm }}-${{ github.run_attempt }}
+      non-blocking-test-failure: >-
+        ${{ steps.integration-tests.outcome == 'failure' ||
+        steps.standard-tests.outcome == 'failure' ||
+        steps.container-tests.outcome == 'failure' }}
 
   publish-test-results:
     name: Publish ${{ inputs.connector }} Connector Test Results
@@ -242,9 +250,22 @@ jobs:
           path: test-results
 
       - name: Publish Test Results
+        id: publish-test-results
         uses: EnricoMi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6 # v2.20.0
         with:
           check_name: "`${{ inputs.connector }}` Connector Test Results"
           commit: ${{ needs.connector-tests.outputs.commit }}
           large_files: true
           files: test-results/**/*.xml
+
+      - name: Delete published test results on success
+        if: >-
+          success() && needs.connector-tests.result == 'success' &&
+          needs.connector-tests.outputs.non-blocking-test-failure == 'false' &&
+          steps.publish-test-results.outcome == 'success'
+        continue-on-error: true
+        uses: geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118 # v6.0.0
+        with:
+          name: ${{ needs.connector-tests.outputs.test-results-artifact-name }}
+          useGlob: false
+          failOnError: false
