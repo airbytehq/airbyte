@@ -19,3 +19,7 @@ Dynamic table streams use the synthetic `_airtable_extracted_at` cursor, stamped
 ## 4. Static `base_collaborators` Stream
 
 `base_collaborators` is the only static stream; every other stream is generated per table by `dynamic_streams`. It reads `GET meta/bases/{baseId}?include[]=collaborators` for each base from the `bases` parent and emits `individualCollaborators.baseCollaborators`, with `base_id` and `base_name` added from the partition so the primary key `[base_id, userId]` is unique across bases. Airtable leaves the collaborator keys out unless `include[]=collaborators` is sent, so dropping the parameter makes the stream read zero records without an error. Workspace and group collaborators are not emitted; add them as separate streams, because changing this stream's key or record shape is a breaking change.
+
+## 5. Base and Table Names Are Plain Text
+
+Base and table names come from the Airtable API as free text. The `dynamic_streams` resolver passes the table name to `_airtable_table_name` through `$parameters.table_name`, replaces the `{` that opens `{{`, `{%` or `{#` in stream names with `_`, and writes every mapping value as one `{{ '%r' | format(...) }}` expression with `value_type: string`, so that each resolved value is exactly the text Airtable returned. When changing the resolver, keep these three properties and run `unit_tests/test_table_stream_names.py`. See `AGENTS.md` for details.
