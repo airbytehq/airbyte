@@ -25,11 +25,12 @@ class S3V2ConfigurationFactoryTest {
     private fun make(
         credentialFields: String,
         featureFlags: Set<FeatureFlag>,
+        specClass: Class<out S3V2Specification> = S3V2SpecificationOss::class.java,
     ): S3V2Configuration<*> {
         val json =
             """{$credentialFields "s3_bucket_name": "bucket", "s3_bucket_path": "path",
                 "s3_bucket_region": "us-east-1", "format": {"format_type": "JSONL"}}"""
-        val spec = ValidatedJsonUtils.parseUnvalidated(json, S3V2Specification::class.java)
+        val spec = ValidatedJsonUtils.parseUnvalidated(json, specClass)
         return S3V2ConfigurationFactory(catalog, featureFlags).makeWithoutExceptionHandling(spec)
     }
 
@@ -44,10 +45,13 @@ class S3V2ConfigurationFactoryTest {
                 """"secret_access_key": "secret",""",
             ],
     )
-    fun `cloud rejects a configuration without a complete access key or a role`(
+    fun `cloud rejects a legacy configuration without a complete access key or a role`(
         credentialFields: String,
     ) {
-        val error = assertThrows<ConfigErrorException> { make(credentialFields, cloud) }
+        val error =
+            assertThrows<ConfigErrorException> {
+                make(credentialFields, cloud, S3V2SpecificationCloud::class.java)
+            }
 
         assertEquals(CLOUD_CREDENTIALS_REQUIRED_MESSAGE, error.message)
     }
@@ -61,8 +65,8 @@ class S3V2ConfigurationFactoryTest {
                 """"access_key_id": "AKIAEXAMPLE", "secret_access_key": "secret", "role_arn": "arn:aws:iam::123456789012:role/example",""",
             ],
     )
-    fun `cloud accepts an access key or a role`(credentialFields: String) {
-        val config = make(credentialFields, cloud)
+    fun `cloud accepts a legacy access key or role`(credentialFields: String) {
+        val config = make(credentialFields, cloud, S3V2SpecificationCloud::class.java)
 
         assertEquals("bucket", config.s3BucketConfiguration.s3BucketName)
     }
@@ -75,7 +79,7 @@ class S3V2ConfigurationFactoryTest {
                 """"access_key_id": "AKIAEXAMPLE", "secret_access_key": "secret",""",
             ],
     )
-    fun `self-managed deployments keep every credential mode`(credentialFields: String) {
+    fun `self-managed deployments keep every legacy credential mode`(credentialFields: String) {
         val config = make(credentialFields, selfManaged)
 
         assertNull(config.awsArnRoleConfiguration.roleArn)
@@ -100,9 +104,15 @@ class S3V2ConfigurationFactoryTest {
                 """"secret_access_key": "secret",""",
             ],
     )
-    fun `cloud uses the role when the access key pair is incomplete`(keyFields: String) {
+    fun `cloud uses the legacy role when the legacy access key pair is incomplete`(
+        keyFields: String,
+    ) {
         val config =
-            make("""$keyFields "role_arn": "arn:aws:iam::123456789012:role/example",""", cloud)
+            make(
+                """$keyFields "role_arn": "arn:aws:iam::123456789012:role/example",""",
+                cloud,
+                S3V2SpecificationCloud::class.java,
+            )
 
         assertNull(config.awsAccessKeyConfiguration.accessKeyId)
         assertNull(config.awsAccessKeyConfiguration.secretAccessKey)
@@ -113,11 +123,12 @@ class S3V2ConfigurationFactoryTest {
     }
 
     @Test
-    fun `cloud keeps a complete access key pair when a role is also set`() {
+    fun `cloud keeps a legacy complete access key pair when a legacy role is also set`() {
         val config =
             make(
                 """"access_key_id": "AKIAEXAMPLE", "secret_access_key": "secret", "role_arn": "arn:aws:iam::123456789012:role/example",""",
                 cloud,
+                S3V2SpecificationCloud::class.java,
             )
 
         assertEquals("AKIAEXAMPLE", config.awsAccessKeyConfiguration.accessKeyId)
@@ -125,7 +136,7 @@ class S3V2ConfigurationFactoryTest {
     }
 
     @Test
-    fun `self-managed deployments pass the access key fields through unchanged`() {
+    fun `self-managed deployments pass legacy access key fields through unchanged`() {
         val config =
             make(
                 """"access_key_id": "", "role_arn": "arn:aws:iam::123456789012:role/example",""",
@@ -133,5 +144,134 @@ class S3V2ConfigurationFactoryTest {
             )
 
         assertEquals("", config.awsAccessKeyConfiguration.accessKeyId)
+    }
+
+    @Test
+    fun `explicit access key authentication wins over legacy role and keys`() {
+        val config =
+            make(
+                """
+                "access_key_id": "LEGACYKEY",
+                "secret_access_key": "legacy-secret",
+                "role_arn": "arn:aws:iam::123456789012:role/legacy",
+                "aws_authentication": {
+                    "authentication_type": "access_key",
+                    "access_key_id": "NEWKEY",
+                    "secret_access_key": "new-secret"
+                },
+                """,
+                cloud,
+                S3V2SpecificationCloud::class.java,
+            )
+
+        assertEquals("NEWKEY", config.awsAccessKeyConfiguration.accessKeyId)
+        assertEquals("new-secret", config.awsAccessKeyConfiguration.secretAccessKey)
+        assertNull(config.awsArnRoleConfiguration.roleArn)
+    }
+
+    @Test
+    fun `explicit iam role authentication wins over legacy keys`() {
+        val config =
+            make(
+                """
+                "access_key_id": "LEGACYKEY",
+                "secret_access_key": "legacy-secret",
+                "role_arn": "arn:aws:iam::123456789012:role/legacy",
+                "aws_authentication": {
+                    "authentication_type": "iam_role",
+                    "role_arn": "arn:aws:iam::123456789012:role/new"
+                },
+                """,
+                cloud,
+                S3V2SpecificationCloud::class.java,
+            )
+
+        assertNull(config.awsAccessKeyConfiguration.accessKeyId)
+        assertNull(config.awsAccessKeyConfiguration.secretAccessKey)
+        assertEquals(
+            "arn:aws:iam::123456789012:role/new",
+            config.awsArnRoleConfiguration.roleArn,
+        )
+    }
+
+    @Test
+    fun `explicit default authentication on self-managed clears legacy keys and role`() {
+        val config =
+            make(
+                """
+                "access_key_id": "LEGACYKEY",
+                "secret_access_key": "legacy-secret",
+                "role_arn": "arn:aws:iam::123456789012:role/legacy",
+                "aws_authentication": {
+                    "authentication_type": "default"
+                },
+                """,
+                selfManaged,
+            )
+
+        assertNull(config.awsAccessKeyConfiguration.accessKeyId)
+        assertNull(config.awsAccessKeyConfiguration.secretAccessKey)
+        assertNull(config.awsArnRoleConfiguration.roleArn)
+    }
+
+    @Test
+    fun `cloud rejects explicit default authentication at runtime`() {
+        val error =
+            assertThrows<ConfigErrorException> {
+                make(
+                    """"aws_authentication": {"authentication_type": "default"},""",
+                    cloud,
+                    S3V2SpecificationOss::class.java,
+                )
+            }
+
+        assertEquals(CLOUD_CREDENTIALS_REQUIRED_MESSAGE, error.message)
+    }
+
+    @Test
+    fun `cloud spec rejects explicit default authentication during parsing`() {
+        assertThrows<Exception> {
+            make(
+                """"aws_authentication": {"authentication_type": "default"},""",
+                cloud,
+                S3V2SpecificationCloud::class.java,
+            )
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                """"aws_authentication": {"authentication_type": "access_key", "access_key_id": "", "secret_access_key": "secret"},""",
+                """"aws_authentication": {"authentication_type": "access_key", "access_key_id": "AKIAEXAMPLE", "secret_access_key": " "},""",
+                """"aws_authentication": {"authentication_type": "access_key", "access_key_id": "AKIAEXAMPLE"},""",
+            ],
+    )
+    fun `explicit access key rejects missing or blank keys`(authField: String) {
+        assertThrows<ConfigErrorException> {
+            make(authField, cloud, S3V2SpecificationCloud::class.java)
+        }
+        assertThrows<ConfigErrorException> {
+            make(authField, selfManaged, S3V2SpecificationOss::class.java)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                """"aws_authentication": {"authentication_type": "iam_role", "role_arn": ""},""",
+                """"aws_authentication": {"authentication_type": "iam_role", "role_arn": " "},""",
+                """"aws_authentication": {"authentication_type": "iam_role"},""",
+            ],
+    )
+    fun `explicit iam role rejects missing or blank role arn`(authField: String) {
+        assertThrows<ConfigErrorException> {
+            make(authField, cloud, S3V2SpecificationCloud::class.java)
+        }
+        assertThrows<ConfigErrorException> {
+            make(authField, selfManaged, S3V2SpecificationOss::class.java)
+        }
     }
 }
