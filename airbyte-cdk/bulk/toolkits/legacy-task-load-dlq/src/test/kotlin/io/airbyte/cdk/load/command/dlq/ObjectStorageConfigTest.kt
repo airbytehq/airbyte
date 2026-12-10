@@ -97,8 +97,8 @@ class ObjectStorageConfigTest {
     @Test
     fun `self-managed S3 object storage can assume a role without injected credentials`() {
         val config =
-            s3Spec(",\"role_arn\":\"$ROLE_ARN\"")
-                .toObjectStorageConfig(isCloud = false) as S3ObjectStorageConfig<*>
+            s3Spec(",\"role_arn\":\"$ROLE_ARN\"").toObjectStorageConfig(isCloud = false)
+                as S3ObjectStorageConfig<*>
 
         S3ClientFactory(config, config, config, assumeRoleCredentials = null).make()
     }

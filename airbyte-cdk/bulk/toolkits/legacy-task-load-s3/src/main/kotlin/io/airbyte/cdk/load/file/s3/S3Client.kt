@@ -276,7 +276,8 @@ class S3ClientFactory(
         val flag = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT
         return flag in featureFlags ||
             listOf(flag.envVar.name, "DEPLOYMENT_MODE").any { name ->
-                System.getenv(name)?.trim()?.equals(flag.requiredEnvVarValue, ignoreCase = true) == true
+                System.getenv(name)?.trim()?.equals(flag.requiredEnvVarValue, ignoreCase = true) ==
+                    true
             }
     }
 }
