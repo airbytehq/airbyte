@@ -124,7 +124,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
-| 1.1.33 | 2026-12-10 | TBD | Fix `events` pagination: follow PostHog's `next` link instead of offsets to avoid the 1,000-event page cap and 50,000 offset limit |
+| 1.1.33 | 2026-12-10 | [94364](https://github.com/airbytehq/airbyte/pull/94364) | Fix `events` pagination: follow PostHog's `next` link instead of offsets to avoid the 1,000-event page cap and 50,000 offset limit |
 | 1.1.32 | 2026-11-17 | [93287](https://github.com/airbytehq/airbyte/pull/93287) | Update dependencies |
 | 1.1.31 | 2026-11-10 | [91639](https://github.com/airbytehq/airbyte/pull/91639) | Update dependencies |
 | 1.1.30 | 2026-11-03 | [90903](https://github.com/airbytehq/airbyte/pull/90903) | Require Python 3.11 or newer, retaining support through Python 3.13. |
