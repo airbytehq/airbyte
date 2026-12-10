@@ -80,9 +80,10 @@ class ObjectStorageConfigTest {
                     externalId = if (missing == "externalId") " " else "external-id",
                 )
 
-        val exception = assertThrows(ConfigErrorException::class.java) {
-            S3ClientFactory(config, config, config, bootstrapCredentials).make()
-        }
+        val exception =
+            assertThrows(ConfigErrorException::class.java) {
+                S3ClientFactory(config, config, config, bootstrapCredentials).make()
+            }
 
         assertTrue(exception.message!!.contains("role-assumption credentials are missing"))
     }
