@@ -5,12 +5,14 @@
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.api.parallel.Resources
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
+import software.amazon.awssdk.services.sts.auth.StsAssumeRoleCredentialsProvider
 
 class GlueCredentialsProviderTest {
     @Test
@@ -68,6 +70,23 @@ class GlueCredentialsProviderTest {
         assertThrows<IllegalArgumentException> {
             GlueCredentialsProvider.create(mapOf(AWS_CREDENTIALS_MODE to "other"))
         }
+    }
+
+    @ParameterizedTest
+    @CsvSource(nullValues = ["null"], value = ["key, secret", "null, null", "'', ''"])
+    fun `assume role mode builds an STS provider with or without access keys`(
+        accessKey: String?,
+        secretKey: String?,
+    ) {
+        val properties = buildMap {
+            put(AWS_CREDENTIALS_MODE, AWS_CREDENTIALS_MODE_ASSUME_ROLE)
+            put(ASSUME_ROLE_ARN, "arn:aws:iam::123456789012:role/test")
+            put(ASSUME_ROLE_REGION, "us-east-1")
+            accessKey?.let { put(ACCESS_KEY_ID, it) }
+            secretKey?.let { put(SECRET_ACCESS_KEY, it) }
+        }
+        val provider = GlueCredentialsProvider.create(properties) as GlueCredentialsProvider
+        assertInstanceOf(StsAssumeRoleCredentialsProvider::class.java, provider.delegate).close()
     }
 
     /** The AWS default chain reads these system properties first, without a network call. */

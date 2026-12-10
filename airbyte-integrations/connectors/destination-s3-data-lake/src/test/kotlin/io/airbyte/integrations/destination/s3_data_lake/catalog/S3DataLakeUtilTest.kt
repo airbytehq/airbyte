@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.Append
 import io.airbyte.cdk.load.command.Dedupe
 import io.airbyte.cdk.load.command.DestinationStream
@@ -11,6 +13,7 @@ import io.airbyte.cdk.load.command.ImportType
 import io.airbyte.cdk.load.command.NamespaceMapper
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfiguration
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfiguration
+import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.command.iceberg.parquet.GlueCatalogConfiguration
 import io.airbyte.cdk.load.command.iceberg.parquet.IcebergCatalogConfiguration
 import io.airbyte.cdk.load.command.iceberg.parquet.NessieCatalogConfiguration
@@ -45,6 +48,8 @@ import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class S3DataLakeUtilTest {
 
@@ -441,6 +446,100 @@ internal class S3DataLakeUtilTest {
                     catalogProperties["client.credentials-provider.secret-access-key"],
                 )
             }
+    }
+
+    @Test
+    fun `testGlueCatalogPropertiesWithRoleArnAndSystemCredentials`() {
+        // When a role ARN is configured and the deployment injects system-provided
+        // assume-role credentials, the resulting Iceberg property map carries the
+        // static keys + external id that GlueCredentialsProvider needs to bootstrap
+        // the STS client.
+        val s3DataLakeUtilWithCreds =
+            S3DataLakeUtil(
+                icebergUtil,
+                assumeRoleCredentials =
+                    AwsAssumeRoleCredentials(
+                        accessKey = "system-access-key",
+                        secretKey = "system-secret-key",
+                        externalId = "system-external-id",
+                    ),
+                featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+            )
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+        val catalogProperties = s3DataLakeUtilWithCreds.toCatalogProperties(config)
+
+        Assertions.assertEquals(
+            "aws-creds-assume-role",
+            catalogProperties["client.credentials-provider.aws-creds-mode"],
+        )
+        Assertions.assertEquals(
+            "system-access-key",
+            catalogProperties["client.credentials-provider.access-key-id"],
+        )
+        Assertions.assertEquals(
+            "system-secret-key",
+            catalogProperties["client.credentials-provider.secret-access-key"],
+        )
+        Assertions.assertEquals(
+            "system-external-id",
+            catalogProperties["client.credentials-provider.external-id"],
+        )
+        Assertions.assertEquals(
+            "arn:aws:iam::123456789012:role/test",
+            catalogProperties["client.credentials-provider.role-arn"],
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["missing", "accessKey", "secretKey", "externalId"])
+    fun `Cloud Glue role requires complete platform credentials`(missing: String) {
+        val credentials =
+            if (missing == "missing") null
+            else
+                AwsAssumeRoleCredentials(
+                    accessKey = if (missing == "accessKey") " " else "system-access-key",
+                    secretKey = if (missing == "secretKey") " " else "system-secret-key",
+                    externalId = if (missing == "externalId") " " else "system-external-id",
+                )
+        val util =
+            S3DataLakeUtil(icebergUtil, credentials, setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+
+        assertThrows<ConfigErrorException> { util.toCatalogProperties(config) }
+    }
+
+    @Test
+    fun `testGlueCatalogPropertiesWithRoleArnAndNoSystemCredentials`() {
+        // When a role ARN is configured but the deployment does NOT inject
+        // assume-role credentials (e.g. OSS / privatelink running with IRSA),
+        // the role-arn / region entries must still be emitted so we land in the
+        // ASSUME_ROLE branch of GlueCredentialsProvider, but the static-key and
+        // external-id entries must be absent so the provider falls through to
+        // the default credentials chain instead of NPEing on null keys.
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+        val catalogProperties = s3DataLakeUtil.toCatalogProperties(config)
+
+        Assertions.assertEquals(
+            "aws-creds-assume-role",
+            catalogProperties["client.credentials-provider.aws-creds-mode"],
+        )
+        Assertions.assertEquals(
+            "arn:aws:iam::123456789012:role/test",
+            catalogProperties["client.credentials-provider.role-arn"],
+        )
+        Assertions.assertEquals(
+            S3BucketRegion.`us-east-1`.region,
+            catalogProperties["client.credentials-provider.region"],
+        )
+        Assertions.assertFalse(
+            catalogProperties.containsKey("client.credentials-provider.access-key-id"),
+        )
+        Assertions.assertFalse(
+            catalogProperties.containsKey("client.credentials-provider.secret-access-key"),
+        )
+        Assertions.assertFalse(
+            catalogProperties.containsKey("client.credentials-provider.external-id"),
+        )
     }
 
     @Test
