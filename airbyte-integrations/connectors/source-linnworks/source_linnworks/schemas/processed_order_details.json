@@ -48,6 +48,18 @@
           "type": "boolean",
           "description": "Is pick list printed"
         },
+        "InvoicePrintError": {
+          "type": ["null", "string"],
+          "description": "Is there invoice print error"
+        },
+        "PickListPrintError": {
+          "type": ["null", "string"],
+          "description": "Is there pick list print error"
+        },
+        "PIIRedactionDays": {
+          "type": ["null", "integer"],
+          "description": "Number of days after which a processed order's PII will be redacted"
+        },
         "IsRuleRun": {
           "type": "boolean",
           "description": "If rules engine rule ran on an order"
@@ -443,6 +455,16 @@
           "Type": {
             "type": "string",
             "description": "Extended property type"
+          },
+          "CreatedDate": {
+            "type": ["null", "string"],
+            "format": "date-time",
+            "description": "Date the extended property was created"
+          },
+          "LastUpdatedDate": {
+            "type": ["null", "string"],
+            "format": "date-time",
+            "description": "Date the extended property was last updated"
           }
         }
       }
@@ -461,6 +483,11 @@
         "type": "object",
         "additionalProperties": true,
         "properties": {
+          "AddedDate": {
+            "type": ["null", "string"],
+            "format": "date-time",
+            "description": "Date the item was added to the order"
+          },
           "ItemId": {
             "type": "string",
             "description": "Stock Item ID"
