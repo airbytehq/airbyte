@@ -41,7 +41,7 @@ class KafkaDestinationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"CLOUD", "cloud"})
+  @ValueSource(strings = {"CLOUD", "cloud", " cLoUd "})
   void cloudSpecOnlyAllowsTls(final String deployment) throws Exception {
     final JsonNode protocols = destination(deployment).spec().getConnectionSpecification().get("properties").get("protocol").get("oneOf");
     assertEquals(1, protocols.size());
@@ -54,7 +54,7 @@ class KafkaDestinationTest {
 
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"OSS", "ENTERPRISE"})
+  @ValueSource(strings = {"COMMUNITY", "ENTERPRISE"})
   void nonCloudSpecIsUnchanged(final String deployment) throws Exception {
     assertEquals(Jsons.deserialize(MoreResources.readResource("spec.json")).get("connectionSpecification"),
         destination(deployment).spec().getConnectionSpecification());
@@ -110,7 +110,7 @@ class KafkaDestinationTest {
 
   @Test
   void ossDoesNotValidateLoginModules() throws Exception {
-    final KafkaDestination destination = destination("OSS");
+    final KafkaDestination destination = destination("COMMUNITY");
     final JsonNode config = config("SASL_SSL");
     ((ObjectNode) config.get("protocol")).put("sasl_jaas_config", "com.example.CustomLoginModule required;");
     final KafkaDestinationConfig producerConfig = mock(KafkaDestinationConfig.class);
@@ -158,7 +158,7 @@ class KafkaDestinationTest {
   @ParameterizedTest
   @ValueSource(strings = {"PLAINTEXT", "SASL_PLAINTEXT", "SASL_SSL"})
   void ossAllowsAllExistingProtocols(final String protocol) {
-    final KafkaDestination destination = destination("OSS");
+    final KafkaDestination destination = destination("COMMUNITY");
     final JsonNode config = config(protocol);
     final KafkaDestinationConfig producerConfig = mock(KafkaDestinationConfig.class);
     try (final MockedStatic<KafkaDestinationConfig> factory = mockStatic(KafkaDestinationConfig.class)) {

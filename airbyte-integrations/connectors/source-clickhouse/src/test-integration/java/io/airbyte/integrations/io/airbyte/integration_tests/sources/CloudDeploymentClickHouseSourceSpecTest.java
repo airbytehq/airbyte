@@ -10,7 +10,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.integrations.base.Source;
-import io.airbyte.cdk.integrations.base.adaptive.AdaptiveSourceRunner;
 import io.airbyte.cdk.integrations.base.ssh.SshHelpers;
 import io.airbyte.cdk.integrations.base.ssh.SshWrappedSource;
 import io.airbyte.commons.features.EnvVariableFeatureFlags;
@@ -26,7 +25,7 @@ public class CloudDeploymentClickHouseSourceSpecTest {
   private Source cloudSource() {
     final ClickHouseSource source = new ClickHouseSource(
         FeatureFlagsWrapper.overridingDeploymentMode(
-            new EnvVariableFeatureFlags(), AdaptiveSourceRunner.CLOUD_MODE));
+            new EnvVariableFeatureFlags(), " cLoUd "));
     return new SshWrappedSource(source, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
   }
 

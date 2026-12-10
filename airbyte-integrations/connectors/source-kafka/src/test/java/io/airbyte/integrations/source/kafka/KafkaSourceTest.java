@@ -50,7 +50,7 @@ public class KafkaSourceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"CLOUD", "cloud"})
+  @ValueSource(strings = {"CLOUD", "cloud", " cLoUd "})
   void cloudSpecOnlyAllowsTls(final String deployment) throws Exception {
     final JsonNode protocols = source(deployment).spec().getConnectionSpecification().get("properties").get("protocol").get("oneOf");
     assertEquals(1, protocols.size());
@@ -61,7 +61,7 @@ public class KafkaSourceTest {
 
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"OSS", "ENTERPRISE"})
+  @ValueSource(strings = {"COMMUNITY", "ENTERPRISE"})
   void nonCloudSpecIsUnchanged(final String deployment) throws Exception {
     assertEquals(Jsons.deserialize(MoreResources.readResource("spec.json")).get("connectionSpecification"),
         source(deployment).spec().getConnectionSpecification());
@@ -117,7 +117,7 @@ public class KafkaSourceTest {
 
   @Test
   void ossDoesNotValidateLoginModules() throws Exception {
-    final KafkaSource source = source("OSS");
+    final KafkaSource source = source("COMMUNITY");
     final JsonNode config = config("SASL_SSL");
     ((ObjectNode) config.get("protocol")).put("sasl_jaas_config", "com.example.CustomLoginModule required;");
     final KafkaFormat format = mock(KafkaFormat.class);
@@ -151,7 +151,7 @@ public class KafkaSourceTest {
   @ParameterizedTest
   @ValueSource(strings = {"PLAINTEXT", "SASL_PLAINTEXT", "SASL_SSL"})
   void ossAllowsAllExistingProtocols(final String protocol) throws Exception {
-    final KafkaSource source = source("OSS");
+    final KafkaSource source = source("COMMUNITY");
     final JsonNode config = config(protocol);
     final KafkaFormat format = mock(KafkaFormat.class);
     when(format.isAccessible()).thenReturn(true);
@@ -221,7 +221,7 @@ public class KafkaSourceTest {
   @ParameterizedTest
   @ValueSource(strings = {"http://identity.example/token", "file:/tmp/token"})
   void nonCloudAllowsLegacyOAuthEndpoints(final String endpoint) throws Exception {
-    final KafkaSource source = source("OSS");
+    final KafkaSource source = source("COMMUNITY");
     final JsonNode config = config("SASL_SSL");
     final ObjectNode protocol = (ObjectNode) config.get("protocol");
     protocol.put("sasl_mechanism", "OAUTHBEARER");

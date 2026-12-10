@@ -1,5 +1,6 @@
 # Oracle DB
 
+| 0.5.10 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 ## Features
 
 | Feature                       | Supported   | Notes              |

@@ -110,7 +110,8 @@ public class ClickHouseSource extends AbstractJdbcSource<JDBCType> implements So
   }
 
   private boolean cloudDeploymentMode() {
-    return AdaptiveSourceRunner.CLOUD_MODE.equalsIgnoreCase(getFeatureFlags().deploymentMode());
+    final String airbyteEdition = getFeatureFlags().deploymentMode();
+    return airbyteEdition != null && AdaptiveSourceRunner.CLOUD_MODE.equalsIgnoreCase(airbyteEdition.strip());
   }
 
   @Override

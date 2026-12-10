@@ -71,7 +71,8 @@ public class KafkaSource extends BaseConnector implements Source {
   }
 
   private boolean isCloud() {
-    return "CLOUD".equalsIgnoreCase(featureFlags.deploymentMode());
+    final String airbyteEdition = featureFlags.deploymentMode();
+    return airbyteEdition != null && "CLOUD".equalsIgnoreCase(airbyteEdition.strip());
   }
 
   private void validateCloudSecurity(final JsonNode config) {

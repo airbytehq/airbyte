@@ -48,14 +48,14 @@ public class KafkaDestination extends BaseConnector implements Destination {
   public static final String COLUMN_NAME_STREAM = "_airbyte_stream";
 
   private final StandardNameTransformer namingResolver;
-  private final String deploymentMode;
+  private final String airbyteEdition;
 
   public KafkaDestination() {
-    this(System.getenv("DEPLOYMENT_MODE"));
+    this(System.getenv("AIRBYTE_EDITION"));
   }
 
-  KafkaDestination(final String deploymentMode) {
-    this.deploymentMode = deploymentMode;
+  KafkaDestination(final String airbyteEdition) {
+    this.airbyteEdition = airbyteEdition;
     this.namingResolver = new StandardNameTransformer();
   }
 
@@ -78,7 +78,7 @@ public class KafkaDestination extends BaseConnector implements Destination {
   }
 
   private boolean isCloud() {
-    return "CLOUD".equalsIgnoreCase(deploymentMode);
+    return airbyteEdition != null && "CLOUD".equalsIgnoreCase(airbyteEdition.strip());
   }
 
   private void validateCloudSecurity(final JsonNode config) {

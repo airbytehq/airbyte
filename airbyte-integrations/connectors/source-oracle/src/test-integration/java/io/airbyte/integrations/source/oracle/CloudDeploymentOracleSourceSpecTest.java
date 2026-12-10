@@ -11,7 +11,6 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import com.fasterxml.jackson.databind.JsonNode;
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.integrations.base.Source;
-import io.airbyte.cdk.integrations.base.adaptive.AdaptiveSourceRunner;
 import io.airbyte.cdk.integrations.base.ssh.SshWrappedSource;
 import io.airbyte.commons.features.EnvVariableFeatureFlags;
 import io.airbyte.commons.features.FeatureFlagsWrapper;
@@ -25,7 +24,7 @@ public class CloudDeploymentOracleSourceSpecTest {
   @Test
   void testCloudDeploymentSpecMatchesExpected() throws Exception {
     final OracleSource oracleSource = new OracleSource(
-        FeatureFlagsWrapper.overridingDeploymentMode(new EnvVariableFeatureFlags(), AdaptiveSourceRunner.CLOUD_MODE));
+        FeatureFlagsWrapper.overridingDeploymentMode(new EnvVariableFeatureFlags(), " cLoUd "));
     final Source source = new SshWrappedSource(oracleSource, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
     final ConnectorSpecification actual = source.spec();
     final ConnectorSpecification expected =
@@ -36,7 +35,7 @@ public class CloudDeploymentOracleSourceSpecTest {
   @Test
   void testCloudDeploymentSpecDoesNotContainUnencryptedOption() throws Exception {
     final OracleSource oracleSource = new OracleSource(
-        FeatureFlagsWrapper.overridingDeploymentMode(new EnvVariableFeatureFlags(), AdaptiveSourceRunner.CLOUD_MODE));
+        FeatureFlagsWrapper.overridingDeploymentMode(new EnvVariableFeatureFlags(), " cLoUd "));
     final Source source = new SshWrappedSource(oracleSource, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
     final ConnectorSpecification spec = source.spec();
     final JsonNode encryptionOneOf = spec.getConnectionSpecification().get("properties").get("encryption").get("oneOf");

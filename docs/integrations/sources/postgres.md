@@ -1,5 +1,6 @@
 # Postgres
 
+| 3.8.15 | 2026-12-10 | — | Update the legacy Cloud acceptance test fixture to use `AIRBYTE_EDITION`. |
 <HideInUI>
 
 Airbyte's certified Postgres connector offers the following features:
