@@ -6,7 +6,7 @@
     "$schema": "http://json-schema.org/draft-07/schema#",
     "title": "Destination Amazon Sqs",
     "type": "object",
-    "required": ["queue_url", "region", "access_key", "secret_key"],
+    "required": ["queue_url", "region"],
     "additionalProperties": false,
     "properties": {
       "queue_url": {
@@ -70,7 +70,6 @@
         "title": "AWS IAM Access Key ID",
         "description": "The Access Key ID of the AWS IAM Role to use for sending  messages",
         "type": "string",
-        "minLength": 1,
         "examples": ["xxxxxHRNxxx3TBxxxxxx"],
         "order": 3,
         "airbyte_secret": true
@@ -79,7 +78,6 @@
         "title": "AWS IAM Secret Key",
         "description": "The Secret Key of the AWS IAM Role to use for sending messages",
         "type": "string",
-        "minLength": 1,
         "examples": ["hu+qE5exxxxT6o/ZrKsxxxxxxBhxxXLexxxxxVKz"],
         "order": 4,
         "airbyte_secret": true

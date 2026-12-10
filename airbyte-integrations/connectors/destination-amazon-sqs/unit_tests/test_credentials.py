@@ -2,7 +2,11 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 #
 
+import json
 import logging
+import subprocess
+import sys
+from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -41,3 +45,30 @@ def test_check_and_write_require_explicit_credentials(monkeypatch, deployment_mo
             list(destination.write(config, ConfiguredAirbyteCatalog(streams=[]), []))
         assert error.value.failure_type == FailureType.config_error
         session.assert_not_called()
+
+
+@pytest.mark.parametrize("field", ["access_key", "secret_key"])
+@pytest.mark.parametrize("value", [pytest.param(None, id="missing"), pytest.param("", id="empty")])
+def test_cli_check_emits_failed_connection_status(tmp_path: Path, field: str, value: str | None) -> None:
+    config = {
+        "queue_url": "https://sqs.example.com/queue",
+        "region": "eu-west-1",
+        "access_key": "access-key",
+        "secret_key": "secret-key",
+    }
+    if value is None:
+        del config[field]
+    else:
+        config[field] = value
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+
+    result = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve().parents[1] / "main.py"), "check", "--config", str(config_path)],
+        capture_output=True,
+        check=True,
+        text=True,
+    )
+
+    messages = [json.loads(line) for line in result.stdout.splitlines()]
+    assert [message["connectionStatus"]["status"] for message in messages if message["type"] == "CONNECTION_STATUS"] == ["FAILED"]
