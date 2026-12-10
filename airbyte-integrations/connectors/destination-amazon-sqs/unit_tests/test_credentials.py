@@ -23,7 +23,7 @@ from airbyte_cdk.utils.traced_exception import AirbyteTracedException
     ("missing", "invalid_value"),
     [pytest.param(True, None, id="missing"), pytest.param(False, None, id="null"), (False, ""), (False, " \t")],
 )
-def test_check_and_write_require_explicit_credentials(monkeypatch, deployment_mode, field, missing, invalid_value):
+def test_check_and_write_reject_partial_credentials(monkeypatch, deployment_mode, field, missing, invalid_value):
     monkeypatch.setenv("DEPLOYMENT_MODE", deployment_mode)
     config = {
         "queue_url": "https://sqs.example.com/queue",
@@ -46,6 +46,47 @@ def test_check_and_write_require_explicit_credentials(monkeypatch, deployment_mo
             list(destination.write(config, ConfiguredAirbyteCatalog(streams=[]), []))
         assert error.value.failure_type == FailureType.config_error
         session.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("edition_env", "use_defaults"),
+    [
+        ({"AIRBYTE_EDITION": "cLoUd"}, False),
+        ({"DEPLOYMENT_MODE": "cLoUd"}, False),
+        ({"DEPLOYMENT_MODE": "OSS"}, True),
+        ({}, True),
+    ],
+)
+@pytest.mark.parametrize(
+    "keys",
+    [
+        {},
+        {"access_key": None, "secret_key": None},
+        {"access_key": "", "secret_key": " \t"},
+    ],
+)
+def test_check_and_write_with_no_credentials(monkeypatch, edition_env, use_defaults, keys):
+    for name in ("AIRBYTE_EDITION", "DEPLOYMENT_MODE"):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in edition_env.items():
+        monkeypatch.setenv(name, value)
+
+    config = {"queue_url": "https://sqs.example.com/queue", "region": "eu-west-1", **keys}
+    destination = DestinationAmazonSqs()
+    with patch("destination_amazon_sqs.destination.boto3.Session") as session:
+        status = destination.check(logging.getLogger("airbyte"), config)
+        if use_defaults:
+            assert status.status == Status.SUCCEEDED
+            session.assert_called_once_with(region_name="eu-west-1")
+            session.reset_mock()
+            list(destination.write(config, ConfiguredAirbyteCatalog(streams=[]), []))
+            session.assert_called_once_with(region_name="eu-west-1")
+        else:
+            assert status.status == Status.FAILED
+            with pytest.raises(AirbyteTracedException) as error:
+                list(destination.write(config, ConfiguredAirbyteCatalog(streams=[]), []))
+            assert error.value.failure_type == FailureType.config_error
+            session.assert_not_called()
 
 
 @pytest.mark.parametrize("field", ["access_key", "secret_key"])

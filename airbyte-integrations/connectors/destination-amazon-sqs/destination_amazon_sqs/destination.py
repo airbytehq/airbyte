@@ -5,6 +5,7 @@
 
 import json
 import logging
+import os
 from typing import Any, Iterable, Mapping
 from uuid import uuid4
 
@@ -19,12 +20,18 @@ from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 def _create_session(config: Mapping[str, Any]) -> boto3.Session:
     access_key = config.get("access_key")
     secret_key = config.get("secret_key")
-    if not isinstance(access_key, str) or not access_key.strip() or not isinstance(secret_key, str) or not secret_key.strip():
-        raise AirbyteTracedException(
-            message="Amazon SQS requires AWS credentials. Enter both an AWS IAM Access Key ID and an AWS IAM Secret Key.",
-            failure_type=FailureType.config_error,
-        )
-    return boto3.Session(aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=config["region"])
+    if isinstance(access_key, str) and access_key.strip() and isinstance(secret_key, str) and secret_key.strip():
+        return boto3.Session(aws_access_key_id=access_key, aws_secret_access_key=secret_key, region_name=config["region"])
+
+    is_cloud = any(os.getenv(name, "").strip().casefold() == "cloud" for name in ("AIRBYTE_EDITION", "DEPLOYMENT_MODE"))
+    keys_omitted = all(key is None or (isinstance(key, str) and not key.strip()) for key in (access_key, secret_key))
+    if not is_cloud and keys_omitted:
+        return boto3.Session(region_name=config["region"])
+
+    raise AirbyteTracedException(
+        message="Amazon SQS requires AWS credentials. Enter both an AWS IAM Access Key ID and an AWS IAM Secret Key.",
+        failure_type=FailureType.config_error,
+    )
 
 
 class DestinationAmazonSqs(Destination):
