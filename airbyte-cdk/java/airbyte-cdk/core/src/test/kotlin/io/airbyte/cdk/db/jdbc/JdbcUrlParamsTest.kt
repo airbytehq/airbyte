@@ -1,0 +1,285 @@
+/*
+ * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+ */
+package io.airbyte.cdk.db.jdbc
+
+import io.airbyte.commons.exceptions.ConfigErrorException
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.NullSource
+import org.junit.jupiter.params.provider.ValueSource
+
+class JdbcUrlParamsTest {
+
+    @Test
+    fun allowedNamesMatchInAnyCaseAndAreReturnedAsSpelled() {
+        assertEquals(
+            mapOf("LOGINTIMEOUT" to "5", "applicationname" to "x"),
+            JdbcUrlParams.parse(
+                "LOGINTIMEOUT=5&applicationname=x&",
+                setOf("loginTimeout", "ApplicationName"),
+                ENFORCED,
+            ),
+        )
+    }
+
+    @Test
+    fun spacesAroundANameAreRemovedAndTheValueIsKept() {
+        assertEquals(
+            mapOf("loginTimeout" to "5", "ApplicationName" to "a b "),
+            JdbcUrlParams.parse(
+                "loginTimeout=5& ApplicationName =a b ",
+                setOf("loginTimeout", "ApplicationName"),
+                ENFORCED,
+            ),
+        )
+    }
+
+    @Test
+    fun aValueMayContainEqualsSigns() {
+        assertEquals(
+            mapOf(
+                "options" to "-c search_path=myschema",
+                "loginTimeout" to "5=",
+                "a" to "b=c;d=e",
+            ),
+            JdbcUrlParams.parse(
+                "options=-c search_path=myschema&loginTimeout=5=&a=b=c;d=e",
+                setOf("options", "loginTimeout", "a"),
+                ENFORCED,
+            ),
+        )
+    }
+
+    @ParameterizedTest
+    @NullSource
+    @ValueSource(strings = ["", "  "])
+    fun aNullOrBlankValueGivesNoPairs(jdbcUrlParams: String?) {
+        for (enforced in listOf(ENFORCED, NOT_ENFORCED)) {
+            assertEquals(
+                emptyMap<String, String>(),
+                JdbcUrlParams.parse(jdbcUrlParams, emptySet(), enforced),
+            )
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun onlyAnAmpersandSeparatesPairs(enforced: Boolean) {
+        assertEquals(
+            mapOf("a" to "1;b=2", "b" to "1.c=2|d=3*"),
+            JdbcUrlParams.parse("a=1;b=2&b=1.c=2|d=3*", setOf("a", "b"), enforced),
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun oneLeadingQuestionMarkIsIgnored(enforced: Boolean) {
+        assertEquals(
+            mapOf("query_tag" to "nightly-sync", "TIMEZONE" to "UTC"),
+            JdbcUrlParams.parse(
+                " ?query_tag=nightly-sync&TIMEZONE=UTC",
+                setOf("query_tag", "TIMEZONE"),
+                enforced,
+            ),
+        )
+    }
+
+    @Test
+    fun aRepeatedNameKeepsTheLastValue() {
+        assertEquals(
+            mapOf("loginTimeout" to "100"),
+            JdbcUrlParams.parse("loginTimeout=5&loginTimeout=100", setOf("loginTimeout"), ENFORCED),
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "loginTimeout",
+                "loginTimeout=",
+                "=$SECRET_VALUE",
+                " =$SECRET_VALUE",
+                "loginTimeout=5&&loginTimeout=6",
+                "&loginTimeout=5",
+                SECRET_NAME,
+            ],
+    )
+    fun aPairThatIsNotNameAndValueIsRefusedWithOrWithoutEnforcement(jdbcUrlParams: String) {
+        for (enforced in listOf(ENFORCED, NOT_ENFORCED)) {
+            val error =
+                assertThrows(ConfigErrorException::class.java) {
+                    JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), enforced)
+                }
+            assertEquals(
+                "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
+                error.message,
+            )
+        }
+    }
+
+    @Test
+    fun anEmptyAllowedListRefusesEveryName() {
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE", emptySet(), ENFORCED)
+            }
+        assertEquals("This connector does not accept JDBC URL parameters.", error.message)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "$SECRET_NAME=$SECRET_VALUE",
+                "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE",
+                "$SECRET_NAME=$SECRET_VALUE&loginTimeout=5",
+                "user=$SECRET_VALUE",
+            ],
+    )
+    fun aNameOutsideTheAllowedNamesIsRefused(jdbcUrlParams: String) {
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                JdbcUrlParams.parse(
+                    jdbcUrlParams,
+                    setOf("loginTimeout", "ApplicationName"),
+                    ENFORCED,
+                )
+            }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: ApplicationName, loginTimeout.",
+            error.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "uſer=x",
+                "Key=x",
+                "login Timeout=5",
+                "a:b=1",
+                "a/b=1",
+                "??query_tag=a",
+                "TIMEZONE=UTC&?query_tag=a",
+            ],
+    )
+    fun aNameWithOtherCharactersIsRefused(jdbcUrlParams: String) {
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                JdbcUrlParams.parse(
+                    jdbcUrlParams,
+                    setOf("user", "key", "loginTimeout", "a", "query_tag", "TIMEZONE"),
+                    ENFORCED,
+                )
+            }
+        assertEquals(
+            "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
+            error.message,
+        )
+    }
+
+    @Test
+    fun aNameMayContainDollarSigns() {
+        assertEquals(
+            mapOf("oracle.jdbc.\$x" to "1", "A\$B" to "2"),
+            JdbcUrlParams.parse(
+                "oracle.jdbc.\$x=1&A\$B=2",
+                setOf("oracle.jdbc.\$x", "a\$b"),
+                ENFORCED,
+            ),
+        )
+    }
+
+    @Test
+    fun withoutEnforcementEveryNameIsAccepted() {
+        assertEquals(
+            mapOf("loginTimeout" to "5", SECRET_NAME to "x", "user" to "y", "a:b" to "1"),
+            JdbcUrlParams.parse(
+                "loginTimeout=5&$SECRET_NAME=x&user=y&a:b=1",
+                setOf("loginTimeout"),
+                NOT_ENFORCED,
+            ),
+        )
+        assertEquals(
+            mapOf(SECRET_NAME to "x"),
+            JdbcUrlParams.parse("$SECRET_NAME=x", emptySet(), NOT_ENFORCED),
+        )
+    }
+
+    @Test
+    fun theGlobalListIsEmpty() {
+        assertEquals(emptySet<String>(), JdbcUrlParams.GLOBAL_ALLOWED)
+    }
+
+    @Test
+    fun globalNamesAreAcceptedWithTheConnectorNames() {
+        assertEquals(
+            mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
+            JdbcUrlParams.parse(
+                "LOGINTIMEOUT=5&applicationName=x",
+                setOf("applicationName"),
+                ENFORCED,
+                globalAllowedNames = setOf("loginTimeout"),
+            ),
+        )
+        assertEquals(
+            mapOf("loginTimeout" to "5"),
+            JdbcUrlParams.parse(
+                "loginTimeout=5",
+                emptySet(),
+                ENFORCED,
+                globalAllowedNames = setOf("loginTimeout"),
+            ),
+        )
+    }
+
+    @Test
+    fun theRefusalListsGlobalAndConnectorNames() {
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                JdbcUrlParams.parse(
+                    "socketTimeout=5",
+                    setOf("b"),
+                    ENFORCED,
+                    globalAllowedNames = setOf("a"),
+                )
+            }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: a, b.",
+            error.message,
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "$SECRET_NAME=$SECRET_VALUE",
+                "loginTimeout=$SECRET_VALUE&$SECRET_NAME",
+                "uſer=$SECRET_VALUE",
+            ],
+    )
+    fun noMessageContainsTheValue(jdbcUrlParams: String) {
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), ENFORCED)
+            }
+        assertFalse(error.message!!.contains(SECRET_VALUE))
+        assertFalse(error.message!!.contains(SECRET_NAME))
+    }
+
+    companion object {
+        private const val ENFORCED = true
+        private const val NOT_ENFORCED = false
+        private const val SECRET_NAME = "notAllowedName"
+        private const val SECRET_VALUE = "valueThatMustNotBeEchoed"
+    }
+}
