@@ -123,6 +123,29 @@ def test_bad_write(config: ConvexConfig, configured_catalog: ConfiguredAirbyteCa
 
 
 @responses.activate
+@pytest.mark.parametrize(
+    ("body", "expected_excerpt"),
+    [
+        ("Invalid\r\n\t response  text", "Invalid response text"),
+        ("  \n\t  ", ""),
+        ("x" * 500, "x" * 500),
+        ("Invalid\r\n\tresponse  " + "x" * 500 + "\nend", "Invalid response " + "x" * 471 + " [truncated]"),
+    ],
+)
+def test_write_error_response_excerpt(config: ConvexConfig, body: str, expected_excerpt: str) -> None:
+    url = f"{config['deployment_url']}/api/streaming_import/import_airbyte_records"
+    responses.add(responses.POST, url, status=500, body=body)
+
+    with pytest.raises(Exception) as error:
+        ConvexClient(config, {}).batch_write([])
+
+    prefix = f"Request to `{url}` failed with status code 500: "
+    message = str(error.value)
+    assert message.startswith(prefix)
+    assert message.removeprefix(prefix) == expected_excerpt
+
+
+@responses.activate
 def test_check(config: ConvexConfig):
     setup_good_responses(config)
     destination = DestinationConvex()
