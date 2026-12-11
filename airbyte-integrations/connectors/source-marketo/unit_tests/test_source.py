@@ -11,7 +11,15 @@ from unittest.mock import ANY, Mock, patch
 import pendulum
 import pytest
 import requests
-from source_marketo.source import Activities, IncrementalMarketoStream, Leads, MarketoExportCreate, MarketoStream, SourceMarketo
+from source_marketo.source import (
+    Activities,
+    IncrementalMarketoStream,
+    Leads,
+    MarketoExportCreate,
+    MarketoExportStatus,
+    MarketoStream,
+    SourceMarketo,
+)
 
 from airbyte_cdk.models import (
     AirbyteStateBlob,
@@ -93,6 +101,35 @@ def test_should_retry_quota_exceeded(config, requests_mock):
     assert e.value.message == "Daily limit for job extractions has been reached (resets daily at 12:00AM CST)."
     assert e.value.failure_type == FailureType.config_error
     assert request.call_count == 1
+
+
+def test_export_create_retries_rate_limit_body_and_server_error(config, requests_mock, mocker):
+    mocker.patch("time.sleep")
+    create = requests_mock.post(
+        "/bulk/v1/leads/export/create.json",
+        [
+            {"json": {"success": False, "errors": [{"code": "606", "message": "Max rate limit '100' exceeded with in '20' secs"}]}},
+            {"status_code": 502, "text": "Bad Gateway"},
+            {"json": {"result": [{"exportId": "lead-export-id", "status": "Created"}]}},
+        ],
+    )
+
+    records = list(MarketoExportCreate(config, stream_name="leads").read_records(sync_mode=SyncMode.full_refresh))
+
+    assert records == [{"exportId": "lead-export-id", "status": "Created"}]
+    assert create.call_count == 3
+
+
+def test_bulk_export_status_preserves_retry_backoff(config, requests_mock, mocker):
+    sleep = mocker.patch("time.sleep")
+    status = requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", status_code=503)
+    export = MarketoExportStatus(config, stream_name="leads", export_id="lead-export-id")
+
+    with pytest.raises(AirbyteTracedException, match="503"):
+        list(export.read_records(sync_mode=SyncMode.full_refresh))
+
+    assert status.call_count == 6
+    assert [call.args[0] for call in sleep.call_args_list if call.args[0] > 0] == [6, 11, 21, 41, 81]
 
 
 @pytest.mark.parametrize(
@@ -368,7 +405,9 @@ def test_mixed_catalog_continues_bulk_reads_after_declarative_failure(config, ac
 
 
 def test_activity_types_failure_fails_discover_and_activity_reads(config, requests_mock):
-    requests_mock.get("/rest/v1/activities/types.json", status_code=400, json={"errors": [{"code": "601", "message": "Access token invalid"}]})
+    requests_mock.get(
+        "/rest/v1/activities/types.json", status_code=400, json={"errors": [{"code": "601", "message": "Access token invalid"}]}
+    )
     with pytest.raises(AirbyteTracedException, match="Unable to connect to Marketo API"):
         SourceMarketo(config=config).streams(config)
 
@@ -813,6 +852,7 @@ def test_leads_stream_fields_returns_describe_fields(config, requests_mock):
     requests_mock.get(
         f"{config['domain_url'].rstrip('/')}/rest/v1/leads/describe.json",
         json=describe_json,
+        request_headers={"Authorization": "Bearer token"},
     )
 
     leads_stream = Leads(config)

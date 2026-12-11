@@ -21,11 +21,22 @@ from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.availability_strategy import AvailabilityStrategy
 from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
 from airbyte_cdk.sources.streams.http import HttpStream
-from airbyte_cdk.sources.streams.http.error_handlers import ErrorResolution, HttpStatusErrorHandler, ResponseAction
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy, ErrorResolution, HttpStatusErrorHandler, ResponseAction
 from airbyte_cdk.sources.streams.http.requests_native_auth import Oauth2Authenticator
 from airbyte_cdk.utils import AirbyteTracedException
 
 from .utils import STRING_TYPES, clean_string, format_value, to_datetime_str
+
+
+class MarketoBackoffStrategy(BackoffStrategy):
+    """Use the Marketo bulk export retry schedule: 5, 10, 20, 40 and 80 seconds."""
+
+    def backoff_time(
+        self,
+        response_or_exception: requests.Response | requests.RequestException | None,
+        attempt_count: int,
+    ) -> float:
+        return 5 * 2 ** (attempt_count - 1)
 
 
 class MarketoStream(HttpStream, ABC):
@@ -53,6 +64,9 @@ class MarketoStream(HttpStream, ABC):
     @property
     def url_base(self) -> str:
         return self._url_base
+
+    def get_backoff_strategy(self) -> BackoffStrategy:
+        return MarketoBackoffStrategy()
 
     @property
     def availability_strategy(self) -> Optional["AvailabilityStrategy"]:
