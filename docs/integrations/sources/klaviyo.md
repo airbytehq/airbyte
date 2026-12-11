@@ -147,7 +147,7 @@ To find your conversion metric IDs:
 ### Event stream filtering
 
 :::note
-Since October 26, 2026, [Klaviyo's Events API](https://developers.klaviyo.com/en/docs/changelog_#events-api) no longer returns anonymous activity that isn't tied to a profile, such as some signup form views. This applies to all API revisions. **Events** (`events`) and **Events Detailed** (`events_detailed`) can sync successfully while returning fewer rows, even when you filter by metric ID. Clearing a stream or increasing the lookback window won't recover these rows. Use Klaviyo reporting for aggregate counts, or contact Klaviyo Support if you need individual records for an existing workflow.
+Since October 26, 2026, [Klaviyo's Events API](https://developers.klaviyo.com/en/docs/changelog_#events-api) no longer returns aggregate-only events: anonymous activity Klaviyo records only for aggregate statistics and reporting, such as some signup form views. This applies to all API revisions. **Events** (`events`) and **Events Detailed** (`events_detailed`) can sync successfully while returning fewer rows, even when you filter by metric ID. Clearing a stream or increasing the lookback window won't recover these rows. Use Klaviyo reporting for aggregate counts, or contact Klaviyo Support if you need individual records for an existing workflow.
 :::
 
 The **Events** and **Events Detailed** streams can filter server-side by metric ID, using the **Event Stream Metric IDs** configuration field.
