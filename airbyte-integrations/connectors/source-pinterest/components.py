@@ -5,7 +5,7 @@
 import itertools
 import re
 from dataclasses import InitVar, dataclass, field
-from typing import Any, Iterable, List, Mapping, Optional, Union
+from typing import Any, Iterable, List, Mapping, Optional, Tuple, Union
 
 import requests
 
@@ -14,6 +14,7 @@ from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordEx
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.partition_router import PartitionRouter
 from airbyte_cdk.sources.declarative.types import Record
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.sources.types import Config, StreamSlice, StreamState
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
@@ -55,6 +56,24 @@ CHUNKABLE_LEVELS_PER_STATUS_FIELD = {
         "PIN_PROMOTION_TARGETING",
     ),
 }
+
+# Declared custom report fields. Only these names appear in validation messages, so that a
+# message never repeats text taken from the config.
+_CUSTOM_REPORT_FIELDS = (
+    "name",
+    "level",
+    "granularity",
+    "columns",
+    "click_window_days",
+    "engagement_window_days",
+    "view_window_days",
+    "conversion_report_time",
+    "attribution_types",
+    "campaign_statuses",
+    "ad_group_statuses",
+    "ad_statuses",
+    "start_date",
+)
 
 
 class AdAccountRecordExtractor(RecordExtractor):
@@ -282,3 +301,69 @@ class CustomReportStatusChunkStateMigration(StateMigration):
         migrated_state = dict(stream_state)
         migrated_state["states"] = migrated_states
         return migrated_state
+
+
+class CustomReportsValidationStrategy(ValidationStrategy):
+    """
+    Validates the values of each entry in ``custom_reports`` before any stream is built.
+
+    The component mappings of the custom report streams write config values into the stream
+    definition, and some of the resulting strings are rendered again at runtime. This strategy
+    rejects values that would not stay plain text through those steps. The report ``name`` keeps
+    its original mapping (to preserve existing stream names), so it is held to a stricter rule.
+
+    Runs through ``Spec.validate_config`` before the components resolver, so a rejected value
+    fails ``check``, ``discover`` and ``read`` with a config error. A config without
+    ``custom_reports`` is never passed here because ``DpathValidator`` skips a missing key.
+    """
+
+    _NAME_FIELD = "name"
+    _NAME_DISALLOWED = ("{", "\\")
+    _TEMPLATE_OPENERS = ("{{", "{%", "{#")
+
+    def validate(self, value: Any) -> None:
+        if value is None:
+            return
+        if not isinstance(value, list):
+            raise AirbyteTracedException(
+                message="Invalid custom report configuration at custom_reports: a list of reports is expected.",
+                internal_message="custom_reports is not a list",
+                failure_type=FailureType.config_error,
+            )
+        for index, report in enumerate(value):
+            position = f"custom_reports[{index}]"
+            if not isinstance(report, Mapping):
+                self._walk(report, position)
+                continue
+            for key, field_value in report.items():
+                if isinstance(key, str):
+                    self._check_string(key, position, self._TEMPLATE_OPENERS)
+                if key == self._NAME_FIELD and isinstance(field_value, str):
+                    self._check_string(field_value, f"{position}.{self._NAME_FIELD}", self._NAME_DISALLOWED)
+                else:
+                    self._walk(field_value, f"{position}.{key}" if key in _CUSTOM_REPORT_FIELDS else position)
+
+    def _walk(self, node: Any, position: str) -> None:
+        if isinstance(node, str):
+            self._check_string(node, position, self._TEMPLATE_OPENERS)
+        elif isinstance(node, Mapping):
+            # Keys are not added to the position: a message only ever names declared fields.
+            for key, child in node.items():
+                if isinstance(key, str):
+                    self._check_string(key, position, self._TEMPLATE_OPENERS)
+                self._walk(child, position)
+        elif isinstance(node, (list, tuple)):
+            for index, child in enumerate(node):
+                self._walk(child, f"{position}[{index}]")
+
+    def _check_string(self, value: str, position: str, disallowed: Tuple[str, ...]) -> None:
+        if any(token in value for token in disallowed):
+            self._fail(position)
+
+    @staticmethod
+    def _fail(position: str) -> None:
+        raise AirbyteTracedException(
+            message=f"Invalid custom report configuration at {position}: the value contains characters that are not permitted in this field.",
+            internal_message=f"Disallowed characters in custom report field at {position}",
+            failure_type=FailureType.config_error,
+        )
