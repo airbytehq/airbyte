@@ -1,0 +1,63 @@
+name: Scan image with Grype
+description: Scan a container image with a checksum-pinned Grype release
+inputs:
+  image:
+    description: Container image reference to scan
+    required: true
+  severity-cutoff:
+    description: Minimum vulnerability severity to report as a warning or failure
+    required: false
+    default: high
+  fail-build:
+    description: Fail the step on vulnerabilities at or above the severity cutoff
+    required: false
+    default: "true"
+
+runs:
+  using: composite
+  steps:
+    - name: Install checksum-pinned Grype
+      id: install
+      shell: bash
+      run: |
+        version=0.122.1
+        case "$RUNNER_OS/$RUNNER_ARCH" in
+          Linux/X64)
+            arch=amd64
+            sha256=f1ba7e2917ee1395618de20a98da0aa7c0fb1788927797651047c50502a37538
+            ;;
+          Linux/ARM64)
+            arch=arm64
+            sha256=819e5be3d9516432fedb7b6b56df7306c3a16607606dfc05826eefbb00e471da
+            ;;
+          *)
+            printf '::error::Grype installation requires a Linux x64 or arm64 runner (got %s/%s).\n' "$RUNNER_OS" "$RUNNER_ARCH"
+            exit 1
+            ;;
+        esac
+
+        install_dir=$(mktemp -d "${RUNNER_TEMP}/grype.XXXXXXXX")
+        archive="$install_dir/grype_${version}_linux_${arch}.tar.gz"
+        curl --proto '=https' --fail --silent --show-error --location --retry 3 \
+          --output "$archive" "https://github.com/anchore/grype/releases/download/v${version}/${archive##*/}"
+        printf '%s  %s\n' "$sha256" "$archive" | sha256sum --check --strict
+        tar -xzf "$archive" -C "$install_dir" grype
+        printf 'grype=%s/grype\n' "$install_dir" | tee -a "$GITHUB_OUTPUT"
+
+    - name: Scan container image
+      shell: bash
+      env:
+        GRYPE: ${{ steps.install.outputs.grype }}
+        GRYPE_CHECK_FOR_APP_UPDATE: "false"
+        IMAGE: ${{ inputs.image }}
+        SEVERITY_CUTOFF: ${{ inputs.severity-cutoff }}
+        FAIL_BUILD: ${{ inputs.fail-build }}
+      run: |
+        status=0
+        "$GRYPE" --output table --fail-on "$SEVERITY_CUTOFF" -- "$IMAGE" || status=$?
+
+        if [[ "$status" == 2 && "$FAIL_BUILD" == false ]]; then
+          printf '::warning::Grype found vulnerabilities at or above severity %s.\n' "$SEVERITY_CUTOFF"
+          exit 0
+        fi
+        exit "$status"
