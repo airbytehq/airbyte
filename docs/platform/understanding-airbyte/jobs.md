@@ -99,7 +99,7 @@ Each connector version declares support in `connectorIPCOptions` in its metadata
 
 ##### Sources
 
-BigQuery, DynamoDB, Microsoft SQL Server, MongoDB, MySQL, NetSuite Enterprise, Oracle, Postgres, and Snowflake.
+BigQuery, DynamoDB, Microsoft SQL Server, MongoDB, MySQL, NetSuite Enterprise, Oracle Enterprise, Postgres, and Snowflake.
 
 ##### Destinations
 
