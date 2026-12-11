@@ -1,0 +1,17 @@
+# See [Connector Acceptance Tests](https://docs.airbyte.com/connector-development/testing-connectors/connector-acceptance-tests-reference)
+# for more information about how to configure these tests
+connector_image: airbyte/source-opendata-best:dev
+acceptance_tests:
+  spec:
+    tests:
+      - spec_path: "manifest.yaml"
+  connection:
+    bypass_reason: "The connection check needs an OpenData API key; a sandbox key can be requested at ops@opendata.best"
+  discovery:
+    bypass_reason: "Discovery is tested with the connection check credentials, which are not in CI yet"
+  basic_read:
+    bypass_reason: "The extraction_rows stream bills each delivered row to the API key's wallet, so it needs a sandbox key"
+  incremental:
+    bypass_reason: "This connector does not implement incremental sync"
+  full_refresh:
+    bypass_reason: "Every extraction_rows sync runs a new live collection job, so two reads never return identical records"
