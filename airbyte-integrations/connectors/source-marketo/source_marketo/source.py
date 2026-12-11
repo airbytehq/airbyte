@@ -687,6 +687,10 @@ class _BulkSource(AbstractSource):
     def streams(self, config: Mapping[str, Any]) -> List[Stream]:
         return self._streams
 
+    @property
+    def raise_exception_on_missing_stream(self) -> bool:
+        return True
+
     def check_connection(self, logger: logging.Logger, config: Mapping[str, Any]) -> tuple[bool, Any]:
         raise NotImplementedError
 
@@ -722,7 +726,7 @@ class SourceMarketo(YamlDeclarativeSource):
                     stream_name = f"activities_{clean_string(activity['name'])}"
                     stream_class = type(stream_name, (Activities,), {"activity": activity})
                     streams.append(stream_class(config))
-        except (ReadException, AirbyteTracedException) as e:
+        except ReadException as e:
             self.logger.warning(f"An error occurred while creating activity streams: {repr(e)}")
 
         return streams

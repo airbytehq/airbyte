@@ -367,6 +367,89 @@ def test_mixed_catalog_continues_bulk_reads_after_declarative_failure(config, ac
     assert ("activities_send_email" in str(failure.value)) == (activity_status == "Failed")
 
 
+def test_activity_types_failure_fails_discover_and_activity_reads(config, requests_mock):
+    requests_mock.get("/rest/v1/activities/types.json", status_code=400, json={"errors": [{"code": "601", "message": "Access token invalid"}]})
+    with pytest.raises(AirbyteTracedException, match="Unable to connect to Marketo API"):
+        SourceMarketo(config=config).streams(config)
+
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="activities_send_email", json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["activityDate"],
+            )
+        ]
+    )
+    with pytest.raises(AirbyteTracedException, match="Unable to connect to Marketo API"):
+        list(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+
+def test_missing_activity_stream_fails_sync_and_keeps_other_bulk_streams(config, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-02T00:00:00Z")
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": []})
+    requests_mock.get("/rest/v1/leads/describe.json", json={"result": []})
+    requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text="id,updatedAt\n3,2024-01-02T00:00:00Z\n")
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in [("activities_renamed_type", "activityDate"), ("leads", "updatedAt")]
+        ]
+    )
+
+    messages = []
+    with pytest.raises(AirbyteTracedException) as failure:
+        messages.extend(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+    assert failure.value.failure_type == FailureType.config_error
+    assert "activities_renamed_type" in str(failure.value)
+    assert {message.record.stream for message in messages if message.type == Type.RECORD} == {"leads"}
+
+
+@pytest.mark.parametrize("stream", ["programs", "emails"])
+def test_asset_record_cannot_advance_checkpoint_past_failed_slice(stream, config, requests_mock, mocker):
+    mocker.patch("time.sleep")
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-10T00:00:00Z", window_in_days=2)
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=stream, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["updatedAt"],
+            )
+        ]
+    )
+    future_record = {"id": 1, "createdAt": "2024-01-01T00:00:00Z", "updatedAt": "2024-01-09T00:00:00Z"}
+    in_slice_record = {**future_record, "id": 2, "updatedAt": "2024-01-02T00:00:00Z"}
+
+    def asset_page(request, context):
+        start = request.qs["earliestupdatedat"][0].upper()
+        if start == config["start_date"]:
+            return {"result": [future_record, in_slice_record]}
+        if start == "2024-01-03T00:00:00Z":
+            context.status_code = 500
+        return {"result": []}
+
+    requests_mock.get(f"/rest/asset/v1/{stream}.json", json=asset_page)
+    output = read(SourceMarketo(catalog, config, None), config, catalog, [])
+
+    assert output.errors
+    assert output.state_messages[-1].state.stream.stream_state.updatedAt < "2024-01-03T00:00:00Z"
+    assert [message.record.data for message in output.records] == [in_slice_record]
+
+
 def test_mixed_catalog_resumes_legacy_state_and_restarts(config, activity, requests_mock):
     config = {key: value for key, value in config.items() if key != "authenticator"}
     config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-06T00:00:00Z", window_in_days=1)
