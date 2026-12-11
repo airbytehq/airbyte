@@ -1,6 +1,15 @@
 version: 0.79.1
 type: DeclarativeSource
 
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+    - type: MovingWindowCallRatePolicy
+      rates:
+        - limit: 50
+          interval: PT20S
+      matchers: []
+
 definitions:
   # Authenticator
   authenticator:

@@ -35,6 +35,7 @@ from airbyte_cdk.models import (
     SyncMode,
     Type,
 )
+from airbyte_cdk.sources.streams.call_rate import MovingWindowCallRatePolicy
 from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils import AirbyteTracedException
@@ -588,6 +589,37 @@ def test_source_streams(config, activity, requests_mock):
     # 1 dynamically created (activities_send_email)
     assert len(streams) == 9
     assert all(isinstance(stream, (MarketoStream, AbstractStream)) for stream in streams)
+
+
+def test_declarative_requests_share_a_rate_limit(config, requests_mock, mocker):
+    requests_mock.get("/rest/v1/campaigns.json", json={"result": []})
+    requests_mock.get("/rest/v1/lists.json", json={"result": []})
+    acquire = mocker.spy(MovingWindowCallRatePolicy, "try_acquire")
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["createdAt"],
+            )
+            for name in ("campaigns", "lists")
+        ]
+    )
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+
+    output = read(SourceMarketo(catalog, config, None), config, catalog, [])
+
+    assert not output.errors, output.get_formatted_error_message()
+    policies = {
+        name: policy
+        for call in acquire.call_args_list
+        for policy, request in [call.args[:2]]
+        for name in ("campaigns", "lists")
+        if f"/rest/v1/{name}.json" in request.url
+    }
+    assert policies.keys() == {"campaigns", "lists"}
+    assert policies["campaigns"] is policies["lists"]
 
 
 def test_programs_normalize_datetime(config, requests_mock):
