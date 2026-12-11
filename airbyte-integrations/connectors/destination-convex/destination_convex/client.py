@@ -9,6 +9,9 @@ import requests
 from destination_convex.config import ConvexConfig
 
 
+MAX_ERROR_RESPONSE_LENGTH = 500
+
+
 class ConvexClient:
     def __init__(self, config: ConvexConfig, table_metadata: Mapping[str, Any]):
         self.deployment_url = config["deployment_url"]
@@ -60,6 +63,10 @@ class ConvexClient:
         response = requests.request(method=http_method, url=url, headers=headers, json=json)
 
         if response.status_code != 200:
-            raise Exception(f"Request to `{url}` failed with status code {response.status_code}: {response.text}")
+            response_text = " ".join(response.text.split())
+            if len(response_text) > MAX_ERROR_RESPONSE_LENGTH:
+                truncation_indicator = " [truncated]"
+                response_text = response_text[: MAX_ERROR_RESPONSE_LENGTH - len(truncation_indicator)].rstrip() + truncation_indicator
+            raise Exception(f"Request to `{url}` failed with status code {response.status_code}: {response_text}")
 
         return response
