@@ -1010,7 +1010,7 @@ jobs:
               "text": ${{ toJSON(format('Grype found vulnerabilities at or above {0} in {1}. <{2}/{3}/actions/runs/{4}|Scan logs>', env.SCAN_SEVERITY_CUTOFF, steps.image.outputs.tag, github.server_url, github.repository, github.run_id)) }}
             }
         env:
-          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }}
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PUBLISH_FAILURES }} # #connector-publish-failures
 
   generate_connector_registry:
     name: Generate connector registry
