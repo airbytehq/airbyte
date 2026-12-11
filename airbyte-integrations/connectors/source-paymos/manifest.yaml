@@ -1,0 +1,882 @@
+version: 7.49.0
+
+type: DeclarativeSource
+
+description: >-
+  Syncs invoices, payment channels, confirmed payment-channel deposits, refunds,
+  withdrawals, and unified per-asset merchant balances from the Paymos Merchant API v1
+  (https://api.paymos.io).
+
+check:
+  type: CheckStream
+  stream_names:
+    - invoices
+
+definitions:
+  linked:
+    payment_authenticator:
+      type: CustomAuthenticator
+      class_name: source_declarative_manifest.components.PaymosHmacAuthenticator
+      key_scope: payment
+
+    payout_authenticator:
+      type: CustomAuthenticator
+      class_name: source_declarative_manifest.components.PaymosHmacAuthenticator
+      key_scope: payout
+
+    request_headers:
+      Accept: application/json
+
+    # Shared error handler for Paymos Merchant API v1 endpoints:
+    # - 401/403 fail fast as config_error (invalid HMAC signature, expired clock, wrong key scope, or IP allowlist).
+    # - 400 fails fast as config_error (invalid project_id, invalid filter, or expired pagination cursor).
+    # - 429 and transient 5xx retry up to 5 times honoring Retry-After with exponential backoff fallback.
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 2
+      response_filters:
+        - type: HttpResponseFilter
+          http_codes:
+            - 401
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Paymos rejected the HMAC-SHA256 authentication headers (HTTP 401). Verify your API key ID,
+            API secret, server clock synchronization (X-Request-Timestamp), and Payout key IP allowlist.
+        - type: HttpResponseFilter
+          http_codes:
+            - 403
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Paymos denied access for this API key (HTTP 403). Payment streams require a Payment key (pk_*)
+            and payout/balance streams require a Payout key (rk_*).
+        - type: HttpResponseFilter
+          http_codes:
+            - 400
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Paymos rejected the request parameters (HTTP 400). Verify project_id, start_date, and page_size,
+            or reset the stream if a 24-hour pagination cursor expired.
+
+    # Payment-channel endpoints return HTTP 503 with code `payment_channels_disabled` when Payment Channels
+    # are not enabled for the merchant in the current environment; fail fast instead of burning 5 retries.
+    payment_channel_error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 2
+      response_filters:
+        - type: HttpResponseFilter
+          predicate: "{{ response is mapping and response.get('status') == 503 and response.get('code') == 'payment_channels_disabled' }}"
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Payment Channels are not enabled for this Paymos merchant in the active environment
+            (payment_channels_disabled). Enable Payment Channels or deselect payment_channels and
+            payment_channel_deposits.
+        - type: HttpResponseFilter
+          http_codes:
+            - 401
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Paymos rejected the HMAC-SHA256 authentication headers (HTTP 401). Verify your Payment API key ID,
+            API secret, and server clock synchronization (X-Request-Timestamp).
+        - type: HttpResponseFilter
+          http_codes:
+            - 403
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Paymos denied access to Payment Channels (HTTP 403). Payment Channel streams require a Payment key (pk_*).
+        - type: HttpResponseFilter
+          http_codes:
+            - 400
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Paymos rejected the Payment Channel request parameters (HTTP 400). If a 24-hour deposit feed
+            cursor expired (pagination_cursor_invalid), reset the stream to re-sync from start_date.
+
+    # Standard keyset cursor paginator shared by /v1/invoices, /v1/payment-channels, /v1/refunds, /v1/withdrawals.
+    # Paymos returns `next_cursor: null` on the final page.
+    cursor_paginator:
+      type: DefaultPaginator
+      page_size_option:
+        type: RequestOption
+        field_name: limit
+        inject_into: request_parameter
+      page_token_option:
+        type: RequestOption
+        field_name: cursor
+        inject_into: request_parameter
+      pagination_strategy:
+        type: CursorPagination
+        page_size: "{{ config.get('page_size') or 100 }}"
+        cursor_value: "{{ response.get('next_cursor') }}"
+        stop_condition: "{{ not response.get('next_cursor') }}"
+
+    items_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path:
+          - items
+
+    root_array_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path: []
+
+  streams:
+    invoices:
+      type: DeclarativeStream
+      name: invoices
+      primary_key:
+        - invoice_id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          type: HttpRequester
+          url: https://api.paymos.io/v1/invoices
+          http_method: GET
+          authenticator:
+            $ref: "#/definitions/linked/payment_authenticator"
+          request_headers:
+            $ref: "#/definitions/linked/request_headers"
+          request_parameters:
+            project_id: "{{ config.get('project_id') or '' }}"
+          error_handler:
+            $ref: "#/definitions/linked/error_handler"
+        paginator:
+          $ref: "#/definitions/linked/cursor_paginator"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: created_at
+        datetime_format: "%s"
+        cursor_datetime_formats:
+          - "%s"
+        lookback_window: P1D
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ config.get('start_date') or '2025-01-01T00:00:00Z' }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_time_option:
+          type: RequestOption
+          field_name: created_from
+          inject_into: request_parameter
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/invoices"
+
+    payment_channels:
+      type: DeclarativeStream
+      name: payment_channels
+      primary_key:
+        - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          type: HttpRequester
+          url: https://api.paymos.io/v1/payment-channels
+          http_method: GET
+          authenticator:
+            $ref: "#/definitions/linked/payment_authenticator"
+          request_headers:
+            $ref: "#/definitions/linked/request_headers"
+          request_parameters:
+            project_id: "{{ config.get('project_id') or '' }}"
+          error_handler:
+            $ref: "#/definitions/linked/payment_channel_error_handler"
+        paginator:
+          $ref: "#/definitions/linked/cursor_paginator"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/payment_channels"
+
+    payment_channel_deposits:
+      type: DeclarativeStream
+      name: payment_channel_deposits
+      primary_key:
+        - id
+      retriever:
+        type: SimpleRetriever
+        # SyncTokenCursor sends the persisted `cursor` on page 1; subsequent pages in the same
+        # sync pass take `cursor` from DefaultPaginator without colliding on the `cursor` key.
+        ignore_stream_slicer_parameters_on_paginated_requests: true
+        requester:
+          type: HttpRequester
+          url: https://api.paymos.io/v1/payment-channel-deposits
+          http_method: GET
+          authenticator:
+            $ref: "#/definitions/linked/payment_authenticator"
+          request_headers:
+            $ref: "#/definitions/linked/request_headers"
+          request_parameters:
+            project_id: "{{ config.get('project_id') or '' }}"
+            confirmed_from: "{{ format_datetime(config['start_date'], '%s') if config.get('start_date') else '' }}"
+          error_handler:
+            $ref: "#/definitions/linked/payment_channel_error_handler"
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: limit
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: cursor
+            inject_into: request_parameter
+          pagination_strategy:
+            type: CursorPagination
+            page_size: "{{ config.get('page_size') or 100 }}"
+            cursor_value: "{{ response.get('next_cursor') }}"
+            # On GET /v1/payment-channel-deposits, `next_cursor` is ALWAYS non-null (even on empty pages).
+            # Stop pagination on an empty/short page or whenever Paymos reports a `blocked` feed position.
+            stop_condition: >-
+              {{ (response.get('items', []) | length) < (config.get('page_size') or 100)
+              or response.get('blocked') is not none
+              or not response.get('next_cursor') }}
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+      incremental_sync:
+        type: SyncTokenCursor
+        token_path:
+          - next_cursor
+        token_option:
+          type: RequestOption
+          field_name: cursor
+          inject_into: request_parameter
+        cursor_field: confirmed_at
+        completion_condition: >-
+          {{ (response.get('items', []) | length) < (config.get('page_size') or 100)
+          or response.get('blocked') is not none }}
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/payment_channel_deposits"
+
+    refunds:
+      type: DeclarativeStream
+      name: refunds
+      primary_key:
+        - withdrawal_id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          type: HttpRequester
+          url: https://api.paymos.io/v1/refunds
+          http_method: GET
+          authenticator:
+            $ref: "#/definitions/linked/payment_authenticator"
+          request_headers:
+            $ref: "#/definitions/linked/request_headers"
+          error_handler:
+            $ref: "#/definitions/linked/error_handler"
+        paginator:
+          $ref: "#/definitions/linked/cursor_paginator"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: created_at
+        # GET /v1/refunds requires `created_from` as an RFC 3339 timestamp with timezone,
+        # while response `created_at` fields are serialized as integer Unix seconds.
+        datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        cursor_datetime_formats:
+          - "%s"
+        lookback_window: P1D
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ config.get('start_date') or '2025-01-01T00:00:00Z' }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_time_option:
+          type: RequestOption
+          field_name: created_from
+          inject_into: request_parameter
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/refunds"
+
+    withdrawals:
+      type: DeclarativeStream
+      name: withdrawals
+      primary_key:
+        - withdrawal_id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          type: HttpRequester
+          url: https://api.paymos.io/v1/withdrawals
+          http_method: GET
+          authenticator:
+            $ref: "#/definitions/linked/payout_authenticator"
+          request_headers:
+            $ref: "#/definitions/linked/request_headers"
+          error_handler:
+            $ref: "#/definitions/linked/error_handler"
+        paginator:
+          $ref: "#/definitions/linked/cursor_paginator"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: created_at
+        datetime_format: "%s"
+        cursor_datetime_formats:
+          - "%s"
+        lookback_window: P1D
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ config.get('start_date') or '2025-01-01T00:00:00Z' }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_time_option:
+          type: RequestOption
+          field_name: created_from
+          inject_into: request_parameter
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/withdrawals"
+
+    balances:
+      type: DeclarativeStream
+      name: balances
+      primary_key:
+        - currency
+      retriever:
+        type: SimpleRetriever
+        requester:
+          type: HttpRequester
+          url: https://api.paymos.io/v1/balances
+          http_method: GET
+          authenticator:
+            $ref: "#/definitions/linked/payout_authenticator"
+          request_headers:
+            $ref: "#/definitions/linked/request_headers"
+          error_handler:
+            $ref: "#/definitions/linked/error_handler"
+        record_selector:
+          $ref: "#/definitions/linked/root_array_selector"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/balances"
+
+streams:
+  - $ref: "#/definitions/streams/invoices"
+  - $ref: "#/definitions/streams/payment_channels"
+  - $ref: "#/definitions/streams/payment_channel_deposits"
+  - $ref: "#/definitions/streams/refunds"
+  - $ref: "#/definitions/streams/withdrawals"
+  - $ref: "#/definitions/streams/balances"
+
+spec:
+  type: Spec
+  documentation_url: https://docs.airbyte.com/integrations/sources/paymos
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    title: Paymos Spec
+    type: object
+    required:
+      - payment_api_key
+      - payment_api_secret
+    additionalProperties: true
+    properties:
+      payment_api_key:
+        type: string
+        title: Payment API Key
+        description: >-
+          Paymos Payment API key ID (starts with `pk_live_` for Production or `pk_test_` for Sandbox).
+          Create credentials in the Paymos Dashboard under Developer > API Keys. Both Sandbox and
+          Production use https://api.paymos.io; the key prefix selects the environment.
+        examples:
+          - pk_live_example_key_id
+          - pk_test_example_key_id
+        order: 0
+      payment_api_secret:
+        type: string
+        title: Payment API Secret
+        description: >-
+          HMAC-SHA256 signing secret paired with your Payment API Key (`sk_live_...` or `sk_test_...`).
+          Used to authenticate invoices, payment_channels, payment_channel_deposits, and refunds.
+        airbyte_secret: true
+        order: 1
+      payout_api_key:
+        type: string
+        title: Payout API Key (Optional)
+        description: >-
+          Optional Paymos Payout API key ID (`rk_live_...` or `rk_test_...`) from the same environment
+          as your Payment API Key. Required only if you enable the `withdrawals` or `balances` streams.
+        examples:
+          - rk_live_example_key_id
+          - rk_test_example_key_id
+        order: 2
+      payout_api_secret:
+        type: string
+        title: Payout API Secret (Optional)
+        description: >-
+          HMAC-SHA256 signing secret paired with your Payout API Key. Must be provided together with
+          Payout API Key to sync `withdrawals` and `balances`.
+        airbyte_secret: true
+        order: 3
+      project_id:
+        type: string
+        title: Project ID (Optional)
+        description: >-
+          Optional Paymos project identifier (for example `prj_3Kd9...`) to scope `invoices`,
+          `payment_channels`, and `payment_channel_deposits` to a single project. Leave blank to sync
+          all projects visible to your Payment API Key.
+        pattern: "^prj_[A-Za-z0-9_-]+$"
+        examples:
+          - prj_3Kd9xLm2Pq8R
+        order: 4
+      start_date:
+        type: string
+        title: Start Date (Optional)
+        description: >-
+          Optional UTC timestamp in ISO 8601 format (`YYYY-MM-DDTHH:MM:SSZ`) bounding initial syncs for
+          `invoices`, `refunds`, `payment_channel_deposits`, and `withdrawals`. Defaults to
+          `2025-01-01T00:00:00Z` for date-cursor streams when omitted.
+        format: date-time
+        pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        examples:
+          - "2026-01-01T00:00:00Z"
+        order: 5
+      page_size:
+        type: integer
+        title: Page Size
+        description: Number of records requested per page on paginated list endpoints (1 to 100).
+        default: 100
+        minimum: 1
+        maximum: 100
+        order: 6
+
+schemas:
+  invoices:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      invoice_id:
+        type: string
+      project_id:
+        type:
+          - "null"
+          - string
+      external_order_id:
+        type:
+          - "null"
+          - string
+      client_id:
+        type:
+          - "null"
+          - string
+      status:
+        type:
+          - "null"
+          - string
+      is_final:
+        type:
+          - "null"
+          - boolean
+      is_test:
+        type:
+          - "null"
+          - boolean
+      amount:
+        type:
+          - "null"
+          - string
+      currency:
+        type:
+          - "null"
+          - string
+      network:
+        type:
+          - "null"
+          - string
+      created_at:
+        type: integer
+      expires_at:
+        type:
+          - "null"
+          - integer
+      completed_at:
+        type:
+          - "null"
+          - integer
+      paid_late_at:
+        type:
+          - "null"
+          - integer
+
+  payment_channels:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      id:
+        type: string
+      project_id:
+        type:
+          - "null"
+          - string
+      external_id:
+        type:
+          - "null"
+          - string
+      status:
+        type:
+          - "null"
+          - string
+      is_accepting_payments:
+        type:
+          - "null"
+          - boolean
+      is_fully_provisioned:
+        type:
+          - "null"
+          - boolean
+      is_test:
+        type:
+          - "null"
+          - boolean
+      applied_fee_percent:
+        type:
+          - "null"
+          - number
+      customer_fee_percent:
+        type:
+          - "null"
+          - integer
+      networks:
+        type:
+          - "null"
+          - array
+        items:
+          type:
+            - "null"
+            - object
+          additionalProperties: true
+          properties:
+            network:
+              type:
+                - "null"
+                - string
+            status:
+              type:
+                - "null"
+                - string
+            address:
+              type:
+                - "null"
+                - string
+            tokens:
+              type:
+                - "null"
+                - array
+              items:
+                type:
+                  - "null"
+                  - object
+                additionalProperties: true
+                properties:
+                  symbol:
+                    type:
+                      - "null"
+                      - string
+                  minimum_deposit:
+                    type:
+                      - "null"
+                      - string
+      created_at:
+        type:
+          - "null"
+          - integer
+      updated_at:
+        type:
+          - "null"
+          - integer
+
+  payment_channel_deposits:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      id:
+        type: string
+      payment_channel_id:
+        type:
+          - "null"
+          - string
+      project_id:
+        type:
+          - "null"
+          - string
+      payment_channel_external_id:
+        type:
+          - "null"
+          - string
+      status:
+        type:
+          - "null"
+          - string
+      is_final:
+        type:
+          - "null"
+          - boolean
+      is_test:
+        type:
+          - "null"
+          - boolean
+      currency:
+        type:
+          - "null"
+          - string
+      network:
+        type:
+          - "null"
+          - string
+      chain_id:
+        type:
+          - "null"
+          - integer
+      contract_address:
+        type:
+          - "null"
+          - string
+      gross:
+        type:
+          - "null"
+          - string
+      fee:
+        type:
+          - "null"
+          - string
+      net:
+        type:
+          - "null"
+          - string
+      applied_fee_percent:
+        type:
+          - "null"
+          - number
+      customer_fee_percent:
+        type:
+          - "null"
+          - integer
+      tx_hash:
+        type:
+          - "null"
+          - string
+      transfer_id:
+        type:
+          - "null"
+          - string
+      source_address:
+        type:
+          - "null"
+          - string
+      destination_address:
+        type:
+          - "null"
+          - string
+      block_height:
+        type:
+          - "null"
+          - integer
+      first_included_block_timestamp:
+        type:
+          - "null"
+          - integer
+      explorer_url:
+        type:
+          - "null"
+          - string
+      created_at:
+        type:
+          - "null"
+          - integer
+      updated_at:
+        type:
+          - "null"
+          - integer
+      confirmed_at:
+        type:
+          - "null"
+          - integer
+
+  refunds:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      withdrawal_id:
+        type: string
+      invoice_id:
+        type:
+          - "null"
+          - string
+      mode:
+        type:
+          - "null"
+          - string
+      external_order_id:
+        type:
+          - "null"
+          - string
+      status:
+        type:
+          - "null"
+          - string
+      is_final:
+        type:
+          - "null"
+          - boolean
+      is_test:
+        type:
+          - "null"
+          - boolean
+      amount:
+        type:
+          - "null"
+          - string
+      fee:
+        type:
+          - "null"
+          - string
+      currency:
+        type:
+          - "null"
+          - string
+      network:
+        type:
+          - "null"
+          - string
+      destination_address:
+        type:
+          - "null"
+          - string
+      first_sender:
+        type:
+          - "null"
+          - string
+      tx_hash:
+        type:
+          - "null"
+          - string
+      explorer_url:
+        type:
+          - "null"
+          - string
+      created_at:
+        type: integer
+      completed_at:
+        type:
+          - "null"
+          - integer
+      failed_at:
+        type:
+          - "null"
+          - integer
+      cancelled_at:
+        type:
+          - "null"
+          - integer
+      type:
+        type:
+          - "null"
+          - string
+      project_id:
+        type:
+          - "null"
+          - string
+
+  withdrawals:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      withdrawal_id:
+        type: string
+      external_order_id:
+        type:
+          - "null"
+          - string
+      status:
+        type:
+          - "null"
+          - string
+      is_final:
+        type:
+          - "null"
+          - boolean
+      is_test:
+        type:
+          - "null"
+          - boolean
+      amount:
+        type:
+          - "null"
+          - string
+      fee:
+        type:
+          - "null"
+          - string
+      currency:
+        type:
+          - "null"
+          - string
+      network:
+        type:
+          - "null"
+          - string
+      destination_address:
+        type:
+          - "null"
+          - string
+      created_at:
+        type: integer
+      completed_at:
+        type:
+          - "null"
+          - integer
+      failed_at:
+        type:
+          - "null"
+          - integer
+      cancelled_at:
+        type:
+          - "null"
+          - integer
+
+  balances:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      currency:
+        type: string
+      available:
+        type:
+          - "null"
+          - string

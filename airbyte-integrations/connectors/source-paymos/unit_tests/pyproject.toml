@@ -1,0 +1,18 @@
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+name = "source-paymos-tests"
+version = "0.0.1"
+description = "Unit tests for source-paymos"
+authors = ["Paymos Labs <support@paymos.io>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.11,<3.15"
+airbyte-cdk = "^7.49.0"
+jsonschema = "^4"
+pytest = ">=8,<10"
+requests-mock = "^1"
+pyyaml = "^6"
