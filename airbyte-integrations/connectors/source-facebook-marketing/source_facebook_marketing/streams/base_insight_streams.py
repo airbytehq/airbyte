@@ -21,7 +21,7 @@ from source_facebook_marketing.spec import TimeIncrementPeriod
 from source_facebook_marketing.streams.async_job import AsyncJob, InsightAsyncJob
 from source_facebook_marketing.streams.async_job_manager import InsightAsyncJobManager
 from source_facebook_marketing.streams.common import traced_exception
-from source_facebook_marketing.utils import DateInterval, validate_start_date
+from source_facebook_marketing.utils import INSIGHTS_RETENTION_PERIOD, DateInterval, validate_start_date
 
 from .base_streams import FBMarketingIncrementalStream
 
@@ -63,12 +63,6 @@ class AdsInsights(FBMarketingIncrementalStream):
         "title_asset": "title_asset_id",
         "video_asset": "video_asset_id",
     }
-
-    # Facebook store metrics maximum of 37 months old. Any time range that
-    # older than 37 months from current date would result in 400 Bad request HTTP response.
-    # https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/#overview
-    # Min number of days that can occur in 37 months is 1123 days.
-    INSIGHTS_RETENTION_PERIOD = timedelta(days=1123)
 
     action_attribution_windows = ALL_ACTION_ATTRIBUTION_WINDOWS
     time_increment = 1
@@ -444,7 +438,10 @@ class AdsInsights(FBMarketingIncrementalStream):
         """
 
         self._next_cursor_values = self._get_start_date()
-        for ts_start in self._date_intervals(account_id):
+        for index, ts_start in enumerate(self._date_intervals(account_id)):
+            if index == 0:
+                # Calendar alignment can start the first slice before the unaligned cursor seed.
+                self._next_cursor_values[account_id] = ts_start
             if (
                 ts_start in self._completed_slices.get(account_id, [])
                 and ts_start < self._next_cursor_values.get(account_id, self._start_date) - self.insights_lookback_period
@@ -565,7 +562,7 @@ class AdsInsights(FBMarketingIncrementalStream):
             except FacebookRequestError as exc:
                 raise traced_exception(exc)
 
-    def _get_start_date(self) -> Mapping[str, date]:
+    def _get_start_date(self) -> dict[str, date]:
         """Get start date to begin sync with. It is not that trivial as it might seem.
         There are few rules:
             - don't read data older than start_date
@@ -578,7 +575,7 @@ class AdsInsights(FBMarketingIncrementalStream):
         :return: the first date to sync
         """
         today = ab_datetime_now().date()
-        oldest_date = today - self.INSIGHTS_RETENTION_PERIOD
+        oldest_date = today - INSIGHTS_RETENTION_PERIOD
 
         start_dates_for_account = {}
         for account_id in self._account_ids:
@@ -599,7 +596,7 @@ class AdsInsights(FBMarketingIncrementalStream):
             start_date = max(start_date, self._start_date)
             if start_date < oldest_date:
                 logger.warning(
-                    f"Loading insights older then {self.INSIGHTS_RETENTION_PERIOD} is not possible. Start sync from {oldest_date}."
+                    f"Loading insights older than {INSIGHTS_RETENTION_PERIOD.days} days is not possible. Start sync from {oldest_date}."
                 )
             start_dates_for_account[account_id] = max(oldest_date, start_date)
         return start_dates_for_account

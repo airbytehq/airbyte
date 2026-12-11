@@ -4,10 +4,12 @@
 
 
 from copy import deepcopy
+from datetime import date
 from unittest.mock import call
 
 import pytest
 from facebook_business import FacebookAdsApi, FacebookSession
+from freezegun import freeze_time
 from source_facebook_marketing import SourceFacebookMarketing
 from source_facebook_marketing.spec import ConnectorConfig, TimeIncrementPeriod
 
@@ -157,6 +159,7 @@ class TestSourceFacebookMarketing:
 
         assert isinstance(spec, ConnectorSpecification)
 
+    @freeze_time("2026-04-01")
     def test_get_custom_insights_streams(self, api, config, fb_marketing):
         config["custom_insights"] = [
             {
@@ -164,10 +167,13 @@ class TestSourceFacebookMarketing:
                 "fields": ["account_id"],
                 "breakdowns": ["ad_format_asset"],
                 "action_breakdowns": ["action_device"],
+                "start_date": "2022-01-01T00:00:00Z",
             },
         ]
         config = ConnectorConfig.parse_obj(config)
-        assert fb_marketing.get_custom_insights_streams(api, config)
+        streams = fb_marketing.get_custom_insights_streams(api, config)
+        assert streams
+        assert streams[0]._start_date == date(2023, 3, 6)
 
     @pytest.mark.parametrize(
         "breakdowns",

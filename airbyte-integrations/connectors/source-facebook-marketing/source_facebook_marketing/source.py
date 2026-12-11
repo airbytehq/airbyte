@@ -343,6 +343,10 @@ class SourceFacebookMarketing(AbstractSource):
                     message=message,
                     failure_type=FailureType.config_error,
                 )
+            if insight.start_date is not None:
+                start_date = validate_start_date(AirbyteDateTime.from_datetime(insight.start_date))
+            else:
+                start_date = config.start_date or (ab_datetime_now() - timedelta(days=365 * 2))
             stream = AdsInsights(
                 api=api,
                 account_ids=config.account_ids,
@@ -353,7 +357,7 @@ class SourceFacebookMarketing(AbstractSource):
                 action_breakdowns_allow_empty=config.action_breakdowns_allow_empty,
                 time_increment=insight.time_increment,
                 time_increment_period=insight.time_increment_period,
-                start_date=insight.start_date or config.start_date or (ab_datetime_now() - timedelta(days=365 * 2)),
+                start_date=start_date,
                 end_date=insight.end_date or config.end_date,
                 insights_lookback_window=insight.insights_lookback_window or config.insights_lookback_window,
                 insights_job_timeout=insight.insights_job_timeout or config.insights_job_timeout,
