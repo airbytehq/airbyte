@@ -10,8 +10,6 @@ Airbyte has made major investments into the platform's sync speed. This page exp
 
 Faster sync speed is an initiative that drastically improves Airbyte's sync speeds. It became generally available with Airbyte 2.0. Airbyte has turned on this capability for the connectors listed on this page, and continues to make faster speed available to a growing number of connectors.
 
-Connector documentation and changelogs often call this capability _speed mode_.
-
 ### How much faster is Airbyte?
 
 As a general rule, sync speeds for supported connectors are between 4 and 10 times faster than they were historically, and maintain these levels even with more economical resource allocation.
