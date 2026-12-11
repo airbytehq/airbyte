@@ -248,7 +248,6 @@ class AbstractJdbcSourceConnectionParametersTest {
             mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
             JdbcDataSourceUtils.getJdbcUrlParams(
                 config(JDBC_URL_PARAMS_KEY to "LOGINTIMEOUT=5&applicationName=x"),
-                "&",
                 setOf("applicationName"),
                 enforceAllowedNames = true,
                 globalAllowedNames = setOf("loginTimeout"),
@@ -258,7 +257,6 @@ class AbstractJdbcSourceConnectionParametersTest {
             mapOf("loginTimeout" to "5"),
             JdbcDataSourceUtils.getJdbcUrlParams(
                 config(JDBC_URL_PARAMS_KEY to "loginTimeout=5"),
-                "&",
                 emptySet(),
                 enforceAllowedNames = true,
                 globalAllowedNames = setOf("loginTimeout"),
@@ -272,7 +270,6 @@ class AbstractJdbcSourceConnectionParametersTest {
             assertThrows(ConfigErrorException::class.java) {
                 JdbcDataSourceUtils.getJdbcUrlParams(
                     config(JDBC_URL_PARAMS_KEY to "socketTimeout=5"),
-                    "&",
                     setOf("b"),
                     enforceAllowedNames = true,
                     globalAllowedNames = setOf("a"),
@@ -292,11 +289,12 @@ class AbstractJdbcSourceConnectionParametersTest {
         assertEquals(mapOf("loginTimeout" to "100"), source.dataSourceProperties())
     }
 
-    @Test
-    fun theDelimiterOfTheCallerSplitsThePairs() {
-        val source = TestSource(setOf("a", "b"))
-        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "a=1;b=2"), ";")
-        assertEquals(mapOf("a" to "1", "b" to "2"), source.dataSourceProperties())
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun onlyAnAmpersandSeparatesPairs(cloud: Boolean) {
+        val source = TestSource(setOf("a", "b"), cloud)
+        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "a=1;b=2&b=1.c=2|d=3*"))
+        assertEquals(mapOf("a" to "1;b=2", "b" to "1.c=2|d=3*"), source.dataSourceProperties())
     }
 
     private fun config(vararg extra: Pair<String, String>): JsonNode =

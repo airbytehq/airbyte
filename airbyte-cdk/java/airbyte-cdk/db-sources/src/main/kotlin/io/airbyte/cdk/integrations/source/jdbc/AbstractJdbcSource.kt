@@ -779,16 +779,10 @@ abstract class AbstractJdbcSource<Datatype>(
 
     @Throws(SQLException::class)
     public override fun createDatabase(config: JsonNode): JdbcDatabase {
-        return createDatabase(config, JdbcDataSourceUtils.DEFAULT_JDBC_PARAMETERS_DELIMITER)
-    }
-
-    @Throws(SQLException::class)
-    fun createDatabase(sourceConfig: JsonNode, delimiter: String): JdbcDatabase {
-        val jdbcConfig = toDatabaseConfig(sourceConfig)
+        val jdbcConfig = toDatabaseConfig(config)
         val connectionProperties =
             JdbcDataSourceUtils.getJdbcUrlParams(
-                sourceConfig,
-                delimiter,
+                config,
                 allowedJdbcUrlParams,
                 enforceAllowedNames = isCloudDeployment,
             )
@@ -814,7 +808,7 @@ abstract class AbstractJdbcSource<Datatype>(
 
         quoteString =
             (if (quoteString == null) database.metaData.identifierQuoteString else quoteString)
-        database.sourceConfig = sourceConfig
+        database.sourceConfig = config
         database.databaseConfig = jdbcConfig
         return database
     }

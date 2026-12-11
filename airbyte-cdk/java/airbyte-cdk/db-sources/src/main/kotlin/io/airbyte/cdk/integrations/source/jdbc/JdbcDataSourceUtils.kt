@@ -65,7 +65,8 @@ object JdbcDataSourceUtils {
 
     /**
      * Returns the `jdbc_url_params` pairs of [config].
-     * - Ignores one leading `?`, as in a copied URL query string.
+     * - Splits the value at each `&`, as text. Ignores one leading `?`, as in a copied URL query
+     *   string.
      * - Splits each pair at its first `=`, so a value may contain `=`. Rejects the config when a
      *   pair has no `=`, no name or no value. Spaces around a name are removed; a value is kept as
      *   written.
@@ -84,13 +85,11 @@ object JdbcDataSourceUtils {
     @JvmStatic
     fun getJdbcUrlParams(
         config: JsonNode,
-        parameterDelimiter: String,
         allowedNames: Set<String>,
         enforceAllowedNames: Boolean,
     ): Map<String, String> =
         getJdbcUrlParams(
             config,
-            parameterDelimiter,
             allowedNames,
             enforceAllowedNames,
             GLOBAL_ALLOWED_JDBC_URL_PARAMS,
@@ -99,7 +98,6 @@ object JdbcDataSourceUtils {
     /** [getJdbcUrlParams] with the global list as a parameter, so tests can supply one. */
     internal fun getJdbcUrlParams(
         config: JsonNode,
-        parameterDelimiter: String,
         allowedNames: Set<String>,
         enforceAllowedNames: Boolean,
         globalAllowedNames: Set<String>,
@@ -112,13 +110,12 @@ object JdbcDataSourceUtils {
         val allowedLowercase = acceptedNames.map { it.lowercase(Locale.ROOT) }.toSet()
         val parameters = LinkedHashMap<String, String>()
         val pairs = jdbcUrlParams.trimStart().removePrefix("?")
-        for (pair in pairs.split(parameterDelimiter.toRegex()).dropLastWhile { it.isEmpty() }) {
+        for (pair in pairs.split("&").dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=", limit = 2)
             val name = nameAndValue[0].trim()
             if (nameAndValue.size != 2 || name.isEmpty() || nameAndValue[1].isEmpty()) {
                 throw ConfigErrorException(
-                    "JDBC URL parameters must be 'name=value' pairs separated by " +
-                        "'$parameterDelimiter'.",
+                    "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
                 )
             }
             if (enforceAllowedNames) {
