@@ -52,13 +52,15 @@ To assign roles with less access, such as reader or editor, upgrade to Pro or En
 
 ## Pro and Enterprise Flex plans
 
-Pro and Enterprise Flex include RBAC. Organization admins and workspace admins can assign any [organization or workspace role](rbac) to users and [user groups](user-groups). Assign the lowest role each person needs, because once someone is an organization admin, you can't demote them.
+Pro and Enterprise Flex include RBAC. Organization admins can assign any [organization or workspace role](rbac) to users and [user groups](user-groups). Workspace admins can assign workspace roles to users in their workspace, but they can't assign organization roles or manage user-group roles.
+
+Assign the lowest role each person needs. On Pro and Enterprise Flex, a workspace admin or organization admin can demote a workspace admin in that workspace, and another organization admin can demote an organization admin at the organization level. You can't demote yourself, demote the last organization admin, or demote an organization admin from a single workspace.
 
 If you use [SCIM provisioning](scim), your identity provider controls who belongs to the organization and to each user group. You still assign roles in Airbyte.
 
 ## What happens to roles when you downgrade
 
-If your organization moves from a plan with RBAC to a plan without it, Airbyte converts every user who isn't an organization admin, and every pending invitation, to a workspace admin of your organization's default workspace. Organization admins remain organization admins.
+If your organization moves from a plan with RBAC to a plan without it, Airbyte converts non-admin organization-level permissions, permissions on your organization's default workspace, and pending invitations for the organization or default workspace into workspace admin access on the default workspace. Organization admins remain organization admins. Users and pending invitations scoped only to non-default workspaces aren't converted.
 
 Before you downgrade, review your organization's users and remove anyone who shouldn't keep admin access.
 
