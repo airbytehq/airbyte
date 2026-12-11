@@ -248,7 +248,7 @@ class AbstractJdbcSourceConnectionParametersTest {
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
             JdbcUrlParams.parse(
-                config(JDBC_URL_PARAMS_KEY to "LOGINTIMEOUT=5&applicationName=x"),
+                "LOGINTIMEOUT=5&applicationName=x",
                 setOf("applicationName"),
                 enforceAllowedNames = true,
                 globalAllowedNames = setOf("loginTimeout"),
@@ -257,7 +257,7 @@ class AbstractJdbcSourceConnectionParametersTest {
         assertEquals(
             mapOf("loginTimeout" to "5"),
             JdbcUrlParams.parse(
-                config(JDBC_URL_PARAMS_KEY to "loginTimeout=5"),
+                "loginTimeout=5",
                 emptySet(),
                 enforceAllowedNames = true,
                 globalAllowedNames = setOf("loginTimeout"),
@@ -270,7 +270,7 @@ class AbstractJdbcSourceConnectionParametersTest {
         val error =
             assertThrows(ConfigErrorException::class.java) {
                 JdbcUrlParams.parse(
-                    config(JDBC_URL_PARAMS_KEY to "socketTimeout=5"),
+                    "socketTimeout=5",
                     setOf("b"),
                     enforceAllowedNames = true,
                     globalAllowedNames = setOf("a"),

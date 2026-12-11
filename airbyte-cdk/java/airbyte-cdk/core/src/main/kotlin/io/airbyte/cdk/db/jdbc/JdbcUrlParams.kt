@@ -3,7 +3,6 @@
  */
 package io.airbyte.cdk.db.jdbc
 
-import com.fasterxml.jackson.databind.JsonNode
 import com.google.common.annotations.VisibleForTesting
 import io.airbyte.commons.exceptions.ConfigErrorException
 import java.util.Locale
@@ -20,41 +19,39 @@ object JdbcUrlParams {
     @JvmField val GLOBAL_ALLOWED: Set<String> = emptySet()
 
     /**
-     * Returns the `jdbc_url_params` pairs of [config].
+     * Returns the pairs in [jdbcUrlParams], a connector's `jdbc_url_params` value. A `null` or
+     * blank value gives no pairs.
      * - Splits the value at each `&`, as text. Ignores one leading `?`, as in a copied URL query
      *   string.
-     * - Splits each pair at its first `=`, so a value may contain `=`. Rejects the config when a
-     *   pair has no `=`, no name or no value. Spaces around a name are removed; a value is kept as
-     *   written.
-     * - With [enforceAllowedNames], which callers set on Airbyte Cloud: rejects the config when a
-     *   name is neither in [GLOBAL_ALLOWED] nor in [allowedNames], or has a character other than an
-     *   ASCII letter, a digit, `.`, `_`, `-` or `$` (so that Unicode case rules cannot match a name
-     *   to a listed one). Names match without regard to case. Without it, every name is accepted.
-     * - Returns each name as the config spells it. When a name repeats with the same spelling, the
+     * - Splits each pair at its first `=`, so a value may contain `=`. Refuses a pair that has no
+     *   `=`, no name or no value. Spaces around a name are removed; a value is kept as written.
+     * - With [enforceAllowedNames], which callers set on Airbyte Cloud: refuses a name that is
+     *   neither in [GLOBAL_ALLOWED] nor in [allowedNames], or has a character other than an ASCII
+     *   letter, a digit, `.`, `_`, `-` or `$` (so that Unicode case rules cannot match a name to a
+     *   listed one). Names match without regard to case. Without it, every name is accepted.
+     * - Returns each name as the value spells it. When a name repeats with the same spelling, the
      *   last value replaces the earlier one.
-     * - Ignores every other key of [config].
      *
-     * The error messages never contain text from the config, because a parameter value can be a
+     * The error messages never contain text from the value, because a parameter value can be a
      * credential.
      */
     @JvmStatic
     fun parse(
-        config: JsonNode,
+        jdbcUrlParams: String?,
         allowedNames: Set<String>,
         enforceAllowedNames: Boolean,
-    ): Map<String, String> = parse(config, allowedNames, enforceAllowedNames, GLOBAL_ALLOWED)
+    ): Map<String, String> = parse(jdbcUrlParams, allowedNames, enforceAllowedNames, GLOBAL_ALLOWED)
 
     /** [parse] with the global list as a parameter, so tests can supply one. */
     @VisibleForTesting
     fun parse(
-        config: JsonNode,
+        jdbcUrlParams: String?,
         allowedNames: Set<String>,
         enforceAllowedNames: Boolean,
         globalAllowedNames: Set<String>,
     ): Map<String, String> {
         val acceptedNames = globalAllowedNames + allowedNames
-        val jdbcUrlParams = config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText("")
-        if (jdbcUrlParams.isBlank()) {
+        if (jdbcUrlParams.isNullOrBlank()) {
             return emptyMap()
         }
         val allowedLowercase = acceptedNames.map { it.lowercase(Locale.ROOT) }.toSet()

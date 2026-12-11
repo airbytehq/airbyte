@@ -783,7 +783,7 @@ abstract class AbstractJdbcSource<Datatype>(
         // value this check refuses.
         val connectionProperties =
             JdbcUrlParams.parse(
-                config,
+                config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(""),
                 allowedJdbcUrlParams,
                 enforceAllowedNames = isCloudDeployment,
             )
