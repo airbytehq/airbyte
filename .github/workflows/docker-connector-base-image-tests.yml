@@ -28,6 +28,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - id: changes
         uses: dorny/paths-filter@fbd0ab8f3e69293af611ebaee6363fc25e6d187d # v4.0.1
@@ -60,6 +62,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -107,6 +110,7 @@ jobs:
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           fetch-depth: 1
+          persist-credentials: false
 
       - name: Log in to GHCR
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
@@ -142,7 +146,10 @@ jobs:
       python-base-image: ${{ steps.docker-build-python-base.outputs.imageid }}
 
   test-java-connector-image-matrix:
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     needs: [detect-changes, build-java-base-image]
     if: needs.detect-changes.outputs.java-images == 'true'
     strategy:
@@ -154,115 +161,19 @@ jobs:
           - destination-postgres
           - destination-snowflake
     name: Build ${{ matrix.connector }} Java Test Image
-    environment:
-      name: ghcr.io/airbytehq
-      url: https://ghcr.io/airbytehq/${{ matrix.connector }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 1
-
-      # Java deps
-      - name: Set up Java
-        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
-        with:
-          distribution: zulu
-          java-version: 21
-          cache: gradle
-
-      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
-        with:
-          cache-read-only: false
-          cache-write-only: false
-          add-job-summary: "on-failure"
-          gradle-version: wrapper
-
-      - name: Build Connector Tarball
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          ./gradlew ":airbyte-integrations:connectors:${MATRIX_CONNECTOR}:distTar"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-
-      - name: Debug BUILD_ARGS
-        env:
-          NEEDS_BUILD_JAVA_BASE_IMAGE_JAVA_BASE_IMAGE: ${{ needs.build-java-base-image.outputs.java-base-image }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          echo "BASE_IMAGE=${NEEDS_BUILD_JAVA_BASE_IMAGE_JAVA_BASE_IMAGE}"
-          echo "CONNECTOR_NAME=${MATRIX_CONNECTOR}"
-
-      - name: Build ${{ matrix.connector }} Image
-        id: docker-build-java-connector
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
-        with:
-          context: airbyte-integrations/connectors/${{ matrix.connector }}
-          file: docker-images/Dockerfile.java-connector
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            BASE_IMAGE=ghcr.io/airbytehq/java-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
-            CONNECTOR_NAME=${{ matrix.connector }}
-          tags: |
-            ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}
-            ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
-
-      - name: Run `spec` Image Test
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-          EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          docker run \
-            --rm \
-            "ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}" \
-            spec
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
-      - name: Install CDK CLI
-        run: |
-          uv tool install 'airbyte-cdk[dev]'
-
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
-
-      - name: Run container tests
-        working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-          EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          airbyte-cdk image test "--image=ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}"
-
-      - name: Run ${{ matrix.connector }} Image Vulnerability Scan
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6.5.1
-        with:
-          image: "ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
-          output-format: "table"
-          severity-cutoff: high
-          fail-build: false
+    uses: ./.github/workflows/docker-connector-base-image-test.yml
+    with:
+      connector: ${{ matrix.connector }}
+      image-type: java
+      base-image: ghcr.io/airbytehq/java-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
+    secrets:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
 
   test-python-connector-image-matrix:
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     needs: [detect-changes, build-python-base-image]
     if: needs.detect-changes.outputs.python-images == 'true'
     strategy:
@@ -275,92 +186,19 @@ jobs:
           - source-shopify
           - destination-motherduck
     name: Build ${{ matrix.connector }} Python Test Image
-    environment:
-      name: ghcr.io/airbytehq
-      url: https://ghcr.io/airbytehq/${{ matrix.connector }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Log in to GHCR
-        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-
-      - name: Debug BUILD_ARGS
-        env:
-          NEEDS_BUILD_PYTHON_BASE_IMAGE_PYTHON_BASE_IMAGE: ${{ needs.build-python-base-image.outputs.python-base-image }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          echo "BASE_IMAGE=${NEEDS_BUILD_PYTHON_BASE_IMAGE_PYTHON_BASE_IMAGE}"
-          echo "CONNECTOR_NAME=${MATRIX_CONNECTOR}"
-
-      - name: Build ${{ matrix.connector }} Image
-        id: docker-build-python-connector
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
-        with:
-          context: airbyte-integrations/connectors/${{ matrix.connector }}
-          file: docker-images/Dockerfile.python-connector
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            BASE_IMAGE=ghcr.io/airbytehq/python-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
-            CONNECTOR_NAME=${{ matrix.connector }}
-          tags: |
-            ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}
-            ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
-
-      - name: Run `spec` Image Test
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-          EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          docker run \
-            --rm \
-            "ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}" \
-            spec
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
-      - name: Install CDK CLI
-        run: |
-          uv tool install 'airbyte-cdk[dev]'
-
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
-
-      - name: Run container tests
-        working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-          EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          airbyte-cdk image test "--image=ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}"
-
-      - name: Run ${{ matrix.connector }} Image Vulnerability Scan
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6.5.1
-        with:
-          image: "ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
-          output-format: "table"
-          severity-cutoff: high
-          fail-build: false
+    uses: ./.github/workflows/docker-connector-base-image-test.yml
+    with:
+      connector: ${{ matrix.connector }}
+      image-type: python
+      base-image: ghcr.io/airbytehq/python-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
+    secrets:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
 
   test-manifest-only-connector-image-matrix:
-    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
     needs: [detect-changes]
     if: needs.detect-changes.outputs.manifest-only == 'true'
     strategy:
@@ -369,86 +207,10 @@ jobs:
         connector:
           - source-pokeapi
     name: Build ${{ matrix.connector }} Manifest-Only Test Image
-    environment:
-      name: ghcr.io/airbytehq
-      url: https://ghcr.io/airbytehq/${{ matrix.connector }}
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-        with:
-          fetch-depth: 1
-
-      - name: Log in to GHCR
-        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.repository_owner }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435 # v3.11.1
-
-      - name: Debug BUILD_ARGS
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          echo "BASE_IMAGE=docker.io/airbyte/source-declarative-manifest:latest"
-          echo "CONNECTOR_NAME=${MATRIX_CONNECTOR}"
-
-      - name: Build ${{ matrix.connector }} Image
-        uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
-        with:
-          context: airbyte-integrations/connectors/${{ matrix.connector }}
-          file: docker-images/Dockerfile.manifest-only-connector
-          platforms: linux/amd64,linux/arm64
-          push: true
-          build-args: |
-            BASE_IMAGE=docker.io/airbyte/source-declarative-manifest:latest
-            CONNECTOR_NAME=${{ matrix.connector }}
-          tags: |
-            ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}
-            ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
-
-      - name: Run `spec` Image Test
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-          EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          docker run \
-            --rm \
-            "ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}" \
-            spec
-
-      - name: Setup uv
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
-      - name: Install CDK CLI
-        run: |
-          uv tool install 'airbyte-cdk[dev]'
-
-      - name: Install Ops CLI
-        run: |
-          uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
-        env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
-
-      - name: Run container tests
-        working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
-        env:
-          MATRIX_CONNECTOR: ${{ matrix.connector }}
-          EVENT_PULL_REQUEST_NUMBER: ${{ github.event.pull_request.number }}
-        run: |
-          airbyte-cdk image test "--image=ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}"
-
-      - name: Run ${{ matrix.connector }} Image Vulnerability Scan
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6.5.1
-        with:
-          image: "ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
-          output-format: "table"
-          severity-cutoff: high
-          fail-build: false
+    uses: ./.github/workflows/docker-connector-base-image-test.yml
+    with:
+      connector: ${{ matrix.connector }}
+      image-type: manifest-only
+      base-image: docker.io/airbyte/source-declarative-manifest:latest
+    secrets:
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
