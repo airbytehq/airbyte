@@ -148,9 +148,10 @@ The legacy `tickets` and `e-commerce` scopes are deprecated and might not be ava
 <!-- markdownlint-disable MD029 -->
 
 7. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams.
-8. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
-9. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
-10. Click **Set up source** and wait for the tests to complete.
+8. (Optional) Set the **CRM Search Window Size** in days (1 to 30, default 30). CRM Search streams read records in date windows of this size and save progress only after a whole window has been read. If a large share of your records was modified within a few weeks, lower this value (for example to `7` or `1`) so that a failed sync keeps more of its progress. See [Syncs that never save progress](#limitations--troubleshooting).
+9. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
+10. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
+11. Click **Set up source** and wait for the tests to complete.
 
 <!-- markdownlint-enable MD029 -->
 <!-- /env:cloud -->
@@ -168,9 +169,10 @@ The legacy `tickets` and `e-commerce` scopes are deprecated and might not be ava
 5. (Optional) For **Start date**, use the provided datepicker or enter the date in the following format:
    `yyyy-mm-ddThh:mm:ssZ`. The data added on and after this date will be replicated. If not set, "2006-06-01T00:00:00Z" (HubSpot creation date) will be used as start date. It's recommended to provide a start date relevant to your data to optimize synchronization.
 6. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams.
-7. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
-8. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
-9. Click **Set up source** and wait for the tests to complete.
+7. (Optional) Set the **CRM Search Window Size** in days (1 to 30, default 30). CRM Search streams read records in date windows of this size and save progress only after a whole window has been read. If a large share of your records was modified within a few weeks, lower this value (for example to `7` or `1`) so that a failed sync keeps more of its progress. See [Syncs that never save progress](#limitations--troubleshooting).
+8. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
+9. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
+10. Click **Set up source** and wait for the tests to complete.
 
 <FieldAnchor field="enable_experimental_streams">
 
@@ -494,6 +496,12 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
   - To mitigate this, configure the **CRM Search Lookback Window** in the source settings. This re-fetches data for a specified number of minutes before the state from the previous sync, helping to capture missing records.
   - `contacts`, `deals` and custom objects read their first incremental sync (and any sync after a reset or refresh) from the list endpoint instead of CRM Search. That sync can save a cursor later than the time it started. A record that was already read and was then edited before the sync finished is not picked up by the next sync. Set the **CRM Search Lookback Window** to at least the duration of that first sync, in minutes. With **Incremental | Append + Deduped**, the records fetched again are deduplicated.
 
+- **Syncs that never save progress** in CRM Search streams (`contacts`, `companies`, `deals`, `tickets` and other CRM Search streams):
+  - These streams read records in date windows (30 days by default) and save progress only after a whole window has been read. When many records were modified within the same few weeks, a single window can take many hours to read. If the sync fails before the window is finished, the next attempt reads that window again from the beginning, and with an Append sync mode the records it already wrote are written again.
+  - To make each attempt keep more of its progress, lower the **CRM Search Window Size** (for example to `7` or `1`). Smaller windows make more requests: about one per window even when a window is empty, counted against HubSpot's limit of 5 search requests per second. A stream whose saved cursor is near the start date pays this once, for example about 7,500 requests for 1-day windows from 2006.
+  - Until the first window that contains records is finished, the saved cursor stays at the start date even when earlier, empty windows have been read.
+  - `contacts`, `deals` and custom objects read a sync without saved state (the first sync, or one after a reset or refresh) from the list endpoint, which does not use windows. The setting applies to their later syncs.
+
 - **Missing records** in property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`):
   - HubSpot calculated properties (formula fields, rollup summaries, analytics properties) can emit timestamps ahead of user-initiated changes, causing the sync cursor to advance past records that have not yet been synced.
   - To mitigate this, configure the **Property History Lookback Window** in the source settings. A value of `43200` (30 days) is recommended. Since these streams use Append + Deduped sync mode, duplicate records from the lookback period are handled automatically.
@@ -521,6 +529,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.16.0 | 2026-12-11 | [94407](https://github.com/airbytehq/airbyte/pull/94407) | Add the optional **CRM Search Window Size** setting (`crm_search_window_days`, 1 to 30 days, default 30). Smaller windows let CRM Search streams save progress more often, so a failed sync keeps more of what it read. |
 | 6.15.0 | 2026-12-01 | [94125](https://github.com/airbytehq/airbyte/pull/94125) | Resolve association stream settings, custom object names and custom object property names as plain text, so custom objects named `None`, `True` or `False` no longer fail discovery. Association object identifiers can no longer contain `{`, `\` or `#`. Association stream names can no longer contain `{{`, `{%` or `{#`, and a name that contains `{` or `\` can't be quoted, padded, multi-line or followed by ` #`. |
 | 6.14.3 | 2026-11-17 | [91554](https://github.com/airbytehq/airbyte/pull/91554) | Update dependencies |
 | 6.14.2 | 2026-11-10 | [91806](https://github.com/airbytehq/airbyte/pull/91806) | Fix `deals` silently missing records in Full Refresh: read `deals` from the list endpoint when there is no state. |

@@ -17,6 +17,7 @@ Full technical detail for each item lives in [AGENTS.md](./AGENTS.md).
 8. **Authentication: 401 Retry** -- The connector retries 401 responses so that OAuth access tokens that expire during long syncs are refreshed, and it treats HubSpot's non-standard 530 response as a credentials error.
 9. **API Rate Budget: Differentiated Rate Limits** -- CRM Search requests have a stricter rate limit than other endpoints, and the connector tracks the two separately. On a 429 response it waits for the `Retry-After` header, then falls back to exponential backoff.
 10. **Dynamic Stream Mappings: Config and API Values Stay Text** -- Custom object names, property names and association stream settings are written into stream definitions as plain text, and a custom object whose name contains `{{`, `{%` or `{#` gets `_` in place of the opening `{` in its stream name. Association object identifiers that contain `{`, `\` or `#`, and association stream names that could resolve to a template, are rejected with a configuration error.
+11. **CRM Search Windows: Progress Is Saved Only Per Window** -- CRM Search streams read in date windows (30 days by default) and save state only when a whole window is finished, so a sync that fails inside a large window loses that window's progress. The optional `crm_search_window_days` setting makes windows smaller at the cost of more search requests.
 
 ## Incremental Stream Considerations
 
