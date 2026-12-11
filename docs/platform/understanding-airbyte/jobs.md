@@ -91,18 +91,6 @@ Airbyte uses the standard STDIO path if either connector doesn't declare its cap
 
 Declarative connectors (manifest-only and low-code) and other connectors built with the Python CDK use only STDIO. These syncs can still benefit from [Direct Load](../using-airbyte/core-concepts/direct-load-tables.md) when the destination supports it.
 
-#### Connectors that support socket mode
-
-Each connector version declares support in `connectorIPCOptions` in its metadata, so this list can change as Airbyte releases new versions.
-
-##### Sources
-
-BigQuery, DynamoDB, Microsoft SQL Server, MongoDB, MySQL, NetSuite Enterprise, Oracle Enterprise, Postgres, and Snowflake.
-
-##### Destinations
-
-Azure Blob Storage, BigQuery, ClickHouse, Databricks Lakehouse, GCS Data Lake, Google Cloud Storage, Microsoft SQL Server, Redshift, S3, S3 Data Lake, and Snowflake.
-
 ### Connector sidecar
 
 An Airbyte-controlled container that reads the output of a connector container inside a Connector Pod for non-replication operations (`CHECK`, `DISCOVER`, `SPEC`).
