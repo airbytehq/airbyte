@@ -11,9 +11,9 @@ object AirbyteEdition {
     internal fun readEdition(getEnvironmentVariable: (String) -> String?): String? =
         getEnvironmentVariable(ENV_VAR)
 
-    @JvmStatic
-    fun isAirbyteCloud(): Boolean = isAirbyteCloud(readEdition())
+    @JvmStatic fun isAirbyteCloud(): Boolean = isAirbyteCloud(readEdition())
 
     @JvmStatic
-    fun isAirbyteCloud(edition: String?): Boolean = "CLOUD".equals(edition?.trim(), ignoreCase = true)
+    fun isAirbyteCloud(edition: String?): Boolean =
+        "CLOUD".equals(edition?.trim(), ignoreCase = true)
 }

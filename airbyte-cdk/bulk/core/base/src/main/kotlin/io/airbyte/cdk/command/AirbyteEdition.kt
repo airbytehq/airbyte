@@ -5,8 +5,10 @@ package io.airbyte.cdk.command
 
 object AirbyteEdition {
     @JvmStatic
-    fun isAirbyteCloud(): Boolean = isAirbyteCloud(System.getenv(FeatureFlag.EnvVar.AIRBYTE_EDITION.name))
+    fun isAirbyteCloud(): Boolean =
+        isAirbyteCloud(System.getenv(FeatureFlag.EnvVar.AIRBYTE_EDITION.name))
 
     @JvmStatic
-    fun isAirbyteCloud(edition: String?): Boolean = "CLOUD".equals(edition?.trim(), ignoreCase = true)
+    fun isAirbyteCloud(edition: String?): Boolean =
+        "CLOUD".equals(edition?.trim(), ignoreCase = true)
 }
