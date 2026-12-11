@@ -43,8 +43,6 @@ dependencies {
     // WARNING: Below deps are _not_ versioned and are compiled from source.
     // Provides JdbcUtils.parseJdbcParameters() for parsing JDBC URL params
     implementation(project(":airbyte-cdk:java:airbyte-cdk:airbyte-cdk-core"))
-    // Provides PostgresSslConnectionUtils for SSL connection setup
-    implementation(project(":airbyte-cdk:java:airbyte-cdk:airbyte-cdk-datastore-postgres"))
 
     testImplementation("io.mockk:mockk:1.14.11")
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
