@@ -81,7 +81,7 @@ def test_stock_locations_details_init(mocker):
     ("stream_slice", "expected"),
     [
         (None, "'NoneType' object is not subscriptable"),
-        ({"parent": {"StockLocationId": 42}}, {"pkStockLocationId ": 42}),
+        ({"parent": {"StockLocationId": 42}}, {"pkStockLocationId": 42}),
     ],
 )
 def test_stock_locations_details_request_params(mocker, stream_slice, expected):
@@ -93,6 +93,11 @@ def test_stock_locations_details_request_params(mocker, stream_slice, expected):
     else:
         with pytest.raises(TypeError, match=expected):
             source.request_params(None, stream_slice)
+
+
+def test_stock_items_primary_key():
+    # StockItemIntId is returned as 0 for every item by GetStockItemsFull, so it can't be used to deduplicate.
+    assert StockItems().primary_key == "StockItemId"
 
 
 @pytest.mark.parametrize(

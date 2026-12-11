@@ -98,14 +98,14 @@ class StockLocationDetails(HttpSubStream, StockLocations):
         return "/api/Locations/GetLocation"
 
     def request_params(self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, any], **kwargs) -> MutableMapping[str, Any]:
-        return {"pkStockLocationId ": stream_slice["parent"]["StockLocationId"]}
+        return {"pkStockLocationId": stream_slice["parent"]["StockLocationId"]}
 
 
 class StockItems(LinnworksStream):
     # https://apps.linnworks.net//Api/Method/Stock-GetStockItemsFull
     # Response: List<StockItemFull> https://apps.linnworks.net/Api/Class/linnworks-spa-commondata-Inventory-ClassBase-StockItemFull
-    # Allows 250 calls per minute
-    primary_key = "StockItemIntId"
+    # Allows 150 calls per minute
+    primary_key = "StockItemId"
     page_size = 200
 
     raise_on_http_errors = False
