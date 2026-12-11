@@ -25,6 +25,8 @@ dynamic_streams:
         partition_router:
           type: CustomPartitionRouter
           class_name: source_declarative_manifest.components.RangePartitionRouter
+          $parameters:
+            stream_name: ""
         paginator:
           type: NoPagination
         record_selector:
@@ -110,11 +112,7 @@ dynamic_streams:
           # Expression is structured as: <value_if_true> if <condition> else <value_if_false>
           # This sets the stream name to the custom name from stream_name_overrides if a match is found,
           # otherwise uses the original sheet/tab name.
-          value: >-
-            {%- set overrides = config.get('stream_name_overrides', [])
-                | selectattr('source_stream_name', 'equalto', components_values['properties']['title'])
-                | list -%}
-            {{ overrides[0]['custom_stream_name'] if overrides else components_values['properties']['title'] }}
+          value: "#/definitions/sheet_stream_name"
           value_type: string
           description: name for dynamic stream (with optional override).
         - field_path:
@@ -124,7 +122,8 @@ dynamic_streams:
             - $parameters
             - sheet_id
           type: ComponentMappingDefinition
-          value: "{{components_values['properties']['title']}}"
+          value: "{{ '%r' | format(components_values['properties']['title']) }}"
+          value_type: string
           description: sheet_id for dynamic schema loader requester.
         - field_path:
             - retriever
@@ -132,7 +131,8 @@ dynamic_streams:
             - $parameters
             - sheet_id
           type: ComponentMappingDefinition
-          value: "{{components_values['properties']['title']}}"
+          value: "{{ '%r' | format(components_values['properties']['title']) }}"
+          value_type: string
           description: sheet_id for dynamic stream retriever requester.
         - field_path:
             - retriever
@@ -149,14 +149,15 @@ dynamic_streams:
             - $parameters
             - row_count
           type: ComponentMappingDefinition
-          value: "{{components_values['properties']['gridProperties']['rowCount']}}"
+          value: "{{ components_values['properties']['gridProperties']['rowCount'] | int }}"
         - field_path:
             - retriever
             - partition_router
             - $parameters
             - sheet_id
           type: ComponentMappingDefinition
-          value: "{{components_values['properties']['title']}}"
+          value: "{{ '%r' | format(components_values['properties']['title']) }}"
+          value_type: string
           description: sheet_id for retriever.
         - field_path:
             - retriever
@@ -164,10 +165,24 @@ dynamic_streams:
             - $parameters
             - batch_size
           type: ComponentMappingDefinition
-          value: "{{config.get('batch_size', 1000000)}}"
+          value: "{{ config.get('batch_size', 1000000) | int(1000000) }}"
           description: batch size count for dynamic stream partition router (slicer).
+        - field_path:
+            - retriever
+            - partition_router
+            - $parameters
+            - stream_name
+          type: ComponentMappingDefinition
+          value: "#/definitions/sheet_stream_name"
+          value_type: string
+          description: stream name, which the partition router compares with the name the CDK gives each record.
 
 definitions:
+  sheet_stream_name: >-
+    {%- set overrides = config.get('stream_name_overrides', [])
+        | selectattr('source_stream_name', 'equalto', components_values['properties']['title'])
+        | list -%}
+    {{ overrides[0]['custom_stream_name'] if overrides else ('%r' | format(components_values['properties']['title'] | replace('{{', '{_') | replace('{%', '_%') | replace('{#', '_#'))) }}
   streams:
     get_spreadsheet_info_and_sheets:
       type: DeclarativeStream
@@ -465,6 +480,11 @@ spec:
         validation_strategy:
           type: CustomValidationStrategy
           class_name: source_declarative_manifest.components.ValidateServiceAccountCredentials
+      - type: DpathValidator
+        field_path: [stream_name_overrides]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.ValidateStreamNameOverrides
   connection_specification:
     $schema: http://json-schema.org/draft-07/schema#
     title: Google Sheets Source Spec

@@ -41,6 +41,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                   |
 |---------|------------|----------------------------------------------------------|-------------------------------------------------------------------------------------------|
+| 0.0.76 | 2026-12-08 | [94307](https://github.com/airbytehq/airbyte/pull/94307) | Validate `subdomain` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
+| 0.0.75 | 2026-11-17 | [93153](https://github.com/airbytehq/airbyte/pull/93153) | Update dependencies |
 | 0.0.74 | 2026-11-10 | [91530](https://github.com/airbytehq/airbyte/pull/91530) | Update dependencies |
 | 0.0.73 | 2026-11-04 | [90339](https://github.com/airbytehq/airbyte/pull/90339) | Simplify the stream error handlers; no change to rate-limit retry behavior |
 | 0.0.72 | 2026-11-03 | [90552](https://github.com/airbytehq/airbyte/pull/90552) | Update dependencies |

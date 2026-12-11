@@ -4,7 +4,6 @@
 
 
 import io
-import json
 import logging
 import os
 from datetime import datetime
@@ -22,7 +21,7 @@ from airbyte_cdk.sources.file_based.exceptions import FileSizeLimitError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
 from airbyte_cdk.sources.file_based.file_record_data import FileRecordData
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
-from source_google_drive.utils import get_folder_id
+from source_google_drive.utils import INVALID_SERVICE_ACCOUNT_INFO_MESSAGE, get_folder_id, parse_service_account_info
 
 from .exceptions import ErrorDownloadingFile, ErrorFetchingMetadata
 from .spec import SourceGoogleDriveSpec
@@ -121,10 +120,17 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
             if self.config.credentials.auth_type == "Client":
                 creds = credentials.Credentials.from_authorized_user_info(self.config.credentials.dict())
             else:
-                creds = service_account.Credentials.from_service_account_info(
-                    json.loads(self.config.credentials.service_account_info), scopes=scopes
-                )
+                info = parse_service_account_info(self.config.credentials.service_account_info)
+                try:
+                    creds = service_account.Credentials.from_service_account_info(info, scopes=scopes)
+                except (ValueError, TypeError, KeyError):
+                    raise AirbyteTracedException(
+                        message=INVALID_SERVICE_ACCOUNT_INFO_MESSAGE,
+                        failure_type=FailureType.config_error,
+                    ) from None
             google_service = build(service_name, version, credentials=creds)
+        except AirbyteTracedException:
+            raise
         except Exception as e:
             raise AirbyteTracedException(
                 internal_message=str(e),

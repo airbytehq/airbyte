@@ -525,6 +525,7 @@ module.exports = {
             "enterprise-flex/data-plane",
             "enterprise-flex/data-plane-util",
             "enterprise-flex/log-collection",
+            "enterprise-flex/support-and-upgrade-policy",
           ],
         },
         {
@@ -565,6 +566,10 @@ module.exports = {
             id: "operating-airbyte/security",
           },
           items: [
+            {
+              type: "doc",
+              id: "operating-airbyte/security-best-practices",
+            },
             {
               type: "doc",
               id: "operating-airbyte/ip-allowlist",
