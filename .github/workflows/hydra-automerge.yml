@@ -29,6 +29,22 @@ on:
         required: false
         default: ""
   workflow_call:
+    # The secrets this workflow reads. Callers pass them by name.
+    secrets:
+      DEVIN_AI_API_KEY:
+        required: false
+      GH_PAT_APPROVINGTON_OCTAVIA:
+        required: false
+      OCTAVIA_BOT_ADMIN_APP_ID:
+        required: false
+      OCTAVIA_BOT_ADMIN_PRIVATE_KEY:
+        required: false
+      OCTAVIA_BOT_HOARD_APP_ID:
+        required: false
+      OCTAVIA_BOT_HOARD_PRIVATE_KEY:
+        required: false
+      SLACK_BOT_TOKEN_AIRBYTE_TEAM:
+        required: false
     inputs:
       pr:
         description: "PR number"
@@ -430,6 +446,8 @@ jobs:
           && steps.validate-paths.outputs.auto_merge_eligible == 'true'
           && steps.verify-checks.outputs.ready == 'true'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
 
       - name: Run Devin auto-merge evaluation
         if: >
@@ -674,6 +692,7 @@ jobs:
           ref: ${{ steps.verify-checks.outputs.sha }}
           fetch-depth: 1
           token: ${{ secrets.GH_PAT_APPROVINGTON_OCTAVIA }}
+          persist-credentials: false
 
       - name: Install uv
         if: steps.evaluate.outputs.result == 'PASS' && inputs.dry-run != 'true' && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
@@ -777,6 +796,7 @@ jobs:
           CONNECTORS: ${{ steps.autopilot-detect.outputs.connectors }}
           CONTRIBUTOR_REPO: ${{ steps.autopilot-head.outputs.repo }}
           HEAD_BRANCH: ${{ steps.autopilot-head.outputs.branch }}
+          GH_PAT: ${{ secrets.GH_PAT_APPROVINGTON_OCTAVIA }}
         run: |
           set -euo pipefail
           echo "$CONNECTORS" | while IFS= read -r connector; do
@@ -802,7 +822,7 @@ jobs:
           git config --global user.email "octavia-squidington-iii@users.noreply.github.com"
           git commit -m "chore: enable autopilot rollouts"
           sha="$(git rev-parse HEAD)"
-          git remote add contributor "https://github.com/$CONTRIBUTOR_REPO.git"
+          git remote add contributor "https://x-access-token:${GH_PAT}@github.com/$CONTRIBUTOR_REPO.git"
           git push contributor "HEAD:$HEAD_BRANCH"
           echo "sha=$sha" | tee -a "$GITHUB_OUTPUT"
           echo "pushed=true" >> "$GITHUB_OUTPUT"

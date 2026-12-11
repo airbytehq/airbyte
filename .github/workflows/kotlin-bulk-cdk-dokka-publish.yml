@@ -21,6 +21,9 @@ concurrency:
 
 jobs:
   detect-changes:
+    permissions:
+      contents: read
+      pull-requests: read
     name: Detect Kotlin Bulk CDK Changes
     runs-on: ubuntu-24.04
     steps:
@@ -33,6 +36,7 @@ jobs:
         if: github.event_name == 'push'
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 2
 
       - name: Detect Changes
@@ -51,6 +55,8 @@ jobs:
       changed: ${{ steps.set-changed.outputs.changed || steps.detect-changes.outputs.bulk-cdk }}
 
   build-docs:
+    permissions:
+      contents: read
     name: Build Kotlin Bulk CDK Documentation
     runs-on: ubuntu-24.04
     needs: detect-changes
@@ -61,6 +67,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 1
           repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
           ref: ${{ github.head_ref || github.ref }}
@@ -92,6 +99,9 @@ jobs:
           retention-days: 30
 
   vercel-deploy:
+    permissions:
+      contents: write
+      pull-requests: write
     name: Deploy Docs to Vercel ${{ github.ref == 'refs/heads/master' && '(Production)' || '(Preview)' }}
     needs: [detect-changes, build-docs]
     # Deploy for: non-fork PRs, master branch pushes, OR manual workflow_dispatch
@@ -116,6 +126,7 @@ jobs:
       - name: Checkout Repository
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 1
 
       - name: Download Documentation Artifact

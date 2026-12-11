@@ -63,6 +63,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 1
 
       - name: Install uv
@@ -121,4 +122,6 @@ jobs:
     with:
       connector-name: ${{ inputs.connector-name }}
       store: ${{ inputs.store }}
-    secrets: inherit
+    secrets:
+      METADATA_SERVICE_PROD_GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
+      SLACK_WEBHOOK_PUBLISH_UPDATES: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }}

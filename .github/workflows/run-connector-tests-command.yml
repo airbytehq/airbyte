@@ -22,6 +22,9 @@ on:
 
 jobs:
   get-context:
+    # Resolve PR head reads the pull request with the job token.
+    permissions:
+      pull-requests: read
     name: "Get Context"
     runs-on: ubuntu-24.04
     steps:
@@ -55,6 +58,9 @@ jobs:
       head-sha: ${{ steps.pr-head.outputs.sha }}
 
   post-start-comment:
+    permissions:
+      issues: write
+      pull-requests: write
     name: "Post Start Comment"
     needs: get-context
     runs-on: ubuntu-24.04
@@ -79,6 +85,11 @@ jobs:
       comment-id: ${{ steps.post-start-comment.outputs.comment-id }}
 
   call-connector-ci-tests:
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
+      id-token: write
     # Run always for 'workflow_dispatch' events.
     # Run for 'push' events on forks, but only if the fork defines "BYO Secrets".
     name: "Call Connector CI Tests"
@@ -90,9 +101,16 @@ jobs:
       gitref: ${{ needs.get-context.outputs.head-sha || github.ref_name }}
       comment-id: "${{ needs.post-start-comment.outputs.comment-id }}"
       pr: "${{ github.event_name == 'workflow_dispatch' && inputs.pr || '' }}"
-    secrets: inherit
+    secrets:
+      GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
+      GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID }}
+      OCTAVIA_BOT_APP_ID: ${{ secrets.OCTAVIA_BOT_APP_ID }}
+      OCTAVIA_BOT_PRIVATE_KEY: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
 
   post-end-comment:
+    permissions:
+      issues: write
+      pull-requests: write
     name: "Post Completion Comment and Status"
     needs:
       - get-context

@@ -27,6 +27,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           # Needed for when airbyte-enterprise calls this workflow
           submodules: true
 
@@ -74,6 +75,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           token: ${{ steps.app-token.outputs.token }}
           # Needed for when airbyte-enterprise calls this workflow
           submodules: true
@@ -163,6 +165,7 @@ jobs:
           STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
           STEP_UPGRADE_CDK_NEW_CDK_VERSION: ${{ steps.upgrade-cdk.outputs.new_cdk_version }}
           STEP_CREATE_PR_PULL_REQUEST_BRANCH: ${{ steps.create-pr.outputs.pull-request-branch }}
+          APP_TOKEN: ${{ steps.app-token.outputs.token }}
         run: |
           set -euo pipefail
           tools/bin/bulk-cdk/auto-upgrade/populate-connector-changelog.sh \
@@ -173,6 +176,7 @@ jobs:
 
           # Commit and push the changelog changes
           branch_name="${STEP_CREATE_PR_PULL_REQUEST_BRANCH}"
+          git remote set-url origin "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git fetch --depth=1 origin "$branch_name"
           git checkout "$branch_name"
           git add docs
@@ -264,6 +268,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           sparse-checkout: tools/bin/bulk-cdk/auto-upgrade
 
       - name: Download connector results

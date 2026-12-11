@@ -24,6 +24,10 @@ on:
 
 jobs:
   init-workflow:
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     name: "Initialize Workflow"
     runs-on: ubuntu-24.04
     steps:
@@ -69,6 +73,7 @@ jobs:
       - name: Repo Checkout
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           repository: ${{ steps.pr-head.outputs.repo || inputs.repo || github.repository }}
           ref: ${{ steps.pr-head.outputs.sha || '' }}
           # Use fetch-depth: 0 to ensure we can access the full commit history
@@ -88,6 +93,12 @@ jobs:
       head-sha: ${{ steps.pr-head.outputs.sha }}
 
   call-connector-ci-build:
+    permissions:
+      contents: read
+      pull-requests: write
+      actions: write
+      checks: write
+      packages: write
     name: "Call Connector CI Build"
     uses: ./.github/workflows/connector-image-build.yml
     needs: [init-workflow]
@@ -101,9 +112,11 @@ jobs:
       comment-id: "${{ github.event_name == 'workflow_dispatch' && inputs['comment-id'] || '' }}"
       pr: ${{ needs.init-workflow.outputs.pr-number }}
       connector: ${{ matrix.connector }}
-    secrets: inherit
 
   post-end-comment:
+    permissions:
+      issues: write
+      pull-requests: write
     name: "Post Completion Comment"
     needs: [init-workflow, call-connector-ci-build]
     runs-on: ubuntu-24.04

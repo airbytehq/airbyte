@@ -23,7 +23,9 @@ jobs:
       contents: read
       id-token: write
     uses: ./.github/workflows/generate-connector-registries.yml
-    secrets: inherit
+    secrets:
+      METADATA_SERVICE_PROD_GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
+      SLACK_WEBHOOK_PUBLISH_UPDATES: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }}
 
   check-stale-metadata:
     name: Check for Stale Metadata
@@ -34,6 +36,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           ref: ${{ github.event.inputs.gitref || github.ref }}
 
       - name: Install uv
