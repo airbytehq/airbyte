@@ -41,11 +41,11 @@ data:
           `pin_promotion_report`, `product_group_report`, `product_item_report`, `campaign_targeting_report`,
           `advertiser_targeting_report`, `ad_group_targeting_report`, `pin_promotion_targeting_report`,
           `product_group_targeting_report`, `keyword_report`, or custom reports that selected either field.
-          Back up historical values and update downstream logic before resuming syncs. Do not clear the affected
+          Back up historical values and update downstream logic before upgrading. Do not clear the affected
           streams; a resync cannot restore these values. No source schema refresh is required.
           See the [migration guide](https://docs.airbyte.com/integrations/sources/pinterest-migrations#upgrading-to-300).
-        upgradeDeadline: "2026-12-15"
-        deadlineAction: disable
+        upgradeDeadline: "2026-12-22"
+        deadlineAction: auto_upgrade
       2.0.0:
         message: "This release introduces updated format of state for incremental streams. Users will need to reset affected streams after upgrading. Please see migration guide for more details."
         upgradeDeadline: "2024-06-03"
