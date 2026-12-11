@@ -408,17 +408,23 @@ spec:
           Rather, what is required here is the 24-character ID usually returned by the API
         order: 2
       # Versions before 1.4.0 read the API key and token here. The config migration copies them into
-      # `credentials` and leaves them in place, so a migrated source can still run on 1.3.x.
+      # `credentials` once and leaves them in place, so a migrated source can still run on 1.3.x with the
+      # key and token it had when it was migrated. A key or token changed under Authentication on 1.4.0
+      # is not copied back here.
       key:
         type: string
         title: API key (earlier versions)
-        description: The API key read by versions before 1.4.0. It is copied into Authentication automatically.
+        description: >-
+          The API key read by versions before 1.4.0. Version 1.4.0 copies it into Authentication once and doesn't
+          read it again. To change the key, update `credentials.key`.
         airbyte_secret: true
         airbyte_hidden: true
       token:
         type: string
         title: API token (earlier versions)
-        description: The API token read by versions before 1.4.0. It is copied into Authentication automatically.
+        description: >-
+          The API token read by versions before 1.4.0. Version 1.4.0 copies it into Authentication once and doesn't
+          read it again. To change the token, update `credentials.token`.
         airbyte_secret: true
         airbyte_hidden: true
   advanced_auth:
