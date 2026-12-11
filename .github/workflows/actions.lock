@@ -365,6 +365,7 @@ workflows:
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
         - 'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405'
         - 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
+        - 'actions/upload-artifact@v4.6.2'
         - 'anchore/scan-action@v7.4.3'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
         - 'astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e'
@@ -375,6 +376,7 @@ workflows:
         - 'docker/setup-buildx-action@e468171a9de216ec08956ac3ada2f0791b6bd435'
         - 'google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093'
         - 'slackapi/slack-github-action@70cd7be8e40a46e8b0eced40b0de447bdb42f68e'
+        - 'slackapi/slack-github-action@v1.26.0'
     '.github/workflows/pyairbyte-docs-generate.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
@@ -817,6 +819,11 @@ dependencies:
     'slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a':
         ref: 'v2.1.1'
         commit: 'sha1-91efab103c0de0a537f72a35f6b8cda0ee76bf0a'
+        owner_id: 6962987
+        repo_id: 306439799
+    'slackapi/slack-github-action@v1.26.0':
+        ref: 'v1.26.0'
+        commit: 'sha1-70cd7be8e40a46e8b0eced40b0de447bdb42f68e'
         owner_id: 6962987
         repo_id: 306439799
     'snok/container-retention-policy@4f22ef80902ad409ed55a99dc5133cc1250a0d03':

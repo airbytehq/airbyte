@@ -663,7 +663,7 @@ jobs:
 
       - name: Upload published image record
         if: steps.build-and-publish-python-manifest-only-connectors-images.outputs.push-executed == 'true'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@v4.6.2
         with:
           name: published-image-${{ matrix.connector }}
           path: ${{ runner.temp }}/published-image.json
@@ -1003,7 +1003,7 @@ jobs:
 
       - name: Notify Slack of image scan findings
         if: steps.scan.outputs.findings == 'true'
-        uses: slackapi/slack-github-action@70cd7be8e40a46e8b0eced40b0de447bdb42f68e # v1.26.0
+        uses: slackapi/slack-github-action@v1.26.0
         with:
           payload: |
             {
