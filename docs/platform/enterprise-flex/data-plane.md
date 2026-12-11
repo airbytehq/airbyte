@@ -62,10 +62,71 @@ Airbyte registers your secret store and determines where its configuration comes
 - If Airbyte registers your store to use the configuration in your data plane environment, you configure the store in the data plane's Helm values. The control plane can't write connector credentials to that store, so you must use secret references instead of entering credential values.
 - If Airbyte registers the store configuration in the control plane, secret references are optional. You can also enter credential values directly.
 
-If your store uses the configuration in your data plane environment and you use chart `airbyte-data-plane` version `2.6.0` with AWS or Google credentials stored in a Kubernetes Secret, set the following entries under `workloadLauncher.extraEnv` in `values.yaml`. For each entry, set `name` to the variable below and `value` to the Kubernetes Secret name or key, not to the credential itself. The launcher uses these entries to give the job pod's `init` container access to the credentials.
+If your store uses the configuration in your data plane environment and you deploy with version `2.6.0` of the `airbyte-data-plane` Helm chart, use the example for your secret manager below. The examples use the `airbyte-config-secrets` Kubernetes Secret and keys from [Secret Management](../deploying-airbyte/integrations/secrets.md#secrets). Add the settings to your data plane's `values.yaml`, replacing the example region, project ID, vault URL, or tenant ID with your own as applicable.
 
-- **AWS Secrets Manager**: Set `AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_NAME` and `AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_NAME` to `secretsManager.secretName`. Set `AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_KEY` and `AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_KEY` to the keys that hold the access key ID and secret access key, respectively.
-- **Google Secret Manager**: Set `SECRET_STORE_GCP_SECRET_NAME` to `secretsManager.secretName` and `SECRET_STORE_GCP_SECRET_KEY` to the key that holds the credentials JSON.
+<Tabs>
+<TabItem value="AWS Secrets Manager" label="AWS Secrets Manager" default>
+
+Add both key references under `workloadLauncher.extraEnv` so the job pod's `init` container can read the AWS access key ID and secret access key. Use the Kubernetes Secret name and key names, not the credentials themselves.
+
+```yaml title="values.yaml"
+secretsManager:
+  type: AWS_SECRET_MANAGER
+  secretName: airbyte-config-secrets
+  awsSecretManager:
+    region: us-west-2
+    accessKeyIdSecretKey: aws-secret-manager-access-key-id
+    secretAccessKeySecretKey: aws-secret-manager-secret-access-key
+workloadLauncher:
+  extraEnv:
+    - name: AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_NAME
+      value: airbyte-config-secrets
+    - name: AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_KEY
+      value: aws-secret-manager-access-key-id
+    - name: AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_NAME
+      value: airbyte-config-secrets
+    - name: AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_KEY
+      value: aws-secret-manager-secret-access-key
+```
+
+</TabItem>
+<TabItem value="Google Secret Manager" label="Google Secret Manager">
+
+Add the Kubernetes Secret name and the `gcp.json` key under `workloadLauncher.extraEnv` so the job pod's `init` container can read the service account credentials. Don't paste the credentials JSON into `values.yaml`.
+
+```yaml title="values.yaml"
+secretsManager:
+  type: GOOGLE_SECRET_MANAGER
+  secretName: airbyte-config-secrets
+  googleSecretManager:
+    projectId: my-gcp-project
+    credentialsSecretKey: gcp.json
+workloadLauncher:
+  extraEnv:
+    - name: SECRET_STORE_GCP_SECRET_NAME
+      value: airbyte-config-secrets
+    - name: SECRET_STORE_GCP_SECRET_KEY
+      value: gcp.json
+```
+
+</TabItem>
+<TabItem value="Azure Key Vault" label="Azure Key Vault">
+
+Set the Kubernetes Secret name and its client ID and client secret keys under `secretsManager`. The chart supplies the references for the job pod's `init` container automatically, so you don't need any `workloadLauncher.extraEnv` entries for Azure.
+
+```yaml title="values.yaml"
+secretsManager:
+  type: AZURE_KEY_VAULT
+  secretName: airbyte-config-secrets
+  azureKeyVault:
+    vaultUrl: https://my-vault.vault.azure.net/
+    tenantId: "<your-azure-tenant-id>"
+    clientIdSecretKey: azure-key-vault-client-id
+    clientSecretSecretKey: azure-key-vault-client-secret
+```
+
+</TabItem>
+</Tabs>
 
 To use a secret reference:
 
