@@ -20,6 +20,15 @@ definitions:
         - type: ConstantBackoffStrategy
           backoff_time_in_seconds: 10
       response_filters:
+        # Trello also answers 401 when the account can't read a board. That is not a stale token, so fail at once
+        # instead of refreshing the single-use refresh token and retrying.
+        - type: HttpResponseFilter
+          error_message_contains: unauthorized permission requested
+          action: FAIL
+          failure_type: config_error
+          error_message: >-
+            Trello denied access to {{ request_url }} (HTTP 401, unauthorized permission requested). Check that the
+            Trello account in the source settings can still open this board, or remove its ID from Trello Board IDs.
         # The CDK refreshes an access token only once it is past its expiry, so a request sent just before the
         # hour is up can get a 401. Refresh once and retry; a second 401 fails as a config error. API key
         # credentials have nothing to refresh, so the CDK retries them as usual before failing.
@@ -27,7 +36,6 @@ definitions:
         - type: HttpResponseFilter
           http_codes: [401]
           action: REFRESH_TOKEN_THEN_RETRY
-          failure_type: config_error
           error_message: >-
             Trello rejected the credentials (HTTP 401). If the source uses OAuth 2.0, re-authenticate with Trello in
             the source settings. If it uses an API key and token, generate a new token in Trello and update it in the
