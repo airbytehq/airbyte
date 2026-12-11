@@ -6,6 +6,7 @@ package io.airbyte.integrations.destination.snowflake
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.Operation
 import io.airbyte.cdk.fusion.FusionConfiguration
 import io.airbyte.cdk.load.config.DataChannelMedium
@@ -44,6 +45,7 @@ import net.snowflake.client.api.driver.SnowflakeDriver
 
 internal const val DATA_SOURCE_CONNECTION_TIMEOUT_MS = 30000L
 internal const val DATA_SOURCE_IDLE_TIMEOUT_MS = 600000L
+internal const val AIRBYTE_CLOUD_EDITION = "CLOUD"
 internal const val DATA_SOURCE_PROPERTY_ABORT_DETACHED_QUERY = "ABORT_DETACHED_QUERY"
 internal const val DATA_SOURCE_PROPERTY_APPLICATION = "application"
 internal const val DATA_SOURCE_PROPERTY_DATABASE = "database"
@@ -136,8 +138,17 @@ class SnowflakeBeanFactory {
         snowflakeConfiguration: SnowflakeConfiguration,
         @Value("\${airbyte.edition:COMMUNITY}") airbyteEdition: String,
     ): HikariDataSource {
+        val jdbcUrlParams: List<Pair<String, String>> =
+            SnowflakeJdbcUrlParams.parse(snowflakeConfiguration.jdbcUrlParams)
+        if (airbyteEdition.trim().equals(AIRBYTE_CLOUD_EDITION, ignoreCase = true)) {
+            if (SnowflakeJdbcUrlParams.hostAddsUrlParts(snowflakeConfiguration.host)) {
+                throw ConfigErrorException(SnowflakeJdbcUrlParams.HOST_SYNTAX_MESSAGE)
+            }
+            SnowflakeJdbcUrlParams.validateForCloud(jdbcUrlParams)
+        }
         val snowflakeJdbcUrl =
-            "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}"
+            "jdbc:snowflake://${snowflakeConfiguration.host}/?" +
+                SnowflakeJdbcUrlParams.toQuery(jdbcUrlParams)
         val datasourceConfig =
             HikariConfig().apply {
                 connectionTimeout = DATA_SOURCE_CONNECTION_TIMEOUT_MS
