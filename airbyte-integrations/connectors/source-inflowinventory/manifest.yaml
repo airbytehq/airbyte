@@ -1,4 +1,4 @@
-version: 5.15.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -563,6 +563,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["companyid"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}"
+          error_message: Enter only the inFlow company ID as a hyphenated UUID, not a URL or domain.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
