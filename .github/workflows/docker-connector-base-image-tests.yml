@@ -84,6 +84,7 @@ jobs:
             ghcr.io/airbytehq/java-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
 
       - name: Run Java Base Image Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "ghcr.io/airbytehq/java-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
@@ -130,6 +131,7 @@ jobs:
             ghcr.io/airbytehq/python-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}
 
       - name: Run Python Base Image Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "ghcr.io/airbytehq/python-connector-base:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
@@ -252,6 +254,7 @@ jobs:
           airbyte-cdk image test "--image=ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}"
 
       - name: Run ${{ matrix.connector }} Image Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
@@ -349,6 +352,7 @@ jobs:
           airbyte-cdk image test "--image=ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}"
 
       - name: Run ${{ matrix.connector }} Image Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"
@@ -442,6 +446,7 @@ jobs:
           airbyte-cdk image test "--image=ghcr.io/airbytehq/${MATRIX_CONNECTOR}:draft-pr-${EVENT_PULL_REQUEST_NUMBER}-build${GITHUB_RUN_NUMBER}"
 
       - name: Run ${{ matrix.connector }} Image Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "ghcr.io/airbytehq/${{ matrix.connector }}:draft-pr-${{ github.event.pull_request.number }}-build${{ github.run_number }}"

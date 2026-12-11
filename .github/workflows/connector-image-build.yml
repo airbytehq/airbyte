@@ -134,6 +134,7 @@ jobs:
             spec
 
       - name: Run ${{ inputs.connector }} Image Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "${{ steps.vars.outputs.image-build-num-tag }}"

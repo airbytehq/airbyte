@@ -327,6 +327,7 @@ runs:
 
     - name: Run Image Vulnerability Scan
       if: ${{ steps.check-exists.outputs.do-build == 'true' }}
+      # References an action in the same repository at the running commit.
       uses: $/.github/actions/grype-scan
       with:
         image: "${{ steps.vars.outputs.connector-image-name }}"

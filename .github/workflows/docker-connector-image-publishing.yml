@@ -117,6 +117,7 @@ jobs:
           # When publishing, we build and push a multi-arch image
 
       - name: Run Vulnerability Scan
+        # References an action in the same repository at the running commit.
         uses: $/.github/actions/grype-scan
         with:
           image: "${{ steps.vars.outputs.FULL_IMAGE_REF }}"
