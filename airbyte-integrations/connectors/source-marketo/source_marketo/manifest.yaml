@@ -1,6 +1,15 @@
 version: 0.79.1
 type: DeclarativeSource
 
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+    - type: MovingWindowCallRatePolicy
+      rates:
+        - limit: 50
+          interval: PT20S
+      matchers: []
+
 definitions:
   # Authenticator
   authenticator:
@@ -30,6 +39,13 @@ definitions:
     extractor:
       type: DpathExtractor
       field_path: ["result"]
+
+  incremental_selector:
+    $ref: "#/definitions/selector"
+    transform_before_filtering: true
+    record_filter:
+      type: RecordFilter
+      condition: "{{ record['updatedAt'] <= stream_interval['end_time'] }}"
 
   # Paginators
   cursor_paginator:
@@ -149,6 +165,7 @@ definitions:
     $ref: "#/definitions/base_incremental_stream"
     retriever:
       $ref: "#/definitions/base_retriever"
+      record_selector: "#/definitions/incremental_selector"
       paginator:
         $ref: "#/definitions/offset_paginator"
         page_size_option:
@@ -174,6 +191,7 @@ definitions:
     $ref: "#/definitions/base_incremental_stream"
     retriever:
       $ref: "#/definitions/base_retriever"
+      record_selector: "#/definitions/incremental_selector"
       paginator:
         $ref: "#/definitions/offset_paginator"
         page_size_option:

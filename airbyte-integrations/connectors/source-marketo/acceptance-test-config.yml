@@ -11,7 +11,7 @@ acceptance_tests:
       - config_path: "secrets/config.json"
         status: "succeed"
       - config_path: "integration_tests/invalid_config.json"
-        status: "exception"
+        status: "failed"
   discovery:
     tests:
       - config_path: "secrets/config.json"
@@ -147,6 +147,12 @@ acceptance_tests:
             bypass_reason: "The test instance has no activity of this type in this config's window (August 2025) any more; Marketo keeps most activity types for a limited time. Re-seed the activities or move the window in the test secret, then remove this entry"
           - name: "activities_respondedtoasurveyinwebinar"
             bypass_reason: "The test instance has no activity of this type in this config's window (August 2025) any more; Marketo keeps most activity types for a limited time. Re-seed the activities or move the window in the test secret, then remove this entry"
+          - name: "activities_sales_linked_in_activity"
+            bypass_reason: "The test instance returns no activity of this type in the August 2025 test window. Re-seed the activities or move the window in the test secret, then remove this entry"
+          - name: "activities_sales_meeting_booked"
+            bypass_reason: "The test instance returns no activity of this type in the August 2025 test window. Re-seed the activities or move the window in the test secret, then remove this entry"
+          - name: "activities_sales_phone_call"
+            bypass_reason: "The test instance returns no activity of this type in the August 2025 test window. Re-seed the activities or move the window in the test secret, then remove this entry"
           - name: "activities_send_alert"
             bypass_reason: "The test instance has no activity of this type in this config's window (August 2025) any more; Marketo keeps most activity types for a limited time. Re-seed the activities or move the window in the test secret, then remove this entry"
           - name: "activities_send_email"
