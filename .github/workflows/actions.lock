@@ -361,6 +361,7 @@ workflows:
         - 'slackapi/slack-github-action@007b2c3c751a190b6f0f040e47ed024deaa72844'
     '.github/workflows/publish_connectors.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
+        - 'actions/download-artifact@v4.3.0'
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
         - 'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405'
         - 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'

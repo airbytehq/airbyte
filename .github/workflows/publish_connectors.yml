@@ -652,6 +652,25 @@ jobs:
           with-semver-suffix: ${{ needs.publish_options.outputs.with-semver-suffix }}
           dry-run: ${{ needs.publish_options.outputs.dry-run }}
 
+      - name: Record published image
+        if: steps.build-and-publish-python-manifest-only-connectors-images.outputs.push-executed == 'true'
+        shell: bash
+        env:
+          IMAGE_TAG: ${{ steps.build-and-publish-python-manifest-only-connectors-images.outputs.connector-image-name }}
+          IMAGE_DIGEST: ${{ steps.build-and-publish-python-manifest-only-connectors-images.outputs.connector-image-digest }}
+        run: |
+          jq -n --arg tag "$IMAGE_TAG" --arg digest "$IMAGE_DIGEST" '{tag: $tag, digest: $digest}' > "$RUNNER_TEMP/published-image.json"
+
+      - name: Upload published image record
+        if: steps.build-and-publish-python-manifest-only-connectors-images.outputs.push-executed == 'true'
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: published-image-${{ matrix.connector }}
+          path: ${{ runner.temp }}/published-image.json
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 7
+
       # --- Registry artifact generation and publishing ---
 
       - name: Pull existing connector image for registry refresh
@@ -909,6 +928,89 @@ jobs:
             }
         env:
           SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }} # #connector-publish-updates
+
+  scan_published_images:
+    name: Scan published image
+    needs: [publish_options, publish_connectors]
+    if: >
+      !cancelled() &&
+      (needs.publish_connectors.result == 'success' || needs.publish_connectors.result == 'failure') &&
+      needs.publish_options.outputs.dry-run != 'true' &&
+      needs.publish_options.outputs.registry-refresh-only != 'true'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    strategy:
+      matrix: ${{ fromJson(needs.publish_options.outputs.connectors-to-publish) }}
+      max-parallel: 5
+      fail-fast: false
+    env:
+      SCAN_SEVERITY_CUTOFF: high
+    steps:
+      - name: Download published image record
+        uses: actions/download-artifact@v4.3.0
+        with:
+          pattern: published-image-${{ matrix.connector }}
+          path: ${{ runner.temp }}/published-image
+          merge-multiple: true
+
+      - name: Resolve published image reference
+        id: image
+        shell: bash
+        env:
+          CONNECTOR: ${{ matrix.connector }}
+        run: |
+          record="$RUNNER_TEMP/published-image/published-image.json"
+          if [[ ! -f "$record" ]]; then
+            exit 0
+          fi
+          tag=$(jq -er '.tag' "$record")
+          digest=$(jq -er '.digest' "$record")
+          repository="docker.io/airbyte/$CONNECTOR"
+          if [[ "${tag%:*}" != "$repository" || ! "${tag##*:}" =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ || ! "$digest" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+            echo "::error::The published image record must contain a Docker Hub tag for $CONNECTOR and a SHA-256 digest."
+            exit 1
+          fi
+          {
+            printf 'tag=%s\n' "$tag"
+            printf 'reference=%s@%s\n' "$repository" "$digest"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      - name: Install Grype
+        id: grype
+        if: steps.image.outputs.reference != ''
+        uses: anchore/scan-action/download-grype@v7.4.3
+
+      - name: Scan published image for vulnerabilities
+        id: scan
+        if: steps.image.outputs.reference != ''
+        shell: bash
+        env:
+          GRYPE: ${{ steps.grype.outputs.cmd }}
+          GRYPE_CHECK_FOR_APP_UPDATE: "false"
+          IMAGE_REFERENCE: ${{ steps.image.outputs.reference }}
+        run: |
+          status=0
+          "$GRYPE" --output table --fail-on "$SCAN_SEVERITY_CUTOFF" -- "registry:$IMAGE_REFERENCE" || status=$?
+          case "$status" in
+            0) ;;
+            2)
+              printf '::warning::Grype found vulnerabilities at or above severity %s.\n' "$SCAN_SEVERITY_CUTOFF"
+              echo "findings=true" | tee -a "$GITHUB_OUTPUT"
+              ;;
+            *) exit "$status" ;;
+          esac
+
+      - name: Notify Slack of image scan findings
+        if: steps.scan.outputs.findings == 'true'
+        uses: slackapi/slack-github-action@70cd7be8e40a46e8b0eced40b0de447bdb42f68e # v1.26.0
+        with:
+          payload: |
+            {
+              "text": ${{ toJSON(format('Grype found vulnerabilities at or above {0} in {1}. <{2}/{3}/actions/runs/{4}|Scan logs>', env.SCAN_SEVERITY_CUTOFF, steps.image.outputs.tag, github.server_url, github.repository, github.run_id)) }}
+            }
+        env:
+          SLACK_WEBHOOK_URL: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }}
 
   generate_connector_registry:
     name: Generate connector registry
