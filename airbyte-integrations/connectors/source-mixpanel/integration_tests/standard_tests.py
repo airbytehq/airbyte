@@ -16,6 +16,7 @@ class TestAirbyteStandardTests(SourceTestSuiteBase):
     def create_connector(cls, scenario: ConnectorTestScenario | None) -> SourceMixpanel:
         config = scenario.get_config_dict(connector_root=cls.get_connector_root_dir(), empty_if_missing=True) if scenario else None
         source = SourceMixpanel(catalog=None, config=config, state=None)
+        read_without_state = source.read
 
         def read(
             logger: logging.Logger,
@@ -23,6 +24,8 @@ class TestAirbyteStandardTests(SourceTestSuiteBase):
             catalog: ConfiguredAirbyteCatalog,
             state: list[AirbyteStateMessage] | None = None,
         ) -> Iterator[AirbyteMessage]:
+            if not state:
+                return read_without_state(logger, config, catalog, state)
             return SourceMixpanel(catalog=catalog, config=config, state=state).read(logger, config, catalog, state)
 
         source.read = read

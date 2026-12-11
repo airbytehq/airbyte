@@ -7,15 +7,50 @@ import logging
 from unittest.mock import MagicMock
 
 import pytest
+from integration_tests.standard_tests import TestAirbyteStandardTests as StandardTests
 from source_mixpanel.source import SourceMixpanel
 
-from airbyte_cdk.models import Status
+from airbyte_cdk.models import (
+    AirbyteStream,
+    ConfiguredAirbyteCatalog,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    Status,
+    SyncMode,
+)
+from airbyte_cdk.test.standard_tests._cursor_state_checks import CursorStateRecorder
 from airbyte_cdk.utils import AirbyteTracedException
 
 from .utils import command_check, get_url_to_mock, init_stream, setup_response
 
 
 logger = logging.getLogger("airbyte")
+
+
+def test_standard_read_keeps_stateless_cursor_recorder(config_raw, requests_mock):
+    scenario = MagicMock()
+    scenario.get_config_dict.return_value = config_raw
+    source = StandardTests.create_connector(scenario)
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="funnels", json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["date"],
+            )
+        ]
+    )
+    requests_mock.get("https://mixpanel.com/api/query/funnels/list", json=[{"funnel_id": 1, "name": "test"}])
+    requests_mock.get("https://mixpanel.com/api/query/funnels", json={"meta": {"dates": []}, "data": {}})
+    recorder = CursorStateRecorder.install(source)
+
+    try:
+        list(source.read(logger, config_raw, catalog))
+        assert recorder.saw_read
+        assert "funnels" in recorder.lifted_streams
+    finally:
+        recorder.uninstall()
 
 
 @pytest.fixture
