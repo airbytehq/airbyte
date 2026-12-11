@@ -158,15 +158,7 @@ class DynamoDbSourceMetadataQuerier(
             }
             return keyAttributeFields(streamID.name)
         }
-        // Same merge as the legacy connector: top-level attributes only, later items override
-        // earlier ones when an attribute appears with different types.
-        val merged = LinkedHashMap<String, AttributeValue>()
-        for (item in items) {
-            merged.putAll(item)
-        }
-        return merged.mapNotNull { (name: String, value: AttributeValue) ->
-            DynamoDbFieldType.of(value)?.let { EmittedField(name, it) }
-        }
+        return fieldsOf(items)
     }
 
     /**
@@ -263,6 +255,32 @@ class DynamoDbSourceMetadataQuerier(
     }
 
     companion object {
+        /**
+         * Schema field types are inferred from the sampled [items], following the legacy
+         * connector's behavior: when an attribute has multiple types, the last sampled type wins.
+         *
+         * An exception is made for explicit DynamoDB `NULL` values, which do not overwrite a
+         * previously inferred non-null type. An attribute is therefore typed as `null` only when
+         * all its sampled values are `NULL`.
+         *
+         * See [issue #13999](https://github.com/airbytehq/oncall/issues/13999) for context.
+         */
+        internal fun fieldsOf(items: List<Map<String, AttributeValue>>): List<EmittedField> {
+            val merged = LinkedHashMap<String, AttributeValue>()
+            for (item in items) {
+                for ((name: String, value: AttributeValue) in item) {
+                    // Skip explicit NULL values if the attribute already has a sampled value
+                    if (value.type() == AttributeValue.Type.NUL && merged.containsKey(name)) {
+                        continue
+                    }
+                    merged[name] = value
+                }
+            }
+            return merged.mapNotNull { (name: String, value: AttributeValue) ->
+                DynamoDbFieldType.of(value)?.let { EmittedField(name, it) }
+            }
+        }
+
         private const val CHECK_OPERATION = "check"
         private const val READ_OPERATION = "read"
 

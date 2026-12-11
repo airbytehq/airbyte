@@ -13,7 +13,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 class BigqueryCopyWriter(
     private val delegate: DestinationWriter,
     private val catalog: DestinationCatalog,
-    private val archive: BigqueryS3Copy,
+    private val archive: BigqueryFusionCopy,
     private val syncManager: SyncManager,
 ) : DestinationWriter {
     override suspend fun setup() {
