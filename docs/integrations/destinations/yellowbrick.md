@@ -198,11 +198,12 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                               | Subject         |
-| :------ | :--------- | :--------------------------------------------------------- | :-------------- |
-| 0.0.4   | 2024-03-17 | [\#48475](https://github.com/airbytehq/airbyte/pull/48475) | Use JSONB functionality behind the scenes. |
-| 0.0.3   | 2024-08-06 | [\#43342](https://github.com/airbytehq/airbyte/pull/43342) | Remove explicit Kotlin dependency. |
-| 0.0.2   | 2024-05-17 | [\#38329](https://github.com/airbytehq/airbyte/pull/38329) | Update CDK      |
-| 0.0.1   | 2024-03-02 | [\#35775](https://github.com/airbytehq/airbyte/pull/35775) | Initial release |
+| Version | Date       | Pull Request                                               | Subject                                                                                     |
+| :------ | :--------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
+| 0.0.5   | 2026-12-08 | [\#94268](https://github.com/airbytehq/airbyte/pull/94268) | Build the SSL trust store for the verify-ca and verify-full modes in the connector process. |
+| 0.0.4   | 2024-03-17 | [\#48475](https://github.com/airbytehq/airbyte/pull/48475) | Use JSONB functionality behind the scenes.                                                  |
+| 0.0.3   | 2024-08-06 | [\#43342](https://github.com/airbytehq/airbyte/pull/43342) | Remove explicit Kotlin dependency.                                                          |
+| 0.0.2   | 2024-05-17 | [\#38329](https://github.com/airbytehq/airbyte/pull/38329) | Update CDK                                                                                  |
+| 0.0.1   | 2024-03-02 | [\#35775](https://github.com/airbytehq/airbyte/pull/35775) | Initial release                                                                             |
 
 </details>
