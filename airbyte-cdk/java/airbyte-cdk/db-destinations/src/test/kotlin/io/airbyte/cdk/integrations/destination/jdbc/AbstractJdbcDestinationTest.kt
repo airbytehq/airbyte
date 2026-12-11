@@ -11,6 +11,9 @@ import io.airbyte.cdk.integrations.destination.StandardNameTransformer
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcDestinationHandler
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcSqlGenerator
 import io.airbyte.commons.exceptions.ConfigErrorException
+import io.airbyte.commons.features.EnvVariableFeatureFlags
+import io.airbyte.commons.features.FeatureFlags
+import io.airbyte.commons.features.FeatureFlagsWrapper
 import io.airbyte.commons.json.Jsons
 import io.airbyte.integrations.base.destination.typing_deduping.DestinationHandler
 import io.airbyte.integrations.base.destination.typing_deduping.SqlGenerator
@@ -137,15 +140,68 @@ class AbstractJdbcDestinationTest {
         }
     }
 
+    @Test
+    fun onCloudAllowedNamesAreAccepted() {
+        val connectionProperties =
+            TestJdbcDestination(allowedJdbcUrlParams = setOf("key1", "key2"), cloud = true)
+                .getConnectionProperties(buildConfigWithExtraJdbcParameters("KEY1=value1&key2=a=b"))
+        Assertions.assertEquals(
+            ImmutableMap.of("KEY1", "value1", "key2", "a=b"),
+            connectionProperties,
+        )
+    }
+
+    @Test
+    fun onCloudANameOutsideTheAllowedNamesIsRefused() {
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                TestJdbcDestination(allowedJdbcUrlParams = setOf("key1"), cloud = true)
+                    .getConnectionProperties(
+                        buildConfigWithExtraJdbcParameters("key1=value1&key2=value2"),
+                    )
+            }
+        Assertions.assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: key1.",
+            error.message,
+        )
+    }
+
+    @Test
+    fun aRefusedNameFailsBeforeToJdbcConfig() {
+        val destination = TestJdbcDestination(cloud = true)
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                destination.getDataSource(buildConfigWithExtraJdbcParameters("key1=value1"))
+            }
+        Assertions.assertEquals(
+            "This connector does not accept JDBC URL parameters.",
+            error.message,
+        )
+        Assertions.assertEquals(0, destination.toJdbcConfigCalls)
+    }
+
     internal class TestJdbcDestination
     @JvmOverloads
-    constructor(private val defaultProperties: Map<String, String> = HashMap()) :
-        AbstractJdbcDestination<MinimumDestinationState.Impl>("", StandardNameTransformer()) {
+    constructor(
+        private val defaultProperties: Map<String, String> = HashMap(),
+        override val allowedJdbcUrlParams: Set<String> = emptySet(),
+        cloud: Boolean = false,
+    ) : AbstractJdbcDestination<MinimumDestinationState.Impl>("", StandardNameTransformer()) {
+        var toJdbcConfigCalls = 0
+
+        override val featureFlags: FeatureFlags =
+            FeatureFlagsWrapper.overridingDeploymentMode(
+                EnvVariableFeatureFlags(),
+                if (cloud) "CLOUD" else "OSS",
+            )
+
         override fun getDefaultConnectionProperties(config: JsonNode): Map<String, String> {
             return defaultProperties
         }
 
         override fun toJdbcConfig(config: JsonNode): JsonNode {
+            toJdbcConfigCalls++
             return config
         }
 

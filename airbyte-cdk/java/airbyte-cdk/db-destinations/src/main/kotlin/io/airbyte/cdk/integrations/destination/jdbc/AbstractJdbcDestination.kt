@@ -9,8 +9,8 @@ import io.airbyte.cdk.db.factory.DataSourceFactory
 import io.airbyte.cdk.db.factory.DataSourceFactory.close
 import io.airbyte.cdk.db.jdbc.DefaultJdbcDatabase
 import io.airbyte.cdk.db.jdbc.JdbcDatabase
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
-import io.airbyte.cdk.db.jdbc.JdbcUtils.parseJdbcParameters
 import io.airbyte.cdk.integrations.JdbcConnector
 import io.airbyte.cdk.integrations.base.AirbyteMessageConsumer
 import io.airbyte.cdk.integrations.base.AirbyteTraceMessageUtility.emitConfigErrorTrace
@@ -64,6 +64,16 @@ abstract class AbstractJdbcDestination<DestinationState : MinimumDestinationStat
     )
 
     protected open val configSchemaKey: String = "schema"
+
+    /**
+     * Parameter names that `jdbc_url_params` may set on the data source on Airbyte Cloud, in
+     * addition to [JdbcUrlParams.GLOBAL_ALLOWED]; any other name is refused there. Outside Airbyte
+     * Cloud every name is accepted. A destination that accepts no other names returns an empty set.
+     *
+     * The property is abstract so that each destination decides its list when it moves to this CDK
+     * version.
+     */
+    protected abstract val allowedJdbcUrlParams: Set<String>
 
     /**
      * If the destination should always disable type dedupe, override this method to return true. We
@@ -135,8 +145,10 @@ abstract class AbstractJdbcDestination<DestinationState : MinimumDestinationStat
      */
     @VisibleForTesting
     open fun getDataSource(config: JsonNode): DataSource {
-        val jdbcConfig = toJdbcConfig(config)
+        // Check jdbc_url_params before toJdbcConfig, so that destination code never reads a value
+        // this check refuses.
         val connectionProperties = getConnectionProperties(config)
+        val jdbcConfig = toJdbcConfig(config)
         val builder =
             DataSourceFactory.DataSourceBuilder(
                     jdbcConfig[JdbcUtils.USERNAME_KEY].asText(),
@@ -163,7 +175,12 @@ abstract class AbstractJdbcDestination<DestinationState : MinimumDestinationStat
     }
 
     protected open fun getConnectionProperties(config: JsonNode): Map<String, String> {
-        val customProperties = parseJdbcParameters(config, JdbcUtils.JDBC_URL_PARAMS_KEY)
+        val customProperties =
+            JdbcUrlParams.parse(
+                config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(""),
+                allowedJdbcUrlParams,
+                enforceAllowedNames = isCloudDeployment,
+            )
         val defaultProperties = getDefaultConnectionProperties(config)
         assertCustomParametersDontOverwriteDefaultParameters(customProperties, defaultProperties)
         return MoreMaps.merge(customProperties, defaultProperties)
