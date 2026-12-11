@@ -592,7 +592,9 @@ class AdsInsights(FBMarketingIncrementalStream):
                 logger.warning(f"Ignore provided state and start sync from start_date ({self._start_date}).")
             start_date = max(start_date, self._start_date)
             if start_date < oldest_date:
-                logger.warning(f"Loading insights older then {INSIGHTS_RETENTION_PERIOD} is not possible. Start sync from {oldest_date}.")
+                logger.warning(
+                    f"Loading insights older than {INSIGHTS_RETENTION_PERIOD.days} days is not possible. Start sync from {oldest_date}."
+                )
             start_dates_for_account[account_id] = max(oldest_date, start_date)
         return start_dates_for_account
 
