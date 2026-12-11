@@ -1809,6 +1809,276 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+    reservations_booking_fees:
+      type: DeclarativeStream
+      name: reservations_booking_fees
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "pms/reservations/{{ stream_partition.reservation_id }}/booking-fees"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    http_codes: []
+                    error_message: "Track's 404 for a nonexistent resource endpoint. It is no issue if there is no data."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - bookingFees
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/reservations"
+              parent_key: id
+              partition_field: reservation_id
+      primary_key:
+        - reservation_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/reservations_booking_fees"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - reservation_id
+              value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - $ref: "#/definitions/record_md5_transformation"
+    reservations_logs:
+      type: DeclarativeStream
+      name: reservations_logs
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "pms/reservations/{{ stream_partition.reservation_id }}/logs"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    http_codes: []
+                    error_message: "Track's 404 for a nonexistent resource endpoint. It is no issue if there is no data."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - logs
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/reservations"
+              parent_key: id
+              partition_field: reservation_id
+      primary_key:
+        - reservation_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/reservations_logs"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - reservation_id
+              value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - $ref: "#/definitions/record_md5_transformation"
+    reservations_notes:
+      type: DeclarativeStream
+      name: reservations_notes
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "pms/reservations/{{ stream_partition.reservation_id }}/notes"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    http_codes: []
+                    error_message: "Track's 404 for a nonexistent resource endpoint. It is no issue if there is no data."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - notes
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/reservations"
+              parent_key: id
+              partition_field: reservation_id
+      primary_key:
+        - reservation_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/reservations_notes"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - reservation_id
+              value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_fees:
       type: DeclarativeStream
       name: reservations_fees
@@ -1848,6 +2118,15 @@ definitions:
                     error_message: >-
                       Track's inappropriate 409 for page numbers too high.
                       Nothing to do but continue to work with the vendor.
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    http_codes: []
+                    error_message: >-
+                      Track's 404 for a nonexistent resource endpoint. It is no
+                      issue if there is no data.
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -1892,6 +2171,7 @@ definitions:
               path:
                 - reservation_id
               value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
         - type: RemoveFields
           field_pointers:
             - - _links
@@ -1934,6 +2214,15 @@ definitions:
                     error_message: >-
                       Track's inappropriate 409 for page numbers too high.
                       Nothing to do but continue to work with the vendor.
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    http_codes: []
+                    error_message: >-
+                      Track's 404 for a nonexistent resource endpoint. It is no
+                      issue if there is no data.
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -1978,6 +2267,7 @@ definitions:
               path:
                 - reservation_id
               value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
         - type: RemoveFields
           field_pointers:
             - - _links
@@ -2640,7 +2930,7 @@ definitions:
           request_headers:
             accept: application/json
           request_parameters:
-            size: "100"
+            size: "50"
             scroll: >-
               {{ next_page_token['next_page_token'] if next_page_token else '1'
               }}
@@ -6866,6 +7156,16 @@ definitions:
       type: BasicHttpAuthenticator
       password: "{{ config[\"api_secret\"] }}"
       username: "{{ config[\"api_key\"] }}"
+  record_md5_property:
+    type: string
+  record_md5_transformation:
+    type: AddFields
+    fields:
+      - type: AddedFieldDefinition
+        path:
+          - _airbyte_record_md5
+        value: "{{ record | hash('md5') }}"
+        value_type: string
 
 streams:
   - $ref: "#/definitions/streams/accounting_accounts"
@@ -6917,11 +7217,14 @@ streams:
   - $ref: "#/definitions/streams/quotes"
   - $ref: "#/definitions/streams/rate_types"
   - $ref: "#/definitions/streams/reservations"
+  - $ref: "#/definitions/streams/reservations_booking_fees"
   - $ref: "#/definitions/streams/reservations_cancellation_policies"
   - $ref: "#/definitions/streams/reservations_cancellation_reasons"
   - $ref: "#/definitions/streams/reservations_discount_reasons"
   - $ref: "#/definitions/streams/reservations_fees"
   - $ref: "#/definitions/streams/reservations_guarantee_policies"
+  - $ref: "#/definitions/streams/reservations_logs"
+  - $ref: "#/definitions/streams/reservations_notes"
   - $ref: "#/definitions/streams/reservations_tags"
   - $ref: "#/definitions/streams/reservations_types"
   - $ref: "#/definitions/streams/reservations_v2"
@@ -7637,6 +7940,243 @@ schemas:
     $schema: http://json-schema.org/schema#
     required:
       - id
+  reservations_booking_fees:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - reservation_id
+      - id
+    properties:
+      type:
+        type:
+          - string
+          - "null"
+      id:
+        type: number
+      value:
+        type:
+          - string
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      createdBy:
+        type:
+          - string
+          - "null"
+      updatedAt:
+        type:
+          - string
+          - "null"
+      updatedBy:
+        type:
+          - string
+          - "null"
+      bookingFeeId:
+        type:
+          - number
+          - "null"
+      reservation_id:
+        type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+    additionalProperties: true
+  reservations_logs:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - reservation_id
+      - id
+    properties:
+      type:
+        type:
+          - string
+          - "null"
+      id:
+        type: number
+      params:
+        anyOf:
+          - type: array
+          - type: object
+            properties:
+              type:
+                type: string
+              id:
+                type:
+                  - "null"
+                  - number
+              new:
+                anyOf:
+                  - type:
+                      - number
+                      - string
+                  - type: object
+                    properties:
+                      amount:
+                        type: string
+                      currency:
+                        type: string
+                      "2024-07-19":
+                        type: string
+                      "2024-07-20":
+                        type: string
+                      "2024-07-21":
+                        type: string
+                      "2024-08-13":
+                        type: string
+                      "2024-08-14":
+                        type: string
+                      "2024-08-15":
+                        type: string
+                      "2024-08-16":
+                        type: string
+                      "2024-08-17":
+                        type: string
+                      "2024-08-18":
+                        type: string
+              old:
+                anyOf:
+                  - type:
+                      - number
+                      - string
+                  - type: object
+                    properties:
+                      "2024-07-19":
+                        type: string
+                      "2024-07-20":
+                        type: string
+                      "2024-07-21":
+                        type: string
+                      "2024-08-13":
+                        type: string
+                      "2024-08-14":
+                        type: string
+                      "2024-08-15":
+                        type: string
+                      "2024-08-16":
+                        type: string
+                      "2024-08-17":
+                        type: string
+                      "2024-08-18":
+                        type: string
+              folio:
+                type: number
+              value:
+                type: string
+              amount:
+                type:
+                  - "null"
+                  - number
+                  - string
+              emails:
+                type: array
+                items:
+                  type: string
+              method:
+                type: number
+              source:
+                type:
+                  - number
+                  - string
+              numbers:
+                type: array
+                items:
+                  type: string
+              txnDate:
+                type: string
+              chargeId:
+                type: number
+              currency:
+                type: string
+              document:
+                type: number
+              new-date:
+                type: string
+              workOrder:
+                type: number
+              automation:
+                type: number
+              destination:
+                type: number
+              transaction:
+                type:
+                  - "null"
+                  - number
+              checkoutDate:
+                type: string
+              moveReasonId:
+                type: number
+              transactions:
+                type: array
+                items:
+                  type: number
+              masterFolioId:
+                type: number
+              original-date:
+                type: string
+              transactionId:
+                type: number
+              masterFolioRuleId:
+                type:
+                  - "null"
+                  - number
+      message:
+        type:
+          - string
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      createdBy:
+        type:
+          - string
+          - "null"
+      reservation_id:
+        type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+    additionalProperties: true
+  reservations_notes:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - reservation_id
+      - id
+    properties:
+      id:
+        type: number
+      note:
+        type:
+          - string
+          - "null"
+      isPublic:
+        type:
+          - boolean
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      createdBy:
+        type:
+          - string
+          - "null"
+      updatedAt:
+        type:
+          - string
+          - "null"
+      updatedBy:
+        type:
+          - string
+          - "null"
+      reservation_id:
+        type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+    additionalProperties: true
+
   reservations_fees:
     type: object
     properties:

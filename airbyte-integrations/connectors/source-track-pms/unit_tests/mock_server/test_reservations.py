@@ -8,7 +8,7 @@ from .helpers import read_stream
 
 
 URL = "https://example.trackhs.com/api/pms/reservations"
-PARAMS = {"size": "100", "sortColumn": "id", "updatedSince": "1900-01-01T00:00:00+0000"}
+PARAMS = {"size": "50", "sortColumn": "id", "updatedSince": "1900-01-01T00:00:00+0000"}
 
 
 def _page(ids: range) -> HttpResponse:
