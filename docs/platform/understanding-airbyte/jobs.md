@@ -89,8 +89,6 @@ Airbyte automatically selects socket mode only when both the source and destinat
 
 Airbyte uses the standard STDIO path if either connector doesn't declare its capabilities, their data channel versions differ, or they share STDIO but not socket transport. File transfers, resets, connections with hashed fields or mappers, and the `ForceRunStdioMode` feature flag also use STDIO. If both connectors declare the same data channel version but share no serialization format or transport, the sync fails rather than falling back to STDIO.
 
-For testing, the `SocketTest` feature flag can force socket mode. File transfers, resets, and `ForceRunStdioMode` still take precedence.
-
 Declarative connectors (manifest-only and low-code) and other connectors built with the Python CDK use only STDIO. These syncs can still benefit from [Direct Load](../using-airbyte/core-concepts/direct-load-tables.md) when the destination supports it.
 
 #### Connectors that support socket mode
