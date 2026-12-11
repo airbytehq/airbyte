@@ -59,7 +59,9 @@ def read_incremental(name, config, stream_state, cursor_field):
             stream=AirbyteStreamState(stream_descriptor=StreamDescriptor(name=name), stream_state=AirbyteStateBlob(**stream_state)),
         )
     ]
-    return read(SourceMixpanel(catalog, config, state), config, catalog, state)
+    output = read(SourceMixpanel(catalog, config, state), config, catalog, state)
+    assert not output.errors, output.get_formatted_error_message()
+    return output
 
 
 def init_stream(name="", config=None):

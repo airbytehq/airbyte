@@ -407,6 +407,13 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
     ]
 
 
+def test_read_incremental_rejects_captured_errors(requests_mock, config_raw):
+    requests_mock.get(MIXPANEL_BASE_URL + "cohorts/list", status_code=400)
+
+    with pytest.raises(AssertionError, match="cohorts"):
+        read_incremental("cohorts", config_raw, stream_state={}, cursor_field=["created"])
+
+
 def test_engage_pagination_keeps_totals_in_each_cohort_token():
     strategy = EngagePaginationStrategy(config={}, page_size=1000, parameters={})
 
@@ -860,6 +867,7 @@ def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
 
     output = read(SourceMixpanel(catalog, config, state), config, catalog, state)
 
+    assert not output.errors, output.get_formatted_error_message()
     assert sorted(message.record.stream for message in output.records) == ["cohorts", "export"]
     assert next(message.record.data["id"] for message in output.records if message.record.stream == "cohorts") == 2
     checkpoints = {message.state.stream.stream_descriptor.name: message.state.stream.stream_state for message in output.state_messages}
