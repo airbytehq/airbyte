@@ -15,7 +15,7 @@ import requests
 import responses
 import source_mixpanel
 from source_mixpanel import SourceMixpanel
-from source_mixpanel.components import iter_dicts
+from source_mixpanel.components import EngagePaginationStrategy, iter_dicts
 from source_mixpanel.streams import Export, MixpanelStreamBackoffStrategy
 from source_mixpanel.utils import read_full_refresh
 
@@ -397,6 +397,7 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
 
     output = read_incremental("cohort_members", config_raw, stream_state={}, cursor_field=["last_seen"])
     assert len(output.records) == 5
+    assert all("total" not in request.qs for request in requests_mock.request_history)
     states = output.state_messages[-1].state.stream.stream_state.states
     assert sorted(states, key=lambda entry: entry["partition"]["id"]) == [
         {"cursor": {"last_seen": "2024-02-01T00:00:00"}, "partition": {"id": 71000, "parent_slice": {}}},
@@ -404,6 +405,21 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
         {"cursor": {"last_seen": "2024-02-01T11:20:47"}, "partition": {"id": 72222, "parent_slice": {}}},
         {"cursor": {"last_seen": "2024-02-01T00:00:00"}, "partition": {"id": 73333, "parent_slice": {}}},
     ]
+
+
+def test_engage_pagination_keeps_totals_in_each_cohort_token():
+    strategy = EngagePaginationStrategy(config={}, page_size=1000, parameters={})
+
+    def next_token(payload, previous_token=None):
+        return strategy.next_page_token(MagicMock(json=lambda: payload), 0, None, previous_token)
+
+    first_cohort_token = next_token({"page": 0, "session_id": "first", "total": 2002})
+    assert next_token({"page": 0, "session_id": "second", "total": 1}) is None
+    assert next_token({"page": 1, "session_id": "first"}, first_cohort_token) == {
+        "session_id": "first",
+        "page": 2,
+        "total": 2002,
+    }
 
 
 @pytest.fixture

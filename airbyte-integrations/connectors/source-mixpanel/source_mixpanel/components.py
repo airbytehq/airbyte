@@ -63,7 +63,7 @@ class MixpanelHttpRequester(HttpRequester):
         next_page_token = None  # reset it, pagination data is in extra_params
         if extra_params:
             page = extra_params.pop("page", {})
-            extra_params.update(page)
+            extra_params.update({key: value for key, value in page.items() if key != "total"})
         return super()._request_params(stream_state, stream_slice, next_page_token, extra_params)
 
 
@@ -210,8 +210,6 @@ class EngagePaginationStrategy(PageIncrement):
     page - incremental page number
     """
 
-    _total = 0
-
     def next_page_token(
         self,
         response: requests.Response,
@@ -219,28 +217,12 @@ class EngagePaginationStrategy(PageIncrement):
         last_record: Optional[Record],
         last_page_token_value: Optional[Any],
     ) -> Optional[Any]:
-        """
-        Determines page and subpage numbers for the `items` stream
-
-        Attributes:
-            response: Contains `boards` and corresponding lists of `items` for each `board`
-            last_records: Parsed `items` from the response
-        """
         decoded_response = response.json()
         page_number = decoded_response.get("page")
-        total = decoded_response.get("total")  # exist only on first page
-        if total:
-            self._total = total
-
-        if self._total and page_number is not None and self._total > self._page_size * (page_number + 1):
-            return {"session_id": decoded_response.get("session_id"), "page": page_number + 1}
-        else:
-            self._total = None
-            return None
-
-    def reset(self) -> None:
-        super().reset()
-        self._total = 0
+        total = decoded_response.get("total", (last_page_token_value or {}).get("total"))
+        if total and page_number is not None and total > self._page_size * (page_number + 1):
+            return {"session_id": decoded_response.get("session_id"), "page": page_number + 1, "total": total}
+        return None
 
 
 class EngagePropertiesDpathExtractor(DpathExtractor):
