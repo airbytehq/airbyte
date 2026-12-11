@@ -6,7 +6,7 @@ data:
   connectorSubtype: database
   connectorType: destination
   definitionId: 216d815c-8ddc-4617-8cb3-3a23e5811292
-  dockerImageTag: 0.1.0
+  dockerImageTag: 0.1.1
   dockerRepository: airbyte/destination-singlestore
   githubIssueLabel: destination-singlestore
   icon: icon.svg
