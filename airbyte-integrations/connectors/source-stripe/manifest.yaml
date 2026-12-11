@@ -2154,7 +2154,7 @@ spec:
 # Each worker handles a different time slice, preventing overlap.
 concurrency_level:
   type: ConcurrencyLevel
-  default_concurrency: "{{ config.get('num_workers', 4 if 'sk_test_' in config['client_secret'] else 10) }}"
+  default_concurrency: "{{ config.get('num_workers', 4 if config['client_secret'].startswith(('sk_test_', 'rk_test_')) else 10) }}"
   max_concurrency: 100
 
 api_budget:
@@ -2174,8 +2174,7 @@ api_budget:
       rates:
         # Use call_rate_limit from config if provided, otherwise default to 25 (test/sandbox) or 100 (live)
         # Per Stripe docs: Live mode = 100 ops/sec, Sandbox = 25 ops/sec
-        # Sandbox secret keys begin with 'sk_test_', this is how we check which limit to use if live or sandbox account.
-        - limit: "{{ config.get('call_rate_limit', 25 if 'sk_test_' in config['client_secret'] else 100) }}"
+        - limit: "{{ config.get('call_rate_limit', 25 if config['client_secret'].startswith(('sk_test_', 'rk_test_')) else 100) }}"
           interval: PT1S
       matchers: []
   # Tell the CDK to recognize 429 as rate limit hit and back off accordingly
