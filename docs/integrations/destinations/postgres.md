@@ -384,6 +384,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                                                                                                               |
 |:--------|:-----------|:-----------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.0.28 | 2026-12-10 | [94363](https://github.com/airbytehq/airbyte/pull/94363) | Keep empty strings in the final table instead of writing them as `NULL`. |
 | 3.0.27 | 2026-12-03 | [94177](https://github.com/airbytehq/airbyte/pull/94177) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 3.0.26 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.0.25 | 2026-11-25 | [94004](https://github.com/airbytehq/airbyte/pull/94004) | Update base image to java-connector-base 2.0.6 |
