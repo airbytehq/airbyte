@@ -113,8 +113,26 @@ public class ClickHouseSource extends AbstractJdbcSource<JDBCType> implements So
     return AdaptiveSourceRunner.CLOUD_MODE.equalsIgnoreCase(getFeatureFlags().deploymentMode());
   }
 
+  /**
+   * The base class reads {@code connection_properties} from the source config and passes the pairs to
+   * the driver. The spec has no such field, so it is removed before the base class sees it.
+   */
+  @Override
+  public JdbcDatabase createDatabase(final JsonNode sourceConfig) throws SQLException {
+    if (sourceConfig.has(JdbcUtils.CONNECTION_PROPERTIES_KEY)) {
+      final ObjectNode declaredConfig = sourceConfig.deepCopy();
+      declaredConfig.remove(JdbcUtils.CONNECTION_PROPERTIES_KEY);
+      return super.createDatabase(declaredConfig);
+    }
+    return super.createDatabase(sourceConfig);
+  }
+
   @Override
   public JsonNode toDatabaseConfig(final JsonNode config) {
+    ClickHouseConnectionValidation.host(config.get(JdbcUtils.HOST_KEY).asText());
+    ClickHouseConnectionValidation.database(config.get(JdbcUtils.DATABASE_KEY).asText());
+    ClickHouseConnectionValidation.jdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
+
     final boolean isSsl = !config.has("ssl") || config.get("ssl").asBoolean();
     final StringBuilder jdbcUrl = new StringBuilder(String.format("jdbc:clickhouse:%s://%s:%s/%s",
         isSsl ? HTTPS_PROTOCOL : HTTP_PROTOCOL,
