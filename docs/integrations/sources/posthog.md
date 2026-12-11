@@ -72,7 +72,7 @@ The `events` stream uses the event `timestamp` field as its cursor. The connecto
 
 PostHog has [deprecated the events API](https://posthog.com/docs/api/events) that the `events` stream uses and plans to remove it at a future date. PostHog currently applies these restrictions to that API:
 
-- Pagination offsets larger than 50,000 are disabled. There is also a lower, connector-specific limit: the connector requests 10,000 events per page, but PostHog returns at most 1,000. Its current paginator stops when a page contains fewer than the requested 10,000 records, so it can silently omit events after the first 1,000 in each project's time window. Lowering **Events stream slice step size** reduces this risk, but cannot prevent truncation if even a one-day window contains more than 1,000 events.
+- PostHog disables pagination offsets above 50,000 and returns at most 1,000 events per page. Starting in connector version 1.1.33, the connector uses PostHog's `next` link to tell when more pages are available, without using offsets. It rereads events at each page boundary to keep events that share a timestamp. If an entire page shares one timestamp and PostHog reports more pages, the sync stops with an error. Use PostHog batch exports to retrieve those events.
 - The range between the `after` and `before` parameters must be less than one year. Normal windows are at most 91 days, but if a saved cursor is earlier than a newly configured **Start Date**, the first request can span from that cursor to the end of the new window and exceed this limit. Changing Start Date alone doesn't reset saved state. Keep it at or before saved cursors unless you deliberately restart the stream with cleared state.
 
 For large or recurring event exports, PostHog recommends [batch exports](https://posthog.com/docs/data-pipelines/batch-exports) instead of the events API.
@@ -124,6 +124,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| 1.1.33 | 2026-12-10 | [94364](https://github.com/airbytehq/airbyte/pull/94364) | Fix `events` pagination: follow PostHog's `next` link instead of offsets to avoid the 1,000-event page cap and 50,000 offset limit |
 | 1.1.32 | 2026-11-17 | [93287](https://github.com/airbytehq/airbyte/pull/93287) | Update dependencies |
 | 1.1.31 | 2026-11-10 | [91639](https://github.com/airbytehq/airbyte/pull/91639) | Update dependencies |
 | 1.1.30 | 2026-11-03 | [90903](https://github.com/airbytehq/airbyte/pull/90903) | Require Python 3.11 or newer, retaining support through Python 3.13. |

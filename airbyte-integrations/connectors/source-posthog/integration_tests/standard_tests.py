@@ -8,17 +8,40 @@ The file is not named `test_*.py`, so that `poe test-integration-tests` does not
 """
 
 import json
+import logging
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
 from source_posthog import SourcePosthog
 
+from airbyte_cdk.models import Type
 from airbyte_cdk.test.standard_tests import SourceTestSuiteBase
 
 
 pytest_plugins = ["airbyte_cdk.test.standard_tests.pytest_hooks"]
 
 CONNECTOR_ROOT = Path(__file__).resolve().parent.parent
+EVENTS_READ_LOOKBACK = timedelta(days=90)
+EVENTS_PAGE_SIZE = 1000
+
+
+def _read_recent_events(logger: logging.Logger, config: Any, catalog: Any, state: Any) -> Any:
+    recent_start = datetime.now(timezone.utc).replace(microsecond=0) - EVENTS_READ_LOOKBACK
+    start = max(datetime.fromisoformat(config["start_date"]), recent_start)
+    config = {**config, "start_date": start.isoformat()}
+    event_count = 0
+    event_ids: set[str] = set()
+    for message in _build_source(catalog=catalog, config=config, state=state).read(logger, config, catalog, state):
+        if message.type == Type.RECORD and message.record.stream == "events":
+            event_count += 1
+            event_ids.add(message.record.data["id"])
+        yield message
+
+    duplicate_count = event_count - len(event_ids)
+    logger.info("PostHog basic read: %s events, %s duplicate IDs", event_count, duplicate_count)
+    assert event_count > EVENTS_PAGE_SIZE, "The PostHog basic read must cover more than one events page"
+    assert duplicate_count == 0, "The PostHog basic read returned duplicate event IDs"
 
 
 def _scenario_config(scenario: Any) -> Any:
@@ -51,6 +74,8 @@ class TestAirbyteStandardTests(SourceTestSuiteBase):
         def read(logger: Any, config: Any, catalog: Any, state: Any = None) -> Any:
             # `run.py` builds the source with the catalog and state of the `read` command, and the
             # suite builds this one before it knows them, so read with a source built like `run.py`.
+            if scenario is not None and scenario.is_basic_read_config:
+                return _read_recent_events(logger, config, catalog, state)
             return _build_source(catalog=catalog, config=config, state=state).read(logger, config, catalog, state)
 
         source.read = read
