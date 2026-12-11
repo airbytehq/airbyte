@@ -739,10 +739,22 @@ class SourceMarketo(YamlDeclarativeSource):
         bulk_catalog = ConfiguredAirbyteCatalog(streams=[stream for stream in catalog.streams if self._is_bulk_stream(stream.stream.name)])
 
         selected = self._select_streams(declarative, declarative_catalog)
+        failures = []
         if selected:
-            yield from self._concurrent_source.read(selected)
+            try:
+                yield from self._concurrent_source.read(selected)
+            except AirbyteTracedException as exc:
+                failures.append(exc)
         if bulk_catalog.streams:
-            yield from _BulkSource(self._bulk_streams(config, declarative)).read(logger, config, bulk_catalog, state)
+            try:
+                yield from _BulkSource(self._bulk_streams(config, declarative)).read(logger, config, bulk_catalog, state)
+            except AirbyteTracedException as exc:
+                failures.append(exc)
+
+        if len(failures) == 1:
+            raise failures[0]
+        if failures:
+            raise AirbyteTracedException(message="\n".join(map(str, failures)), failure_type=FailureType.config_error)
 
     @staticmethod
     def _is_bulk_stream(name: str) -> bool:

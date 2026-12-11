@@ -25,6 +25,7 @@ from airbyte_cdk.models import (
     FailureType,
     StreamDescriptor,
     SyncMode,
+    Type,
 )
 from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
 from airbyte_cdk.test.entrypoint_wrapper import read
@@ -328,6 +329,42 @@ def test_parse_response_incremental(config, requests_mock):
     assert [call.json()["filter"] for call in export.request_history] == [
         {"updatedAt": {"startAt": current_state, "endAt": created_at_record_2}}
     ]
+
+
+@pytest.mark.parametrize("activity_status", ["Completed", "Failed"])
+def test_mixed_catalog_continues_bulk_reads_after_declarative_failure(config, activity, requests_mock, activity_status):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-02T00:00:00Z")
+    requests_mock.get("/rest/v1/campaigns.json", status_code=400)
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
+    requests_mock.get("/rest/v1/leads/describe.json", json={"result": []})
+    requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text="id,updatedAt\n3,2024-01-02T00:00:00Z\n")
+    requests_mock.post("/bulk/v1/activities/export/create.json", json={"result": [{"exportId": "activity-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/activities/export/activity-export-id/status.json", json={"result": [{"status": activity_status}]})
+    requests_mock.get("/bulk/v1/activities/export/activity-export-id/file.json", text="marketoGUID,activityDate\n4,2024-01-02T00:00:00Z\n")
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in [("campaigns", "createdAt"), ("activities_send_email", "activityDate"), ("leads", "updatedAt")]
+        ]
+    )
+
+    messages = []
+    with pytest.raises(AirbyteTracedException) as failure:
+        messages.extend(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+    expected_healthy = {"leads", "activities_send_email"} if activity_status == "Completed" else {"leads"}
+    assert {message.record.stream for message in messages if message.type == Type.RECORD} == expected_healthy
+    assert expected_healthy <= {message.state.stream.stream_descriptor.name for message in messages if message.type == Type.STATE}
+    assert "campaigns" in str(failure.value)
+    assert ("activities_send_email" in str(failure.value)) == (activity_status == "Failed")
 
 
 def test_mixed_catalog_resumes_legacy_state_and_restarts(config, activity, requests_mock):
