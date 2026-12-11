@@ -432,6 +432,8 @@ spec:
           min: 43
           max: 128
         access_token_url: https://auth.atlassian.com/oauth/token
+        access_token_headers:
+          Content-Type: application/json
         access_token_params:
           grant_type: authorization_code
           client_id: "{{ client_id_value }}"
