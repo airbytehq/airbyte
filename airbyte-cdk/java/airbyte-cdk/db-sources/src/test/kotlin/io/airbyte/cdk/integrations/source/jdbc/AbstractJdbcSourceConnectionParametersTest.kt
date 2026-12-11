@@ -283,6 +283,21 @@ class AbstractJdbcSourceConnectionParametersTest {
     }
 
     @Test
+    fun aRefusedNameFailsBeforeToDatabaseConfig() {
+        val source = TestSource(setOf("loginTimeout"))
+        val error =
+            assertThrows(ConfigErrorException::class.java) {
+                source.createDatabase(config(JDBC_URL_PARAMS_KEY to "socketTimeout=5"))
+            }
+        assertEquals(
+            "JDBC URL parameters contain a name that this connector does not accept. " +
+                "Accepted names: loginTimeout.",
+            error.message,
+        )
+        assertEquals(0, source.toDatabaseConfigCalls)
+    }
+
+    @Test
     fun aRepeatedNameKeepsTheLastValue() {
         val source = TestSource(setOf("loginTimeout"))
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&loginTimeout=100"))
@@ -327,8 +342,11 @@ class AbstractJdbcSourceConnectionParametersTest {
                 if (cloud) "CLOUD" else "OSS",
             )
 
-        override fun toDatabaseConfig(config: JsonNode): JsonNode =
-            Jsons.jsonNode(
+        var toDatabaseConfigCalls = 0
+
+        override fun toDatabaseConfig(config: JsonNode): JsonNode {
+            toDatabaseConfigCalls++
+            return Jsons.jsonNode(
                 mapOf(
                     JdbcUtils.USERNAME_KEY to config[JdbcUtils.USERNAME_KEY].asText(),
                     JdbcUtils.JDBC_URL_KEY to
@@ -340,6 +358,7 @@ class AbstractJdbcSourceConnectionParametersTest {
                         ),
                 ),
             )
+        }
 
         override fun getSupportedStateType(
             config: JsonNode?,

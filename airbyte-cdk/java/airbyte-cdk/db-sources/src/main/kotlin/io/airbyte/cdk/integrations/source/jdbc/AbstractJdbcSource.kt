@@ -779,13 +779,15 @@ abstract class AbstractJdbcSource<Datatype>(
 
     @Throws(SQLException::class)
     public override fun createDatabase(config: JsonNode): JdbcDatabase {
-        val jdbcConfig = toDatabaseConfig(config)
+        // Check jdbc_url_params before toDatabaseConfig, so that connector code never reads a
+        // value this check refuses.
         val connectionProperties =
             JdbcDataSourceUtils.getJdbcUrlParams(
                 config,
                 allowedJdbcUrlParams,
                 enforceAllowedNames = isCloudDeployment,
             )
+        val jdbcConfig = toDatabaseConfig(config)
         // Create the data source
         val dataSource =
             create(
