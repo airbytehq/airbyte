@@ -9,9 +9,9 @@ import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 plugins {
     id 'base'
     id 'com.github.spotbugs' version '6.5.13'
-    id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+    id 'org.jetbrains.kotlin.jvm' version '2.5.0'
     // Not 2.3.12+: it changed effectiveJavaModifiers and breaks micronaut-inject-kotlin < 5.3.
-    id 'com.google.devtools.ksp' version '2.3.10'
+    id 'com.google.devtools.ksp' version '2.3.15'
 }
 
 allprojects {
