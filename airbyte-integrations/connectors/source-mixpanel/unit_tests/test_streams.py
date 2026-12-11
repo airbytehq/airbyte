@@ -507,6 +507,34 @@ def test_funnels_read_accepts_spec_date_formats(
     assert sorted(message.record.data["date"] for message in output.records) == ["2024-01-26", "2024-02-04"]
 
 
+@pytest.mark.parametrize(
+    "stream_state",
+    [
+        pytest.param({"states": [{"partition": {"funnel_id": "36152117"}, "cursor": {"date": "2024-02-10"}}]}, id="per_partition_state"),
+        pytest.param({"36152117": {"date": "2024-02-10"}}, id="legacy_state"),
+    ],
+)
+def test_funnels_resume_from_state(requests_mock, config_raw, stream_state):
+    config_raw.update(start_date="2024-01-01T00:00:00Z", end_date="2024-02-20T00:00:00Z", attribution_window=0)
+    requests_mock.get(MIXPANEL_BASE_URL + "funnels/list", json=[{"funnel_id": 36152117, "name": "test"}])
+    funnels = requests_mock.get(
+        MIXPANEL_BASE_URL + "funnels",
+        json={"meta": {"dates": ["2024-02-10"]}, "data": {"2024-02-10": {"steps": [], "analysis": {"completion": 1}}}},
+    )
+
+    output = read_incremental("funnels", config_raw, stream_state=stream_state, cursor_field=["date"])
+
+    assert [(request.qs["funnel_id"], request.qs["from_date"], request.qs["to_date"]) for request in funnels.request_history] == [
+        (["36152117"], ["2024-02-10"], ["2024-02-20"])
+    ]
+    assert [(message.record.data["funnel_id"], message.record.data["name"], message.record.data["date"]) for message in output.records] == [
+        (36152117, "test", "2024-02-10")
+    ]
+    assert output.state_messages[-1].state.stream.stream_state.states == [
+        {"partition": {"funnel_id": "36152117"}, "cursor": {"date": "2024-02-10"}}
+    ]
+
+
 @pytest.fixture
 def engage_schema_response():
     return setup_response(
