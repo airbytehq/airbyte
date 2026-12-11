@@ -15,7 +15,7 @@ from airbyte_cdk.sources.streams.core import package_name_from_class
 from airbyte_cdk.sources.utils.schema_helpers import ResourceSchemaLoader
 from source_google_drive.exceptions import ErrorFetchingMetadata
 from source_google_drive.spec import RemoteIdentity, RemoteIdentityType, RemotePermissions, SourceGoogleDriveSpec
-from source_google_drive.utils import parse_service_account_info
+from source_google_drive.utils import INVALID_SERVICE_ACCOUNT_INFO_MESSAGE, parse_service_account_info
 
 
 DRIVE_SERVICE_SCOPES = [
@@ -60,9 +60,14 @@ class SourceGoogleDriveStreamPermissionsReader(AbstractFileBasedStreamPermission
             if self.config.credentials.auth_type == "Client":
                 creds = credentials.Credentials.from_authorized_user_info(self.config.credentials.dict())
             else:
-                creds = service_account.Credentials.from_service_account_info(
-                    parse_service_account_info(self.config.credentials.service_account_info), scopes=scopes
-                )
+                info = parse_service_account_info(self.config.credentials.service_account_info)
+                try:
+                    creds = service_account.Credentials.from_service_account_info(info, scopes=scopes)
+                except (ValueError, TypeError, KeyError):
+                    raise AirbyteTracedException(
+                        message=INVALID_SERVICE_ACCOUNT_INFO_MESSAGE,
+                        failure_type=FailureType.config_error,
+                    ) from None
             google_service = build(service_name, version, credentials=creds)
         except AirbyteTracedException:
             raise

@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - name: Trigger Devin session
-        uses: airbytehq/devin-action@main
+        uses: airbytehq/devin-action@v1.1.3
         with:
           devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
           github-token: ${{ secrets.GITHUB_TOKEN }}

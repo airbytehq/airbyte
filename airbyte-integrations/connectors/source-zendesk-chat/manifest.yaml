@@ -22,33 +22,6 @@ definitions:
     backoff_strategies:
       - type: WaitTimeFromHeader
         header: Retry-After
-  # Zendesk stops serving the Incremental Exports API to third-party integrations between
-  # 2026-12-02 and 2027-01-19 and answers blocked requests with HTTP 403. Only streams that
-  # still read `incremental/` paths use this handler.
-  incremental_export_error_handler:
-    type: DefaultErrorHandler
-    response_filters:
-      - type: HttpResponseFilter
-        http_codes: [404]
-        action: IGNORE
-      - type: HttpResponseFilter
-        http_codes: [401]
-        action: FAIL
-        failure_type: config_error
-        error_message: "Zendesk Chat access token is invalid, expired, or missing the required read and chat scopes."
-      - type: HttpResponseFilter
-        http_codes: [403]
-        action: FAIL
-        failure_type: config_error
-        error_message: >-
-          Zendesk rejected the incremental export request for stream agent_timeline with HTTP 403.
-          Zendesk is withdrawing incremental exports from third-party integrations such as Airbyte,
-          and the export also requires an Owner or Administrator role. Request the 60-day partner
-          extension in Zendesk Admin Center under Apps and integrations > APIs > API configuration,
-          check the role of the authorizing user, or deselect the agent_timeline stream.
-    backoff_strategies:
-      - type: WaitTimeFromHeader
-        header: Retry-After
   streams:
     accounts:
       type: DeclarativeStream
@@ -130,77 +103,6 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/agents"
-    agent_timeline:
-      type: DeclarativeStream
-      description: >-
-        Agent Timelines Stream:
-        https://developer.zendesk.com/rest_api/docs/chat/incremental_export#incremental-agent-timeline-export
-      retriever:
-        type: SimpleRetriever
-        description: Default Retriever for Full Refresh streams
-        ignore_stream_slicer_parameters_on_paginated_requests: true
-        requester:
-          description: Default Base Requester for Full Refresh streams
-          $ref: "#/definitions/base_requester"
-          path: incremental/agent_timeline
-          http_method: GET
-          request_parameters:
-            fields: agent_timeline(*)
-          error_handler:
-            $ref: "#/definitions/incremental_export_error_handler"
-        record_selector:
-          type: RecordSelector
-          description: Base records selector for Full Refresh streams
-          extractor:
-            type: DpathExtractor
-            field_path:
-              - agent_timeline
-        paginator:
-          type: DefaultPaginator
-          page_token_option:
-            type: RequestPath
-          page_size_option:
-            type: RequestOption
-            inject_into: request_parameter
-            field_name: limit
-          pagination_strategy:
-            type: CursorPagination
-            page_size: 1000
-            cursor_value: '{{ response.get("next_page", {}) }}'
-            stop_condition: "{{ response.get('count', 0) < 1000 }}"
-      name: agent_timeline
-      primary_key:
-        - id
-      incremental_sync:
-        type: DatetimeBasedCursor
-        cursor_field: start_time
-        cursor_datetime_formats:
-          - "%Y-%m-%dT%H:%M:%S.%fZ"
-          - "%Y-%m-%dT%H:%M:%SZ"
-        datetime_format: "%epoch_microseconds"
-        start_datetime:
-          datetime: "{{ format_datetime(config['start_date'], '%epoch_microseconds') }}"
-        start_time_option:
-          field_name: start_time
-          inject_into: "request_parameter"
-      transformations:
-        - type: AddFields
-          fields:
-            - path:
-                - start_time
-              value: >-
-                {{ format_datetime(record.get('start_time',
-                config['start_date']), '%Y-%m-%dT%H:%M:%SZ') }}
-        - type: AddFields
-          fields:
-            - path:
-                - id
-              value: >-
-                {{ [record.get('agent_id', ''), record.get('start_time', '')]|join('|') }}
-      schema_loader:
-        type: InlineSchemaLoader
-        schema:
-          $ref: "#/schemas/agent_timeline"
     bans:
       type: DeclarativeStream
       description: >-
@@ -633,7 +535,6 @@ definitions:
 streams:
   - $ref: "#/definitions/streams/accounts"
   - $ref: "#/definitions/streams/agents"
-  - $ref: "#/definitions/streams/agent_timeline"
   - $ref: "#/definitions/streams/bans"
   - $ref: "#/definitions/streams/chats"
   - $ref: "#/definitions/streams/departments"
@@ -777,7 +678,6 @@ metadata:
   autoImportSchema:
     accounts: false
     agents: false
-    agent_timeline: false
     bans: false
     chats: false
     departments: false
@@ -793,11 +693,6 @@ metadata:
         - errorHandler
         - recordSelector
       agents:
-        - paginator
-        - errorHandler
-        - incrementalSync
-        - recordSelector
-      agent_timeline:
         - paginator
         - errorHandler
         - incrementalSync
@@ -1140,36 +1035,6 @@ schemas:
           - array
         items:
           type: integer
-  agent_timeline:
-    type: object
-    $schema: http://json-schema.org/draft-07/schema#
-    additionalProperties: true
-    properties:
-      agent_id:
-        type:
-          - "null"
-          - integer
-      duration:
-        type:
-          - "null"
-          - number
-      engagement_count:
-        type:
-          - "null"
-          - integer
-      id:
-        type:
-          - "null"
-          - string
-      start_time:
-        type:
-          - "null"
-          - string
-        format: date-time
-      status:
-        type:
-          - "null"
-          - string
   bans:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

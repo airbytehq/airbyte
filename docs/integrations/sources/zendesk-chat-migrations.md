@@ -2,6 +2,36 @@
 
 import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
+## Upgrading to 3.0.0
+
+:::danger Risk of permanent data loss
+Turn off the `agent_timeline` stream in every connection that syncs it before you upgrade. If a sync runs on version 3.0.0 while the stream is still selected, the destination can replace its table with an empty one in overwrite modes. Airbyte can't read that history from Zendesk again.
+:::
+
+Version 3.0.0 removes the `agent_timeline` stream. No other stream changes.
+
+### What changed
+
+Zendesk is [ending access to its Incremental APIs for third-party integrations](https://support.zendesk.com/hc/en-us/articles/11275429993498) such as Airbyte between December 2, 2026 and January 19, 2027. The affected endpoints include the incremental agent timeline export (`/api/v2/chat/incremental/agent_timeline`) that the `agent_timeline` stream reads from, and Zendesk lists no alternative endpoint for it. Blocked requests return HTTP 403, so the stream can't sync after Zendesk applies the change to your account.
+
+### Who is affected
+
+Sources with at least one connection, including paused connections, that selects `agent_timeline`. Airbyte keeps such a source on version 2.x until you upgrade it. On Airbyte Cloud, every connection on that source is disabled after January 19, 2027 until the upgrade. On Airbyte Cloud, sources whose connections never select the stream are upgraded automatically and need no action. The other streams (`accounts`, `agents`, `bans`, `chats`, `departments`, `goals`, `roles`, `routing_settings`, `shortcuts`, `skills` and `triggers`) don't change.
+
+### Upgrade steps
+
+1. In every connection on the source that selects `agent_timeline`, including paused connections, turn the stream off in the stream selection and save. Do this before you upgrade.
+2. Upgrade the Zendesk Chat source to version 3.0.0. See [Update the connector version](#update-the-connector-version) at the end of this page. On self-managed Airbyte, first update the connector definition to 3.0.0. See [Self-managed plans: update the local connector image](#self-managed-plans-update-the-local-connector-image).
+3. Refresh the source schema for each connection and save, so the stream leaves the catalog.
+4. If Airbyte disabled a connection on this source, turn it back on.
+5. Keep syncing. No stream needs a clear or a re-sync, so the "Clear data from affected streams" section at the end of this page doesn't apply to this upgrade. The agent timeline data already synced stays in your destination table. Don't clear or delete that table unless you no longer need the history.
+
+On self-managed Airbyte the upgrade is opt-in, but version 2.x can't sync `agent_timeline` after Zendesk blocks the export for your account.
+
+### Update downstream queries
+
+Models, dashboards and exports that read the `agent_timeline` table keep working on the data already synced, but the table stops receiving new rows. Point anything that needs ongoing agent timeline data at another source, such as Zendesk's own reporting.
+
 ## Upgrading to 2.0.0
 
 :::danger Risk of permanent data loss
