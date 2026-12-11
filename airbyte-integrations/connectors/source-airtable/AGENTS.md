@@ -21,3 +21,13 @@ Dynamic table streams use the synthetic `_airtable_extracted_at` cursor, stamped
 ## 4. Static `base_collaborators` Stream
 
 `base_collaborators` is the only static stream; every other stream is generated per table by `dynamic_streams`. It reads `GET meta/bases/{baseId}?include[]=collaborators` for each base from the `bases` parent and emits `individualCollaborators.baseCollaborators`, with `base_id` and `base_name` added from the partition so the primary key `[base_id, userId]` is unique across bases. Airtable leaves the collaborator keys out unless `include[]=collaborators` is sent, so dropping the parameter makes the stream read zero records without an error. Workspace and group collaborators are not emitted; add them as separate streams, because changing this stream's key or record shape is a breaking change.
+
+## 5. Base and Table Names Are Plain Text
+
+Base and table names are free text returned by the Airtable API, and the `dynamic_streams` resolver builds each table stream from them. The CDK renders some strings of a stream definition again at runtime (the `value` of an added field, the stream name, the request path), and it reads a rendered mapping value as a Python literal when it can. The manifest keeps names as plain text in three ways:
+
+- The table name reaches `_airtable_table_name` through `$parameters.table_name`. The transformation's `value` is a fixed expression that reads the parameter; the name is never the text of `value`. The mapping addresses the first field of the first transformation by index, and `dpath` only updates paths that exist, so keep that field first and keep `$parameters.table_name` declared in the stream template.
+- The stream name mapping builds the name in one expression and replaces the `{` that opens `{{`, `{%` or `{#` with `_`. A single `{`, `}`, `%` or `#` is kept. The `.replace(' ', '_').lower().strip()` part must not change, because existing stream names depend on it.
+- Every `components_mapping` value is one expression written as `{{ '%r' | format(...) }}` together with `value_type: string`. With both, the resolved value is exactly the input text. Without them, a table named `None`, `2026` or `1.50` resolves to a non-string or a different string.
+
+**Why this matters:** Never write a name from the API into a string that the CDK renders again, and do not use `tojson` in this resolver (the literal step removes its quotes and does not restore its escapes for characters outside the Basic Multilingual Plane). If a later CDK version makes `value_type: string` return the rendered text unchanged, remove the `'%r' | format(...)` wrappers in the same change that bumps the base image; `unit_tests/test_table_stream_names.py` fails if they are left in.

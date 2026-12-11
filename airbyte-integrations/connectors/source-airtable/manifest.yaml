@@ -120,7 +120,7 @@ definitions:
             - path: ["base_id"]
               value: "{{ stream_slice.base_id }}"
             - path: ["base_name"]
-              value: "{{ stream_slice.extra_fields.name }}"
+              value: "{{ '%r' | format(stream_slice.extra_fields.name) }}"
               value_type: string
       schema_loader:
         type: InlineSchemaLoader
@@ -488,7 +488,10 @@ definitions:
         - type: AddFields
           fields:
             - path: ["_airtable_table_name"]
-              value: ""
+              value: "{{ '%r' | format(parameters.table_name) }}"
+              value_type: string
+              $parameters:
+                table_name: ""
             - path: ["_airtable_extracted_at"]
               value: "{{ stream_interval.end_time }}"
             - path: ["_airtable_id"]
@@ -604,35 +607,41 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           field_path:
             - name
-          value: "{% if config.get('add_base_id_to_stream_name', false) %}{{ stream_slice.extra_fields.name.replace(' ', '_').lower().strip() }}/{{ stream_slice.base_id }}/{{ components_values.name.replace(' ', '_').lower().strip() }}/{{ components_values.id }}{% else %}{{ stream_slice.extra_fields.name.replace(' ', '_').lower().strip() }}/{{ components_values.name.replace(' ', '_').lower().strip() }}/{{ components_values.id }}{% endif %}"
+          value: "{% set base_part = stream_slice.extra_fields.name.replace(' ', '_').lower().strip() %}{% set table_part = components_values.name.replace(' ', '_').lower().strip() %}{% set id_part = (stream_slice.base_id ~ '/') if config.get('add_base_id_to_stream_name', false) else '' %}{{ '%r' | format((base_part ~ '/' ~ id_part ~ table_part ~ '/' ~ components_values.id).replace('{{', '{_').replace('{%', '_%').replace('{#', '_#')) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - retriever
             - requester
             - path
-          value: "{{ stream_slice.base_id }}/{{ components_values.id }}"
+          value: "{{ '%r' | format(stream_slice.base_id ~ '/' ~ components_values.id) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - schema_loader
             - retriever
             - requester
             - path
-          value: "{{ stream_slice.base_id }}/{{ components_values.id }}"
+          value: "{{ '%r' | format(stream_slice.base_id ~ '/' ~ components_values.id) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - transformations
             - "0"
             - fields
             - "0"
-            - value
-          value: "{{ components_values.name }}"
+            - $parameters
+            - table_name
+          value: "{{ '%r' | format(components_values.name) }}"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - schema_loader
             - retriever
             - requester
             - path
-          value: "meta/bases/{{ stream_slice.base_id }}/tables"
+          value: "{{ '%r' | format('meta/bases/' ~ stream_slice.base_id ~ '/tables') }}"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - schema_loader
@@ -641,7 +650,8 @@ dynamic_streams:
             - record_filter
             - $parameters
             - table_id
-          value: "{{ components_values.id }}"
+          value: "{{ '%r' | format(components_values.id) }}"
+          value_type: string
 
 streams:
   - $ref: "#/definitions/streams/base_collaborators"
