@@ -39,6 +39,7 @@ The Linnworks source connector supports the following streams and [sync modes](h
 | [StockItems](https://apps.linnworks.net//Api/Method/Stock-GetStockItemsFull)                   | ✓            | X           |
 | [StockLocations](https://apps.linnworks.net/Api/Method/Inventory-GetStockLocations)            | ✓            | X           |
 | [StockLocationDetails](https://apps.linnworks.net/Api/Method/Locations-GetLocation)            | ✓            | X           |
+| [StockItemCompositions](https://apidocs.linnworks.net/reference/getinventoryitemscompositionbyids) | ✓ | X |
 
 ### Data type mapping
 
@@ -78,6 +79,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                     |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------------------------------------------------------------- |
+| 0.2.0 | 2026-12-09 | [94338](https://github.com/airbytehq/airbyte/pull/94338) | Add `stock_item_compositions` stream |
 | 0.1.66 | 2025-10-14 | [68061](https://github.com/airbytehq/airbyte/pull/68061) | Update dependencies |
 | 0.1.65 | 2025-10-07 | [67530](https://github.com/airbytehq/airbyte/pull/67530) | Update dependencies |
 | 0.1.64 | 2025-09-30 | [66816](https://github.com/airbytehq/airbyte/pull/66816) | Update dependencies |
