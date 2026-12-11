@@ -36,7 +36,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request                                         | Subject        |
 |------------------|-------------------|------------------------------------------------------|----------------|
-| 0.0.63 | 2026-12-11 | | Migrated the customers stream to the Help Scout List Customers v3 endpoint ahead of the v2 removal |
+| 0.0.63 | 2026-12-11 | [94413](https://github.com/airbytehq/airbyte/pull/94413) | Migrated the customers stream to the Help Scout List Customers v3 endpoint ahead of the v2 removal |
 | 0.0.62 | 2026-11-17 | [93239](https://github.com/airbytehq/airbyte/pull/93239) | Update dependencies |
 | 0.0.61 | 2026-11-10 | [91552](https://github.com/airbytehq/airbyte/pull/91552) | Update dependencies |
 | 0.0.60 | 2026-11-03 | [90615](https://github.com/airbytehq/airbyte/pull/90615) | Update dependencies |
