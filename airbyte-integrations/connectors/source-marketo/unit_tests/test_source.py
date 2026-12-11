@@ -782,6 +782,39 @@ def test_leads_stream_fields_uses_configured_json_schema(config, requests_mock):
     assert "customScore__c" not in fields
 
 
+def test_incremental_leads_export_keeps_selected_custom_field_when_describe_fails(config, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-02T00:00:00Z")
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": []})
+    requests_mock.get("/rest/v1/leads/describe.json", status_code=500)
+    export = requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    fields = {"id": {"type": "integer"}, "updatedAt": {"type": "string"}, "customScore__c": {"type": "string"}}
+
+    def export_csv(request, context):
+        if "customScore__c" in export.last_request.json()["fields"]:
+            return "id,updatedAt,customScore__c\n3,2024-01-02T00:00:00Z,high\n"
+        return "id,updatedAt\n3,2024-01-02T00:00:00Z\n"
+
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text=export_csv)
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="leads", json_schema={"properties": fields}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["updatedAt"],
+            )
+        ]
+    )
+
+    messages = list(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+    assert set(export.last_request.json()["fields"]) == set(fields)
+    assert [message.record.data["customScore__c"] for message in messages if message.type == Type.RECORD] == ["high"]
+    assert [message.state.stream.stream_state.updatedAt for message in messages if message.type == Type.STATE][-1] == config["end_date"]
+
+
 def test_leads_describe_http_error_falls_back_to_static_schema(config, requests_mock, caplog):
     """If the describe endpoint returns an HTTP error, fall back to static schema gracefully."""
     requests_mock.get(

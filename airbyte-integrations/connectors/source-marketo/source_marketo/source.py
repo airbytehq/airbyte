@@ -485,6 +485,11 @@ class Leads(MarketoExportBase):
                 self._available_fields = {}
         return self._available_fields
 
+    def _filter_schema_invalid_properties(self, configured_catalog_json_schema: dict[str, Any]) -> dict[str, Any]:
+        if not self._get_available_fields():
+            return configured_catalog_json_schema
+        return super()._filter_schema_invalid_properties(configured_catalog_json_schema)
+
     @property
     def stream_fields(self):
         """Return the list of fields for bulk export requests.
