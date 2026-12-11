@@ -52,17 +52,26 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
 import io.mockk.mockkStatic
+import io.mockk.unmockkConstructor
 import io.mockk.unmockkStatic
 import io.mockk.verify
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.Isolated
 
 val VALID_API_ID: String = "api_id"
 val VALID_API_TOKEN: String = "api_token"
 val ANY_CONFIG: JsonNode = convertMapToJsonNode(emptyMap())
 
+@Isolated
 class DeclarativeDestinationFactoryTest {
+
+    @AfterEach
+    fun unmockConstructors() {
+        unmockkConstructor(BasicAccessAuthenticator::class, HttpRequester::class)
+    }
 
     @Test
     internal fun `test when check then ensure check gets interpolated credentials`() {
