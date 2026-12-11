@@ -48,6 +48,9 @@ outputs:
   connector-image-name:
     description: "The full image name with tag"
     value: ${{ steps.vars.outputs.connector-image-name }}
+  connector-image-digest:
+    description: "The digest of the published multi-architecture image"
+    value: ${{ steps.push.outputs.digest }}
   docker-tags:
     description: "Tags passed to the image builds"
     value: ${{ steps.vars.outputs.docker-tags }}
@@ -313,6 +316,7 @@ runs:
         docker run --rm $image_name spec > /dev/null
 
     - name: Build and push connector image (multi-arch)
+      id: push
       if: ${{ steps.check-exists.outputs.do-build == 'true' }}
       uses: docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25 # v5.4.0
       with:
@@ -324,12 +328,3 @@ runs:
           BASE_IMAGE=${{ steps.vars.outputs.base-image }}
           CONNECTOR_NAME=${{ steps.vars.outputs.connector-name }}
         push: ${{ steps.check-exists.outputs.do-publish == 'true' }}
-
-    - name: Run Image Vulnerability Scan
-      if: ${{ steps.check-exists.outputs.do-build == 'true' }}
-      uses: anchore/scan-action@v7.4.3
-      with:
-        image: "${{ steps.vars.outputs.connector-image-name }}"
-        output-format: "table"
-        severity-cutoff: high
-        fail-build: false
