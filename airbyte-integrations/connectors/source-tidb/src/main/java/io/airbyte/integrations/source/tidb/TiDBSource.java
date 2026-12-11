@@ -41,6 +41,10 @@ public class TiDBSource extends AbstractJdbcSource<MysqlType> implements Source 
 
   @Override
   public JsonNode toDatabaseConfig(final JsonNode config) {
+    TiDBJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
+    // The CDK passes connection_properties from the configuration to the driver as well.
+    TiDBJdbcUrlParams.rejectRestrictedJdbcUrlParams(config.path(JdbcUtils.CONNECTION_PROPERTIES_KEY).asText(null));
+
     final StringBuilder jdbcUrl = new StringBuilder(String.format("jdbc:mysql://%s:%s/%s?",
         config.get(JdbcUtils.HOST_KEY).asText(),
         config.get(JdbcUtils.PORT_KEY).asInt(),
@@ -55,6 +59,8 @@ public class TiDBSource extends AbstractJdbcSource<MysqlType> implements Source 
     if (config.has(JdbcUtils.SSL_KEY) && config.get(JdbcUtils.SSL_KEY).asBoolean()) {
       jdbcUrl.append(String.join("&", SSL_PARAMETERS)).append("&");
     }
+
+    TiDBJdbcUrlParams.rejectRestrictedUrlProperties(jdbcUrl.toString());
 
     final ImmutableMap.Builder<Object, Object> configBuilder = ImmutableMap.builder()
         .put(JdbcUtils.USERNAME_KEY, config.get(JdbcUtils.USERNAME_KEY).asText())
