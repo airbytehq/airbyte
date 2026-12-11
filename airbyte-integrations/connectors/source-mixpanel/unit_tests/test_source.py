@@ -7,14 +7,50 @@ import logging
 from unittest.mock import MagicMock
 
 import pytest
+from integration_tests.standard_tests import TestAirbyteStandardTests as StandardTests
 from source_mixpanel.source import SourceMixpanel
 
+from airbyte_cdk.models import (
+    AirbyteStream,
+    ConfiguredAirbyteCatalog,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    Status,
+    SyncMode,
+)
+from airbyte_cdk.test.standard_tests._cursor_state_checks import CursorStateRecorder
 from airbyte_cdk.utils import AirbyteTracedException
 
 from .utils import command_check, get_url_to_mock, init_stream, setup_response
 
 
 logger = logging.getLogger("airbyte")
+
+
+def test_standard_read_keeps_stateless_cursor_recorder(config_raw, requests_mock):
+    scenario = MagicMock()
+    scenario.get_config_dict.return_value = config_raw
+    source = StandardTests.create_connector(scenario)
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="funnels", json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["date"],
+            )
+        ]
+    )
+    requests_mock.get("https://mixpanel.com/api/query/funnels/list", json=[{"funnel_id": 1, "name": "test"}])
+    requests_mock.get("https://mixpanel.com/api/query/funnels", json={"meta": {"dates": []}, "data": {}})
+    recorder = CursorStateRecorder.install(source)
+
+    try:
+        list(source.read(logger, config_raw, catalog))
+        assert recorder.saw_read
+        assert "funnels" in recorder.lifted_streams
+    finally:
+        recorder.uninstall()
 
 
 @pytest.fixture
@@ -28,8 +64,8 @@ def test_check_connection(requests_mock, check_connection_url, config_raw, respo
     # requests_mock.register_uri("GET", check_connection_url, setup_response(response_code, response_json))
     requests_mock.get("https://mixpanel.com/api/query/cohorts/list", status_code=response_code, json=response_json)
     requests_mock.get("https://eu.mixpanel.com/api/query/cohorts/list", status_code=response_code, json=response_json)
-    ok, error = SourceMixpanel(MagicMock(), config_raw, MagicMock()).check_connection(logger, config_raw)
-    assert ok == expect_success
+    result = SourceMixpanel(None, config_raw, None).check(logger, config_raw)
+    assert (result.status == Status.SUCCEEDED) == expect_success
 
 
 def test_check_connection_bad_config():
@@ -133,7 +169,8 @@ def test_config_validation(config, expected_is_success, expected_error_message, 
     requests_mock.get("https://eu.mixpanel.com/api/query/cohorts/list", status_code=200, json=[{"a": 1, "created": "2021-02-11T00:00:00Z"}])
 
     try:
-        is_success, message = SourceMixpanel(MagicMock(), config, MagicMock()).check_connection(MagicMock(), config)
+        result = SourceMixpanel(None, config, None).check(logger, config)
+        is_success, message = result.status == Status.SUCCEEDED, result.message
     except AirbyteTracedException as e:
         is_success = False
         message = e.message
