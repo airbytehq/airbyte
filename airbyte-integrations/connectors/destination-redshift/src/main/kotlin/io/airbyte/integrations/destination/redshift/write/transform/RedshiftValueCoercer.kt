@@ -122,7 +122,12 @@ class RedshiftValueCoercer(private val largeStringSettings: LargeStringSettings)
 }
 
 /** Checks whether a serialized SUPER value fits within Redshift's 16 MB limit. */
-internal fun isSuperValid(s: String): Boolean = s.length <= SUPER_LIMIT_BYTES
+internal fun isSuperValid(s: String): Boolean =
+    when {
+        s.length > SUPER_LIMIT_BYTES -> false
+        s.length.toLong() * 4 <= SUPER_LIMIT_BYTES -> true
+        else -> s.toByteArray(Charsets.UTF_8).size <= SUPER_LIMIT_BYTES
+    }
 
 /**
  * Returns true if the string exceeds [maxBytes] (UTF-8), which defaults to Redshift's VARCHAR max

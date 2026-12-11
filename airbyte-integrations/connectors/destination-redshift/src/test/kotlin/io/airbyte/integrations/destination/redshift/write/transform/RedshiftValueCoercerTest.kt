@@ -476,6 +476,12 @@ internal class RedshiftValueCoercerTest {
     }
 
     @Test
+    fun `isSuperValid counts UTF-8 bytes rather than characters`() {
+        assertEquals(false, isSuperValid("€".repeat(6_000_000)))
+        assertTrue(isSuperValid("€".repeat(5_000_000)))
+    }
+
+    @Test
     fun `isSuperValid rejects string exceeding SUPER character limit`() {
         assertEquals(false, isSuperValid("a".repeat(SUPER_LIMIT_BYTES + 1)))
     }
@@ -534,6 +540,20 @@ internal class RedshiftValueCoercerTest {
         val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
         // 3 bytes per char: 5,333,334 chars = 16,000,002 bytes
         val obj = ObjectValue(linkedMapOf("data" to StringValue("€".repeat(5_333_334))))
+        assertShouldNullify(largeCoercer.validate(enriched(obj, anyObjectType())))
+    }
+
+    @Test
+    fun `validate nullifies object whose multi-byte strings exceed the SUPER limit in bytes`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        // 6,000,000 chars but 18,000,000 bytes, over the 16 MiB SUPER limit
+        val obj =
+            ObjectValue(
+                linkedMapOf(
+                    "a" to StringValue("€".repeat(3_000_000)),
+                    "b" to StringValue("€".repeat(3_000_000)),
+                ),
+            )
         assertShouldNullify(largeCoercer.validate(enriched(obj, anyObjectType())))
     }
 
