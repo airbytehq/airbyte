@@ -327,9 +327,8 @@ runs:
 
     - name: Run Image Vulnerability Scan
       if: ${{ steps.check-exists.outputs.do-build == 'true' }}
-      uses: anchore/scan-action@v7.4.3
+      uses: $/.github/actions/grype-scan
       with:
         image: "${{ steps.vars.outputs.connector-image-name }}"
-        output-format: "table"
         severity-cutoff: high
         fail-build: false

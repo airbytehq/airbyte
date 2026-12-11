@@ -134,9 +134,8 @@ jobs:
             spec
 
       - name: Run ${{ inputs.connector }} Image Vulnerability Scan
-        uses: anchore/scan-action@v7.4.3
+        uses: $/.github/actions/grype-scan
         with:
           image: "${{ steps.vars.outputs.image-build-num-tag }}"
-          output-format: "table"
           severity-cutoff: high
           fail-build: false
