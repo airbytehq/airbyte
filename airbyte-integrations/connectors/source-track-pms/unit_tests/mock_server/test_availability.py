@@ -45,7 +45,7 @@ def test_availability(
             assert output.records == []
         for parent_id in (1, 2):
             http_mocker.assert_number_of_calls(child_requests[parent_id], 1)
-        assert not any(log.log.level == "ERROR" for log in output.logs)
+        assert not output.errors
 
 
 def test_availability_primary_keys() -> None:

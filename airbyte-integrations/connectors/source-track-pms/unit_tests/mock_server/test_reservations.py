@@ -2,6 +2,8 @@
 
 import json
 
+import pytest
+
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
@@ -33,20 +35,21 @@ def test_reservations_repeated_scroll_token_reads_every_page_once() -> None:
         http_mocker.assert_number_of_calls(scroll_request, 3)
 
 
-def test_reservations_expired_scroll_restarts_from_first_page() -> None:
-    first_request = HttpRequest(URL, query_params={**PARAMS, "scroll": "1"})
-    scroll_request = HttpRequest(URL, query_params={**PARAMS, "scroll": "S"})
+@pytest.mark.parametrize("stream, url", [("reservations", URL), ("reservations_v2", "https://example.trackhs.com/api/v2/pms/reservations")])
+def test_reservations_expired_scroll_restarts_from_first_page(stream: str, url: str) -> None:
+    first_request = HttpRequest(url, query_params={**PARAMS, "scroll": "1"})
+    scroll_request = HttpRequest(url, query_params={**PARAMS, "scroll": "S"})
     expired = HttpResponse(json.dumps({"status": 422, "detail": "Scroll ID has expired."}), status_code=422)
     with HttpMocker() as http_mocker:
         http_mocker.get(first_request, [_page(range(1, 101)), _page(range(1, 101))])
         http_mocker.get(scroll_request, [expired, _page(range(0))])
 
-        output = read_stream("reservations")
+        output = read_stream(stream)
 
         assert {r.record.data["id"] for r in output.records} == set(range(1, 101))
         http_mocker.assert_number_of_calls(first_request, 2)
         http_mocker.assert_number_of_calls(scroll_request, 2)
-        assert not any(log.log.level == "ERROR" for log in output.logs)
+        assert not output.errors
 
 
 def test_reservations_incremental_expired_scroll_restarts_from_first_page() -> None:
@@ -66,4 +69,20 @@ def test_reservations_incremental_expired_scroll_restarts_from_first_page() -> N
         assert {r.record.data["id"] for r in output.records} == set(range(1, 101))
         http_mocker.assert_number_of_calls(first_request, 2)
         http_mocker.assert_number_of_calls(scroll_request, 2)
-        assert not any(log.log.level == "ERROR" for log in output.logs)
+        assert not output.errors
+
+
+def test_reservations_invalid_page_409_is_still_skipped(monkeypatch) -> None:
+    """The scroll-expiry handler must not shadow the existing 409 "Invalid page provided" skip."""
+    monkeypatch.setattr("time.sleep", lambda _: None)
+    scroll_request = HttpRequest(URL, query_params={**PARAMS, "scroll": "S"})
+    invalid_page = HttpResponse(json.dumps({"status": 409, "detail": "Invalid page provided"}), status_code=409)
+    with HttpMocker() as http_mocker:
+        http_mocker.get(HttpRequest(URL, query_params={**PARAMS, "scroll": "1"}), _page(range(1, 101)))
+        http_mocker.get(scroll_request, invalid_page)
+
+        output = read_stream("reservations")
+
+        assert {r.record.data["id"] for r in output.records} == set(range(1, 101))
+        assert not output.errors
+        http_mocker.assert_number_of_calls(scroll_request, 1)

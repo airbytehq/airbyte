@@ -2612,9 +2612,9 @@ definitions:
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
-              - $ref: "#/definitions/scroll_expired_error_handler"
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -3322,9 +3322,9 @@ definitions:
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
-              - $ref: "#/definitions/scroll_expired_error_handler"
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -7006,13 +7006,14 @@ definitions:
       type: BasicHttpAuthenticator
       password: "{{ config[\"api_secret\"] }}"
       username: "{{ config[\"api_key\"] }}"
-  scroll_expired_error_handler:
-    type: DefaultErrorHandler
-    response_filters:
-      - type: HttpResponseFilter
-        action: RESET_PAGINATION
-        predicate: "{{ response.status == 422 and response.detail == 'Scroll ID has expired.' }}"
-        http_codes: []
+  # A filter inside the first child handler, not a handler of its own: a
+  # leading DefaultErrorHandler answers every unmatched status with its fallback
+  # RETRY, which would shadow the 409 skip that follows.
+  scroll_expired_filter:
+    type: HttpResponseFilter
+    action: RESET_PAGINATION
+    predicate: "{{ response.status == 422 and response.detail == 'Scroll ID has expired.' }}"
+    http_codes: []
 
 streams:
   - $ref: "#/definitions/streams/accounting_accounts"
