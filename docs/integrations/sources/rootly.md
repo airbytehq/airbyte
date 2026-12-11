@@ -10,6 +10,8 @@ Documentation: https://rootly.com/api#/
 |-------|------|-------------|---------------|
 | `api_key` | `string` | API Key.  |  |
 | `start_date` | `string` | Start date.  |  |
+| `schedule_from` | `string` | Optional start of the shifts and on-call time range, in UTC. |  |
+| `schedule_to` | `string` | Optional end of the shifts and on-call time range, in UTC. |  |
 
 ## Streams
 | Stream Name | Primary Key | Pagination | Supports Full Sync | Supports Incremental |
@@ -45,6 +47,99 @@ Documentation: https://rootly.com/api#/
 | retrospective_configurations | id | DefaultPaginator | ✅ |  ✅  |
 | retrospective_processes | id | DefaultPaginator | ✅ |  ✅  |
 
+| action_items | id | Page number | ✅ | ❌ |
+| ai_sre_instructions | id | None | ✅ | ❌ |
+| ai_sre_investigation_rules | id | Page number | ✅ | ❌ |
+| ai_automations | id | Page number | ✅ | ❌ |
+| ai_automations_slack_channels | id | Page number | ✅ | ❌ |
+| ai_automations_slack_users | id | Page number | ✅ | ❌ |
+| ai_automations_slack_user_groups | id | Page number | ✅ | ❌ |
+| ai_investigations | id | Page number | ✅ | ❌ |
+| ai_skills | id | Page number | ✅ | ❌ |
+| ai_tool_call_events | id | Page number | ✅ | ❌ |
+| alert_events | id | Cursor | ✅ | ❌ |
+| alert_fields | id | Page number | ✅ | ❌ |
+| alert_groups | id | None | ✅ | ❌ |
+| alert_routes | id | Page number | ✅ | ❌ |
+| alert_routing_rules | id | Page number | ✅ | ❌ |
+| alert_sources | id | Page number | ✅ | ❌ |
+| alert_urgencies | id | Page number | ✅ | ❌ |
+| alerts | id | Page number | ✅ | ✅ |
+| audits | id | Page number | ✅ | ❌ |
+| catalog_checklist_templates | id | Page number | ✅ | ❌ |
+| catalog_entity_checklists | id | Page number | ✅ | ❌ |
+| catalogs | id | Page number | ✅ | ❌ |
+| causes | id | Page number | ✅ | ❌ |
+| causes_properties | id | Page number | ✅ | ❌ |
+| communications_groups | id | Page number | ✅ | ❌ |
+| communications_stages | id | Page number | ✅ | ❌ |
+| communications_templates | id | Page number | ✅ | ❌ |
+| communications_types | id | Page number | ✅ | ❌ |
+| custom_forms | id | Page number | ✅ | ❌ |
+| environments | id | Page number | ✅ | ❌ |
+| environments_properties | id | Page number | ✅ | ❌ |
+| escalation_policies | id | Page number | ✅ | ❌ |
+| functionalities | id | Page number | ✅ | ❌ |
+| functionalities_properties | id | Page number | ✅ | ❌ |
+| heartbeats | id | Page number | ✅ | ❌ |
+| incident_types_properties | id | Page number | ✅ | ❌ |
+| live_call_routers | id | Page number | ✅ | ❌ |
+| on_call_roles | id | Page number | ✅ | ❌ |
+| oncalls | id | None | ✅ | ❌ |
+| post_mortem_templates | id | Page number | ✅ | ❌ |
+| pulses | id | Page number | ✅ | ❌ |
+| schedules | id | Page number | ✅ | ❌ |
+| services_properties | id | Page number | ✅ | ❌ |
+| shifts | id | Page number | ✅ | ❌ |
+| slas | id | Page number | ✅ | ❌ |
+| statuses | id | Page number | ✅ | ❌ |
+| teams_properties | id | Page number | ✅ | ❌ |
+| ai_automations_runs | id | Page number | ✅ | ❌ |
+| ai_skills_versions | id | Page number | ✅ | ❌ |
+| alerts_events | id | Page number | ✅ | ❌ |
+| catalogs_entities | id | Page number | ✅ | ❌ |
+| escalation_policies_escalation_levels | id | Page number | ✅ | ❌ |
+| escalation_policies_escalation_paths | id | Page number | ✅ | ❌ |
+| escalation_paths_escalation_levels | id | Page number | ✅ | ❌ |
+| form_fields_options | id | Page number | ✅ | ❌ |
+| form_fields_placements | id | Page number | ✅ | ❌ |
+| form_fields_positions | id | Page number | ✅ | ❌ |
+| form_field_placements_condition_groups | id | Page number | ✅ | ❌ |
+| form_field_placements_conditions | id | Page number | ✅ | ❌ |
+| form_sets_conditions | id | Page number | ✅ | ❌ |
+| incident_roles_incident_role_tasks | id | Page number | ✅ | ❌ |
+| incidents_alerts | incident_id, id | Page number | ✅ | ❌ |
+| incidents_feedbacks | id | Page number | ✅ | ❌ |
+| incidents_form_field_selections | id | Page number | ✅ | ❌ |
+| incidents_status_page_events | id | Page number | ✅ | ❌ |
+| playbooks_playbook_tasks | id | Page number | ✅ | ❌ |
+| post_mortems_comments | id | Page number | ✅ | ❌ |
+| retrospective_processes_groups | id | Page number | ✅ | ❌ |
+| retrospective_processes_retrospective_steps | id | Page number | ✅ | ❌ |
+| retrospective_process_groups_steps | id | Page number | ✅ | ❌ |
+| schedules_on_call_shadows | id | Page number | ✅ | ❌ |
+| schedules_override_shifts | id | Page number | ✅ | ❌ |
+| schedules_schedule_rotations | id | Page number | ✅ | ❌ |
+| schedules_shift_coverage_requests | id | Page number | ✅ | ❌ |
+| schedule_rotations_schedule_rotation_active_days | id | Page number | ✅ | ❌ |
+| schedule_rotations_schedule_rotation_users | id | Page number | ✅ | ❌ |
+| status_pages_announcements | id | Page number | ✅ | ❌ |
+| status_pages_component_groups | id | Page number | ✅ | ❌ |
+| status_pages_components | id | Page number | ✅ | ❌ |
+| status_pages_teams | id | Page number | ✅ | ❌ |
+| status_pages_templates | id | Page number | ✅ | ❌ |
+| workflows_action_item_form_field_conditions | id | Page number | ✅ | ❌ |
+| workflows_form_field_conditions | id | Page number | ✅ | ❌ |
+| workflows_workflow_runs | id | Page number | ✅ | ❌ |
+
+### Stream behavior
+
+- `alerts` supports incremental sync on `updated_at`. `alert_events` uses Rootly's cursor-paginated organization-wide feed. It supports full refresh so edits to older events are included.
+- `action_items` reads organization-wide incident action items. `incidents_action_items` remains available for existing connections.
+- Join `incidents_form_field_selections.attributes.incident_id` to `incidents.id` and `incidents_form_field_selections.attributes.form_field_id` to `form_fields.id` to report on incident form field values.
+- Shifts and on-call coverage are snapshots. Without explicit boundaries, `shifts` uses a 30-day window starting at midnight UTC and `oncalls` returns current coverage. A single boundary requests coverage at that instant. Use a range of up to two months for `shifts`.
+- The API key needs access to each selected stream. Some resources require a Rootly feature or a particular role. Alert source and heartbeat streams omit credentials and ingestion addresses.
+
 ## IP allow list
 
 If you use Airbyte Cloud and your organization restricts access to specific IPs, add the [Airbyte Cloud IP addresses](https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist) to your allow list.
@@ -56,6 +151,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.1.0 | 2026-12-01 | [94113](https://github.com/airbytehq/airbyte/pull/94113) | Add replication streams for alerts, on-call, incident form fields, catalogs, and more. |
 | 0.0.75 | 2026-11-17 | [93352](https://github.com/airbytehq/airbyte/pull/93352) | Update dependencies |
 | 0.0.74 | 2026-11-10 | [91696](https://github.com/airbytehq/airbyte/pull/91696) | Update dependencies |
 | 0.0.73 | 2026-11-03 | [90937](https://github.com/airbytehq/airbyte/pull/90937) | Replace single-child composite error handlers with their child handler; no behavior change |
