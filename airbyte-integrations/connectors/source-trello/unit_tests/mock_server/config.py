@@ -18,10 +18,16 @@ class ConfigBuilder:
         self._config["board_ids"] = board_ids
         return self
 
-    def with_api_key_credentials(self) -> "ConfigBuilder":
+    def with_api_key_credentials(self, token: str = API_TOKEN) -> "ConfigBuilder":
         self._config.pop("key")
         self._config.pop("token")
-        self._config["credentials"] = {"auth_type": "api_key", "key": API_KEY, "token": API_TOKEN}
+        self._config["credentials"] = {"auth_type": "api_key", "key": API_KEY, "token": token}
+        return self
+
+    def with_legacy_key_and_token(self) -> "ConfigBuilder":
+        """Keeps the top-level key and token beside `credentials`, the shape the config migration persists."""
+        self._config["key"] = API_KEY
+        self._config["token"] = API_TOKEN
         return self
 
     def with_oauth_credentials(self, access_token: str | None = None, token_expiry_date: str | None = None) -> "ConfigBuilder":
