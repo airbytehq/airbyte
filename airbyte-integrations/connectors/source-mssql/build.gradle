@@ -14,6 +14,7 @@ airbyteBulkConnector {
 }
 
 dependencies {
+    implementation 'com.google.guava:guava:33.3.1-android'
     implementation 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'
     implementation 'com.azure:azure-identity:1.18.2'
     implementation 'io.debezium:debezium-embedded:3.4.3.Final'

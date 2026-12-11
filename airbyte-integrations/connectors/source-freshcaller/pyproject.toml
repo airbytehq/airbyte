@@ -3,7 +3,7 @@ requires = ["poetry-core>=1.0.0"]
 build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
-version = "0.5.4"
+version = "0.5.5"
 name = "source-freshcaller"
 description = "Source implementation for Freshcaller"
 authors = ["Airbyte <contact@airbyte.io>"]
@@ -16,8 +16,8 @@ repository = "https://github.com/airbytehq/airbyte"
 include = "source_freshcaller"
 
 [tool.poetry.dependencies]
-python = "<3.13,>=3.10"
-airbyte-cdk = "^7.0.4"
+python = "<3.13,>=3.11"
+airbyte-cdk = "7.50.5"
 
 [tool.poetry.scripts]
 source-freshcaller = "source_freshcaller.run:run"

@@ -186,6 +186,12 @@ class SourceS3(FileBasedSource):
                     "pattern": "^(?!http://).*$",  # ignore-https-check
                 }
             )
+            for credentials_option in s4_spec["properties"]["credentials"]["oneOf"]:
+                if credentials_option["properties"]["auth_type"]["const"] == "default_credentials":
+                    credentials_option["description"] = (
+                        "Use for public buckets. Airbyte Cloud reads them with anonymous requests. "
+                        "To read a private bucket, use IAM User or IAM Role."
+                    )
 
         return ConnectorSpecification(
             documentationUrl=self.spec_class.documentation_url(),
