@@ -18,7 +18,7 @@ enum class FeatureFlag(
     val micronautEnvironmentName: String,
     val envVar: EnvVar,
     val requiredEnvVarValue: String,
-    private val transformActualValue: (String) -> String = { it },
+    private val matchesActualValue: (String) -> Boolean,
 ) {
 
     /** [AIRBYTE_CLOUD_DEPLOYMENT] is active when the connector is running in Airbyte Cloud. */
@@ -26,7 +26,7 @@ enum class FeatureFlag(
         micronautEnvironmentName = AIRBYTE_CLOUD_ENV,
         envVar = EnvVar.AIRBYTE_EDITION,
         requiredEnvVarValue = "CLOUD",
-        transformActualValue = { it.trim().uppercase() },
+        matchesActualValue = AirbyteEdition::isAirbyteCloud,
     );
 
     /** Environment variable binding shell declaration which activates the feature flag. */
@@ -42,7 +42,7 @@ enum class FeatureFlag(
             entries.filter { featureFlag: FeatureFlag ->
                 val envVar: EnvVar = featureFlag.envVar
                 val envVarValue: String = systemEnv[envVar.name] ?: envVar.defaultValue
-                featureFlag.transformActualValue(envVarValue) == featureFlag.requiredEnvVarValue
+                featureFlag.matchesActualValue(envVarValue)
             }
     }
 

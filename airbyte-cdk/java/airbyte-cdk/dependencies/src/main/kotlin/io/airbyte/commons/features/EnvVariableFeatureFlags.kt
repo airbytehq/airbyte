@@ -49,7 +49,7 @@ internal constructor(
     }
 
     override fun deploymentMode(): String? {
-        return getEnvOrDefault(AIRBYTE_EDITION, "") { arg: String -> arg.trim() }
+        return AirbyteEdition.readEdition(getEnvironmentVariable)?.trim().orEmpty()
     }
 
     override fun airbyteStagingDirectory(): Path? {
@@ -88,7 +88,7 @@ internal constructor(
             "STRICT_COMPARISON_NORMALIZATION_WORKSPACES"
         const val STRICT_COMPARISON_NORMALIZATION_TAG: String =
             "STRICT_COMPARISON_NORMALIZATION_TAG"
-        const val AIRBYTE_EDITION: String = "AIRBYTE_EDITION"
+        const val AIRBYTE_EDITION: String = AirbyteEdition.ENV_VAR
         val DEFAULT_AIRBYTE_STAGING_DIRECTORY: Path = Path.of("/staging/files")
         const val AIRBYTE_STAGING_DIRECTORY_PROPERTY_NAME: String = "AIRBYTE_STAGING_DIRECTORY"
         const val USE_FILE_TRANSFER = "USE_FILE_TRANSFER"
