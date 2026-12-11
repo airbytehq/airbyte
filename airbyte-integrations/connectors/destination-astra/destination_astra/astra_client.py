@@ -7,6 +7,15 @@ import requests
 import urllib3
 
 
+def _format_error_excerpt(text: str) -> str:
+    max_length = 500
+    excerpt = " ".join(text.split())
+    if len(excerpt) <= max_length:
+        return excerpt
+    truncation_indicator = " [truncated]"
+    return excerpt[: max_length - len(truncation_indicator)].rstrip() + truncation_indicator
+
+
 class AstraClient:
     def __init__(
         self,
@@ -35,11 +44,13 @@ class AstraClient:
             if response.status_code == 200:
                 response_dict = json.loads(response.text)
                 if "errors" in response_dict:
-                    raise Exception(f"Astra DB request error - {response_dict['errors']}")
+                    excerpt = _format_error_excerpt(str(response_dict["errors"]))
+                    raise Exception(f"Astra DB request error - {excerpt}")
                 else:
                     return response_dict
             else:
-                raise urllib3.exceptions.HTTPError(f"Astra DB not available. Status code: {response.status_code}, {response.text}")
+                excerpt = _format_error_excerpt(response.text)
+                raise urllib3.exceptions.HTTPError(f"Astra DB not available. Status code: {response.status_code}, {excerpt}")
         except Exception:
             raise
 
