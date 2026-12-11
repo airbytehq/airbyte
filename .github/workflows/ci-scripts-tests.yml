@@ -22,6 +22,7 @@ jobs:
         with:
           filters: |
             ci-scripts:
+              - ".github/actions/grype-scan/**"
               - ".github/scripts/**"
               - ".github/workflows/connector-ci-checks.yml"
               - ".github/workflows/ci-scripts-tests.yml"
