@@ -85,25 +85,25 @@ Container orchestrator has the following responsibilities.
 
 #### How Airbyte selects architecture
 
-Airbyte automatically determines which mode to use based on these factors:
+Airbyte automatically selects socket mode only when both the source and destination connector versions advertise socket support. The connectors must use the same data channel version and share a serialization format. Airbyte prefers Protobuf and uses JSONL if that's the only shared format.
 
-It chooses socket mode when all of these conditions are met.
+Airbyte uses the standard STDIO path if either connector doesn't declare its capabilities, their data channel versions differ, or they share STDIO but not socket transport. File transfers, resets, connections with hashed fields or mappers, and the `ForceRunStdioMode` feature flag also use STDIO. If both connectors declare the same data channel version but share no serialization format or transport, the sync fails rather than falling back to STDIO.
 
-- Not a file transfer operation
-- Not a reset operation
-- Both source and destination declare IPC capabilities in their metadata
-- No hashed fields or mappers configured in the connection
-- Matching data channel versions between source and destination
-- Both connectors support socket transport
-- Compatible serialization format exists (PROTOBUF preferred, JSONL fallback)
+For testing, the `SocketTest` feature flag can force socket mode. File transfers, resets, and `ForceRunStdioMode` still take precedence.
 
-It chooses legacy mode in the following conditions.
+Declarative connectors (manifest-only and low-code) and other connectors built with the Python CDK use only STDIO. These syncs can still benefit from [Direct Load](../using-airbyte/core-concepts/direct-load-tables.md) when the destination supports it.
 
-- Any of the above conditions aren't met
-- The connectors' IPC options are missing
-- The `ForceRunStdioMode` feature flag is enabled
+#### Connectors that support socket mode
 
-Airbyte can also force socket mode with the `SocketTest` feature flag, which bypasses these checks. If the source and destination share no serialization format or transport medium at all, the sync fails rather than falling back to legacy mode.
+Each connector version declares support in `connectorIPCOptions` in its metadata, so this list can change as Airbyte releases new versions.
+
+##### Sources
+
+BigQuery, DynamoDB, Microsoft SQL Server, MongoDB, MySQL, NetSuite Enterprise, Oracle, Postgres, and Snowflake.
+
+##### Destinations
+
+Azure Blob Storage, BigQuery, ClickHouse, Databricks Lakehouse, GCS Data Lake, Google Cloud Storage, Microsoft SQL Server, Redshift, S3, S3 Data Lake, and Snowflake.
 
 ### Connector sidecar
 
