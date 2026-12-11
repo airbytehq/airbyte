@@ -880,6 +880,7 @@ def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
     cursors = {"export": "time", "cohorts": "created"}
     initial_timestamp = "2024-01-02T00:00:00Z"
     new_timestamp = "2024-01-03T00:00:00Z"
+    initial_state = {"export": initial_timestamp, "cohorts": "2024-01-02 06:00:00"}
     catalog = ConfiguredAirbyteCatalog(
         streams=[
             ConfiguredAirbyteStream(
@@ -896,7 +897,7 @@ def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
             type=AirbyteStateType.STREAM,
             stream=AirbyteStreamState(
                 stream_descriptor=StreamDescriptor(name=name),
-                stream_state=AirbyteStateBlob(**{cursor: initial_timestamp}),
+                stream_state=AirbyteStateBlob(**{cursor: initial_state[name]}),
             ),
         )
         for name, cursor in cursors.items()
@@ -906,8 +907,8 @@ def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
     requests_mock.get(
         MIXPANEL_BASE_URL + "cohorts/list",
         json=[
-            {"id": 1, "name": "already synced", "created": "2024-01-01T12:00:00Z"},
-            {"id": 2, "name": "new", "created": new_timestamp},
+            {"id": 1, "name": "already synced", "created": "2024-01-02 03:00:00"},
+            {"id": 2, "name": "new", "created": "2024-01-03 00:00:00"},
         ],
     )
     export = requests_mock.get(
@@ -921,7 +922,7 @@ def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
     assert sorted(message.record.stream for message in output.records) == ["cohorts", "export"]
     assert next(message.record.data["id"] for message in output.records if message.record.stream == "cohorts") == 2
     checkpoints = {message.state.stream.stream_descriptor.name: message.state.stream.stream_state for message in output.state_messages}
-    assert pendulum.parse(checkpoints["cohorts"].created, tz="UTC") == pendulum.parse(new_timestamp)
+    assert checkpoints["cohorts"].created == "2024-01-03 00:00:00"
     assert checkpoints["export"].time == new_timestamp
     assert export.call_count == 1
     assert export.last_request.qs["where"] == [f'properties["$time"]>=datetime({int(pendulum.parse(initial_timestamp).timestamp())})']
