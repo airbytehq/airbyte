@@ -1005,7 +1005,12 @@ def test_license_docs_and_pyproject_audit_hygiene() -> None:
     for clause in ("Elastic License 2.0 (ELv2)", "Acceptance", "Copyright License", "Limitations", "Patents", "No Liability", "Definitions"):
         assert clause in license_text
 
-    docs_text = (root / "docs" / "paymos.md").read_text(encoding="utf-8")
+    docs_candidates = (
+        root / "docs" / "paymos.md",
+        root.parents[2] / "docs" / "integrations" / "sources" / "paymos.md",
+    )
+    docs_path = next((p for p in docs_candidates if p.is_file()), docs_candidates[0])
+    docs_text = docs_path.read_text(encoding="utf-8")
     assert "IP allowlist" in docs_text
     assert "ip_not_allowed" in docs_text
 
