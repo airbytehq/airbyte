@@ -93,6 +93,9 @@ data:
     - title: Twilio Changelog
       url: https://www.twilio.com/en-us/changelog
       type: api_release_history
+    - title: Twilio Recording Transcriptions deprecation notice
+      url: https://www.twilio.com/docs/voice/api/recording-transcription
+      type: api_deprecations
     - title: Twilio authentication
       url: https://www.twilio.com/docs/iam/api-keys
       type: authentication_guide
