@@ -13,12 +13,10 @@ import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.db.jdbc.streaming.NoOpStreamingQueryConfig;
 import io.airbyte.cdk.integrations.base.IntegrationRunner;
 import io.airbyte.cdk.integrations.base.Source;
-import io.airbyte.cdk.integrations.base.adaptive.AdaptiveSourceRunner;
 import io.airbyte.cdk.integrations.base.ssh.SshWrappedSource;
 import io.airbyte.cdk.integrations.source.jdbc.AbstractJdbcSource;
 import io.airbyte.cdk.integrations.source.relationaldb.TableInfo;
-import io.airbyte.commons.features.EnvVariableFeatureFlags;
-import io.airbyte.commons.features.FeatureFlags;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.protocol.models.CommonField;
 import io.airbyte.protocol.models.v0.ConnectorSpecification;
@@ -49,7 +47,7 @@ public class ClickHouseSource extends AbstractJdbcSource<JDBCType> implements So
 
   private static final int INTERMEDIATE_STATE_EMISSION_FREQUENCY = 10_000;
 
-  private final FeatureFlags featureFlags;
+  private final boolean airbyteCloud;
 
   @Override
   protected Map<String, List<String>> discoverPrimaryKeys(final JdbcDatabase database,
@@ -86,32 +84,23 @@ public class ClickHouseSource extends AbstractJdbcSource<JDBCType> implements So
    * {@link ru.yandex.clickhouse.ClickHouseStatementImpl#setFetchSize} is empty
    */
   public ClickHouseSource() {
-    this(new EnvVariableFeatureFlags());
+    this(AirbyteEdition.isAirbyteCloud());
   }
 
-  public ClickHouseSource(final FeatureFlags featureFlags) {
+  ClickHouseSource(final boolean airbyteCloud) {
     super(DRIVER_CLASS, NoOpStreamingQueryConfig::new, new ClickHouseSourceOperations());
-    this.featureFlags = featureFlags;
-  }
-
-  public FeatureFlags getFeatureFlags() {
-    return featureFlags;
+    this.airbyteCloud = airbyteCloud;
   }
 
   @Override
   public ConnectorSpecification spec() throws Exception {
-    if (cloudDeploymentMode()) {
+    if (airbyteCloud) {
       final ConnectorSpecification spec = Jsons.clone(super.spec());
       // In cloud mode, remove the ssl property so SSL is always enforced
       ((ObjectNode) spec.getConnectionSpecification().get("properties")).remove(JdbcUtils.SSL_KEY);
       return spec;
     }
     return super.spec();
-  }
-
-  private boolean cloudDeploymentMode() {
-    final String airbyteEdition = getFeatureFlags().deploymentMode();
-    return airbyteEdition != null && AdaptiveSourceRunner.CLOUD_MODE.equalsIgnoreCase(airbyteEdition.strip());
   }
 
   @Override

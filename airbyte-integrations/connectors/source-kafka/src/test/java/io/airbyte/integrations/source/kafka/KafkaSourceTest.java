@@ -17,7 +17,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.airbyte.commons.exceptions.ConfigErrorException;
-import io.airbyte.commons.features.FeatureFlags;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.commons.resources.MoreResources;
 import io.airbyte.integrations.source.kafka.format.AvroFormat;
@@ -38,9 +38,7 @@ import org.mockito.MockedStatic;
 public class KafkaSourceTest {
 
   private KafkaSource source(final String deployment) {
-    final FeatureFlags featureFlags = mock(FeatureFlags.class);
-    when(featureFlags.deploymentMode()).thenReturn(deployment);
-    return new KafkaSource(featureFlags);
+    return new KafkaSource(AirbyteEdition.isAirbyteCloud(deployment));
   }
 
   private JsonNode config(final String protocol) {

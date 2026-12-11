@@ -1,3 +1,7 @@
+## Version 1.0.10
+
+Expose `AirbyteEdition.isAirbyteCloud()` and use it to activate the Airbyte Cloud feature flag.
+
 ## Version 1.0.9
 
 [#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` for the `jdbc_url_params` value. One leading `?` is ignored. A pair without `=` or without a name is refused; values are trimmed and URL-decoded and may contain `=`. On Airbyte Cloud (`FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT`) a name outside both `JdbcUrlParams.GLOBAL_ALLOWED` (empty for now) and the connector's `allowed` list, or a non-ASCII name, is refused; elsewhere every name is accepted. No connector calls it yet.

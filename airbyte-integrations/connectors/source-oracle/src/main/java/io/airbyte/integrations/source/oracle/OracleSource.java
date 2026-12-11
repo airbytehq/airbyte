@@ -13,12 +13,10 @@ import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig;
 import io.airbyte.cdk.integrations.base.IntegrationRunner;
 import io.airbyte.cdk.integrations.base.Source;
-import io.airbyte.cdk.integrations.base.adaptive.AdaptiveSourceRunner;
 import io.airbyte.cdk.integrations.base.ssh.SshWrappedSource;
 import io.airbyte.cdk.integrations.source.jdbc.AbstractJdbcSource;
 import io.airbyte.cdk.integrations.source.relationaldb.TableInfo;
-import io.airbyte.commons.features.EnvVariableFeatureFlags;
-import io.airbyte.commons.features.FeatureFlags;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.protocol.models.CommonField;
 import io.airbyte.protocol.models.v0.ConnectorSpecification;
@@ -43,7 +41,7 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
   private static final int INTERMEDIATE_STATE_EMISSION_FREQUENCY = 10_000;
 
   private List<String> schemas;
-  private final FeatureFlags featureFlags;
+  private final boolean airbyteCloud;
 
   private static final String KEY_STORE_FILE_PATH = "clientkeystore.jks";
   private static final String KEY_STORE_PASS = RandomStringUtils.randomAlphanumeric(8);
@@ -61,16 +59,12 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
   }
 
   public OracleSource() {
-    this(new EnvVariableFeatureFlags());
+    this(AirbyteEdition.isAirbyteCloud());
   }
 
-  OracleSource(final FeatureFlags featureFlags) {
+  OracleSource(final boolean airbyteCloud) {
     super(DRIVER_CLASS, AdaptiveStreamingQueryConfig::new, new OracleSourceOperations());
-    this.featureFlags = featureFlags;
-  }
-
-  public FeatureFlags getFeatureFlags() {
-    return featureFlags;
+    this.airbyteCloud = airbyteCloud;
   }
 
   public static Source sshWrappedSource() {
@@ -218,7 +212,7 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
   @Override
   public ConnectorSpecification spec() throws Exception {
     final ConnectorSpecification spec = super.spec();
-    if (cloudDeploymentMode()) {
+    if (airbyteCloud) {
       final ConnectorSpecification clonedSpec = Jsons.clone(spec);
       ((ArrayNode) clonedSpec.getConnectionSpecification().get("required")).add("encryption");
       // Remove the first item from oneOf, which is the "unencrypted" option.
@@ -226,11 +220,6 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
       return clonedSpec;
     }
     return spec;
-  }
-
-  private boolean cloudDeploymentMode() {
-    final String airbyteEdition = getFeatureFlags().deploymentMode();
-    return airbyteEdition != null && AdaptiveSourceRunner.CLOUD_MODE.equalsIgnoreCase(airbyteEdition.strip());
   }
 
   public static void main(final String[] args) throws Exception {

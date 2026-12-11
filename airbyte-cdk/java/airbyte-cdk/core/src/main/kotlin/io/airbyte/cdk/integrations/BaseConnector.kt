@@ -4,7 +4,7 @@
 package io.airbyte.cdk.integrations
 
 import io.airbyte.cdk.integrations.base.Integration
-import io.airbyte.cdk.integrations.base.adaptive.AdaptiveSourceRunner
+import io.airbyte.commons.features.AirbyteEdition
 import io.airbyte.commons.features.EnvVariableFeatureFlags
 import io.airbyte.commons.features.FeatureFlags
 import io.airbyte.commons.json.Jsons
@@ -15,11 +15,7 @@ abstract class BaseConnector : Integration {
     open val featureFlags: FeatureFlags = EnvVariableFeatureFlags()
 
     val isCloudDeployment
-        get() =
-            AdaptiveSourceRunner.CLOUD_MODE.equals(
-                featureFlags.deploymentMode()?.trim(),
-                ignoreCase = true,
-            )
+        get() = AirbyteEdition.isAirbyteCloud(featureFlags.deploymentMode())
 
     /**
      * By convention the spec is stored as a resource for java connectors. That resource is called

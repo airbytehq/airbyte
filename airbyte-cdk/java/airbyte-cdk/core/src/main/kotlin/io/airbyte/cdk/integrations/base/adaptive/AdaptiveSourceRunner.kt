@@ -5,7 +5,7 @@ package io.airbyte.cdk.integrations.base.adaptive
 
 import io.airbyte.cdk.integrations.base.IntegrationRunner
 import io.airbyte.cdk.integrations.base.Source
-import io.airbyte.commons.features.EnvVariableFeatureFlags
+import io.airbyte.commons.features.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.function.Supplier
 
@@ -16,11 +16,11 @@ private val LOGGER = KotlinLogging.logger {}
  */
 object AdaptiveSourceRunner {
 
-    const val AIRBYTE_EDITION_KEY: String = EnvVariableFeatureFlags.AIRBYTE_EDITION
+    const val AIRBYTE_EDITION_KEY: String = AirbyteEdition.ENV_VAR
     const val CLOUD_MODE: String = "CLOUD"
 
     fun baseOnEnv(): OssSourceBuilder {
-        val mode = System.getenv(AIRBYTE_EDITION_KEY)
+        val mode = AirbyteEdition.readEdition()
         return OssSourceBuilder(mode)
     }
 
@@ -47,7 +47,7 @@ object AdaptiveSourceRunner {
         private val source: Source
             get() {
                 LOGGER.info { "Running source under deployment mode: $deploymentMode" }
-                if (CLOUD_MODE.equals(deploymentMode?.trim(), ignoreCase = true)) {
+                if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudSourceSupplier.get()
                 }
                 if (deploymentMode == null) {

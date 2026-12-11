@@ -12,8 +12,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.integrations.base.Source;
 import io.airbyte.cdk.integrations.base.ssh.SshWrappedSource;
-import io.airbyte.commons.features.EnvVariableFeatureFlags;
-import io.airbyte.commons.features.FeatureFlagsWrapper;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.commons.resources.MoreResources;
 import io.airbyte.protocol.models.v0.ConnectorSpecification;
@@ -23,8 +21,7 @@ public class CloudDeploymentOracleSourceSpecTest {
 
   @Test
   void testCloudDeploymentSpecMatchesExpected() throws Exception {
-    final OracleSource oracleSource = new OracleSource(
-        FeatureFlagsWrapper.overridingDeploymentMode(new EnvVariableFeatureFlags(), " cLoUd "));
+    final OracleSource oracleSource = new OracleSource(true);
     final Source source = new SshWrappedSource(oracleSource, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
     final ConnectorSpecification actual = source.spec();
     final ConnectorSpecification expected =
@@ -34,8 +31,7 @@ public class CloudDeploymentOracleSourceSpecTest {
 
   @Test
   void testCloudDeploymentSpecDoesNotContainUnencryptedOption() throws Exception {
-    final OracleSource oracleSource = new OracleSource(
-        FeatureFlagsWrapper.overridingDeploymentMode(new EnvVariableFeatureFlags(), " cLoUd "));
+    final OracleSource oracleSource = new OracleSource(true);
     final Source source = new SshWrappedSource(oracleSource, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
     final ConnectorSpecification spec = source.spec();
     final JsonNode encryptionOneOf = spec.getConnectionSpecification().get("properties").get("encryption").get("oneOf");
@@ -57,7 +53,7 @@ public class CloudDeploymentOracleSourceSpecTest {
 
   @Test
   void testOssDeploymentSpecContainsUnencryptedOption() throws Exception {
-    final OracleSource oracleSource = new OracleSource();
+    final OracleSource oracleSource = new OracleSource(false);
     final Source source = new SshWrappedSource(oracleSource, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
     final ConnectorSpecification spec = source.spec();
     final JsonNode encryptionOneOf = spec.getConnectionSpecification().get("properties").get("encryption").get("oneOf");
