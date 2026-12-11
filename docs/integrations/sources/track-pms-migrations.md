@@ -1,5 +1,13 @@
 # Track PMS Migration Guide
 
+## Upgrading to 5.0.0
+
+The `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams have been removed. They returned the same records as `units` and `units_types`, so use those streams instead. `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now read their parent records from `units` and `units_types`, and their output is unchanged.
+
+The `_links` field has been removed from `quotes`.
+
+Please remove the two removed streams from your connections and account for any downstream changes to `quotes` (e.g. remove the database column).
+
 ## Upgrading to 4.0.0
 Updates the units schema and removes `units.isOccupied` and `units.cleanStatusType`. These don't return results in our testing.
 
