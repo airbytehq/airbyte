@@ -4,6 +4,8 @@
 
 from datetime import datetime
 
+import requests
+
 from airbyte_cdk.sources.declarative.requesters import RequestOption
 from airbyte_cdk.sources.declarative.requesters.request_option import RequestOptionType
 from airbyte_cdk.sources.declarative.transformations.add_fields import AddedFieldDefinition
@@ -59,3 +61,17 @@ def test_string_to_dict_transformation(components_module):
     record = transformation.transform(record="StringRecord", config={}, stream_state={}, stream_slice={})
     expected_record = {"append_key": "StringRecord"}
     assert record == expected_record
+
+
+def test_export_file_status_extractor(components_module):
+    extractor = components_module.ExportFileStatusExtractor()
+    for status_code, expected in [(200, "completed"), (206, "completed"), (403, "running"), (404, "running")]:
+        response = requests.Response()
+        response.status_code = status_code
+        assert list(extractor.extract_records(response)) == [expected]
+
+
+def test_response_url_extractor(components_module):
+    response = requests.Response()
+    response.url = "https://example.com/segment-export/abc.zip"
+    assert list(components_module.ResponseUrlExtractor().extract_records(response)) == [response.url]
