@@ -485,6 +485,28 @@ def test_funnels_stream(requests_mock, config, funnels_response, funnel_ids_resp
     assert len(records) == 2
 
 
+@pytest.mark.parametrize(
+    "config_start_date,config_end_date",
+    [
+        pytest.param("2024-01-25", "2024-02-05", id="date_only"),
+        pytest.param("2024-01-25T00:00:00Z", "2024-02-05T00:00:00Z", id="datetime"),
+    ],
+)
+def test_funnels_read_accepts_spec_date_formats(
+    requests_mock, funnels_response, funnel_ids_response, config_raw, config_start_date, config_end_date
+):
+    config_raw.update(start_date=config_start_date, end_date=config_end_date)
+    requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels/list", funnel_ids_response)
+    funnels = requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels", funnels_response)
+
+    output = read_incremental("funnels", config_raw, stream_state={}, cursor_field=["date"])
+
+    assert [request.qs for request in funnels.request_history] == [
+        {"funnel_id": ["36152117"], "from_date": ["2024-01-25"], "to_date": ["2024-02-05"], "unit": ["day"]}
+    ]
+    assert sorted(message.record.data["date"] for message in output.records) == ["2024-01-26", "2024-02-04"]
+
+
 @pytest.fixture
 def engage_schema_response():
     return setup_response(
