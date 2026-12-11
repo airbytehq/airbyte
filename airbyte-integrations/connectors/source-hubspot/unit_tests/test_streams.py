@@ -310,6 +310,96 @@ def test_crm_incremental_with_state_uses_search_endpoint(requests_mock, config, 
     )
 
 
+def _mock_companies_search(requests_mock, records_by_updated_at):
+    """Mock the companies CRM Search endpoint. Returns the records whose updatedAt falls inside the request's
+    hs_lastmodifieddate bounds and records each request's (GTE, LTE) bounds."""
+    mock_dynamic_schema_requests_with_skip(requests_mock, ["company"])
+    mock_v3_properties(requests_mock, "company", [{"name": "hs_lastmodifieddate", "type": "datetime"}])
+    requests_mock.get(
+        "https://api.hubapi.com/properties/v2/company/properties",
+        json=[{"name": "hs_lastmodifieddate", "type": "datetime"}],
+    )
+    requests_mock.post("https://api.hubapi.com/crm/v4/associations/company/contacts/batch/read", json={"results": []})
+    bounds = []
+
+    def to_ms(value):
+        return int(datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000)
+
+    def search_response(request, context):
+        filters = request.json()["filters"]
+        lower = int(next(f["value"] for f in filters if f["propertyName"] == "hs_lastmodifieddate" and f["operator"] == "GTE"))
+        upper = int(next(f["value"] for f in filters if f["propertyName"] == "hs_lastmodifieddate" and f["operator"] == "LTE"))
+        min_id = int(next(f["value"] for f in filters if f["propertyName"] == "hs_object_id"))
+        bounds.append((lower, upper))
+        results = [
+            {
+                "id": str(index),
+                "createdAt": "2022-01-01T00:00:00Z",
+                "updatedAt": updated_at,
+                "properties": {"hs_lastmodifieddate": updated_at},
+            }
+            for index, updated_at in enumerate(records_by_updated_at, start=1)
+            if lower <= to_ms(updated_at) <= upper and index >= min_id
+        ]
+        return {"results": results}
+
+    requests_mock.post("https://api.hubapi.com/crm/v3/objects/company/search", json=search_response)
+    return bounds
+
+
+# The search API budget allows 5 calls per second and time is frozen here, so each case stays at 5 windows or fewer.
+@pytest.mark.parametrize(
+    "window_days, state_cursor, expected_windows",
+    [
+        pytest.param(None, "2022-03-01T00:00:00.000Z", 1, id="default_30_days"),
+        pytest.param(7, "2022-03-01T00:00:00.000Z", 2, id="7_days"),
+        pytest.param(1, "2022-03-08T00:00:00.000Z", 3, id="1_day"),
+    ],
+)
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_crm_search_window_size_follows_config(requests_mock, config, window_days, state_cursor, expected_windows):
+    bounds = _mock_companies_search(requests_mock, [])
+    config["num_worker"] = 1
+    if window_days is not None:
+        config["crm_search_window_days"] = window_days
+
+    state = StateBuilder().with_stream_state("companies", {"updatedAt": state_cursor}).build()
+    read_from_stream(config, "companies", SyncMode.incremental, state)
+
+    assert len(bounds) == expected_windows, f"CRM Search windows: {bounds}"
+    if window_days is not None:
+        assert all(upper - lower < window_days * 24 * 60 * 60 * 1000 for lower, upper in bounds)
+
+
+@pytest.mark.parametrize(
+    "window_days, expect_checkpoint_inside_range",
+    [
+        pytest.param(None, False, id="default_30_days_saves_once_at_end"),
+        pytest.param(7, True, id="7_days_saves_after_first_window"),
+    ],
+)
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_crm_search_smaller_window_saves_progress_before_last_window(requests_mock, config, window_days, expect_checkpoint_inside_range):
+    first_window_record = "2022-03-05T00:00:00.000Z"
+    last_window_record = "2022-03-09T00:00:00.000Z"
+    _mock_companies_search(requests_mock, [first_window_record, last_window_record])
+    config["num_worker"] = 1
+    if window_days is not None:
+        config["crm_search_window_days"] = window_days
+
+    state = StateBuilder().with_stream_state("companies", {"updatedAt": "2022-03-01T00:00:00.000Z"}).build()
+    output = read_from_stream(config, "companies", SyncMode.incremental, state)
+
+    assert [record.record.data["updatedAt"] for record in output.records] == [first_window_record, last_window_record]
+
+    def parse(value):
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    saved_cursors = [parse(message.state.stream.stream_state.__dict__["updatedAt"]) for message in output.state_messages]
+    assert saved_cursors[-1] == parse(last_window_record)
+    assert (parse(first_window_record) in saved_cursors) is expect_checkpoint_inside_range, f"Saved cursors: {saved_cursors}"
+
+
 @freezegun.freeze_time("2022-03-10T14:42:00Z", as_kwarg="clock")
 def test_deals_full_refresh_emits_deal_modified_after_sync_start(requests_mock, config, clock=None):
     mock_dynamic_schema_requests_with_skip(requests_mock, ["deal"])

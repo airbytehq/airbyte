@@ -1829,7 +1829,7 @@ definitions:
           prefix: properties_
     incremental_sync:
       $ref: "#/definitions/incremental_sync"
-      step: P30D
+      step: P{{ config.get('crm_search_window_days') or 30 }}D
       cursor_granularity: PT0.001S
       lookback_window: PT{{ config.get('lookback_window', 0) }}M
 
@@ -3346,6 +3346,22 @@ spec:
         maximum: 576000
         minimum: 0
         title: CRM Search Lookback Window (minutes)
+        type: integer
+      crm_search_window_days:
+        default: 30
+        description: >-
+          Size (in days) of the date windows that CRM Search streams (e.g.
+          contacts, companies, deals, tickets) read. Progress is saved only
+          after a whole window has been read, so a failed sync restarts the
+          window it was in. If many records were modified within a short
+          period, lower this value (for example to 1 or 7) so that progress is
+          saved more often. Smaller windows make more API requests, including
+          one request for each empty window since the start date.
+        examples:
+          - 7
+        maximum: 30
+        minimum: 1
+        title: CRM Search Window Size (days)
         type: integer
       property_history_lookback_window:
         default: 0
