@@ -298,7 +298,7 @@ This is by design for performance reasons.
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                          |
 |:--------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 4.0.17 | 2026-12-10 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Allow SUPER strings up to 16,000,000 bytes when `enable_large_strings_opt_in` is enabled on the cluster. |
+| 4.0.17 | 2026-12-10 | [94397](https://github.com/airbytehq/airbyte/pull/94397) | Allow SUPER strings up to 16,000,000 bytes when `enable_large_strings_opt_in` is enabled on the cluster. |
 | 4.0.16 | 2026-12-03 | [94178](https://github.com/airbytehq/airbyte/pull/94178) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 4.0.15 | 2026-12-03 | [94012](https://github.com/airbytehq/airbyte/pull/94012) | Update base image to java-connector-base 2.0.6 |
 | 4.0.14 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
