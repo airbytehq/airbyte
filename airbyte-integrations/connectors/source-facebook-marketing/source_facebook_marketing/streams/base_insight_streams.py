@@ -438,7 +438,10 @@ class AdsInsights(FBMarketingIncrementalStream):
         """
 
         self._next_cursor_values = self._get_start_date()
-        for ts_start in self._date_intervals(account_id):
+        for index, ts_start in enumerate(self._date_intervals(account_id)):
+            if index == 0:
+                # Calendar alignment can start the first slice before the unaligned cursor seed.
+                self._next_cursor_values[account_id] = ts_start
             if (
                 ts_start in self._completed_slices.get(account_id, [])
                 and ts_start < self._next_cursor_values.get(account_id, self._start_date) - self.insights_lookback_period
@@ -559,7 +562,7 @@ class AdsInsights(FBMarketingIncrementalStream):
             except FacebookRequestError as exc:
                 raise traced_exception(exc)
 
-    def _get_start_date(self) -> Mapping[str, date]:
+    def _get_start_date(self) -> dict[str, date]:
         """Get start date to begin sync with. It is not that trivial as it might seem.
         There are few rules:
             - don't read data older than start_date

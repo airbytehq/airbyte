@@ -352,6 +352,59 @@ class TestBaseInsightsStream:
             end_date - timedelta(days=days) for days in range(lookback_days, -1, -1)
         ]
 
+    @pytest.mark.parametrize("has_saved_slices", [False, True], ids=["empty-state", "slices-without-cursor"])
+    @pytest.mark.parametrize(
+        "period, increment, first_slice, last_slice",
+        [
+            pytest.param(TimeIncrementPeriod.weekly, 7, "2023-03-06", "2026-03-30", id="calendar-weekly"),
+            pytest.param(None, 7, "2023-03-08", "2026-04-01", id="rolling-seven-day"),
+            pytest.param(TimeIncrementPeriod.daily, 1, "2023-03-08", "2026-04-02", id="daily"),
+        ],
+    )
+    @freeze_time("2026-04-03")
+    def test_custom_insights_checkpoint_at_midweek_retention_boundary(
+        self,
+        mocker,
+        api,
+        some_config,
+        has_saved_slices: bool,
+        period: TimeIncrementPeriod | None,
+        increment: int,
+        first_slice: str,
+        last_slice: str,
+    ) -> None:
+        account_id = some_config["account_ids"][0]
+        stream = AdsInsights(
+            api=api,
+            account_ids=[account_id],
+            name="CustomMidweekRetention",
+            start_date=datetime(2022, 1, 1),
+            end_date=datetime(2026, 4, 2),
+            insights_lookback_window=1,
+            time_increment=increment if period is None else None,
+            time_increment_period=period,
+        )
+        state = {}
+        if has_saved_slices:
+            state = {account_id: {"slices": [first_slice]}, "time_increment": increment}
+            if period is not None:
+                state["time_increment_period"] = period.value
+
+        mocker.patch.object(InsightAsyncJob, "get_result", return_value=[])
+        mocker.patch(
+            "source_facebook_marketing.streams.base_insight_streams.InsightAsyncJobManager",
+            side_effect=lambda *, jobs, **kwargs: mocker.Mock(completed_jobs=lambda: jobs),
+        )
+
+        requested_dates = []
+        for stream_slice in stream.stream_slices(sync_mode=SyncMode.incremental, stream_state=state):
+            requested_dates.append(stream_slice["insight_job"].interval.start.isoformat())
+            list(stream.read_records(sync_mode=SyncMode.incremental, stream_slice=stream_slice))
+
+        assert stream.state[account_id].get("date_start") == last_slice, f"First requested slice: {requested_dates[0]}"
+        assert requested_dates[0] == first_slice
+        assert stream.state[account_id]["slices"] == []
+
     @freeze_time("2026-09-30")
     def test_completed_slices_past_gap_remain_in_state(self, mocker, api, some_config):
         account_id = some_config["account_ids"][0]
