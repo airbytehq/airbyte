@@ -214,7 +214,7 @@ class S3ClientFactory(
                     isCloud() &&
                         (accessKey == null ||
                             secretKey == null ||
-                            assumeRoleCredentials?.externalId.isNullOrBlank())
+                            assumeRoleCredentials.externalId.isNullOrBlank())
                 ) {
                     throw ConfigErrorException(
                         "S3 IAM role authentication is unavailable for this destination because " +
