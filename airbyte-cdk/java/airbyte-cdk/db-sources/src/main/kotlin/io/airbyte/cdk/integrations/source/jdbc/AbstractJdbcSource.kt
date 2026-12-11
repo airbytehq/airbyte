@@ -34,6 +34,7 @@ import io.airbyte.cdk.db.jdbc.JdbcConstants.JDBC_DECIMAL_DIGITS
 import io.airbyte.cdk.db.jdbc.JdbcConstants.JDBC_IS_NULLABLE
 import io.airbyte.cdk.db.jdbc.JdbcConstants.KEY_SEQ
 import io.airbyte.cdk.db.jdbc.JdbcDatabase
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.getFullyQualifiedTableName
 import io.airbyte.cdk.db.jdbc.StreamingJdbcDatabase
@@ -110,9 +111,8 @@ abstract class AbstractJdbcSource<Datatype>(
 
     /**
      * Parameter names that `jdbc_url_params` may set on the data source on Airbyte Cloud, in
-     * addition to [JdbcDataSourceUtils.GLOBAL_ALLOWED_JDBC_URL_PARAMS]; any other name is refused
-     * there. Outside Airbyte Cloud every name is accepted. A connector that accepts no other names
-     * returns an empty set.
+     * addition to [JdbcUrlParams.GLOBAL_ALLOWED]; any other name is refused there. Outside Airbyte
+     * Cloud every name is accepted. A connector that accepts no other names returns an empty set.
      *
      * The property is abstract so that each connector decides its list when it moves to this CDK
      * version.
@@ -782,7 +782,7 @@ abstract class AbstractJdbcSource<Datatype>(
         // Check jdbc_url_params before toDatabaseConfig, so that connector code never reads a
         // value this check refuses.
         val connectionProperties =
-            JdbcDataSourceUtils.getJdbcUrlParams(
+            JdbcUrlParams.parse(
                 config,
                 allowedJdbcUrlParams,
                 enforceAllowedNames = isCloudDeployment,

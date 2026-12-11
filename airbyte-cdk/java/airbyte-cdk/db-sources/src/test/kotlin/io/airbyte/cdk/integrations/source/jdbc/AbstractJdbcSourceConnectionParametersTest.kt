@@ -6,6 +6,7 @@ package io.airbyte.cdk.integrations.source.jdbc
 import com.fasterxml.jackson.databind.JsonNode
 import com.zaxxer.hikari.HikariDataSource
 import io.airbyte.cdk.db.factory.DatabaseDriver
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.JDBC_URL_PARAMS_KEY
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
@@ -239,14 +240,14 @@ class AbstractJdbcSourceConnectionParametersTest {
 
     @Test
     fun theGlobalListIsEmpty() {
-        assertEquals(emptySet<String>(), JdbcDataSourceUtils.GLOBAL_ALLOWED_JDBC_URL_PARAMS)
+        assertEquals(emptySet<String>(), JdbcUrlParams.GLOBAL_ALLOWED)
     }
 
     @Test
     fun onCloudGlobalNamesAreAcceptedWithTheConnectorNames() {
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
-            JdbcDataSourceUtils.getJdbcUrlParams(
+            JdbcUrlParams.parse(
                 config(JDBC_URL_PARAMS_KEY to "LOGINTIMEOUT=5&applicationName=x"),
                 setOf("applicationName"),
                 enforceAllowedNames = true,
@@ -255,7 +256,7 @@ class AbstractJdbcSourceConnectionParametersTest {
         )
         assertEquals(
             mapOf("loginTimeout" to "5"),
-            JdbcDataSourceUtils.getJdbcUrlParams(
+            JdbcUrlParams.parse(
                 config(JDBC_URL_PARAMS_KEY to "loginTimeout=5"),
                 emptySet(),
                 enforceAllowedNames = true,
@@ -268,7 +269,7 @@ class AbstractJdbcSourceConnectionParametersTest {
     fun onCloudTheRejectionListsGlobalAndConnectorNames() {
         val error =
             assertThrows(ConfigErrorException::class.java) {
-                JdbcDataSourceUtils.getJdbcUrlParams(
+                JdbcUrlParams.parse(
                     config(JDBC_URL_PARAMS_KEY to "socketTimeout=5"),
                     setOf("b"),
                     enforceAllowedNames = true,
