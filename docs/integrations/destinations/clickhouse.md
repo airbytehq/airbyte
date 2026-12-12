@@ -202,7 +202,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version    | Date       | Pull Request                                               | Subject                                                                        |
 |:-----------|:-----------|:-----------------------------------------------------------|:-------------------------------------------------------------------------------|
-| 2.1.36     | 2026-12-12 | [94417](https://github.com/airbytehq/airbyte/pull/94417) | Expire idle HTTP connections after 5 seconds to avoid broken pipes on stale keep-alive connections. |
+| 2.1.36     | 2026-12-12 | [94417](https://github.com/airbytehq/airbyte/pull/94417) | Expire idle HTTP connections after 5 seconds and retry interrupted inserts with a per-batch deduplication token. Retrying may duplicate rows when insert deduplication is disabled on the target table. |
 | 2.1.35     | 2026-11-20 | [94013](https://github.com/airbytehq/airbyte/pull/94013) | Update base image to java-connector-base 2.0.6                                 |
 | 2.1.34     | 2026-10-28 | [89658](https://github.com/airbytehq/airbyte/pull/89658)   | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139. |
 | 2.1.33     | 2026-10-27 | [90134](https://github.com/airbytehq/airbyte/pull/90134)   | Upgrade ClickHouse Java client to 0.11.0.                                      |

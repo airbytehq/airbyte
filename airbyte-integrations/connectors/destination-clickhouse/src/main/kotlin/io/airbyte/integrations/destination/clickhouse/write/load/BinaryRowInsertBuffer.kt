@@ -5,7 +5,10 @@
 package io.airbyte.integrations.destination.clickhouse.write.load
 
 import com.clickhouse.client.api.Client
+import com.clickhouse.client.api.ClientConfigProperties
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
+import com.clickhouse.client.api.insert.InsertResponse
+import com.clickhouse.client.api.insert.InsertSettings
 import com.clickhouse.data.ClickHouseFormat
 import com.google.common.annotations.VisibleForTesting
 import io.airbyte.cdk.load.data.AirbyteValue
@@ -26,9 +29,22 @@ import io.airbyte.cdk.load.util.serializeToString
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.EOFException
+import java.net.SocketException
+import java.util.UUID
+import javax.net.ssl.SSLException
+import javax.net.ssl.SSLHandshakeException
+import javax.net.ssl.SSLPeerUnverifiedException
+import javax.net.ssl.SSLProtocolException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
+import org.apache.hc.core5.http.ConnectionClosedException
+import org.apache.hc.core5.http.NoHttpResponseException
 
 private val log = KotlinLogging.logger {}
+private const val MAX_INSERT_ATTEMPTS = 3
+private const val INSERT_RETRY_DELAY_MS = 250L
 
 /*
  * Encapsulates ClickHouse specific buffering and writing logic separate from the loader
@@ -53,17 +69,59 @@ class BinaryRowInsertBuffer(
     suspend fun flush() {
         log.info { "Beginning insert into ${tableName.name}" }
 
-        val insertResult =
-            clickhouseClient
-                .insert(
-                    "`${tableName.namespace}`.`${tableName.name}`",
-                    inner.toInputStream(),
-                    ClickHouseFormat.RowBinary,
-                )
-                .await()
+        val settings =
+            InsertSettings()
+                .setDeduplicationToken(UUID.randomUUID().toString())
+                .setOption(ClientConfigProperties.RETRY_ON_FAILURE.key, 0)
 
-        log.info { "Finished insert of ${insertResult.writtenRows} rows into ${tableName.name}" }
+        val result = insertWithRetry(settings)
+        log.info { "Finished insert of ${result.writtenRows} rows into ${tableName.name}" }
     }
+
+    private suspend fun insertWithRetry(settings: InsertSettings): InsertResponse {
+        var attempt = 1
+        while (true) {
+            try {
+                return clickhouseClient
+                    .insert(
+                        "`${tableName.namespace}`.`${tableName.name}`",
+                        inner.toInputStream(),
+                        ClickHouseFormat.RowBinary,
+                        settings,
+                    )
+                    .await()
+            } catch (e: Exception) {
+                if (e is CancellationException || attempt == MAX_INSERT_ATTEMPTS) throw e
+                val cause =
+                    generateSequence<Throwable>(e) { it.cause }
+                        .takeWhile {
+                            it !is SSLHandshakeException &&
+                                it !is SSLPeerUnverifiedException &&
+                                it !is SSLProtocolException
+                        }
+                        .firstOrNull(::isTransportFailure) ?: throw e
+                log.warn {
+                    "ClickHouse insert attempt $attempt/$MAX_INSERT_ATTEMPTS failed " +
+                        "(${cause.javaClass.simpleName}); retrying the batch."
+                }
+                delay(INSERT_RETRY_DELAY_MS * attempt)
+                attempt++
+            }
+        }
+    }
+
+    private fun isTransportFailure(cause: Throwable): Boolean =
+        when (cause) {
+            is SocketException,
+            is NoHttpResponseException,
+            is ConnectionClosedException -> true
+            is SSLException ->
+                cause.cause is EOFException ||
+                    cause.message?.contains("closed", ignoreCase = true) == true ||
+                    cause.message?.contains("close_notify", ignoreCase = true) == true ||
+                    cause.message?.contains("shutdown", ignoreCase = true) == true
+            else -> false
+        }
 
     private fun writeAirbyteValue(columnName: String, abValue: AirbyteValue) {
         try {

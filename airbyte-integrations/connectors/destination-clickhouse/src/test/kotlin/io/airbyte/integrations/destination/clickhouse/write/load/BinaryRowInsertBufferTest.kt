@@ -5,8 +5,11 @@
 package io.airbyte.integrations.destination.clickhouse.write.load
 
 import com.clickhouse.client.api.Client
+import com.clickhouse.client.api.ClientConfigProperties
+import com.clickhouse.client.api.DataTransferException
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
+import com.clickhouse.client.api.insert.InsertSettings
 import com.clickhouse.client.api.metadata.TableSchema
 import com.clickhouse.data.ClickHouseFormat
 import io.airbyte.cdk.load.data.AirbyteValue
@@ -32,11 +35,15 @@ import io.mockk.verify
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.math.BigDecimal
+import java.net.SocketException
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -125,7 +132,12 @@ class BinaryRowInsertBufferTest {
     @Test
     fun `flush inserts the internal buffer clickhouse`() = runTest {
         every {
-            clickhouseClient.insert(any<String>(), any<InputStream>(), ClickHouseFormat.RowBinary)
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
         } returns CompletableFuture.completedFuture(mockk<InsertResponse>())
 
         val bufferedPayload = mockk<ByteArrayInputStream>()
@@ -138,6 +150,89 @@ class BinaryRowInsertBufferTest {
                 "`${tableName.namespace}`.`${tableName.name}`",
                 bufferedPayload,
                 ClickHouseFormat.RowBinary,
+                any<InsertSettings>(),
+            )
+        }
+    }
+
+    @Test
+    fun `flush retries a transport failure with the same token and payload`() = runTest {
+        val payload = byteArrayOf(1, 2, 3)
+        buffer.inner.write(payload)
+        val tokens = mutableListOf<UUID>()
+        val response = mockk<InsertResponse>(relaxed = true)
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } answers
+            {
+                val settings = arg<InsertSettings>(3)
+                assertEquals(0, settings.getOption(ClientConfigProperties.RETRY_ON_FAILURE.key))
+                val tokenKey = ClientConfigProperties.serverSetting("insert_deduplication_token")
+                tokens.add(UUID.fromString(settings.getOption(tokenKey) as String))
+                assertEquals(payload.toList(), arg<InputStream>(1).readAllBytes().toList())
+                if (tokens.size == 1) {
+                    CompletableFuture.failedFuture(
+                        DataTransferException("insert failed", SocketException("Broken pipe")),
+                    )
+                } else {
+                    CompletableFuture.completedFuture(response)
+                }
+            }
+
+        buffer.flush()
+
+        assertEquals(listOf(tokens.first(), tokens.first()), tokens)
+    }
+
+    @Test
+    fun `flush does not retry a non-transport failure`() = runTest {
+        val failure = IllegalArgumentException("invalid insert")
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } throws failure
+
+        assertSame(failure, assertThrows<IllegalArgumentException> { buffer.flush() })
+
+        verify(exactly = 1) {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        }
+    }
+
+    @Test
+    fun `flush throws after three transport failures`() = runTest {
+        val failure = DataTransferException("insert failed", SocketException("Connection reset"))
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } returns CompletableFuture.failedFuture(failure)
+
+        assertSame(failure, assertThrows<DataTransferException> { buffer.flush() })
+
+        verify(exactly = 3) {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
             )
         }
     }
