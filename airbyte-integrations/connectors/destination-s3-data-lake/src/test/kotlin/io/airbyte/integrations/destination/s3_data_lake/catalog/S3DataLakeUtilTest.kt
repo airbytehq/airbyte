@@ -4,6 +4,10 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import com.sun.net.httpserver.HttpExchange
+import com.sun.net.httpserver.HttpServer
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.Append
 import io.airbyte.cdk.load.command.Dedupe
 import io.airbyte.cdk.load.command.DestinationStream
@@ -11,6 +15,7 @@ import io.airbyte.cdk.load.command.ImportType
 import io.airbyte.cdk.load.command.NamespaceMapper
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfiguration
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfiguration
+import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.command.iceberg.parquet.GlueCatalogConfiguration
 import io.airbyte.cdk.load.command.iceberg.parquet.IcebergCatalogConfiguration
 import io.airbyte.cdk.load.command.iceberg.parquet.NessieCatalogConfiguration
@@ -33,18 +38,31 @@ import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeConfigura
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import java.net.InetSocketAddress
 import org.apache.iceberg.CatalogProperties
 import org.apache.iceberg.CatalogUtil
 import org.apache.iceberg.FileFormat
+import org.apache.iceberg.PartitionSpec
 import org.apache.iceberg.Schema
+import org.apache.iceberg.TableMetadata
 import org.apache.iceberg.TableProperties
+import org.apache.iceberg.aws.AwsClientProperties
 import org.apache.iceberg.aws.s3.S3FileIO
+import org.apache.iceberg.aws.s3.S3FileIOProperties
 import org.apache.iceberg.catalog.Catalog
+import org.apache.iceberg.catalog.TableIdentifier
 import org.apache.iceberg.nessie.NessieCatalog
+import org.apache.iceberg.rest.credentials.ImmutableCredential
+import org.apache.iceberg.rest.responses.ConfigResponse
+import org.apache.iceberg.rest.responses.ConfigResponseParser
+import org.apache.iceberg.rest.responses.LoadTableResponse
+import org.apache.iceberg.rest.responses.LoadTableResponseParser
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class S3DataLakeUtilTest {
 
@@ -97,6 +115,122 @@ internal class S3DataLakeUtilTest {
         Assertions.assertNotNull(catalog)
         Assertions.assertEquals(catalogName, catalog.name())
         Assertions.assertEquals(NessieCatalog::class.java, catalog.javaClass)
+    }
+
+    @Test
+    fun testCloudRestCatalogUsesLocalFileIo() {
+        val kmsKey = "alias/catalog-key"
+        val overrides =
+            mapOf(
+                CatalogProperties.FILE_IO_IMPL to "unused",
+                AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER to "unused",
+                S3FileIOProperties.ACCESS_KEY_ID to "catalog-key",
+                S3FileIOProperties.SECRET_ACCESS_KEY to "catalog-secret",
+                S3FileIOProperties.ENDPOINT to "https://catalog.example.com",
+                S3FileIOProperties.SESSION_TOKEN to "catalog-token",
+                S3FileIOProperties.CLIENT_FACTORY to "unused",
+                S3FileIOProperties.REMOTE_SIGNING_ENABLED to "true",
+                S3FileIOProperties.SSE_TYPE to S3FileIOProperties.SSE_TYPE_KMS,
+                S3FileIOProperties.SSE_KEY to kmsKey,
+            )
+        val tableLocation = "s3://test/namespace/table"
+        val tableMetadata =
+            TableMetadata.newTableMetadata(
+                Schema(),
+                PartitionSpec.unpartitioned(),
+                tableLocation,
+                emptyMap(),
+            )
+        val tableResponse =
+            LoadTableResponse.builder()
+                .withTableMetadata(tableMetadata)
+                .addConfig(S3FileIOProperties.ENDPOINT, "https://table.example.com")
+                .addConfig(S3FileIOProperties.ACL, "bucket-owner-full-control")
+                .addCredential(
+                    ImmutableCredential.builder()
+                        .prefix(tableLocation)
+                        .config(
+                            mapOf(
+                                S3FileIOProperties.ACCESS_KEY_ID to "vended-key",
+                                S3FileIOProperties.SECRET_ACCESS_KEY to "vended-secret",
+                                S3FileIOProperties.SESSION_TOKEN to "vended-token",
+                            ),
+                        )
+                        .build(),
+                )
+                .build()
+        val server = HttpServer.create(InetSocketAddress("localhost", 0), 0)
+        server.createContext("/v1/config") { exchange ->
+            exchange.respondWithJson(
+                ConfigResponseParser.toJson(
+                    ConfigResponse.builder().withOverrides(overrides).build(),
+                ),
+            )
+        }
+        server.createContext("/v1/namespaces/namespace/tables/table") { exchange ->
+            exchange.respondWithJson(LoadTableResponseParser.toJson(tableResponse))
+        }
+        server.start()
+        try {
+            val cloudUtil =
+                S3DataLakeUtil(
+                    icebergUtil,
+                    assumeRoleCredentials = null,
+                    featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+                )
+            val props =
+                mapOf(
+                    CatalogUtil.ICEBERG_CATALOG_TYPE to CatalogUtil.ICEBERG_CATALOG_TYPE_REST,
+                    CatalogProperties.URI to "http://localhost:${server.address.port}",
+                    AwsClientProperties.CLIENT_REGION to "us-east-1",
+                    S3FileIOProperties.ACCESS_KEY_ID to "access-key",
+                    S3FileIOProperties.SECRET_ACCESS_KEY to "secret-key",
+                    S3FileIOProperties.ENDPOINT to "https://connector.example.com",
+                )
+            (cloudUtil.createCatalog("test-catalog", props) as PinnedS3RestCatalog).use { catalog ->
+                Assertions.assertEquals("test-catalog", catalog.name())
+                val io =
+                    catalog.loadTable(TableIdentifier.of("namespace", "table")).io() as S3FileIO
+                Assertions.assertEquals(
+                    props.filterKeys {
+                        it != CatalogProperties.URI && it != CatalogUtil.ICEBERG_CATALOG_TYPE
+                    } +
+                        mapOf(
+                            S3FileIOProperties.SSE_TYPE to S3FileIOProperties.SSE_TYPE_KMS,
+                            S3FileIOProperties.SSE_KEY to kmsKey,
+                            S3FileIOProperties.ACL to "bucket-owner-full-control",
+                        ),
+                    io.properties(),
+                )
+                Assertions.assertTrue(io.credentials().isEmpty())
+            }
+            assertThrows<ConfigErrorException> {
+                cloudUtil.createCatalog(
+                    "test-catalog",
+                    props + (S3FileIOProperties.ACCESS_KEY_ID to " "),
+                )
+            }
+        } finally {
+            server.stop(0)
+        }
+    }
+
+    private fun HttpExchange.respondWithJson(json: String) {
+        val response = json.toByteArray()
+        responseHeaders.set("Content-Type", "application/json")
+        sendResponseHeaders(200, response.size.toLong())
+        responseBody.use { it.write(response) }
+    }
+
+    @Test
+    fun testSelfManagedRestCatalogUsesDefaultIcebergFactory() {
+        val factory = mockk<IcebergUtil>()
+        val props = mapOf(CatalogUtil.ICEBERG_CATALOG_TYPE to CatalogUtil.ICEBERG_CATALOG_TYPE_REST)
+        val catalog = mockk<Catalog>()
+        every { factory.createCatalog("test-catalog", props) } returns catalog
+
+        val util = S3DataLakeUtil(factory, assumeRoleCredentials = null)
+        Assertions.assertSame(catalog, util.createCatalog("test-catalog", props))
     }
 
     @Test
@@ -406,6 +540,134 @@ internal class S3DataLakeUtilTest {
         Assertions.assertEquals(
             "aws-creds-static-creds",
             catalogProperties["client.credentials-provider.aws-creds-mode"],
+        )
+    }
+
+    @Test
+    fun `a Glue catalog without a key pair selects the default credential chain`() {
+        listOf<Pair<String?, String?>>(
+                null to null,
+                "access-key" to null,
+                null to "secret-key",
+                "" to "secret-key",
+                "access-key" to " ",
+            )
+            .forEach { (accessKeyId, secretAccessKey) ->
+                val config =
+                    createGlueTestConfiguration(
+                        roleArn = null,
+                        accessKeyId = accessKeyId,
+                        secretAccessKey = secretAccessKey,
+                    )
+
+                val catalogProperties = s3DataLakeUtil.toCatalogProperties(config)
+
+                Assertions.assertEquals(
+                    "aws-creds-default-chain",
+                    catalogProperties["client.credentials-provider.aws-creds-mode"],
+                )
+                Assertions.assertNull(catalogProperties["s3.access-key-id"])
+                Assertions.assertNull(catalogProperties["s3.secret-access-key"])
+                Assertions.assertNull(
+                    catalogProperties["client.credentials-provider.access-key-id"],
+                )
+                Assertions.assertNull(
+                    catalogProperties["client.credentials-provider.secret-access-key"],
+                )
+            }
+    }
+
+    @Test
+    fun `testGlueCatalogPropertiesWithRoleArnAndSystemCredentials`() {
+        // When a role ARN is configured and the deployment injects system-provided
+        // assume-role credentials, the resulting Iceberg property map carries the
+        // static keys + external id that GlueCredentialsProvider needs to bootstrap
+        // the STS client.
+        val s3DataLakeUtilWithCreds =
+            S3DataLakeUtil(
+                icebergUtil,
+                assumeRoleCredentials =
+                    AwsAssumeRoleCredentials(
+                        accessKey = "system-access-key",
+                        secretKey = "system-secret-key",
+                        externalId = "system-external-id",
+                    ),
+                featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+            )
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+        val catalogProperties = s3DataLakeUtilWithCreds.toCatalogProperties(config)
+
+        Assertions.assertEquals(
+            "aws-creds-assume-role",
+            catalogProperties["client.credentials-provider.aws-creds-mode"],
+        )
+        Assertions.assertEquals(
+            "system-access-key",
+            catalogProperties["client.credentials-provider.access-key-id"],
+        )
+        Assertions.assertEquals(
+            "system-secret-key",
+            catalogProperties["client.credentials-provider.secret-access-key"],
+        )
+        Assertions.assertEquals(
+            "system-external-id",
+            catalogProperties["client.credentials-provider.external-id"],
+        )
+        Assertions.assertEquals(
+            "arn:aws:iam::123456789012:role/test",
+            catalogProperties["client.credentials-provider.role-arn"],
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["missing", "accessKey", "secretKey", "externalId"])
+    fun `Cloud Glue role requires complete platform credentials`(missing: String) {
+        val credentials =
+            if (missing == "missing") null
+            else
+                AwsAssumeRoleCredentials(
+                    accessKey = if (missing == "accessKey") " " else "system-access-key",
+                    secretKey = if (missing == "secretKey") " " else "system-secret-key",
+                    externalId = if (missing == "externalId") " " else "system-external-id",
+                )
+        val util =
+            S3DataLakeUtil(icebergUtil, credentials, setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+
+        assertThrows<ConfigErrorException> { util.toCatalogProperties(config) }
+    }
+
+    @Test
+    fun `testGlueCatalogPropertiesWithRoleArnAndNoSystemCredentials`() {
+        // When a role ARN is configured but the deployment does NOT inject
+        // assume-role credentials (e.g. OSS / privatelink running with IRSA),
+        // the role-arn / region entries must still be emitted so we land in the
+        // ASSUME_ROLE branch of GlueCredentialsProvider, but the static-key and
+        // external-id entries must be absent so the provider falls through to
+        // the default credentials chain instead of NPEing on null keys.
+        val config = createGlueTestConfiguration(roleArn = "arn:aws:iam::123456789012:role/test")
+        val catalogProperties = s3DataLakeUtil.toCatalogProperties(config)
+
+        Assertions.assertEquals(
+            "aws-creds-assume-role",
+            catalogProperties["client.credentials-provider.aws-creds-mode"],
+        )
+        Assertions.assertEquals(
+            "arn:aws:iam::123456789012:role/test",
+            catalogProperties["client.credentials-provider.role-arn"],
+        )
+        Assertions.assertEquals(
+            S3BucketRegion.`us-east-1`.region,
+            catalogProperties["client.credentials-provider.region"],
+        )
+        Assertions.assertFalse(
+            catalogProperties.containsKey("client.credentials-provider.access-key-id"),
+        )
+        Assertions.assertFalse(
+            catalogProperties.containsKey("client.credentials-provider.secret-access-key"),
+        )
+        Assertions.assertFalse(
+            catalogProperties.containsKey("client.credentials-provider.external-id"),
         )
     }
 

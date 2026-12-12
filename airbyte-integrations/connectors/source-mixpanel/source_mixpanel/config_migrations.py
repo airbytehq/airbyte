@@ -53,7 +53,7 @@ class MigrateProjectId:
         return config
 
     @classmethod
-    def modify_and_save(cls, config_path: str, source: Source, config: Mapping[str, Any]) -> Mapping[str, Any]:
+    def modify_and_save(cls, config_path: str, source: type[Source] | Source, config: Mapping[str, Any]) -> Mapping[str, Any]:
         # modify the config
         migrated_config = cls.transform_config(config)
         # save the config
@@ -70,13 +70,13 @@ class MigrateProjectId:
             print(message)
 
     @classmethod
-    def migrate(cls, args: List[str], source: Source) -> None:
+    def migrate(cls, args: List[str], source: type[Source] | Source) -> None:
         """
         This method checks the input args, should the config be migrated,
         transform if neccessary and emit the CONTROL message.
         """
         # get config path
-        config_path = AirbyteEntrypoint(source).extract_config(args)
+        config_path = AirbyteEntrypoint.extract_config(args)
         # proceed only if `--config` arg is provided
         if config_path:
             # read the existing config
