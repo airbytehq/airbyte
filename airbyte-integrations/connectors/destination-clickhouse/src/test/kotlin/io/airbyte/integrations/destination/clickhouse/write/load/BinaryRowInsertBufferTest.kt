@@ -6,6 +6,7 @@ package io.airbyte.integrations.destination.clickhouse.write.load
 
 import com.clickhouse.client.api.Client
 import com.clickhouse.client.api.ClientConfigProperties
+import com.clickhouse.client.api.ClientException
 import com.clickhouse.client.api.DataTransferException
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
@@ -165,6 +166,34 @@ class BinaryRowInsertBufferTest {
                 bufferedPayload,
                 ClickHouseFormat.RowBinary,
                 any<InsertSettings>(),
+            )
+        }
+    }
+
+    @Test
+    fun `flush retries a broken pipe during the server version lookup`() = runTest {
+        val record = mockk<GenericRecord> { every { getString("version") } returns "22.2.2.1" }
+        every { clickhouseClient.queryAll("SELECT version() AS version") } throws
+            ClientException("Failed to get query response", SocketException("Broken pipe")) andThen
+            listOf(record)
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } returns CompletableFuture.completedFuture(mockk<InsertResponse>())
+
+        buffer.flush()
+
+        verify(exactly = 2) { clickhouseClient.queryAll("SELECT version() AS version") }
+        verify(exactly = 1) {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
             )
         }
     }

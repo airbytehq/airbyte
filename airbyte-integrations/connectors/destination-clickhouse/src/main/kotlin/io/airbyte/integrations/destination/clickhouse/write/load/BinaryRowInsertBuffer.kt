@@ -73,20 +73,22 @@ internal constructor(
     suspend fun flush() {
         log.info { "Beginning insert into ${tableName.name}" }
 
-        val result = insertWithRetry(insertSettings.forBatch())
+        val result = insertWithRetry()
         log.info { "Finished insert of ${result.writtenRows} rows into ${tableName.name}" }
     }
 
-    private suspend fun insertWithRetry(settings: InsertSettings): InsertResponse {
+    private suspend fun insertWithRetry(): InsertResponse {
+        var settings: InsertSettings? = null
         var attempt = 1
         while (true) {
             try {
+                val batchSettings = settings ?: insertSettings.forBatch().also { settings = it }
                 return clickhouseClient
                     .insert(
                         "`${tableName.namespace}`.`${tableName.name}`",
                         inner.toInputStream(),
                         ClickHouseFormat.RowBinary,
-                        settings,
+                        batchSettings,
                     )
                     .await()
             } catch (e: Exception) {
@@ -95,7 +97,7 @@ internal constructor(
                 if (causes.any(::skipConnectorRetry)) throw e
                 val cause = causes.firstOrNull(::isInterruptedConnection) ?: throw e
                 log.warn {
-                    "ClickHouse insert attempt $attempt/$MAX_INSERT_ATTEMPTS failed " +
+                    "ClickHouse batch attempt $attempt/$MAX_INSERT_ATTEMPTS failed " +
                         "(${cause.javaClass.simpleName}); retrying the batch."
                 }
                 delay(INSERT_RETRY_DELAY_MS * attempt)
