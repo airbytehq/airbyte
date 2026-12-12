@@ -1,0 +1,47 @@
+metadataSpecVersion: "1.0"
+data:
+  allowedHosts:
+    hosts:
+      - "i-gaming.tools"
+  registryOverrides:
+    oss:
+      enabled: true
+    cloud:
+      enabled: true
+  remoteRegistries:
+    pypi:
+      enabled: false
+      packageName: airbyte-source-igaming-tools
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.50.5@sha256:8dbaa2140c26fea43aa590c7b133b7249a46b62163b1e5b6466d245731667a75
+  connectorSubtype: api
+  connectorType: source
+  definitionId: 113f4f5b-fec3-4201-8e23-ead6d99a2bca
+  dockerImageTag: 0.0.1
+  dockerRepository: airbyte/source-igaming-tools
+  githubIssueLabel: source-igaming-tools
+  icon: icon.svg
+  license: ELv2
+  name: iGaming Tools
+  releaseDate: 2026-12-12
+  releaseStage: alpha
+  supportLevel: community
+  documentationUrl: https://docs.airbyte.com/integrations/sources/igaming-tools
+  tags:
+    - language:manifest-only
+    - cdk:low-code
+  ab_internal:
+    ql: 100
+    sl: 100
+  externalDocumentationUrls:
+    - title: iGaming Tools API documentation
+      url: https://i-gaming.tools/docs/
+      type: api_reference
+  releases:
+    rolloutConfiguration:
+      defaultRolloutMode: autopilot
+      autopilotConfig:
+        autoStart: true
+        autoPromoteStages: true
+        strategy: fast
+      enableProgressiveRollout: true

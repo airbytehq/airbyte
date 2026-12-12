@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="256" y2="256" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="55%" stop-color="#1e293b"/>
+      <stop offset="100%" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="48" y1="48" x2="208" y2="208" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38bdf8"/>
+      <stop offset="100%" stop-color="#818cf8"/>
+    </linearGradient>
+  </defs>
+  <rect width="256" height="256" rx="52" fill="url(#bg)"/>
+  <rect x="20" y="20" width="216" height="216" rx="38" stroke="rgba(255,255,255,0.12)" stroke-width="2"/>
+  <!-- 3 clean data reels / columns representing structured slot specs API -->
+  <rect x="48" y="56" width="44" height="92" rx="12" fill="rgba(255,255,255,0.09)" stroke="url(#accent)" stroke-width="3"/>
+  <rect x="106" y="44" width="44" height="104" rx="12" fill="rgba(56,189,248,0.16)" stroke="url(#accent)" stroke-width="3"/>
+  <rect x="164" y="64" width="44" height="84" rx="12" fill="rgba(255,255,255,0.09)" stroke="url(#accent)" stroke-width="3"/>
+  <!-- Data bars inside columns -->
+  <rect x="60" y="84" width="20" height="8" rx="4" fill="#38bdf8"/>
+  <rect x="60" y="102" width="20" height="8" rx="4" fill="rgba(255,255,255,0.55)"/>
+  <rect x="60" y="120" width="14" height="8" rx="4" fill="rgba(255,255,255,0.35)"/>
+  <circle cx="128" cy="84" r="11" fill="#38bdf8"/>
+  <rect x="118" y="106" width="20" height="8" rx="4" fill="#ffffff"/>
+  <rect x="118" y="122" width="20" height="8" rx="4" fill="rgba(255,255,255,0.55)"/>
+  <rect x="176" y="88" width="20" height="8" rx="4" fill="#818cf8"/>
+  <rect x="176" y="106" width="20" height="8" rx="4" fill="rgba(255,255,255,0.55)"/>
+  <rect x="176" y="124" width="14" height="8" rx="4" fill="rgba(255,255,255,0.35)"/>
+  <!-- Bottom wordmark pill -->
+  <rect x="48" y="168" width="160" height="40" rx="12" fill="rgba(15,23,42,0.75)" stroke="rgba(56,189,248,0.45)" stroke-width="2"/>
+  <text x="128" y="194" text-anchor="middle" fill="#ffffff" font-family="-apple-system,BlinkMacSystemFont,Segoe UI,Roboto,sans-serif" font-size="20" font-weight="700" letter-spacing="1.2">iG TOOLS</text>
+</svg>
