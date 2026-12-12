@@ -186,16 +186,17 @@ abstract class AbstractJdbcDestination<DestinationState : MinimumDestinationStat
         return MoreMaps.merge(customProperties, defaultProperties)
     }
 
+    /** Names match without regard to case, because some JDBC drivers read them that way. */
     private fun assertCustomParametersDontOverwriteDefaultParameters(
         customParameters: Map<String, String>,
         defaultParameters: Map<String, String>,
     ) {
-        for (key in defaultParameters.keys) {
-            require(
-                !(customParameters.containsKey(key) &&
-                    customParameters[key] != defaultParameters[key]),
-            ) {
-                "Cannot overwrite default JDBC parameter $key"
+        val defaultsByLowercaseName =
+            defaultParameters.entries.associateBy { it.key.lowercase(Locale.ROOT) }
+        for ((name, value) in customParameters) {
+            val default = defaultsByLowercaseName[name.lowercase(Locale.ROOT)]
+            require(default == null || default.value == value) {
+                "Cannot overwrite default JDBC parameter ${default?.key}"
             }
         }
     }

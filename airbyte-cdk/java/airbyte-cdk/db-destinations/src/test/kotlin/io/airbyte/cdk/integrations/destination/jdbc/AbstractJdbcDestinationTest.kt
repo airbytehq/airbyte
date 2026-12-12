@@ -132,6 +132,19 @@ class AbstractJdbcDestinationTest {
     }
 
     @Test
+    fun testExtraParameterDiffersFromDefaultInNameCase() {
+        val defaultProperties: Map<String, String> = ImmutableMap.of("key1", "value0")
+        val extraParam = "KEY1=value1"
+
+        val e =
+            Assertions.assertThrows(IllegalArgumentException::class.java) {
+                TestJdbcDestination(defaultProperties)
+                    .getConnectionProperties(buildConfigWithExtraJdbcParameters(extraParam))
+            }
+        Assertions.assertEquals("Cannot overwrite default JDBC parameter key1", e.message)
+    }
+
+    @Test
     fun testInvalidExtraParam() {
         val extraParam = "key1=value1&sdf&"
         Assertions.assertThrows(ConfigErrorException::class.java) {

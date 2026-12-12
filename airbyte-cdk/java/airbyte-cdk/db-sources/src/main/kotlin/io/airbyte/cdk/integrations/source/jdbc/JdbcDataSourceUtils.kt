@@ -3,9 +3,12 @@
  */
 package io.airbyte.cdk.integrations.source.jdbc
 
+import java.util.Locale
+
 object JdbcDataSourceUtils {
     /**
-     * Validates for duplication parameters
+     * Checks that no custom parameter gives a default parameter a different value. Names match
+     * without regard to case, because some JDBC drivers read property names that way.
      *
      * @param customParameters custom connection properties map as specified by each Jdbc source
      * @param defaultParameters connection properties map as specified by each Jdbc source
@@ -16,12 +19,12 @@ object JdbcDataSourceUtils {
         customParameters: Map<String, String>,
         defaultParameters: Map<String, String>,
     ) {
-        for (key in defaultParameters.keys) {
-            require(
-                !(customParameters.containsKey(key) &&
-                    customParameters[key] != defaultParameters[key]),
-            ) {
-                "Cannot overwrite default JDBC parameter $key"
+        val defaultsByLowercaseName =
+            defaultParameters.entries.associateBy { it.key.lowercase(Locale.ROOT) }
+        for ((name, value) in customParameters) {
+            val default = defaultsByLowercaseName[name.lowercase(Locale.ROOT)]
+            require(default == null || default.value == value) {
+                "Cannot overwrite default JDBC parameter ${default?.key}"
             }
         }
     }
