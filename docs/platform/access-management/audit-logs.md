@@ -37,7 +37,6 @@ Audit logs never contain the records your connections read or write. If you need
    | Actor | Only show operations performed by one person. Match on their email address or user ID |
    | Operation | Only show one type of operation, like `deleteWorkspace` |
    | Status | Only show operations that succeeded or failed |
-   | Search | Match text in the operation, actor, or error message |
 
 4. Click any row to see the complete entry as JSON, including the request and response summaries. You can copy this JSON if you need to attach it to an audit or ticket.
 
@@ -96,7 +95,7 @@ To see exactly which operations Airbyte records for your organization, open the 
 
 Audit logs deliberately omit sensitive material. Airbyte doesn't record the following.
 
-- **Credentials and secrets**. Airbyte never writes connector configurations to an audit log. For sources and destinations, entries contain only identifying fields, like the source ID, name, and definition ID. Values such as `connectionConfiguration` and `secretId` are omitted, and a new secret-bearing field is omitted by default rather than logged. Airbyte also masks the client secret in single sign-on entries.
+- **Credentials and secrets**. Airbyte never writes connector configurations to an audit log. For sources and destinations, entries contain only identifying fields, like the source ID, name, and definition ID. Values such as `connectionConfiguration` and `secretId` are omitted, and a new secret-bearing field is omitted by default rather than logged. Airbyte also omits the client secret and other sensitive fields from single sign-on entries.
 - **Your data**. Audit logs contain no records, no rows, and no schema contents from your sources and destinations.
 - **Request and response bodies for some operations**. Where a body is large or sensitive, the entry records the actor and the operation without the body.
 - **Activity in your data planes**. Audit logs cover the Airbyte control plane. Syncs produce their own logs. For self-managed Enterprise Flex data planes, sync logs stay in your environment unless Airbyte enables managed sync log storage for your data plane. Error details reach the control plane either way. See [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).

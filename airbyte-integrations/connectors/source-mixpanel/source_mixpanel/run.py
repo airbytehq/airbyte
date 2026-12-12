@@ -21,6 +21,7 @@ def _get_source(args: List[str]):
     config_path = AirbyteEntrypoint.extract_config(args)
     state_path = AirbyteEntrypoint.extract_state(args)
     try:
+        MigrateProjectId.migrate(args, SourceMixpanel)
         return SourceMixpanel(
             SourceMixpanel.read_catalog(catalog_path) if catalog_path else None,
             SourceMixpanel.read_config(config_path) if config_path else None,
@@ -50,6 +51,5 @@ def _get_source(args: List[str]):
 def run():
     _args = sys.argv[1:]
     source = _get_source(_args)
-    MigrateProjectId.migrate(sys.argv[1:], source)
     if source:
         launch(source, _args)
