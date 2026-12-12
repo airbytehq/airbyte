@@ -22,6 +22,7 @@ import io.airbyte.workers.internal.DefaultAirbyteDestination
 import io.airbyte.workers.process.AirbyteIntegrationLauncher
 import io.airbyte.workers.process.DockerProcessFactory
 import io.airbyte.workers.process.ProcessFactory
+import io.airbyte.workers.process.connectorAirbyteEditionEnv
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.nio.file.Files
 import java.nio.file.Path
@@ -278,10 +279,7 @@ abstract class BaseDestinationAcceptanceTest(
                 localRoot.toString(),
                 fileTransferMountSource,
                 "host",
-                mapOf(
-                    EnvVariableFeatureFlags.AIRBYTE_EDITION to
-                        featureFlags.deploymentMode().orEmpty(),
-                ) + getConnectorEnv(),
+                connectorAirbyteEditionEnv(featureFlags.deploymentMode(), getConnectorEnv()),
             )
     }
 
