@@ -25,7 +25,7 @@ APIs.
 - CRM search pagination uses `hs_object_id` keyset paging with `after` always set to 0. See section 3.
 - Contacts, deals, and custom objects use `StateDelegatingStream` to select full-refresh or incremental
   implementations. See section 4.
-- Many streams use character-based property chunking (15,000 char limit). See section 5.
+- Many streams use character-based property chunking (8,000 char limit). See section 5.
 - Authentication retries on 401 to handle mid-sync token expiration. See section 8.
 - Values that the dynamic stream resolvers write into stream definitions are typed as text, and association
   stream settings that contain `{` or `\` are rejected. See section 10.
@@ -141,17 +141,19 @@ When `prefix_colliding_custom_objects` is enabled, custom objects whose name mat
 
 ## 5. Property Chunking with Character-Based Limits
 
-Many streams use `PropertyChunking` to split property requests into chunks with a **15,000 character
+Many streams use `PropertyChunking` to split property requests into chunks with an **8,000 character
 limit** (not a count limit). This affects property history streams (companies, contacts, deals),
 archived streams, forms, custom objects, and base CRM object streams (goals, products, line_items).
 
 HubSpot's CRM v3 list endpoints accept property names as query parameters (e.g.,
 `?properties=name,email,phone,...`). Because HubSpot accounts can have hundreds of custom properties
 with long names, the resulting URL can exceed HTTP URL length limits imposed by HubSpot's
-infrastructure and intermediary proxies. HubSpot does not document a specific URL length limit, but
-the connector uses a 15,000 character threshold as a conservative safe maximum based on observed
-failures. Properties are fetched dynamically from `/properties/v2/{entity}/properties` and then split
-into character-bounded chunks.
+infrastructure and intermediary proxies. HubSpot does not document a specific URL length limit. Since
+December 2026, list requests whose URL is longer than roughly 10,700 characters fail with
+`431 Request Header Fields Too Large`, so the connector uses an 8,000 character threshold. The limit
+counts each property name plus 3 characters for its URL-encoded delimiter (`%2C`), which leaves room
+for the rest of the URL. Properties are fetched dynamically from `/properties/v2/{entity}/properties`
+and then split into character-bounded chunks.
 
 **Why this matters:** This means what looks like a single page of 100 records may actually require N parallel HTTP requests behind the scenes (one per property chunk), all stitched together before being emitted. If a user adds many custom properties to their HubSpot objects, the number of HTTP calls per page silently multiplies. CRM search streams (POST) send properties in the request body and don't need chunking -- only GET-based list endpoints are affected.
 
