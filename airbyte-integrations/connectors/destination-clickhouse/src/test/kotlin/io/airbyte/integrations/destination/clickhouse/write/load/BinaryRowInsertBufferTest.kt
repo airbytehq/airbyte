@@ -11,6 +11,7 @@ import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
 import com.clickhouse.client.api.insert.InsertSettings
 import com.clickhouse.client.api.metadata.TableSchema
+import com.clickhouse.client.api.query.GenericRecord
 import com.clickhouse.data.ClickHouseFormat
 import io.airbyte.cdk.load.data.AirbyteValue
 import io.airbyte.cdk.load.data.ArrayValue
@@ -39,6 +40,7 @@ import java.net.SocketException
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
+import kotlin.test.assertNull
 import kotlinx.coroutines.test.runTest
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
@@ -62,13 +64,21 @@ class BinaryRowInsertBufferTest {
         )
 
     private lateinit var buffer: BinaryRowInsertBuffer
+    private lateinit var insertSettings: ClickhouseInsertSettings
 
     @BeforeEach
     fun setup() {
         every {
             clickhouseClient.getTableSchema(Fixtures.TEST_NAME, Fixtures.TEST_NAMESPACE)
         } returns schema
-        buffer = BinaryRowInsertBuffer(tableName, clickhouseClient)
+        stubServerVersion("22.2.2.1")
+        insertSettings = ClickhouseInsertSettings(clickhouseClient)
+        buffer = BinaryRowInsertBuffer(tableName, clickhouseClient, insertSettings)
+    }
+
+    private fun stubServerVersion(version: String) {
+        val record = mockk<GenericRecord> { every { getString("version") } returns version }
+        every { clickhouseClient.queryAll("SELECT version() AS version") } returns listOf(record)
     }
 
     @Test
@@ -188,6 +198,42 @@ class BinaryRowInsertBufferTest {
 
         assertEquals(listOf(tokens.first(), tokens.first()), tokens)
     }
+
+    @Test
+    fun `flush retries without a token on an older server and caches the version across buffers`() =
+        runTest {
+            stubServerVersion("21.8.10.19")
+            val response = CompletableFuture.completedFuture(mockk<InsertResponse>())
+            var attempts = 0
+            every {
+                clickhouseClient.insert(
+                    any<String>(),
+                    any<InputStream>(),
+                    ClickHouseFormat.RowBinary,
+                    any(),
+                )
+            } answers
+                {
+                    val settings = arg<InsertSettings>(3)
+                    val tokenKey =
+                        ClientConfigProperties.serverSetting("insert_deduplication_token")
+                    assertNull(settings.getOption(tokenKey))
+                    if (++attempts == 1) {
+                        CompletableFuture.failedFuture(
+                            DataTransferException("insert failed", SocketException("Broken pipe")),
+                        )
+                    } else {
+                        response
+                    }
+                }
+
+            buffer.flush()
+            assertEquals(2, attempts)
+
+            BinaryRowInsertBuffer(tableName, clickhouseClient, insertSettings).flush()
+            assertEquals(3, attempts)
+            verify(exactly = 1) { clickhouseClient.queryAll("SELECT version() AS version") }
+        }
 
     @Test
     fun `flush does not retry a non-transport failure`() = runTest {

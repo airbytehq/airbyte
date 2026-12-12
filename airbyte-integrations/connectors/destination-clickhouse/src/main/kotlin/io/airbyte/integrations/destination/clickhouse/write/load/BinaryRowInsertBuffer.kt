@@ -5,7 +5,6 @@
 package io.airbyte.integrations.destination.clickhouse.write.load
 
 import com.clickhouse.client.api.Client
-import com.clickhouse.client.api.ClientConfigProperties
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
 import com.clickhouse.client.api.insert.InsertSettings
@@ -31,7 +30,6 @@ import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
 import java.net.SocketException
-import java.util.UUID
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -50,9 +48,11 @@ private const val INSERT_RETRY_DELAY_MS = 250L
  * Encapsulates ClickHouse specific buffering and writing logic separate from the loader
  * state machine.
  */
-class BinaryRowInsertBuffer(
+class BinaryRowInsertBuffer
+internal constructor(
     val tableName: TableName,
     private val clickhouseClient: Client,
+    private val insertSettings: ClickhouseInsertSettings,
 ) {
     // Initialize the inner buffer
     private val schema = clickhouseClient.getTableSchema(tableName.name, tableName.namespace)
@@ -69,12 +69,7 @@ class BinaryRowInsertBuffer(
     suspend fun flush() {
         log.info { "Beginning insert into ${tableName.name}" }
 
-        val settings =
-            InsertSettings()
-                .setDeduplicationToken(UUID.randomUUID().toString())
-                .setOption(ClientConfigProperties.RETRY_ON_FAILURE.key, 0)
-
-        val result = insertWithRetry(settings)
+        val result = insertWithRetry(insertSettings.forBatch())
         log.info { "Finished insert of ${result.writtenRows} rows into ${tableName.name}" }
     }
 

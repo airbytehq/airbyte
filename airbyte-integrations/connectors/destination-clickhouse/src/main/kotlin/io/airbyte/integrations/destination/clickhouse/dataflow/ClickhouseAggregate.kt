@@ -13,6 +13,7 @@ import io.airbyte.cdk.load.dataflow.transform.RecordDTO
 import io.airbyte.cdk.load.table.directload.DirectLoadTableExecutionConfig
 import io.airbyte.cdk.load.write.StreamStateStore
 import io.airbyte.integrations.destination.clickhouse.write.load.BinaryRowInsertBuffer
+import io.airbyte.integrations.destination.clickhouse.write.load.ClickhouseInsertSettings
 import io.micronaut.context.annotation.Factory
 
 class ClickhouseAggregate(
@@ -33,6 +34,8 @@ class ClickhouseAggregateFactory(
     private val clickhouseClient: Client,
     private val streamStateStore: StreamStateStore<DirectLoadTableExecutionConfig>,
 ) : AggregateFactory {
+    private val insertSettings = ClickhouseInsertSettings(clickhouseClient)
+
     override fun create(key: StoreKey): Aggregate {
 
         val tableName = streamStateStore.get(key)!!.tableName
@@ -41,6 +44,7 @@ class ClickhouseAggregateFactory(
             BinaryRowInsertBuffer(
                 tableName,
                 clickhouseClient,
+                insertSettings,
             )
 
         return ClickhouseAggregate(binaryRowInsertBuffer)
