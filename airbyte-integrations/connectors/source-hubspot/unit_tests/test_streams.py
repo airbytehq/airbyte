@@ -250,6 +250,7 @@ def test_crm_full_refresh_reads_list_endpoint_and_merges_property_chunks(
     ]
     assert len(list_requests) > 1
     assert all(parse_qs(urlparse(request.url).query)["archived"] == ["false"] for request in list_requests)
+    assert all(len(request.url) < 10_000 for request in list_requests)
     assert not search_requests
     assert len(output.records) == 1
     record = output.records[0].record.data

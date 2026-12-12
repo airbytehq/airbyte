@@ -443,7 +443,7 @@ definitions:
             property_chunking:
               type: PropertyChunking
               property_limit_type: characters
-              property_limit: 15000
+              property_limit: 8000
       record_selector:
         type: RecordSelector
         extractor:
@@ -537,7 +537,7 @@ definitions:
             property_chunking:
               type: PropertyChunking
               property_limit_type: characters
-              property_limit: 15000
+              property_limit: 8000
       record_selector:
         type: RecordSelector
         extractor:
@@ -663,7 +663,7 @@ definitions:
             property_chunking:
               type: PropertyChunking
               property_limit_type: characters
-              property_limit: 15000
+              property_limit: 8000
       record_selector:
         type: RecordSelector
         extractor:
@@ -819,7 +819,7 @@ definitions:
               property_chunking:
                 type: PropertyChunking
                 property_limit_type: characters
-                property_limit: 15000
+                property_limit: 8000
                 record_merge_strategy:
                   type: GroupByKeyMergeStrategy
                   key: id
@@ -923,7 +923,7 @@ definitions:
             property_chunking:
               type: PropertyChunking
               property_limit_type: characters
-              property_limit: 15000
+              property_limit: 8000
               record_merge_strategy:
                 type: GroupByKeyMergeStrategy
                 key: id
@@ -1010,7 +1010,7 @@ definitions:
             property_chunking:
               type: PropertyChunking
               property_limit_type: characters
-              property_limit: 15000
+              property_limit: 8000
               record_merge_strategy:
                 type: GroupByKeyMergeStrategy
                 key: id
@@ -2113,7 +2113,7 @@ definitions:
             property_chunking:
               type: PropertyChunking
               property_limit_type: characters
-              property_limit: 15000
+              property_limit: 8000
       record_selector:
         $ref: "#/definitions/base_selector"
         schema_normalization:
@@ -2323,7 +2323,7 @@ definitions:
               property_chunking:
                 type: PropertyChunking
                 property_limit_type: characters
-                property_limit: 15000
+                property_limit: 8000
                 record_merge_strategy:
                   type: GroupByKeyMergeStrategy
                   key: id
@@ -3081,7 +3081,7 @@ dynamic_streams:
                 property_chunking:
                   type: PropertyChunking
                   property_limit_type: characters
-                  property_limit: 15000
+                  property_limit: 8000
                   record_merge_strategy:
                     type: GroupByKeyMergeStrategy
                     key: id

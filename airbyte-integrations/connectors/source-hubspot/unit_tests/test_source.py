@@ -349,7 +349,14 @@ class TestSplittingPropertiesFunctionality:
 
         test_stream = find_stream("products", config)
 
-        property_slices = (fake_properties_list[:686], fake_properties_list[686:1351], fake_properties_list[1351:])
+        property_slices = (
+            fake_properties_list[:368],
+            fake_properties_list[368:731],
+            fake_properties_list[731:1090],
+            fake_properties_list[1090:1437],
+            fake_properties_list[1437:1784],
+            fake_properties_list[1784:],
+        )
 
         for property_slice in property_slices:
             data = {p: "fake_data" for p in property_slice}
