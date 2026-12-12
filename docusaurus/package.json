@@ -126,7 +126,7 @@
     "del": "6.1.1",
     "dotenv": "^16.4.5",
     "html-loader": "^4.2.0",
-    "js-yaml": "^4.1.0",
+    "js-yaml": "^4.3.3",
     "json-schema-faker": "^0.5.8",
     "lodash": "^4.17.21",
     "node-fetch": "^3.3.2",
@@ -158,6 +158,11 @@
   "resolutions": {
     "dompurify": "3.1.6",
     "jsonpath-plus": "10.3.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "js-yaml@3": "3.15.3"
+    }
   },
   "browserslist": {
     "production": [
