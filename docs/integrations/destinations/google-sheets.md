@@ -186,9 +186,12 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                    |
-|---------| ---------- | -------------------------------------------------------- | ---------------------------------------------------------- |
-| 0.3.6 | 2026-12-07 | [77880](https://github.com/airbytehq/airbyte/pull/77880) | Delete old rows on Full Refresh - Overwrite syncs, so blank rows no longer accumulate |
+| Version | Date | Pull Request | Subject |
+| ------- | ---------- | -------------------------------------------------------- | ---------------------------------------------------------- |
+| 0.3.9 | 2026-12-12 | [94219](https://github.com/airbytehq/airbyte/pull/94219) | Delete old rows on Full Refresh - Overwrite syncs, so blank rows no longer accumulate |
+| 0.3.8 | 2026-12-08 | [94248](https://github.com/airbytehq/airbyte/pull/94248) | Report truncated service account keys as configuration errors. |
+| 0.3.7 | 2026-12-08 | [94246](https://github.com/airbytehq/airbyte/pull/94246) | Add the package entry point and report invalid service account keys as configuration errors. |
+| 0.3.6 | 2026-12-08 | [94237](https://github.com/airbytehq/airbyte/pull/94237) | Validate service account key fields and use Google's token endpoint. |
 | 0.3.5 | 2025-04-30 | [59647](https://github.com/airbytehq/airbyte/pull/59647) | Truncate cell values exceeding 50,000 characters with warning |
 | 0.3.4 | 2025-04-26 | [58280](https://github.com/airbytehq/airbyte/pull/58280) | Update dependencies |
 | 0.3.3 | 2025-04-12 | [57636](https://github.com/airbytehq/airbyte/pull/57636) | Update dependencies |

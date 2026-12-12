@@ -110,7 +110,7 @@ definitions:
     datetime_format: "%Y-%m-%d"
     start_datetime:
       type: MinMaxDatetime
-      datetime: "{{ config.start_date or day_delta(-365, format='%Y-%m-%dT%H:%M:%SZ') }}"
+      datetime: "{{ format_datetime(config.start_date, '%Y-%m-%dT%H:%M:%SZ') if config.get('start_date') else day_delta(-365, format='%Y-%m-%dT%H:%M:%SZ') }}"
       datetime_format: "%Y-%m-%dT%H:%M:%SZ"
     start_time_option:
       inject_into: request_parameter
@@ -122,7 +122,7 @@ definitions:
       type: RequestOption
     end_datetime:
       type: MinMaxDatetime
-      datetime: '{{ config.end_date or day_delta(-1, format="%Y-%m-%dT%H:%M:%SZ") }}'
+      datetime: "{{ format_datetime(config.end_date, '%Y-%m-%dT%H:%M:%SZ') if config.get('end_date') else day_delta(-1, format='%Y-%m-%dT%H:%M:%SZ') }}"
       datetime_format: "%Y-%m-%dT%H:%M:%SZ"
 
   # https://developer.mixpanel.com/reference/cohorts
@@ -149,7 +149,7 @@ definitions:
       datetime_format: "%Y-%m-%d %H:%M:%S"
       start_datetime:
         type: MinMaxDatetime
-        datetime: "{{ config.start_date or day_delta(-365, format='%Y-%m-%dT%H:%M:%SZ') }}"
+        datetime: "{{ format_datetime(config.start_date, '%Y-%m-%dT%H:%M:%SZ') if config.get('start_date') else day_delta(-365, format='%Y-%m-%dT%H:%M:%SZ') }}"
         datetime_format: "%Y-%m-%dT%H:%M:%SZ"
 
   paginator:
@@ -200,7 +200,7 @@ definitions:
       datetime_format: "%Y-%m-%dT%H:%M:%S"
       start_datetime:
         type: MinMaxDatetime
-        datetime: "{{ config.start_date or day_delta(-365, format='%Y-%m-%dT%H:%M:%SZ') }}"
+        datetime: "{{ format_datetime(config.start_date, '%Y-%m-%dT%H:%M:%SZ') if config.get('start_date') else day_delta(-365, format='%Y-%m-%dT%H:%M:%SZ') }}"
         datetime_format: "%Y-%m-%dT%H:%M:%SZ"
     transformations:
       - class_name: "source_mixpanel.components.EngageTransformation"

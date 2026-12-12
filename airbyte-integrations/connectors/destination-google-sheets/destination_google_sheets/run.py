@@ -7,9 +7,5 @@ import sys
 from destination_google_sheets import DestinationGoogleSheets
 
 
-def run() -> None:
+def run():
     DestinationGoogleSheets().run(sys.argv[1:])
-
-
-if __name__ == "__main__":
-    run()

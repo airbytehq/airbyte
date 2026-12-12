@@ -13,11 +13,11 @@ data:
       enabled: false
       packageName: airbyte-source-bunny-inc
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.49.0@sha256:349bbed19f7f62315db4f04d87e2b0b52f9fd4b1131d78d6a981db1681d627ad
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.50.5@sha256:8dbaa2140c26fea43aa590c7b133b7249a46b62163b1e5b6466d245731667a75
   connectorSubtype: api
   connectorType: source
   definitionId: 6aa362e3-6107-4fdc-9209-130a60e8725c
-  dockerImageTag: 0.0.64
+  dockerImageTag: 0.0.65
   dockerRepository: airbyte/source-bunny-inc
   githubIssueLabel: source-bunny-inc
   icon: icon.svg

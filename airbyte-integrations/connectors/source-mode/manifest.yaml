@@ -1,4 +1,4 @@
-version: 5.12.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -643,6 +643,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["workspace"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9_-]+"
+          error_message: Enter the Mode workspace name (letters, digits, hyphens, and underscores only), without a URL or domain.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

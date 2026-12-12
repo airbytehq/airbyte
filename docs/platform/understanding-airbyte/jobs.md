@@ -85,25 +85,11 @@ Container orchestrator has the following responsibilities.
 
 #### How Airbyte selects architecture
 
-Airbyte automatically determines which mode to use based on these factors:
+Airbyte automatically selects socket mode only when both the source and destination connector versions advertise socket support. The connectors must use the same data channel version and share a serialization format. Airbyte prefers Protobuf and uses JSONL if that's the only shared format.
 
-It chooses socket mode when all of these conditions are met.
+Airbyte uses the standard STDIO path if either connector doesn't declare its capabilities, their data channel versions differ, or they share STDIO but not socket transport. File transfers, resets, connections with hashed fields or mappers, and the `ForceRunStdioMode` feature flag also use STDIO. If both connectors declare the same data channel version but share no serialization format or transport, the sync fails rather than falling back to STDIO.
 
-- Not a file transfer operation
-- Not a reset operation
-- Both source and destination declare IPC capabilities in their metadata
-- No hashed fields or mappers configured in the connection
-- Matching data channel versions between source and destination
-- Both connectors support socket transport
-- Compatible serialization format exists (PROTOBUF preferred, JSONL fallback)
-
-It chooses legacy mode in the following conditions.
-
-- Any of the above conditions aren't met
-- The connectors' IPC options are missing
-- The `ForceRunStdioMode` feature flag is enabled
-
-Airbyte can also force socket mode with the `SocketTest` feature flag, which bypasses these checks. If the source and destination share no serialization format or transport medium at all, the sync fails rather than falling back to legacy mode.
+Declarative connectors (manifest-only and low-code) and other connectors built with the Python CDK use only STDIO. These syncs can still benefit from [Direct Load](../using-airbyte/core-concepts/direct-load-tables.md) when the destination supports it.
 
 ### Connector sidecar
 

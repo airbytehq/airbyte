@@ -2,10 +2,13 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
+import json
+import sys
 from unittest.mock import MagicMock, patch
 
 import pytest
 from source_mixpanel.config_migrations import MigrateProjectId
+from source_mixpanel.run import run
 from source_mixpanel.source import SourceMixpanel
 
 from airbyte_cdk.entrypoint import AirbyteEntrypoint
@@ -43,3 +46,17 @@ def test_transform_config(source_read_config_mock, source_write_config_mock, ab_
 
     source_write_config_mock.side_effect = check_migrated_value
     MigrateProjectId.migrate(["--config", "/path/to/config.json"], source)
+
+
+def test_check_migrates_legacy_api_secret(tmp_path, monkeypatch, requests_mock, capsys):
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps({"api_secret": "legacy-secret", "region": "US"}))
+    monkeypatch.setattr(sys, "argv", ["source-mixpanel", "check", "--config", str(config_path)])
+    cohorts = requests_mock.get("https://mixpanel.com/api/query/cohorts/list", json=[{"id": 123}])
+
+    run()
+
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith("{")]
+    assert [msg["connectionStatus"]["status"] for msg in messages if msg.get("type") == "CONNECTION_STATUS"] == ["SUCCEEDED"]
+    assert cohorts.call_count == 1
+    assert json.loads(config_path.read_text()) == {"credentials": {"api_secret": "legacy-secret"}, "region": "US"}
