@@ -130,3 +130,22 @@ def test_domain_protocol_and_trailing_slash_are_stripped(domain: str, expected: 
     )
 
     assert migrated["domain"] == expected
+
+
+_API_TOKEN_CONFIG = {
+    "credentials": {"auth_type": "API Token", "api_token": "token", "email": "user@example.com"},
+    "domain": "x.atlassian.net",
+}
+
+
+def test_null_issues_expand_is_removed() -> None:
+    migrated = _migrate({**_API_TOKEN_CONFIG, "issues_expand": None})
+
+    assert "issues_expand" not in migrated
+
+
+@pytest.mark.parametrize("issues_expand", [[], ["changelog"], ["renderedFields", "transitions", "changelog"]])
+def test_set_issues_expand_is_kept(issues_expand: list) -> None:
+    migrated = _migrate({**_API_TOKEN_CONFIG, "issues_expand": issues_expand})
+
+    assert migrated["issues_expand"] == issues_expand
