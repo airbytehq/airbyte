@@ -343,8 +343,8 @@ Identical:
   `supportsIncremental` and `supported_sync_modes`, the Bulk CDK emits `additionalProperties: true`.
 - Namespaces are datasets (all datasets of the project when `dataset_id` is blank), streams are the
   tables, views, materialized views, external tables and snapshots of `tables.list`, discovered with
-  the same `datasets.list` -> `tables.list` -> `tables.get` calls (legacy: `BigQueryDatabase.
-getProjectTables`/`getDatasetTables`; 1.0.0 runs `tables.get` on 32 threads per dataset).
+  the same `datasets.list` -> `tables.list` -> `tables.get` calls (1.0.0 runs `tables.get` on
+  32 threads per dataset).
 - `INT64` -> `{"type":"number","airbyte_type":"integer"}`, `FLOAT64`/`NUMERIC`/`BIGNUMERIC` ->
   `number`, `BOOL` -> `boolean`, `STRING`/`GEOGRAPHY`/`INTERVAL` -> `string`.
 
