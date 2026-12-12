@@ -7,6 +7,16 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.5 — 2026-12-10
+
+Require a complete access-key pair or a role ARN with platform-provided role-assumption credentials for S3 error-record storage on Airbyte Cloud. When role assumption is unavailable, use an access-key pair; Cloud does not fall back to default AWS credentials.
+
+On self-managed deployments, the S3 client can use the AWS default credential chain to assume a configured IAM role when no bootstrap key pair is injected. The deployment's AWS identity must have permission to assume the role.
+
+### 1.2.4 — 2026-12-10
+
+[#94357](https://github.com/airbytehq/airbyte/pull/94357) - Pick up `bulk-cdk-core-base` 1.0.9, adding `JdbcUrlParams` ([#94327](https://github.com/airbytehq/airbyte/pull/94327)).
+
 ### 1.2.3 — 2026-12-10
 
 [#94372](https://github.com/airbytehq/airbyte/pull/94372) — Stop leaking secrets from destination test fixtures and AWS config: `DockerizedDestination` passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no secret values; `AWSAccessKeyConfiguration.toString()` is redacted.
