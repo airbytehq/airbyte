@@ -6,11 +6,13 @@ import time
 import urllib.parse
 import urllib.request
 from dataclasses import InitVar, dataclass
+from datetime import datetime, timezone
 from typing import Any, ClassVar, Iterable, List, Mapping, Optional
 
 from requests_cache import Response
 
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
+from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
@@ -201,6 +203,60 @@ class LabelsRecordExtractor(DpathExtractor):
     def extract_records(self, response: Response) -> List[Mapping[str, Any]]:
         records = super().extract_records(response)
         return [{"label": record} for record in records]
+
+
+@dataclass
+class IssueChangelogsExtractor(DpathExtractor):
+    """
+    Flattens the `POST /changelog/bulkfetch` response into one record per changelog entry.
+
+    The response groups the entries by issue:
+        -> {"issueChangeLogs": [{"issueId": "10001", "changeHistories": [{"id": "1", "created": 1738084154129, ...}]}]}
+        <- [{"id": "1", "created": "2025-01-28T17:09:14.129+0000", ..., "issueId": "10001"}]
+
+    The bulk endpoint returns `created` as epoch milliseconds. `GET /issue/{id}/changelog`, which this
+    stream read before, returns a date-time string, and the schema declares one. The extractor converts
+    the number to a UTC date-time string. It does not change a value that is not an integer.
+    """
+
+    def extract_records(self, response: Response) -> Iterable[Mapping[str, Any]]:
+        for issue in super().extract_records(response):
+            issue_id = issue.get("issueId")
+            for changelog in issue.get("changeHistories") or []:
+                created = changelog.get("created")
+                if isinstance(created, int) and not isinstance(created, bool):
+                    changelog["created"] = self._epoch_ms_to_datetime_string(created)
+                yield {**changelog, "issueId": issue_id}
+
+    @staticmethod
+    def _epoch_ms_to_datetime_string(epoch_ms: int) -> str:
+        seconds, milliseconds = divmod(epoch_ms, 1000)
+        return f"{datetime.fromtimestamp(seconds, tz=timezone.utc):%Y-%m-%dT%H:%M:%S}.{milliseconds:03d}+0000"
+
+
+class PerIssueToGlobalStateMigration(StateMigration):
+    """
+    Converts a state with one cursor per issue into a state with one global cursor.
+
+    A stream that reads its parent through `GroupingPartitionRouter` keeps one global cursor. A state
+    from a version that read one issue per request has `use_global_cursor: false` and a `states` list
+    with one entry per issue. The CDK reads that flag from the state, so without this migration it
+    keeps one `states` entry per group of issue IDs.
+
+    The migration removes `states` and sets `use_global_cursor`. It keeps the global `state` and
+    `parent_state`. `parent_state` holds the cursor of the `issues` stream, which selects the issues
+    of the next sync, so the stream continues from the same point.
+    """
+
+    def should_migrate(self, stream_state: Mapping[str, Any]) -> bool:
+        if not stream_state or stream_state.get("use_global_cursor") is True:
+            return False
+        return "states" in stream_state or "state" in stream_state
+
+    def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        if not self.should_migrate(stream_state):
+            return stream_state
+        return {**{key: value for key, value in stream_state.items() if key != "states"}, "use_global_cursor": True}
 
 
 class SprintIssuesSubstreamPartitionRouter(SubstreamPartitionRouter):
