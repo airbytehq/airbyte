@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.source.bigquery
 
-import com.fasterxml.jackson.databind.JsonNode
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
@@ -19,10 +18,7 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
-import java.security.KeyFactory
-import java.security.spec.PKCS8EncodedKeySpec
 import java.time.Duration
-import java.util.Base64
 
 private val log = KotlinLogging.logger {}
 
@@ -232,7 +228,6 @@ constructor(
             }
         }
 
-        val jdbcProperties: MutableMap<String, String> = mutableMapOf("ProjectId" to jobProjectId)
         val readApiState: String =
             when {
                 useStorageReadApi -> "ENABLED"
@@ -244,7 +239,8 @@ constructor(
                 "(use_storage_read_api=${pojo.useStorageReadApi})"
         }
         val jdbcUrlFmt: String
-        val realHost: String
+        val authJdbcProperties: Map<String, String>
+        val realHost: String = BigQuerySourceConfiguration.BIGQUERY_API_HOST
         if (serviceAccountKey != null) {
             // OAuthType 0: service account. The driver only reads a key *file* (OAuthPvtKeyPath)
             // or the PEM private key together with the service account email; the key JSON
@@ -253,17 +249,24 @@ constructor(
             jdbcUrlFmt =
                 "jdbc:bigquery://${BigQuerySourceConfiguration.BIGQUERY_API_URL};" +
                     "ProjectId=$jobProjectId;OAuthType=0"
-            jdbcProperties[JDBC_SERVICE_ACCOUNT_EMAIL] = serviceAccountKey.clientEmail
-            jdbcProperties[JDBC_PRIVATE_KEY] = serviceAccountKey.privateKey
-            realHost = BigQuerySourceConfiguration.BIGQUERY_API_HOST
+            authJdbcProperties =
+                mapOf(
+                    JDBC_SERVICE_ACCOUNT_EMAIL to serviceAccountKey.clientEmail,
+                    JDBC_PRIVATE_KEY to serviceAccountKey.privateKey,
+                )
         } else {
             // OAuthType 2: pre-generated token; the emulator does not authenticate requests.
             log.warn { "Connecting to the BigQuery emulator at $emulatorHost." }
             jdbcUrlFmt = "jdbc:bigquery://$emulatorHost;ProjectId=$jobProjectId;OAuthType=2"
-            jdbcProperties["OAuthAccessToken"] = BigQueryEmulator.DUMMY_ACCESS_TOKEN
-            jdbcProperties["EndpointOverrides"] = "BIGQUERY=$emulatorHost"
-            realHost = BigQuerySourceConfiguration.BIGQUERY_API_HOST
+            authJdbcProperties =
+                mapOf(
+                    "OAuthAccessToken" to BigQueryEmulator.DUMMY_ACCESS_TOKEN,
+                    "EndpointOverrides" to "BIGQUERY=$emulatorHost",
+                )
         }
+        val jdbcProperties: Map<String, String> =
+            mapOf("ProjectId" to jobProjectId, JDBC_DIAGNOSTIC_TELEMETRY to "0") +
+                authJdbcProperties
         return BigQuerySourceConfiguration(
             projectId = projectId,
             credentialsJson = credentialsJson,
@@ -283,64 +286,22 @@ constructor(
     data class ServiceAccountKey(val clientEmail: String, val privateKey: String)
 
     companion object {
-        const val SERVICE_ACCOUNT_TYPE = "service_account"
+
         /** JDBC property holding the service account email (`client_email`). */
         const val JDBC_SERVICE_ACCOUNT_EMAIL = "OAuthServiceAcctEmail"
         /** JDBC property holding the PEM-encoded PKCS#8 private key (`private_key`). */
         const val JDBC_PRIVATE_KEY = "OAuthPvtKey"
+        /** Driver 1.7.0+ sends anonymous usage telemetry to Google unless this is "0". */
+        const val JDBC_DIAGNOSTIC_TELEMETRY = "EnableDiagnosticTelemetry"
 
-        /** Fails fast, with a precise message, on credentials the driver could not use. */
+        /** Extracts the JDBC key fields after the shared credential validation. */
         fun parseServiceAccountKey(credentialsJson: String): ServiceAccountKey {
-            val node: JsonNode =
-                try {
-                    Jsons.readTree(credentialsJson)
-                } catch (e: Exception) {
-                    throw ConfigErrorException(
-                        "'credentials_json' is not valid JSON: ${e.message?.lineSequence()?.first()}",
-                        e,
-                    )
-                }
-            if (!node.isObject) {
-                throw ConfigErrorException("'credentials_json' must be a JSON object.")
-            }
-            val type: String? = node.get("type")?.asText()
-            if (type != SERVICE_ACCOUNT_TYPE) {
-                throw ConfigErrorException(
-                    "'credentials_json' must be a service account key (\"type\": \"$SERVICE_ACCOUNT_TYPE\"), got \"type\": ${type?.let { "\"$it\"" } ?: "null"}.",
-                )
-            }
-            fun required(property: String): String =
-                node.get(property)?.asText()?.takeIf { it.isNotBlank() }
-                    ?: throw ConfigErrorException(
-                        "'credentials_json' is missing the '$property' property of a service account key.",
-                    )
-            val privateKey: String = required("private_key")
-            validatePrivateKey(privateKey)
+            val credentials = serviceAccountCredentials(credentialsJson)
+            val key = Jsons.readTree(credentialsJson.toByteArray())
             return ServiceAccountKey(
-                clientEmail = required("client_email"),
-                privateKey = privateKey,
+                clientEmail = credentials.clientEmail,
+                privateKey = key.get("private_key").asText(),
             )
-        }
-
-        /**
-         * The JDBC driver reports any unusable key as "No valid credentials provided."; parsing the
-         * PEM-encoded PKCS#8 key here gives the user a precise message instead.
-         */
-        fun validatePrivateKey(privateKeyPem: String) {
-            val base64: String =
-                privateKeyPem
-                    .replace("-----BEGIN PRIVATE KEY-----", "")
-                    .replace("-----END PRIVATE KEY-----", "")
-                    .filterNot { it.isWhitespace() }
-            try {
-                val der: ByteArray = Base64.getDecoder().decode(base64)
-                KeyFactory.getInstance("RSA").generatePrivate(PKCS8EncodedKeySpec(der))
-            } catch (e: Exception) {
-                throw ConfigErrorException(
-                    "'credentials_json' has an invalid 'private_key': expected a PEM-encoded PKCS#8 RSA private key (${e.message}).",
-                    e,
-                )
-            }
         }
     }
 }

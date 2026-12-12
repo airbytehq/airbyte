@@ -1,4 +1,4 @@
-version: 4.3.0
+version: 7.50.5
 type: DeclarativeSource
 check:
   type: CheckStream
@@ -628,6 +628,15 @@ streams:
         additionalProperties: true
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["account_subdomain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Enter only your Workable account subdomain (e.g. mycompany for mycompany.workable.com), not a URL or domain.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
@@ -648,8 +657,7 @@ spec:
         type: string
         title: Account Subdomain
         description: >-
-          Your Workable account subdomain, e.g.
-          https://your_account_subdomain.workable.com.
+          Your Workable account subdomain, e.g. mycompany for mycompany.workable.com.
         order: 1
       start_date:
         type: string

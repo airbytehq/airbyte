@@ -1,4 +1,4 @@
-version: 7.0.4
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -659,6 +659,15 @@ streams:
 spec:
   type: Spec
   documentationUrl: https://docs.airbyte.com/integrations/sources/freshcaller
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["domain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: The Freshcaller domain must be a single account name. Enter only the part before .freshcaller.com, without https://.
   connection_specification:
     type: object
     title: Freshcaller Spec

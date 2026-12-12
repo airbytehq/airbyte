@@ -24,7 +24,7 @@ import jakarta.inject.Singleton
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import javax.sql.DataSource
-import net.snowflake.client.jdbc.SnowflakeTimestampWithTimezone
+import net.snowflake.client.internal.jdbc.SnowflakeTimestampWithTimezone
 
 @Requires(env = ["component"])
 @Singleton

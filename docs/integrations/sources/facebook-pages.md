@@ -224,6 +224,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                                   | Subject                                                                                                                                                                |
 |:--------|:-----------|:---------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.4.2 | 2026-12-08 | [94323](https://github.com/airbytehq/airbyte/pull/94323) | Upgrade to Python CDK 7.50.5. |
 | 3.4.1   | 2026-12-07 | [94165](https://github.com/airbytehq/airbyte/pull/94165)       | Request `attachments` with explicit subfields on the `post` stream so that each top-level attachment's `media_type` and `unshimmed_url` are returned, and declare the `attachments.data` array in the schema. |
 | 3.4.0   | 2026-12-03 | [94164](https://github.com/airbytehq/airbyte/pull/94164)       | Add a `reels` stream with the reel fields (`created_time`, `description`, `permalink_url`, `length`, `content_category` and others) from `/{page-id}/video_reels`. |
 | 3.3.1   | 2026-12-02 | [92589](https://github.com/airbytehq/airbyte/pull/92589)       | End pagination instead of failing when a Graph API response has no `paging` object, which failed the `comment` stream with `'dict object' has no attribute 'paging'`. |

@@ -300,8 +300,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                |
-|:-----------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :----------- | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.3 | 2026-12-08 | [94236](https://github.com/airbytehq/airbyte/pull/94236) | Restrict Google service account key fields. |
 | 0.6.2      | 2026-11-13 | [83742](https://github.com/airbytehq/airbyte/pull/83742) | Surface S3 credential and permission failures as actionable configuration errors instead of generic system errors.                                                     |
 | 0.6.1      | 2026-11-04 | [91047](https://github.com/airbytehq/airbyte/pull/91047) | Raise minimum supported Python version to 3.11 |
 | 0.6.0      | 2025-11-03 | [69148](https://github.com/airbytehq/airbyte/pull/69148) | Promoting release candidate 0.6.0-rc.1 to a main version.                                                                                                                                             |

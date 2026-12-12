@@ -129,10 +129,16 @@ class DockerProcessFactory(
                 cmd.add("${EnvVariableFeatureFlags.USE_FILE_TRANSFER}=true")
             }
 
+            // Env vars can contain secrets. Pass them to docker by name only (`-e KEY`), and put
+            // the values in the docker CLI's own environment (see the ProcessBuilder below). This
+            // keeps the values out of the docker CLI's arguments and out of the
+            // logged command.
             val allEnvMap = MoreMaps.merge(jobMetadata, envMap, additionalEnvironmentVariables)
-            for ((key, value) in allEnvMap) {
+            val envNameIndexes = mutableSetOf<Int>()
+            for (key in allEnvMap.keys) {
                 cmd.add("-e")
-                cmd.add("$key=$value")
+                envNameIndexes.add(cmd.size)
+                cmd.add(key)
             }
 
             if (!entrypoint.isNullOrEmpty()) {
@@ -159,9 +165,24 @@ class DockerProcessFactory(
             cmd.add(imageName)
             cmd.addAll(args)
 
-            LOGGER.info { "Preparing command: ${Joiner.on(" ").join(cmd)}" }
+            // This command MUST NOT contain secret values: it is logged. Docker gets env var names
+            // only. The log shows each one as `KEY=***`, so a reader sees that a value is passed.
+            val loggedCmd = cmd.mapIndexed { index, arg ->
+                if (index in envNameIndexes) "$arg=***" else arg
+            }
+            LOGGER.info { "Preparing command: ${Joiner.on(" ").join(loggedCmd)}" }
 
-            return ProcessBuilder(cmd).start()
+            val processBuilder = ProcessBuilder(cmd)
+            val processEnv = processBuilder.environment()
+            for ((key, value) in allEnvMap) {
+                try {
+                    processEnv[key] = value
+                } catch (e: IllegalArgumentException) {
+                    // The JDK message includes the value: report the name only.
+                    throw TestHarnessException("Invalid value for env var $key")
+                }
+            }
+            return processBuilder.start()
         } catch (e: IOException) {
             throw TestHarnessException(e.message, e)
         }

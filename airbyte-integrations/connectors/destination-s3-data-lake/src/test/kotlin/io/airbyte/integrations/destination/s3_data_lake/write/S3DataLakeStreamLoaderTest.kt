@@ -146,9 +146,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } returns icebergSchema
         }
@@ -213,9 +213,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } returns icebergSchema
         }
@@ -287,9 +287,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } returns icebergSchema
         }
@@ -349,9 +349,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } returns icebergSchema
         }
@@ -481,9 +481,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } answers
                 {
@@ -581,9 +581,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } answers
                 {
@@ -750,9 +750,9 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } returns catalog
         }
         val icebergUtil: IcebergUtil = mockk {
-            every { createCatalog(any(), any()) } returns catalog
             every { createTable(any(), any(), any()) } returns table
             every { toIcebergSchema(any()) } answers
                 {
@@ -1032,6 +1032,10 @@ internal class S3DataLakeStreamLoaderTest {
         val s3DataLakeUtil: S3DataLakeUtil = mockk {
             every { createNamespaceWithGlueHandling(any(), any()) } just runs
             every { toCatalogProperties(any()) } returns mapOf()
+            every { createCatalog(any(), any()) } answers
+                {
+                    icebergUtil.createCatalog(firstArg(), secondArg())
+                }
         }
         return S3DataLakeStreamLoader(
             icebergConfiguration,

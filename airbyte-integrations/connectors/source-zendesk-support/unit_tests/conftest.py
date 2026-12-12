@@ -9,6 +9,7 @@ os.environ["REQUEST_CACHE_PATH"] = ""  # Disable file-based cache
 
 import sys
 from pathlib import Path
+from types import ModuleType
 
 # Patch HttpClient to never use caching
 from unittest.mock import patch
@@ -50,6 +51,14 @@ _SOURCE_FOLDER_PATH = _get_manifest_path()
 _YAML_FILE_PATH = _SOURCE_FOLDER_PATH / "manifest.yaml"
 
 sys.path.append(str(_SOURCE_FOLDER_PATH))  # to allow loading custom components
+
+
+@pytest.fixture(scope="session", autouse=True)
+def register_custom_components():
+    package = ModuleType("source_declarative_manifest")
+    package.__path__ = [str(_SOURCE_FOLDER_PATH)]
+    with patch.dict(sys.modules, {"source_declarative_manifest": package}):
+        yield
 
 
 def get_source(config, state=None) -> YamlDeclarativeSource:
