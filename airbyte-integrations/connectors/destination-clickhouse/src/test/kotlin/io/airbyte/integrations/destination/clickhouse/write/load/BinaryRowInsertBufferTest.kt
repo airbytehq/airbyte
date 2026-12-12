@@ -36,12 +36,16 @@ import io.mockk.verify
 import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.math.BigDecimal
+import java.net.ConnectException
 import java.net.SocketException
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import javax.net.ssl.SSLException
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 import kotlinx.coroutines.test.runTest
+import org.apache.hc.core5.http.ConnectionClosedException
+import org.apache.hc.core5.http.NoHttpResponseException
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -165,39 +169,42 @@ class BinaryRowInsertBufferTest {
         }
     }
 
-    @Test
-    fun `flush retries a transport failure with the same token and payload`() = runTest {
-        val payload = byteArrayOf(1, 2, 3)
-        buffer.inner.write(payload)
-        val tokens = mutableListOf<UUID>()
-        val response = mockk<InsertResponse>(relaxed = true)
-        every {
-            clickhouseClient.insert(
-                any<String>(),
-                any<InputStream>(),
-                ClickHouseFormat.RowBinary,
-                any(),
-            )
-        } answers
-            {
-                val settings = arg<InsertSettings>(3)
-                assertEquals(0, settings.getOption(ClientConfigProperties.RETRY_ON_FAILURE.key))
-                val tokenKey = ClientConfigProperties.serverSetting("insert_deduplication_token")
-                tokens.add(UUID.fromString(settings.getOption(tokenKey) as String))
-                assertEquals(payload.toList(), arg<InputStream>(1).readAllBytes().toList())
-                if (tokens.size == 1) {
-                    CompletableFuture.failedFuture(
-                        DataTransferException("insert failed", SocketException("Broken pipe")),
-                    )
-                } else {
-                    CompletableFuture.completedFuture(response)
+    @ParameterizedTest
+    @MethodSource("interruptedConnections")
+    fun `flush retries a transport failure with the same token and payload`(cause: Exception) =
+        runTest {
+            val payload = byteArrayOf(1, 2, 3)
+            buffer.inner.write(payload)
+            val tokens = mutableListOf<UUID>()
+            val response = mockk<InsertResponse>(relaxed = true)
+            every {
+                clickhouseClient.insert(
+                    any<String>(),
+                    any<InputStream>(),
+                    ClickHouseFormat.RowBinary,
+                    any(),
+                )
+            } answers
+                {
+                    val settings = arg<InsertSettings>(3)
+                    assertNull(settings.getOption(ClientConfigProperties.RETRY_ON_FAILURE.key))
+                    val tokenKey =
+                        ClientConfigProperties.serverSetting("insert_deduplication_token")
+                    tokens.add(UUID.fromString(settings.getOption(tokenKey) as String))
+                    assertEquals(payload.toList(), arg<InputStream>(1).readAllBytes().toList())
+                    if (tokens.size == 1) {
+                        CompletableFuture.failedFuture(
+                            DataTransferException("insert failed", cause),
+                        )
+                    } else {
+                        CompletableFuture.completedFuture(response)
+                    }
                 }
-            }
 
-        buffer.flush()
+            buffer.flush()
 
-        assertEquals(listOf(tokens.first(), tokens.first()), tokens)
-    }
+            assertEquals(listOf(tokens.first(), tokens.first()), tokens)
+        }
 
     @Test
     fun `flush retries without a token on an older server and caches the version across buffers`() =
@@ -259,6 +266,31 @@ class BinaryRowInsertBufferTest {
         }
     }
 
+    @ParameterizedTest
+    @MethodSource("clientRetryFailures")
+    fun `flush does not retry a failure handled by the client`(cause: Exception) = runTest {
+        val failure = DataTransferException("insert failed after client retries", cause)
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } returns CompletableFuture.failedFuture(failure)
+
+        assertSame(failure, assertThrows<DataTransferException> { buffer.flush() })
+
+        verify(exactly = 1) {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        }
+    }
+
     @Test
     fun `flush throws after three transport failures`() = runTest {
         val failure = DataTransferException("insert failed", SocketException("Connection reset"))
@@ -284,6 +316,21 @@ class BinaryRowInsertBufferTest {
     }
 
     companion object {
+        @JvmStatic
+        fun interruptedConnections() =
+            listOf(
+                SocketException("Broken pipe"),
+                ConnectionClosedException("Connection closed"),
+                SSLException("Connection closed"),
+            )
+
+        @JvmStatic
+        fun clientRetryFailures() =
+            listOf(
+                NoHttpResponseException("No response"),
+                ConnectException("Connection refused"),
+            )
+
         // these values wrap a `value` field
         @JvmStatic
         fun singleValueMatrix() =

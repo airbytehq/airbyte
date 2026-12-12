@@ -5,7 +5,6 @@
 package io.airbyte.integrations.destination.clickhouse.write.load
 
 import com.clickhouse.client.api.Client
-import com.clickhouse.client.api.ClientConfigProperties
 import com.clickhouse.client.api.insert.InsertSettings
 import java.util.UUID
 
@@ -19,7 +18,7 @@ internal class ClickhouseInsertSettings(client: Client) {
     }
 
     fun forBatch(): InsertSettings {
-        val settings = InsertSettings().setOption(ClientConfigProperties.RETRY_ON_FAILURE.key, 0)
+        val settings = InsertSettings()
         if (supportsDeduplicationToken) {
             settings.setDeduplicationToken(UUID.randomUUID().toString())
         }

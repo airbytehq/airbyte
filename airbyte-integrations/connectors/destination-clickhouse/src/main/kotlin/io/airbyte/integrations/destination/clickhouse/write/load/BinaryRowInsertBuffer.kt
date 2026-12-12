@@ -5,6 +5,7 @@
 package io.airbyte.integrations.destination.clickhouse.write.load
 
 import com.clickhouse.client.api.Client
+import com.clickhouse.client.api.ServerException
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
 import com.clickhouse.client.api.insert.InsertSettings
@@ -29,7 +30,9 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
+import java.net.ConnectException
 import java.net.SocketException
+import java.net.SocketTimeoutException
 import javax.net.ssl.SSLException
 import javax.net.ssl.SSLHandshakeException
 import javax.net.ssl.SSLPeerUnverifiedException
@@ -38,6 +41,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
 import org.apache.hc.core5.http.ConnectionClosedException
+import org.apache.hc.core5.http.ConnectionRequestTimeoutException
 import org.apache.hc.core5.http.NoHttpResponseException
 
 private val log = KotlinLogging.logger {}
@@ -87,14 +91,9 @@ internal constructor(
                     .await()
             } catch (e: Exception) {
                 if (e is CancellationException || attempt == MAX_INSERT_ATTEMPTS) throw e
-                val cause =
-                    generateSequence<Throwable>(e) { it.cause }
-                        .takeWhile {
-                            it !is SSLHandshakeException &&
-                                it !is SSLPeerUnverifiedException &&
-                                it !is SSLProtocolException
-                        }
-                        .firstOrNull(::isTransportFailure) ?: throw e
+                val causes = generateSequence<Throwable>(e) { it.cause }.toList()
+                if (causes.any(::skipConnectorRetry)) throw e
+                val cause = causes.firstOrNull(::isInterruptedConnection) ?: throw e
                 log.warn {
                     "ClickHouse insert attempt $attempt/$MAX_INSERT_ATTEMPTS failed " +
                         "(${cause.javaClass.simpleName}); retrying the batch."
@@ -105,10 +104,22 @@ internal constructor(
         }
     }
 
-    private fun isTransportFailure(cause: Throwable): Boolean =
+    private fun skipConnectorRetry(cause: Throwable): Boolean =
+        when (cause) {
+            is ConnectException,
+            is SocketTimeoutException,
+            is ConnectionRequestTimeoutException,
+            is NoHttpResponseException,
+            is ServerException,
+            is SSLHandshakeException,
+            is SSLPeerUnverifiedException,
+            is SSLProtocolException -> true
+            else -> false
+        }
+
+    private fun isInterruptedConnection(cause: Throwable): Boolean =
         when (cause) {
             is SocketException,
-            is NoHttpResponseException,
             is ConnectionClosedException -> true
             is SSLException ->
                 cause.cause is EOFException ||
