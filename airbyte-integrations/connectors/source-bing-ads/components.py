@@ -13,6 +13,7 @@ from typing import Any, Callable, Dict, Generator, Iterable, List, Mapping, Muta
 
 import requests
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.auth.declarative_authenticator import DeclarativeAuthenticator
 from airbyte_cdk.sources.declarative.decoders.decoder import Decoder
 from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
@@ -23,11 +24,80 @@ from airbyte_cdk.sources.declarative.requesters.http_requester import HttpReques
 from airbyte_cdk.sources.declarative.schema import SchemaLoader
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.types import StreamSlice, StreamState
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import SUCCESS_RESOLUTION, ErrorResolution
 from airbyte_cdk.sources.streams.http.http_client import HttpClient
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class CustomReportsValidationStrategy(ValidationStrategy):
+    """
+    Validates the values of each entry in ``custom_reports`` before any stream is built.
+
+    Config-derived values reach this connector's component mappings, which are serialized so a
+    value cannot alter the structure of a resolved stream definition. The stream name is rendered
+    again at runtime, so the report ``name`` - which is intentionally left unserialized to preserve
+    existing stream names - is held to a stricter rule here. The other values reach the stream
+    unchanged after serialization and nothing renders them again today; the opener rule on them
+    guards against a later manifest change reopening this.
+
+    Runs through ``Spec.validate_config`` in ``_prepare_for_stream_build``, before the resolver, so
+    a rejected value fails ``check``, ``discover`` and ``read``. A config without ``custom_reports``
+    is never passed here because ``DpathValidator`` skips a missing key.
+    """
+
+    # The name is parsed after the check and rendered again at runtime; a lone brace or backslash
+    # is enough to be unsafe.
+    _NAME_DISALLOWED = ("{", "\\")
+    _TEMPLATE_OPENERS = ("{{", "{%", "{#")
+
+    def validate(self, value: Any) -> None:
+        if value is None:
+            return
+        if not isinstance(value, list):
+            self._fail("custom_reports")
+        for index, report in enumerate(value):
+            position = f"custom_reports[{index}]"
+            if isinstance(report, Mapping):
+                for key, field_value in report.items():
+                    if key == "name":
+                        self._check_name(field_value, f"{position}.name")
+                    else:
+                        self._walk(field_value, f"{position}.{key}")
+            else:
+                self._walk(report, position)
+
+    def _check_name(self, value: Any, position: str) -> None:
+        if not isinstance(value, str):
+            self._fail(position)
+        if any(token in value for token in self._NAME_DISALLOWED):
+            self._fail(position)
+
+    def _walk(self, node: Any, position: str) -> None:
+        if isinstance(node, str):
+            if any(token in node for token in self._TEMPLATE_OPENERS):
+                self._fail(position)
+        elif isinstance(node, Mapping):
+            for key, child in node.items():
+                if isinstance(key, str) and any(token in key for token in self._TEMPLATE_OPENERS):
+                    self._fail(f"{position}.{key}")
+                self._walk(child, f"{position}.{key}")
+        elif isinstance(node, (list, tuple)):
+            for index, child in enumerate(node):
+                self._walk(child, f"{position}[{index}]")
+
+    def _fail(self, position: str) -> None:
+        raise AirbyteTracedException(
+            message=(
+                f"Invalid custom report configuration at {position}: the value contains " "characters that are not permitted in this field."
+            ),
+            internal_message=f"Disallowed characters in custom report field at {position}",
+            failure_type=FailureType.config_error,
+        )
 
 
 PARENT_SLICE_KEY: str = "parent_slice"
