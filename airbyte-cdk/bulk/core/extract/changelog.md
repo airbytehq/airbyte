@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.3.1 — 2026-12-12
+
+Preserve partition read and checkpoint failures when resource cleanup also fails by attaching the cleanup exception as suppressed. Cleanup failures still propagate when no earlier failure occurred.
+
 ### 1.3.0 — 2026-12-10
 
 [#94356](https://github.com/airbytehq/airbyte/pull/94356) — `JdbcSourceConfiguration` builds `jdbcProperties` from the connector's own properties and the `jdbc_url_params` pairs, parsed by `JdbcUrlParams.parse` from base 1.0.9. On Airbyte Cloud, a name outside the connector's allow list is refused. Depends on base 1.0.9.

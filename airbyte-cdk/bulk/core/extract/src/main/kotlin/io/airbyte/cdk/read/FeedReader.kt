@@ -270,7 +270,7 @@ class FeedReader(
         }
     }
 
-    private suspend fun readPartitionWithResources(
+    internal suspend fun readPartitionWithResources(
         partitionsCreatorID: Long,
         partitionReaderID: Long,
         partitionReader: PartitionReader,
@@ -279,38 +279,46 @@ class FeedReader(
             "reading partition $partitionReaderID " +
                 "for '${feed.label}' in round $partitionsCreatorID"
         }
-        var checkpoint: PartitionReadCheckpoint
-        try {
-            if (partitionReader is UnlimitedTimePartitionReader) {
-                partitionReader.run()
-            } else {
-                log.info {
-                    "Running partition reader with ${root.timeout.toKotlinDuration()} timeout"
-                }
-                withTimeout(root.timeout.toKotlinDuration()) { partitionReader.run() }
-            }
-            log.info {
-                "completed reading partition $partitionReaderID " +
-                    "for '${feed.label}' in round $partitionsCreatorID"
-            }
-            checkpoint = partitionReader.checkpoint()
-        } catch (_: TimeoutCancellationException) {
-            log.info {
-                "timed out reading partition $partitionReaderID " +
-                    "for '${feed.label}' in round $partitionsCreatorID"
-            }
-            checkpoint = partitionReader.checkpoint()
-        } finally {
-            log.info {
-                "releasing resources acquired to read partition $partitionReaderID " +
-                    "for '${feed.label}' in round $partitionsCreatorID"
-            }
+        var readFailure: Throwable? = null
+        val checkpoint =
             try {
-                partitionReader.releaseResources()
+                try {
+                    if (partitionReader is UnlimitedTimePartitionReader) {
+                        partitionReader.run()
+                    } else {
+                        log.info {
+                            "Running partition reader with ${root.timeout.toKotlinDuration()} timeout"
+                        }
+                        withTimeout(root.timeout.toKotlinDuration()) { partitionReader.run() }
+                    }
+                    log.info {
+                        "completed reading partition $partitionReaderID " +
+                            "for '${feed.label}' in round $partitionsCreatorID"
+                    }
+                } catch (_: TimeoutCancellationException) {
+                    log.info {
+                        "timed out reading partition $partitionReaderID " +
+                            "for '${feed.label}' in round $partitionsCreatorID"
+                    }
+                }
+                partitionReader.checkpoint()
+            } catch (e: Throwable) {
+                readFailure = e
+                throw e
             } finally {
-                root.notifyResourceAvailability()
+                log.info {
+                    "releasing resources acquired to read partition $partitionReaderID " +
+                        "for '${feed.label}' in round $partitionsCreatorID"
+                }
+                try {
+                    partitionReader.releaseResources()
+                } catch (e: Throwable) {
+                    val primaryFailure = readFailure ?: throw e
+                    if (primaryFailure !== e) primaryFailure.addSuppressed(e)
+                } finally {
+                    root.notifyResourceAvailability()
+                }
             }
-        }
         log.info {
             "read ${checkpoint.numRecords} record(s) from partition $partitionReaderID " +
                 "for '${feed.label}' in round $partitionsCreatorID"
