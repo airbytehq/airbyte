@@ -132,6 +132,7 @@ internal class S3DataLakeUtilTest {
                 S3FileIOProperties.REMOTE_SIGNING_ENABLED to "true",
                 S3FileIOProperties.SSE_TYPE to S3FileIOProperties.SSE_TYPE_KMS,
                 S3FileIOProperties.SSE_KEY to kmsKey,
+                "s3.canned-acl" to "private",
             )
         val tableLocation = "s3://test/namespace/table"
         val tableMetadata =
@@ -146,6 +147,7 @@ internal class S3DataLakeUtilTest {
                 .withTableMetadata(tableMetadata)
                 .addConfig(S3FileIOProperties.ENDPOINT, "https://table.example.com")
                 .addConfig(S3FileIOProperties.ACL, "bucket-owner-full-control")
+                .addConfig("s3.grant-read", "id=test-grantee")
                 .addCredential(
                     ImmutableCredential.builder()
                         .prefix(tableLocation)
@@ -198,7 +200,6 @@ internal class S3DataLakeUtilTest {
                         mapOf(
                             S3FileIOProperties.SSE_TYPE to S3FileIOProperties.SSE_TYPE_KMS,
                             S3FileIOProperties.SSE_KEY to kmsKey,
-                            S3FileIOProperties.ACL to "bucket-owner-full-control",
                         ),
                     io.properties(),
                 )
