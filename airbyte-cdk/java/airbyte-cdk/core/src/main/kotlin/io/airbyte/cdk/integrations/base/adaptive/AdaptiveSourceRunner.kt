@@ -5,7 +5,7 @@ package io.airbyte.cdk.integrations.base.adaptive
 
 import io.airbyte.cdk.integrations.base.IntegrationRunner
 import io.airbyte.cdk.integrations.base.Source
-import io.airbyte.commons.features.EnvVariableFeatureFlags
+import io.airbyte.commons.features.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.function.Supplier
 
@@ -16,22 +16,22 @@ private val LOGGER = KotlinLogging.logger {}
  */
 object AdaptiveSourceRunner {
 
-    const val DEPLOYMENT_MODE_KEY: String = EnvVariableFeatureFlags.DEPLOYMENT_MODE
+    const val AIRBYTE_EDITION_KEY: String = AirbyteEdition.ENV_VAR
     const val CLOUD_MODE: String = "CLOUD"
 
     fun baseOnEnv(): OssSourceBuilder {
-        val mode = System.getenv(DEPLOYMENT_MODE_KEY)
+        val mode = AirbyteEdition.readEdition()
         return OssSourceBuilder(mode)
     }
 
-    class OssSourceBuilder(private val deploymentMode: String) {
+    class OssSourceBuilder(private val deploymentMode: String?) {
         fun <OT : Source> withOssSource(ossSourceSupplier: Supplier<OT>): CloudSourceBuilder<OT> {
             return CloudSourceBuilder(deploymentMode, ossSourceSupplier)
         }
     }
 
     class CloudSourceBuilder<OT : Source>(
-        private val deploymentMode: String,
+        private val deploymentMode: String?,
         private val ossSourceSupplier: Supplier<OT>,
     ) {
         fun <CT : Source> withCloudSource(cloudSourceSupplier: Supplier<CT>): Runner<OT, CT> {
@@ -47,11 +47,11 @@ object AdaptiveSourceRunner {
         private val source: Source
             get() {
                 LOGGER.info { "Running source under deployment mode: $deploymentMode" }
-                if (deploymentMode != null && deploymentMode == CLOUD_MODE) {
+                if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudSourceSupplier.get()
                 }
                 if (deploymentMode == null) {
-                    LOGGER.warn { "Deployment mode is null, default to OSS mode" }
+                    LOGGER.warn { "AIRBYTE_EDITION is unset; using community behavior" }
                 }
                 return ossSourceSupplier.get()
             }

@@ -29,6 +29,7 @@ import io.airbyte.workers.internal.DefaultAirbyteSource
 import io.airbyte.workers.process.AirbyteIntegrationLauncher
 import io.airbyte.workers.process.DockerProcessFactory
 import io.airbyte.workers.process.ProcessFactory
+import io.airbyte.workers.process.connectorAirbyteEditionEnv
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.*
@@ -118,7 +119,7 @@ abstract class AbstractSourceConnectorTest {
             .thenReturn(DiscoverCatalogResult().catalogId(CATALOG_ID))
         mConnectorConfigUpdater = Mockito.mock(ConnectorConfigUpdater::class.java)
         val envMap = HashMap(TestEnvConfigs().jobDefaultEnvMap)
-        envMap[EnvVariableFeatureFlags.DEPLOYMENT_MODE] = featureFlags().deploymentMode()
+        envMap.putAll(connectorAirbyteEditionEnv(featureFlags().deploymentMode()))
         processFactory =
             DockerProcessFactory(
                 workspaceRoot,
