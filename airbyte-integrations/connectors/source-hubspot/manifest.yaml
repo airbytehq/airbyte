@@ -44,6 +44,9 @@ definitions:
       'goals_web_analytics', 'line_items_web_analytics', 'products_web_analytics'
     ] else components_values.name) | replace('{{', '{_') | replace('{%', '_%') | replace('{#', '_#') }}
 
+  association_stream_name: >-
+    {{ components_values['stream_name'] if components_values.get('stream_name') else 'associations_' + components_values['from_object'] + '_' + components_values['to_object'] }}
+
   base_requester:
     type: HttpRequester
     url_base: "https://api.hubapi.com"
@@ -2566,6 +2569,8 @@ definitions:
   properties_stream:
     type: DeclarativeStream
     name: properties
+    $parameters:
+      name: properties
     retriever:
       type: SimpleRetriever
       requester:
@@ -3069,6 +3074,7 @@ dynamic_streams:
       type: StateDelegatingStream
       name: custom_object_stream_name # will be set by components_resolver
       $parameters:
+        name: ""
         entity: "custom_entity" # will be set by components_resolver
         schema_properties: "schema_properties_placeholder" # will be set by components_resolver
         schema_loader:
@@ -3191,7 +3197,6 @@ dynamic_streams:
               - results
       components_mapping:
         - type: ComponentMappingDefinition
-          create_or_update: true
           field_path:
             - $parameters
             - name
@@ -3247,7 +3252,10 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "name" ]
-          value: "{{ components_values['stream_name'] if components_values.get('stream_name') else 'associations_' + components_values['from_object'] + '_' + components_values['to_object'] }}"
+          value: "#/definitions/association_stream_name"
+        - type: ComponentMappingDefinition
+          field_path: [ "$parameters", "name" ]
+          value: "#/definitions/association_stream_name"
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "from_object"]
@@ -3293,7 +3301,10 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "name" ]
-          value: "{{ components_values['stream_name'] if components_values.get('stream_name') else 'associations_' + components_values['from_object'] + '_' + components_values['to_object'] }}"
+          value: "#/definitions/association_stream_name"
+        - type: ComponentMappingDefinition
+          field_path: [ "$parameters", "name" ]
+          value: "#/definitions/association_stream_name"
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "from_object"]
