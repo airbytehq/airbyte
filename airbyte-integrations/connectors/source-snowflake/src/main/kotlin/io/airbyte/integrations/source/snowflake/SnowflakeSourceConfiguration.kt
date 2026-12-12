@@ -2,21 +2,19 @@
 package io.airbyte.integrations.source.snowflake
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.ssh.SshConnectionOptions
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.SshTunnelMethodConfiguration
-import io.github.oshai.kotlinlogging.KotlinLogging
+import jakarta.inject.Inject
 import jakarta.inject.Singleton
-import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-
-private val log = KotlinLogging.logger {}
 
 /** Snowflake-specific implementation of [SourceConfiguration] */
 data class SnowflakeSourceConfiguration(
@@ -31,7 +29,9 @@ data class SnowflakeSourceConfiguration(
             kotlin.time.Duration.ZERO,
         ),
     override val jdbcUrlFmt: String,
-    override val jdbcProperties: Map<String, String>,
+    override val connectorJdbcProperties: Map<String, String>,
+    override val jdbcUrlParams: String? = null,
+    override val featureFlags: Set<FeatureFlag> = emptySet(),
     override val namespaces: Set<String> = emptySet(),
     val schema: String? = null,
     val incremental: IncrementalConfiguration,
@@ -41,6 +41,8 @@ data class SnowflakeSourceConfiguration(
     override val checkPrivileges: Boolean,
 ) : JdbcSourceConfiguration {
     override val global = false
+    // No names are accepted on Airbyte Cloud yet.
+    override val allowedJdbcUrlParams: Set<String> = emptySet()
     override val maxSnapshotReadDuration: Duration? =
         when (incremental) {
             UserDefinedCursorIncrementalConfiguration -> null
@@ -52,7 +54,11 @@ sealed interface IncrementalConfiguration
 data object UserDefinedCursorIncrementalConfiguration : IncrementalConfiguration
 
 @Singleton
-class SnowflakeSourceConfigurationFactory :
+class SnowflakeSourceConfigurationFactory
+@Inject
+constructor(
+    val featureFlags: Set<FeatureFlag> = emptySet(),
+) :
     SourceConfigurationFactory<
         SnowflakeSourceConfigurationSpecification,
         SnowflakeSourceConfiguration,
@@ -136,22 +142,6 @@ class SnowflakeSourceConfigurationFactory :
         pojo.schema?.let { jdbcProperties["schema"] = it }
         pojo.role.let { jdbcProperties["role"] = it }
 
-        // Parse URL parameters.
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
-            }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-            }
-        }
-
         // Load Snowflake JDBC driver
         Class.forName("net.snowflake.client.jdbc.SnowflakeDriver")
 
@@ -168,17 +158,23 @@ class SnowflakeSourceConfigurationFactory :
         }
         val incrementalConfiguration: IncrementalConfiguration =
             UserDefinedCursorIncrementalConfiguration
-        return SnowflakeSourceConfiguration(
-            realHost = realHost,
-            jdbcUrlFmt = jdbcUrlFmt,
-            jdbcProperties = jdbcProperties,
-            namespaces = setOf(pojo.database),
-            schema = pojo.schema,
-            incremental = incrementalConfiguration,
-            checkpointTargetInterval = checkpointTargetInterval,
-            maxConcurrency = maxConcurrency,
-            checkPrivileges = pojo.checkPrivileges ?: true,
-        )
+        val configuration =
+            SnowflakeSourceConfiguration(
+                realHost = realHost,
+                jdbcUrlFmt = jdbcUrlFmt,
+                connectorJdbcProperties = jdbcProperties,
+                jdbcUrlParams = pojo.jdbcUrlParams,
+                featureFlags = featureFlags,
+                namespaces = setOf(pojo.database),
+                schema = pojo.schema,
+                incremental = incrementalConfiguration,
+                checkpointTargetInterval = checkpointTargetInterval,
+                maxConcurrency = maxConcurrency,
+                checkPrivileges = pojo.checkPrivileges ?: true,
+            )
+        // Refuse invalid JDBC URL parameters now rather than at the first connection.
+        configuration.jdbcProperties
+        return configuration
     }
 
     /**
