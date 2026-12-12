@@ -47,6 +47,7 @@ import kotlin.test.assertNull
 import kotlinx.coroutines.test.runTest
 import org.apache.hc.core5.http.ConnectionClosedException
 import org.apache.hc.core5.http.NoHttpResponseException
+import org.junit.jupiter.api.Assertions.assertNotSame
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
@@ -196,6 +197,21 @@ class BinaryRowInsertBufferTest {
                 any(),
             )
         }
+    }
+
+    @Test
+    fun `server version lookup runs off the calling thread`() = runTest {
+        val callerThread = Thread.currentThread()
+        val record = mockk<GenericRecord> { every { getString("version") } returns "22.2.2.1" }
+        every { clickhouseClient.queryAll("SELECT version() AS version") } answers
+            {
+                assertNotSame(callerThread, Thread.currentThread())
+                listOf(record)
+            }
+
+        insertSettings.forBatch()
+
+        verify(exactly = 1) { clickhouseClient.queryAll("SELECT version() AS version") }
     }
 
     @ParameterizedTest
