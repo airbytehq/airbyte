@@ -44,6 +44,9 @@ definitions:
       'goals_web_analytics', 'line_items_web_analytics', 'products_web_analytics'
     ] else components_values.name) | replace('{{', '{_') | replace('{%', '_%') | replace('{#', '_#') }}
 
+  association_stream_name: >-
+    {{ components_values['stream_name'] if components_values.get('stream_name') else 'associations_' + components_values['from_object'] + '_' + components_values['to_object'] }}
+
   base_requester:
     type: HttpRequester
     url_base: "https://api.hubapi.com"
@@ -56,6 +59,14 @@ definitions:
     error_handler:
       $ref: "#/definitions/base_error_handler"
 
+  request_too_large_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    http_codes: [431]
+    failure_type: system_error
+    error_message: >-
+      HubSpot rejected the request{% if parameters.get('name') %} for stream '{{ parameters.name }}'{% endif %} as too large (HTTP 431).
+
   base_error_handler:
     type: CustomErrorHandler
     class_name: source_declarative_manifest.components.HubspotErrorHandler
@@ -65,6 +76,7 @@ definitions:
       # HubSpot API does not always return Retry-After value for 429 HTTP error
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -122,6 +134,7 @@ definitions:
       # HubSpot API does not always return Retry-After value for 429 HTTP error
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -192,6 +205,7 @@ definitions:
       # HubSpot API does not always return Retry-After value for 429 HTTP error
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -2478,6 +2492,7 @@ definitions:
         header: Retry-After
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -2554,6 +2569,8 @@ definitions:
   properties_stream:
     type: DeclarativeStream
     name: properties
+    $parameters:
+      name: properties
     retriever:
       type: SimpleRetriever
       requester:
@@ -3057,6 +3074,7 @@ dynamic_streams:
       type: StateDelegatingStream
       name: custom_object_stream_name # will be set by components_resolver
       $parameters:
+        name: ""
         entity: "custom_entity" # will be set by components_resolver
         schema_properties: "schema_properties_placeholder" # will be set by components_resolver
         schema_loader:
@@ -3180,6 +3198,12 @@ dynamic_streams:
       components_mapping:
         - type: ComponentMappingDefinition
           field_path:
+            - $parameters
+            - name
+          value: "#/definitions/custom_object_stream_name"
+          value_type: string
+        - type: ComponentMappingDefinition
+          field_path:
             - name
           value: "#/definitions/custom_object_stream_name"
           value_type: string
@@ -3228,7 +3252,10 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "name" ]
-          value: "{{ components_values['stream_name'] if components_values.get('stream_name') else 'associations_' + components_values['from_object'] + '_' + components_values['to_object'] }}"
+          value: "#/definitions/association_stream_name"
+        - type: ComponentMappingDefinition
+          field_path: [ "$parameters", "name" ]
+          value: "#/definitions/association_stream_name"
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "from_object"]
@@ -3274,7 +3301,10 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "name" ]
-          value: "{{ components_values['stream_name'] if components_values.get('stream_name') else 'associations_' + components_values['from_object'] + '_' + components_values['to_object'] }}"
+          value: "#/definitions/association_stream_name"
+        - type: ComponentMappingDefinition
+          field_path: [ "$parameters", "name" ]
+          value: "#/definitions/association_stream_name"
         - type: ComponentMappingDefinition
           create_or_update: true
           field_path: [ "$parameters", "from_object"]
