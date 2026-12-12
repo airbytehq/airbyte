@@ -551,7 +551,7 @@ definitions:
           $ref: "#/definitions/events_objects_retriever"
           $parameters:
             request_parameters:
-              types[]: '{{["charge.captured", "charge.expired", "charge.failed", "charge.pending", "charge.refunded", "charge.refund.updated", "charge.succeeded", "charge.updated"]}}'
+              types[]: '{{["charge.captured", "charge.expired", "charge.failed", "charge.pending", "charge.refunded", "charge.succeeded", "charge.updated"]}}'
         schema_loader:
           type: InlineSchemaLoader
           schema:
