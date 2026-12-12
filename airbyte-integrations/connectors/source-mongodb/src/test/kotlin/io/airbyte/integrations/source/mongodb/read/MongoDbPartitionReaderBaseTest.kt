@@ -65,21 +65,14 @@ class MongoDbPartitionReaderBaseTest {
     }
 
     @Test
-    fun testFlushFailureIsSuppressedAfterReadFailure() {
-        val readError = IllegalStateException("Read failed")
-        val reader = acquireReader(readError = readError)
+    fun testLaterCleanupFailureIsSuppressedAndRemainingLeaseIsReleased() {
+        val dbCloseError = IOException("DB lease close failed")
+        every { dbLease.close() } throws dbCloseError
+        val reader = acquireReader()
 
-        val thrown =
-            assertThrows(IllegalStateException::class.java) {
-                try {
-                    runBlocking { reader.run() }
-                } finally {
-                    reader.releaseResources()
-                }
-            }
-
-        assertSame(readError, thrown)
-        assertEquals(listOf(flushError), thrown.suppressed.toList())
+        val thrown = assertThrows(IOException::class.java, reader::releaseResources)
+        assertSame(flushError, thrown)
+        assertEquals(listOf(dbCloseError), thrown.suppressed.toList())
         assertLeasesReleased()
     }
 
@@ -98,36 +91,15 @@ class MongoDbPartitionReaderBaseTest {
         assertLeasesReleased()
     }
 
-    @Test
-    fun testFlushFailureIsSuppressedAfterCheckpointFailure() {
-        val checkpointError = IllegalStateException("Checkpoint failed")
-        val reader = acquireReader(checkpoint = { throw checkpointError })
-
-        val thrown =
-            assertThrows(IllegalStateException::class.java) {
-                try {
-                    runBlocking { reader.run() }
-                    reader.checkpoint()
-                } finally {
-                    reader.releaseResources()
-                }
-            }
-
-        assertSame(checkpointError, thrown)
-        assertEquals(listOf(flushError), thrown.suppressed.toList())
-        assertLeasesReleased()
-    }
-
     private fun acquireReader(
-        readError: Throwable? = null,
-        read: suspend () -> Unit = { readError?.let { throw it } },
+        read: suspend () -> Unit = {},
         checkpoint: () -> PartitionReadCheckpoint = { error("Not used") },
     ): MongoDbPartitionReaderBase {
         val reader =
             object : MongoDbPartitionReaderBase(sharedState, bootstrap) {
-                override suspend fun readPartition() = read()
+                override suspend fun run() = read()
 
-                override fun buildCheckpoint(): PartitionReadCheckpoint = checkpoint()
+                override fun checkpoint(): PartitionReadCheckpoint = checkpoint.invoke()
             }
         assertEquals(
             PartitionReader.TryAcquireResourcesStatus.READY_TO_RUN,

@@ -11,14 +11,12 @@ import io.airbyte.cdk.output.sockets.FieldValueEncoder
 import io.airbyte.cdk.output.sockets.NativeRecordPayload
 import io.airbyte.cdk.read.FeedBootstrap
 import io.airbyte.cdk.read.FieldValueChange
-import io.airbyte.cdk.read.PartitionReadCheckpoint
 import io.airbyte.cdk.read.PartitionReader
 import io.airbyte.cdk.read.Resource
 import io.airbyte.cdk.read.ResourceType
 import io.airbyte.cdk.read.generatePartitionId
 import io.airbyte.integrations.source.mongodb.discover.MongoDbMetaField
 import io.airbyte.integrations.source.mongodb.read.record.MongoDbSharedState
-import kotlinx.coroutines.TimeoutCancellationException
 import org.bson.BsonTimestamp
 
 /** A function that emits one record for a stream. */
@@ -36,26 +34,6 @@ abstract class MongoDbPartitionReaderBase(
     private val partitionId: String = generatePartitionId(4)
     private var acquiredResources: Map<ResourceType, Resource.Acquired>? = null
     private var outputMessageRouter: OutputMessageRouter? = null
-    @Volatile private var readFailure: Throwable? = null
-
-    final override suspend fun run(): Unit = runCatching {
-        readPartition()
-    }
-        .onFailure {
-            // The CDK checkpoints a timed-out partition rather than failing it.
-            if (it !is TimeoutCancellationException) readFailure = it
-        }
-        .getOrThrow()
-
-    protected abstract suspend fun readPartition()
-
-    final override fun checkpoint(): PartitionReadCheckpoint = runCatching {
-        buildCheckpoint()
-    }
-        .onFailure { readFailure = it }
-        .getOrThrow()
-
-    protected abstract fun buildCheckpoint(): PartitionReadCheckpoint
 
     /**
      * The partition id to put in the checkpoint: on the socket channel, state messages carry it so
@@ -108,12 +86,11 @@ abstract class MongoDbPartitionReaderBase(
     }
 
     override fun releaseResources() {
-        val primaryFailure = readFailure
         val resources = listOfNotNull(outputMessageRouter) + acquiredResources.orEmpty().values
         outputMessageRouter = null
         acquiredResources = null
 
-        var failure = primaryFailure
+        var failure: Throwable? = null
         for (resource in resources) {
             try {
                 resource.close()
@@ -122,6 +99,6 @@ abstract class MongoDbPartitionReaderBase(
                 if (previous == null) failure = e else if (previous !== e) previous.addSuppressed(e)
             }
         }
-        if (primaryFailure == null) failure?.let { throw it }
+        failure?.let { throw it }
     }
 }

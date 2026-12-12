@@ -80,7 +80,7 @@ class MongoDbCdcPartitionReader(
     /** The state the read started from; its legacy variables are carried into the checkpoint. */
     @Volatile private var priorState: MongoDbCdcState? = null
 
-    override suspend fun readPartition() {
+    override suspend fun run() {
         priorState = MongoDbCdcState.fromOpaqueStateValue(feedBootstrap.currentState)
         val priorToken: BsonDocument? = priorState?.resumeTokenBson()
         sharedState.logOplog(priorToken)
@@ -347,7 +347,7 @@ class MongoDbCdcPartitionReader(
         (event.clusterTime?.let { Instant.ofEpochSecond(it.time.toLong()) } ?: Instant.now())
             .toString()
 
-    override fun buildCheckpoint(): PartitionReadCheckpoint =
+    override fun checkpoint(): PartitionReadCheckpoint =
         PartitionReadCheckpoint(
             MongoDbCdcState.of(
                     resumeToken,
