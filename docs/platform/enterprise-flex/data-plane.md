@@ -59,6 +59,8 @@ See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started
 
 Airbyte registers your secret store and determines where its configuration comes from. To switch between the two setups below, contact Airbyte. Changing your Helm values alone doesn't switch your setup.
 
+Airbyte registers a store for your whole organization or for a single workspace. A workspace's own registration takes precedence over the organization's, so the workspaces on your data plane can use a different store or setup than the rest of your organization. Ask Airbyte to register the store before you create connectors in those workspaces.
+
 - If Airbyte registers your store to use the configuration in your data plane environment, you configure the store in the data plane's Helm values. The control plane can't write connector credentials to that store, so you must use secret references instead of entering credential values.
 - If Airbyte registers the store configuration in the control plane, secret references are optional. You can also enter credential values directly.
 
@@ -108,6 +110,8 @@ workloadLauncher:
     - name: SECRET_STORE_GCP_SECRET_KEY
       value: gcp.json
 ```
+
+If you omit `credentialsSecretKey`, the chart reads the `SECRET_STORE_GCP_CREDENTIALS` key instead. In either case, set `SECRET_STORE_GCP_SECRET_KEY` to the key the chart reads.
 
 </TabItem>
 <TabItem value="Azure Key Vault" label="Azure Key Vault">
