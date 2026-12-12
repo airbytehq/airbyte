@@ -96,3 +96,73 @@ def test_export_stream_uses_schema_mapping_for_case_colliding_properties(request
     assert "_foo" in schema["properties"]
     assert records[0]["_foo"] == "value"
     assert "foo" not in records[0]
+
+
+def test_export_stream_keeps_unknown_properties_distinct_from_schema_mapped_names(requests_mock, config):
+    stream = Export(authenticator=MagicMock(), **config)
+    stream.reqs_per_hour_limit = 0
+    requests_mock.register_uri(
+        "GET",
+        "https://mixpanel.com/api/query/events/properties/top",
+        setup_response(200, {"FOO": {}, "foo": {}}),
+    )
+    requests_mock.register_uri(
+        "GET",
+        get_url_to_mock(stream),
+        setup_response(
+            200,
+            {
+                "event": "Schema and unknown property collision",
+                "properties": {"FOO": "upper", "foo": "lower", "_foo": "unknown", "time": 1485302410},
+            },
+        ),
+    )
+
+    stream.get_json_schema()
+    record = next(
+        iter(
+            stream.read_records(
+                sync_mode=SyncMode.incremental,
+                stream_slice={"start_date": "2017-01-25T00:00:00Z", "end_date": "2017-02-25T00:00:00Z"},
+            )
+        )
+    )
+
+    assert record["FOO"] == "upper"
+    assert record["_foo"] == "lower"
+    assert record["__foo"] == "unknown"
+
+
+def test_export_stream_uses_raw_time_for_cursor_when_schema_mapping_renames_time(requests_mock, config):
+    stream = Export(authenticator=MagicMock(), **config)
+    stream.reqs_per_hour_limit = 0
+    requests_mock.register_uri(
+        "GET",
+        "https://mixpanel.com/api/query/events/properties/top",
+        setup_response(200, {"TIME": {}, "time": {}}),
+    )
+    requests_mock.register_uri(
+        "GET",
+        get_url_to_mock(stream),
+        setup_response(
+            200,
+            {
+                "event": "Case-colliding cursor property",
+                "properties": {"TIME": "uppercase", "time": 1485302410},
+            },
+        ),
+    )
+
+    stream.get_json_schema()
+    record = next(
+        iter(
+            stream.read_records(
+                sync_mode=SyncMode.incremental,
+                stream_slice={"start_date": "2017-01-25T00:00:00Z", "end_date": "2017-02-25T00:00:00Z"},
+            )
+        )
+    )
+
+    assert record["TIME"] == "uppercase"
+    assert record["_time"] == "1485302410"
+    assert record["time"] == "2017-01-25T00:00:10Z"
