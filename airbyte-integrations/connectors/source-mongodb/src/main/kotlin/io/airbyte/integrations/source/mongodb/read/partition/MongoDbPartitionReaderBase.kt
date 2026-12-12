@@ -11,12 +11,14 @@ import io.airbyte.cdk.output.sockets.FieldValueEncoder
 import io.airbyte.cdk.output.sockets.NativeRecordPayload
 import io.airbyte.cdk.read.FeedBootstrap
 import io.airbyte.cdk.read.FieldValueChange
+import io.airbyte.cdk.read.PartitionReadCheckpoint
 import io.airbyte.cdk.read.PartitionReader
 import io.airbyte.cdk.read.Resource
 import io.airbyte.cdk.read.ResourceType
 import io.airbyte.cdk.read.generatePartitionId
 import io.airbyte.integrations.source.mongodb.discover.MongoDbMetaField
 import io.airbyte.integrations.source.mongodb.read.record.MongoDbSharedState
+import kotlinx.coroutines.TimeoutCancellationException
 import org.bson.BsonTimestamp
 
 /** A function that emits one record for a stream. */
@@ -24,8 +26,7 @@ typealias RecordAcceptor = (NativeRecordPayload, Map<EmittedField, FieldValueCha
 
 /**
  * Shared reader lifecycle: acquire a DB-connection slot (and an output socket on the socket
- * channel), build the [OutputMessageRouter], release both. Subclasses implement `run()` and
- * `checkpoint()`.
+ * channel), build the [OutputMessageRouter], release both.
  */
 abstract class MongoDbPartitionReaderBase(
     protected val sharedState: MongoDbSharedState,
@@ -35,6 +36,29 @@ abstract class MongoDbPartitionReaderBase(
     private val partitionId: String = generatePartitionId(4)
     private var acquiredResources: Map<ResourceType, Resource.Acquired>? = null
     private var outputMessageRouter: OutputMessageRouter? = null
+    @Volatile private var readFailure: Throwable? = null
+
+    final override suspend fun run() {
+        try {
+            readPartition()
+        } catch (e: TimeoutCancellationException) {
+            // The CDK checkpoints a timed-out partition rather than failing it.
+            throw e
+        } catch (e: Throwable) {
+            readFailure = e
+            throw e
+        }
+    }
+
+    protected abstract suspend fun readPartition()
+
+    final override fun checkpoint(): PartitionReadCheckpoint = runCatching {
+        buildCheckpoint()
+    }
+        .onFailure { readFailure = it }
+        .getOrThrow()
+
+    protected abstract fun buildCheckpoint(): PartitionReadCheckpoint
 
     /**
      * The partition id to put in the checkpoint: on the socket channel, state messages carry it so
@@ -87,9 +111,23 @@ abstract class MongoDbPartitionReaderBase(
     }
 
     override fun releaseResources() {
-        outputMessageRouter?.close()
-        outputMessageRouter = null
-        acquiredResources?.values?.forEach { it.close() }
-        acquiredResources = null
+        val primaryFailure = readFailure
+        var failure = primaryFailure
+        fun close(resource: AutoCloseable) {
+            try {
+                resource.close()
+            } catch (e: Throwable) {
+                val previous = failure
+                if (previous == null) failure = e else if (previous !== e) previous.addSuppressed(e)
+            }
+        }
+        try {
+            outputMessageRouter?.let(::close)
+        } finally {
+            outputMessageRouter = null
+            acquiredResources?.values?.forEach(::close)
+            acquiredResources = null
+        }
+        if (primaryFailure == null) failure?.let { throw it }
     }
 }

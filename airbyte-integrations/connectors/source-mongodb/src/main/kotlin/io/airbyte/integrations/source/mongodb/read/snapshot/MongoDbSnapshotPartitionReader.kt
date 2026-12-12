@@ -69,7 +69,7 @@ class MongoDbSnapshotPartitionReader(
     @Volatile private var lastId: Any? = null
     @Volatile private var finished = false
 
-    override suspend fun run() {
+    override suspend fun readPartition() {
         val emit: RecordAcceptor =
             checkNotNull(recordAcceptorFor(stream.id)) { "No record acceptor for ${stream.id}" }
         if (sharedState.logStreamStart(stream.id)) warnIfIdTypesAreMixed()
@@ -155,7 +155,7 @@ class MongoDbSnapshotPartitionReader(
      * finished full refresh checkpoints no `_id` so the next sync starts over, while an interrupted
      * one keeps its last `_id` so a retry resumes.
      */
-    override fun checkpoint(): PartitionReadCheckpoint {
+    override fun buildCheckpoint(): PartitionReadCheckpoint {
         val status: MongoDbSnapshotStatus =
             when {
                 isFullRefresh -> MongoDbSnapshotStatus.FULL_REFRESH

@@ -20,4 +20,5 @@ dependencies {
 
     testFixturesImplementation 'org.testcontainers:mongodb:1.21.4'
     testImplementation 'org.testcontainers:mongodb:1.21.4'
+    testImplementation 'io.mockk:mockk:1.14.11'
 }

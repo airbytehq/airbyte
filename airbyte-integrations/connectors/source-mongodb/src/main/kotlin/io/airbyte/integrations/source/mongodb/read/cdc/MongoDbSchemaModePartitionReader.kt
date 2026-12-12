@@ -16,9 +16,9 @@ class MongoDbSchemaModePartitionReader(
     private val feedBootstrap: GlobalFeedBootstrap,
 ) : MongoDbPartitionReaderBase(sharedState, feedBootstrap) {
 
-    override suspend fun run() {}
+    override suspend fun readPartition() {}
 
-    override fun checkpoint(): PartitionReadCheckpoint {
+    override fun buildCheckpoint(): PartitionReadCheckpoint {
         val state: MongoDbCdcState =
             MongoDbCdcState.fromOpaqueStateValue(feedBootstrap.currentState)
                 ?: MongoDbCdcState.of(null, sharedState.configuration.schemaEnforced, null)

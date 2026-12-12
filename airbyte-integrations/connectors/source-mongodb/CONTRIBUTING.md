@@ -109,10 +109,10 @@ docker run --rm -v $PWD/secrets:/secrets airbyte/source-mongodb:dev check --conf
   in hash order). Most legacy quirks are reproduced on purpose: dates, timestamps, ObjectIds and
   binary data are declared as `string`; ints/longs/doubles/decimals as `number`; arrays as
   `{"type":"array"}` without `items`; empty collections are omitted; every stream advertises
-  `default_cursor_field: ["_ab_cdc_cursor"]` and `is_resumable: true`. A field seen with several
-  BSON types takes the type of whichever document shape the server returns first, in both
-  connectors. Two legacy bugs are fixed rather than reproduced, so the fixtures differ from the
-  legacy output there: booleans are declared as `boolean` (`$type` reports `bool`, which the legacy
+  `default_cursor_field: ["_ab_cdc_cursor"]` and `is_resumable: true`. Discovery uses the last
+  non-null type returned by a sample; a field seen only as null is declared as `string` so typed
+  destinations can use it. The fixtures also differ from the legacy output in that booleans are
+  declared as `boolean` (`$type` reports `bool`, which the legacy
   mapping never matched, so it fell through to `string` while the records carried real booleans), and views and
   time series collections are not streams (the legacy `listCollections` filter `{type: "collection"}` was appended
   to the command *result* instead of the command, so it never reached the server, and the legacy connector listed
