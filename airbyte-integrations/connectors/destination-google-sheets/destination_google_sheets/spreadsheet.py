@@ -37,6 +37,9 @@ class GoogleSheets:
         """
         try:
             stream = self.open_worksheet(stream_name)
+            # Delete the old rows instead of only clearing them: records are appended as new rows, so cleared rows would pile up.
+            # Keep the header row, row 2 where appending starts, and one row below any frozen rows (Sheets needs an unfrozen row).
+            stream.resize(rows=max(2, stream.frozen_rows + 1), cols=stream.cols)
             stream.clear()
         except WorksheetNotFound:
             self.spreadsheet.add_worksheet(stream_name)
