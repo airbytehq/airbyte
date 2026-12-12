@@ -24,8 +24,7 @@ typealias RecordAcceptor = (NativeRecordPayload, Map<EmittedField, FieldValueCha
 
 /**
  * Shared reader lifecycle: acquire a DB-connection slot (and an output socket on the socket
- * channel), build the [OutputMessageRouter], release both. Subclasses implement `run()` and
- * `checkpoint()`.
+ * channel), build the [OutputMessageRouter], release both.
  */
 abstract class MongoDbPartitionReaderBase(
     protected val sharedState: MongoDbSharedState,
@@ -87,9 +86,19 @@ abstract class MongoDbPartitionReaderBase(
     }
 
     override fun releaseResources() {
-        outputMessageRouter?.close()
+        val resources = listOfNotNull(outputMessageRouter) + acquiredResources.orEmpty().values
         outputMessageRouter = null
-        acquiredResources?.values?.forEach { it.close() }
         acquiredResources = null
+
+        var failure: Throwable? = null
+        for (resource in resources) {
+            try {
+                resource.close()
+            } catch (e: Throwable) {
+                val previous = failure
+                if (previous == null) failure = e else if (previous !== e) previous.addSuppressed(e)
+            }
+        }
+        failure?.let { throw it }
     }
 }
