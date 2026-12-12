@@ -56,6 +56,14 @@ definitions:
     error_handler:
       $ref: "#/definitions/base_error_handler"
 
+  request_too_large_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    http_codes: [431]
+    failure_type: system_error
+    error_message: >-
+      HubSpot rejected the request{% if parameters.get('name') %} for stream '{{ parameters.name }}'{% endif %} as too large (HTTP 431).
+
   base_error_handler:
     type: CustomErrorHandler
     class_name: source_declarative_manifest.components.HubspotErrorHandler
@@ -65,6 +73,7 @@ definitions:
       # HubSpot API does not always return Retry-After value for 429 HTTP error
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -122,6 +131,7 @@ definitions:
       # HubSpot API does not always return Retry-After value for 429 HTTP error
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -192,6 +202,7 @@ definitions:
       # HubSpot API does not always return Retry-After value for 429 HTTP error
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -2478,6 +2489,7 @@ definitions:
         header: Retry-After
       - type: ExponentialBackoffStrategy
     response_filters:
+      - $ref: "#/definitions/request_too_large_filter"
       - type: HttpResponseFilter
         action: RATE_LIMITED
         http_codes:
@@ -3178,6 +3190,13 @@ dynamic_streams:
             field_path:
               - results
       components_mapping:
+        - type: ComponentMappingDefinition
+          create_or_update: true
+          field_path:
+            - $parameters
+            - name
+          value: "#/definitions/custom_object_stream_name"
+          value_type: string
         - type: ComponentMappingDefinition
           field_path:
             - name
