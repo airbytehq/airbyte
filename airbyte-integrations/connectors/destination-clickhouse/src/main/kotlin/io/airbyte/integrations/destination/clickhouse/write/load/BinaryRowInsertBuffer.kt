@@ -8,7 +8,6 @@ import com.clickhouse.client.api.Client
 import com.clickhouse.client.api.ServerException
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
-import com.clickhouse.client.api.insert.InsertSettings
 import com.clickhouse.data.ClickHouseFormat
 import com.google.common.annotations.VisibleForTesting
 import io.airbyte.cdk.load.data.AirbyteValue
@@ -78,21 +77,22 @@ internal constructor(
     }
 
     private suspend fun insertWithRetry(): InsertResponse {
-        var settings: InsertSettings? = null
+        var batch: ClickhouseInsertSettings.Batch? = null
         var attempt = 1
         while (true) {
             try {
-                val batchSettings = settings ?: insertSettings.forBatch().also { settings = it }
+                val currentBatch = batch ?: insertSettings.forBatch(tableName).also { batch = it }
                 return clickhouseClient
                     .insert(
                         "`${tableName.namespace}`.`${tableName.name}`",
                         inner.toInputStream(),
                         ClickHouseFormat.RowBinary,
-                        batchSettings,
+                        currentBatch.settings,
                     )
                     .await()
             } catch (e: Exception) {
                 if (e is CancellationException || attempt == MAX_INSERT_ATTEMPTS) throw e
+                if (batch?.canRetryInsert == false) throw e
                 val causes = generateSequence<Throwable>(e) { it.cause }.toList()
                 if (causes.any(::skipConnectorRetry)) throw e
                 val cause = causes.firstOrNull(::isInterruptedConnection) ?: throw e

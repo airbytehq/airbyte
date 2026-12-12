@@ -78,6 +78,8 @@ class BinaryRowInsertBufferTest {
             clickhouseClient.getTableSchema(Fixtures.TEST_NAME, Fixtures.TEST_NAMESPACE)
         } returns schema
         stubServerVersion("22.2.2.1")
+        stubTable("ReplicatedMergeTree")
+        stubDefaultWindow(REPLICATED_WINDOW, "100", replicated = true)
         insertSettings = ClickhouseInsertSettings(clickhouseClient)
         buffer = BinaryRowInsertBuffer(tableName, clickhouseClient, insertSettings)
     }
@@ -86,6 +88,38 @@ class BinaryRowInsertBufferTest {
         val record = mockk<GenericRecord> { every { getString("version") } returns version }
         every { clickhouseClient.queryAll("SELECT version() AS version") } returns listOf(record)
     }
+
+    private fun tableMetadata(
+        engine: String,
+        engineFull: String,
+        deduplicate: Int,
+    ): List<GenericRecord> =
+        listOf(
+            mockk<GenericRecord> {
+                every { getString("engine") } returns engine
+                every { getString("engine_full") } returns engineFull
+                every { getInteger("async_insert") } returns 0
+                every { getInteger("deduplicate") } returns deduplicate
+            },
+        )
+
+    private fun stubTable(engine: String, engineFull: String = "$engine()", deduplicate: Int = 1) {
+        every {
+            clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+        } returns tableMetadata(engine, engineFull, deduplicate)
+    }
+
+    private fun stubDefaultWindow(name: String, value: String, replicated: Boolean = false) {
+        val record = mockk<GenericRecord> { every { getString("value") } returns value }
+        val query =
+            if (replicated) ClickhouseInsertSettings.REPLICATED_WINDOW_QUERY
+            else ClickhouseInsertSettings.WINDOW_QUERY
+        every {
+            clickhouseClient.queryAll(query, mapOf("name" to name))
+        } returns listOf(record)
+    }
+
+    private val tableParams = mapOf("database" to tableName.namespace, "name" to tableName.name)
 
     @Test
     fun `initializes the ch row binary writer`() {
@@ -209,7 +243,7 @@ class BinaryRowInsertBufferTest {
                 listOf(record)
             }
 
-        insertSettings.forBatch()
+        insertSettings.forBatch(tableName)
 
         verify(exactly = 1) { clickhouseClient.queryAll("SELECT version() AS version") }
     }
@@ -252,7 +286,7 @@ class BinaryRowInsertBufferTest {
         }
 
     @Test
-    fun `flush retries without a token on an older server and caches the version across buffers`() =
+    fun `flush does not retry or send a token on an older server and caches the version across buffers`() =
         runTest {
             stubServerVersion("21.8.10.19")
             val response = CompletableFuture.completedFuture(mockk<InsertResponse>())
@@ -279,13 +313,116 @@ class BinaryRowInsertBufferTest {
                     }
                 }
 
-            buffer.flush()
-            assertEquals(2, attempts)
+            assertThrows<DataTransferException> { buffer.flush() }
+            assertEquals(1, attempts)
 
             BinaryRowInsertBuffer(tableName, clickhouseClient, insertSettings).flush()
-            assertEquals(3, attempts)
+            assertEquals(2, attempts)
             verify(exactly = 1) { clickhouseClient.queryAll("SELECT version() AS version") }
+            verify(exactly = 0) {
+                clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+            }
         }
+
+    @ParameterizedTest
+    @MethodSource("tableRetryPolicies")
+    fun `flush retries only when the engine and effective settings support deduplication`(
+        engine: String,
+        engineFull: String,
+        defaultWindow: String,
+        deduplicate: Int,
+        shouldRetry: Boolean,
+    ) = runTest {
+        stubTable(engine, engineFull, deduplicate)
+        stubDefaultWindow(REPLICATED_WINDOW, defaultWindow)
+        stubDefaultWindow(REPLICATED_WINDOW, defaultWindow, replicated = true)
+        stubDefaultWindow(NON_REPLICATED_WINDOW, defaultWindow)
+        val failure = DataTransferException("insert failed", SocketException("Broken pipe"))
+        var attempts = 0
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } answers
+            {
+                if (++attempts == 1) CompletableFuture.failedFuture(failure)
+                else CompletableFuture.completedFuture(mockk<InsertResponse>())
+            }
+
+        if (shouldRetry) {
+            buffer.flush()
+            assertEquals(2, attempts)
+        } else {
+            assertSame(failure, assertThrows<DataTransferException> { buffer.flush() })
+            assertEquals(1, attempts)
+        }
+
+        BinaryRowInsertBuffer(tableName, clickhouseClient, insertSettings).flush()
+        verify(exactly = 1) {
+            clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+        }
+    }
+
+    @Test
+    fun `flush retries interrupted table metadata lookup before sending the insert`() = runTest {
+        every {
+            clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+        } throws
+            ClientException(
+                "Failed to get query response",
+                SocketException("Connection reset"),
+            ) andThen
+            tableMetadata("MergeTree", "MergeTree() ORDER BY id", 1)
+        stubDefaultWindow(NON_REPLICATED_WINDOW, "0")
+        every {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        } returns CompletableFuture.completedFuture(mockk<InsertResponse>())
+
+        buffer.flush()
+
+        verify(exactly = 2) {
+            clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+        }
+        verify(exactly = 1) { clickhouseClient.queryAll("SELECT version() AS version") }
+        verify(exactly = 1) {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        }
+    }
+
+    @Test
+    fun `flush propagates nonretryable table metadata failure without inserting`() = runTest {
+        val failure = IllegalArgumentException("invalid metadata query")
+        every {
+            clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+        } throws failure
+
+        assertSame(failure, assertThrows<IllegalArgumentException> { buffer.flush() })
+
+        verify(exactly = 1) {
+            clickhouseClient.queryAll(ClickhouseInsertSettings.TABLE_QUERY, tableParams)
+        }
+        verify(exactly = 0) {
+            clickhouseClient.insert(
+                any<String>(),
+                any<InputStream>(),
+                ClickHouseFormat.RowBinary,
+                any(),
+            )
+        }
+    }
 
     @Test
     fun `flush does not retry a non-transport failure`() = runTest {
@@ -361,6 +498,39 @@ class BinaryRowInsertBufferTest {
     }
 
     companion object {
+        private const val REPLICATED_WINDOW = "replicated_deduplication_window"
+        private const val NON_REPLICATED_WINDOW = "non_replicated_deduplication_window"
+
+        @JvmStatic
+        fun tableRetryPolicies() =
+            listOf(
+                Arguments.of("SharedMergeTree", "SharedMergeTree()", "100", 1, true),
+                Arguments.of("MergeTree", "MergeTree() ORDER BY id", "0", 1, false),
+                Arguments.of(
+                    "MergeTree",
+                    "MergeTree() ORDER BY id SETTINGS index_granularity = 8192, $NON_REPLICATED_WINDOW = 10",
+                    "0",
+                    1,
+                    true,
+                ),
+                Arguments.of(
+                    "ReplacingMergeTree",
+                    "ReplacingMergeTree(version) ORDER BY id SETTINGS $NON_REPLICATED_WINDOW = 0",
+                    "100",
+                    1,
+                    false,
+                ),
+                Arguments.of(
+                    "ReplicatedMergeTree",
+                    "ReplicatedMergeTree('/path SETTINGS $REPLICATED_WINDOW = 100', 'replica') ORDER BY id",
+                    "0",
+                    1,
+                    false,
+                ),
+                Arguments.of("ReplicatedMergeTree", "ReplicatedMergeTree()", "100", 0, false),
+                Arguments.of("Log", "Log", "100", 1, false),
+            )
+
         @JvmStatic
         fun interruptedConnections() =
             listOf(

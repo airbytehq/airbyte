@@ -28,10 +28,10 @@ class ClickhouseBeanFactoryTest {
         }
 
     @Test
-    fun `client uses a five second HTTP keep-alive`() {
+    fun `client uses a two second HTTP keep-alive`() {
         factory.clickhouseClient(config, "http://127.0.0.1:8123").use { client ->
             assertEquals(
-                "5000",
+                "2000",
                 client.configuration[ClientConfigProperties.HTTP_KEEP_ALIVE_TIMEOUT.key],
             )
         }
@@ -68,7 +68,7 @@ class ClickhouseBeanFactoryTest {
 
                 val initialPort = insertAndGetRemotePort()
                 assertEquals(initialPort, insertAndGetRemotePort())
-                Thread.sleep(5_100)
+                Thread.sleep(2_100)
                 assertNotEquals(initialPort, insertAndGetRemotePort())
             }
         } finally {
