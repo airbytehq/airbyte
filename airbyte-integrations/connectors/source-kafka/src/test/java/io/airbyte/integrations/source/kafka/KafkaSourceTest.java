@@ -17,7 +17,7 @@ import static org.mockito.Mockito.when;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.airbyte.commons.exceptions.ConfigErrorException;
-import io.airbyte.commons.features.FeatureFlags;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.commons.resources.MoreResources;
 import io.airbyte.integrations.source.kafka.format.AvroFormat;
@@ -38,9 +38,7 @@ import org.mockito.MockedStatic;
 public class KafkaSourceTest {
 
   private KafkaSource source(final String deployment) {
-    final FeatureFlags featureFlags = mock(FeatureFlags.class);
-    when(featureFlags.deploymentMode()).thenReturn(deployment);
-    return new KafkaSource(featureFlags);
+    return new KafkaSource(AirbyteEdition.isAirbyteCloud(deployment));
   }
 
   private JsonNode config(final String protocol) {
@@ -50,7 +48,7 @@ public class KafkaSourceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"CLOUD", "cloud"})
+  @ValueSource(strings = {"CLOUD", "cloud", " cLoUd "})
   void cloudSpecOnlyAllowsTls(final String deployment) throws Exception {
     final JsonNode protocols = source(deployment).spec().getConnectionSpecification().get("properties").get("protocol").get("oneOf");
     assertEquals(1, protocols.size());
@@ -61,7 +59,7 @@ public class KafkaSourceTest {
 
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"OSS", "ENTERPRISE"})
+  @ValueSource(strings = {"COMMUNITY", "ENTERPRISE"})
   void nonCloudSpecIsUnchanged(final String deployment) throws Exception {
     assertEquals(Jsons.deserialize(MoreResources.readResource("spec.json")).get("connectionSpecification"),
         source(deployment).spec().getConnectionSpecification());
@@ -117,7 +115,7 @@ public class KafkaSourceTest {
 
   @Test
   void ossDoesNotValidateLoginModules() throws Exception {
-    final KafkaSource source = source("OSS");
+    final KafkaSource source = source("COMMUNITY");
     final JsonNode config = config("SASL_SSL");
     ((ObjectNode) config.get("protocol")).put("sasl_jaas_config", "com.example.CustomLoginModule required;");
     final KafkaFormat format = mock(KafkaFormat.class);
@@ -151,7 +149,7 @@ public class KafkaSourceTest {
   @ParameterizedTest
   @ValueSource(strings = {"PLAINTEXT", "SASL_PLAINTEXT", "SASL_SSL"})
   void ossAllowsAllExistingProtocols(final String protocol) throws Exception {
-    final KafkaSource source = source("OSS");
+    final KafkaSource source = source("COMMUNITY");
     final JsonNode config = config(protocol);
     final KafkaFormat format = mock(KafkaFormat.class);
     when(format.isAccessible()).thenReturn(true);
@@ -221,7 +219,7 @@ public class KafkaSourceTest {
   @ParameterizedTest
   @ValueSource(strings = {"http://identity.example/token", "file:/tmp/token"})
   void nonCloudAllowsLegacyOAuthEndpoints(final String endpoint) throws Exception {
-    final KafkaSource source = source("OSS");
+    final KafkaSource source = source("COMMUNITY");
     final JsonNode config = config("SASL_SSL");
     final ObjectNode protocol = (ObjectNode) config.get("protocol");
     protocol.put("sasl_mechanism", "OAUTHBEARER");

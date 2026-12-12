@@ -2,7 +2,7 @@
  * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
  */
 
-package io.airbyte.integrations.io.airbyte.integration_tests.sources;
+package io.airbyte.integrations.source.clickhouse;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -10,23 +10,17 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.integrations.base.Source;
-import io.airbyte.cdk.integrations.base.adaptive.AdaptiveSourceRunner;
 import io.airbyte.cdk.integrations.base.ssh.SshHelpers;
 import io.airbyte.cdk.integrations.base.ssh.SshWrappedSource;
-import io.airbyte.commons.features.EnvVariableFeatureFlags;
-import io.airbyte.commons.features.FeatureFlagsWrapper;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.commons.resources.MoreResources;
-import io.airbyte.integrations.source.clickhouse.ClickHouseSource;
 import io.airbyte.protocol.models.v0.ConnectorSpecification;
 import org.junit.jupiter.api.Test;
 
 public class CloudDeploymentClickHouseSourceSpecTest {
 
   private Source cloudSource() {
-    final ClickHouseSource source = new ClickHouseSource(
-        FeatureFlagsWrapper.overridingDeploymentMode(
-            new EnvVariableFeatureFlags(), AdaptiveSourceRunner.CLOUD_MODE));
+    final ClickHouseSource source = new ClickHouseSource(true);
     return new SshWrappedSource(source, JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
   }
 
@@ -51,7 +45,7 @@ public class CloudDeploymentClickHouseSourceSpecTest {
 
   @Test
   void testOssDeploymentSpecContainsSslProperty() throws Exception {
-    final Source source = ClickHouseSource.getWrappedSource();
+    final Source source = new SshWrappedSource(new ClickHouseSource(false), JdbcUtils.HOST_LIST_KEY, JdbcUtils.PORT_LIST_KEY);
 
     final ConnectorSpecification spec = source.spec();
 

@@ -1,5 +1,6 @@
 # Kafka
 
+| 0.4.6 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 This page guides you through the process of setting up the Kafka source connector.
 
 ## Set up guide

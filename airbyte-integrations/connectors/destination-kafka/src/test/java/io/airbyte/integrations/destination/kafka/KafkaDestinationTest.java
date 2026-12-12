@@ -15,6 +15,7 @@ import static org.mockito.Mockito.mockStatic;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import io.airbyte.commons.exceptions.ConfigErrorException;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.commons.resources.MoreResources;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus.Status;
@@ -31,7 +32,7 @@ import org.mockito.MockedStatic;
 class KafkaDestinationTest {
 
   private KafkaDestination destination(final String deployment) {
-    return new KafkaDestination(deployment);
+    return new KafkaDestination(AirbyteEdition.isAirbyteCloud(deployment));
   }
 
   private JsonNode config(final String protocol) {
@@ -41,7 +42,7 @@ class KafkaDestinationTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"CLOUD", "cloud"})
+  @ValueSource(strings = {"CLOUD", "cloud", " cLoUd "})
   void cloudSpecOnlyAllowsTls(final String deployment) throws Exception {
     final JsonNode protocols = destination(deployment).spec().getConnectionSpecification().get("properties").get("protocol").get("oneOf");
     assertEquals(1, protocols.size());
@@ -54,7 +55,7 @@ class KafkaDestinationTest {
 
   @ParameterizedTest
   @NullAndEmptySource
-  @ValueSource(strings = {"OSS", "ENTERPRISE"})
+  @ValueSource(strings = {"COMMUNITY", "ENTERPRISE"})
   void nonCloudSpecIsUnchanged(final String deployment) throws Exception {
     assertEquals(Jsons.deserialize(MoreResources.readResource("spec.json")).get("connectionSpecification"),
         destination(deployment).spec().getConnectionSpecification());
@@ -110,7 +111,7 @@ class KafkaDestinationTest {
 
   @Test
   void ossDoesNotValidateLoginModules() throws Exception {
-    final KafkaDestination destination = destination("OSS");
+    final KafkaDestination destination = destination("COMMUNITY");
     final JsonNode config = config("SASL_SSL");
     ((ObjectNode) config.get("protocol")).put("sasl_jaas_config", "com.example.CustomLoginModule required;");
     final KafkaDestinationConfig producerConfig = mock(KafkaDestinationConfig.class);
@@ -158,7 +159,7 @@ class KafkaDestinationTest {
   @ParameterizedTest
   @ValueSource(strings = {"PLAINTEXT", "SASL_PLAINTEXT", "SASL_SSL"})
   void ossAllowsAllExistingProtocols(final String protocol) {
-    final KafkaDestination destination = destination("OSS");
+    final KafkaDestination destination = destination("COMMUNITY");
     final JsonNode config = config(protocol);
     final KafkaDestinationConfig producerConfig = mock(KafkaDestinationConfig.class);
     try (final MockedStatic<KafkaDestinationConfig> factory = mockStatic(KafkaDestinationConfig.class)) {

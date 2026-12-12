@@ -1,5 +1,6 @@
 # Kafka
 
+| 0.1.15 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 ## Overview
 
 The Airbyte Kafka destination allows you to sync data to Kafka. Each stream is written to the corresponding Kafka topic.

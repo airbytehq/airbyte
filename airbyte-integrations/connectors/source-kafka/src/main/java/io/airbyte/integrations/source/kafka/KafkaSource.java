@@ -10,8 +10,7 @@ import io.airbyte.cdk.integrations.BaseConnector;
 import io.airbyte.cdk.integrations.base.IntegrationRunner;
 import io.airbyte.cdk.integrations.base.Source;
 import io.airbyte.commons.exceptions.ConfigErrorException;
-import io.airbyte.commons.features.EnvVariableFeatureFlags;
-import io.airbyte.commons.features.FeatureFlags;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.util.AutoCloseableIterator;
 import io.airbyte.integrations.source.kafka.format.KafkaFormat;
 import io.airbyte.protocol.models.v0.AirbyteCatalog;
@@ -45,20 +44,20 @@ public class KafkaSource extends BaseConnector implements Source {
   private static final String CLOUD_JAAS_ERROR = "Airbyte Cloud requires one supported Kafka SASL JAAS login module. "
       + "Set SASL JAAS Config to use PlainLoginModule, ScramLoginModule, OAuthBearerLoginModule, Krb5LoginModule, or IAMLoginModule.";
 
-  private final FeatureFlags featureFlags;
+  private final boolean airbyteCloud;
 
   public KafkaSource() {
-    this(new EnvVariableFeatureFlags());
+    this(AirbyteEdition.isAirbyteCloud());
   }
 
-  KafkaSource(final FeatureFlags featureFlags) {
-    this.featureFlags = featureFlags;
+  KafkaSource(final boolean airbyteCloud) {
+    this.airbyteCloud = airbyteCloud;
   }
 
   @Override
   public ConnectorSpecification spec() throws Exception {
     final ConnectorSpecification spec = super.spec();
-    if (isCloud()) {
+    if (airbyteCloud) {
       final ArrayNode protocols = (ArrayNode) spec.getConnectionSpecification().get("properties").get("protocol").get("oneOf");
       final Iterator<JsonNode> options = protocols.elements();
       while (options.hasNext()) {
@@ -70,12 +69,8 @@ public class KafkaSource extends BaseConnector implements Source {
     return spec;
   }
 
-  private boolean isCloud() {
-    return "CLOUD".equalsIgnoreCase(featureFlags.deploymentMode());
-  }
-
   private void validateCloudSecurity(final JsonNode config) {
-    if (!isCloud()) {
+    if (!airbyteCloud) {
       return;
     }
     if (!"SASL_SSL".equalsIgnoreCase(config.path("protocol").path("security_protocol").asText())) {

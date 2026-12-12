@@ -1,5 +1,6 @@
 # DynamoDB
 
+| 0.1.9 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 This destination writes data to AWS DynamoDB.
 
 The Airbyte DynamoDB destination allows you to sync data to AWS DynamoDB. Each stream is written to

@@ -15,6 +15,7 @@ import io.airbyte.cdk.integrations.base.IntegrationRunner;
 import io.airbyte.cdk.integrations.base.JavaBaseConstants;
 import io.airbyte.cdk.integrations.destination.StandardNameTransformer;
 import io.airbyte.commons.exceptions.ConfigErrorException;
+import io.airbyte.commons.features.AirbyteEdition;
 import io.airbyte.commons.json.Jsons;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus;
 import io.airbyte.protocol.models.v0.AirbyteConnectionStatus.Status;
@@ -48,21 +49,21 @@ public class KafkaDestination extends BaseConnector implements Destination {
   public static final String COLUMN_NAME_STREAM = "_airbyte_stream";
 
   private final StandardNameTransformer namingResolver;
-  private final String deploymentMode;
+  private final boolean airbyteCloud;
 
   public KafkaDestination() {
-    this(System.getenv("DEPLOYMENT_MODE"));
+    this(AirbyteEdition.isAirbyteCloud());
   }
 
-  KafkaDestination(final String deploymentMode) {
-    this.deploymentMode = deploymentMode;
+  KafkaDestination(final boolean airbyteCloud) {
+    this.airbyteCloud = airbyteCloud;
     this.namingResolver = new StandardNameTransformer();
   }
 
   @Override
   public ConnectorSpecification spec() throws Exception {
     final ConnectorSpecification spec = super.spec();
-    if (isCloud()) {
+    if (airbyteCloud) {
       final ArrayNode protocols = (ArrayNode) spec.getConnectionSpecification().get("properties").get("protocol").get("oneOf");
       final Iterator<JsonNode> options = protocols.elements();
       while (options.hasNext()) {
@@ -77,12 +78,8 @@ public class KafkaDestination extends BaseConnector implements Destination {
     return spec;
   }
 
-  private boolean isCloud() {
-    return "CLOUD".equalsIgnoreCase(deploymentMode);
-  }
-
   private void validateCloudSecurity(final JsonNode config) {
-    if (!isCloud()) {
+    if (!airbyteCloud) {
       return;
     }
     if (!"SASL_SSL".equalsIgnoreCase(config.path("protocol").path("security_protocol").asText())) {

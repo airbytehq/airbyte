@@ -5,7 +5,7 @@ plugins {
 }
 
 airbyteJavaConnector {
-    cdkVersionRequired = '0.48.18'
+    cdkVersionRequired = '0.48.20'
     useLocalCdk = false
 }
 
