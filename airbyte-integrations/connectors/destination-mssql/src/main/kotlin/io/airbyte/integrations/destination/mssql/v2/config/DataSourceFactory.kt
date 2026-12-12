@@ -41,6 +41,12 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
     MssqlConnectionValidation.validateDatabaseOverride(parameters, database)
     MssqlConnectionValidation.validateEndpointOverrides(parameters, validatedHost, port)
     val serverHost = validatedHost.substringBefore('\\')
+    // Read the certificate before any tunnel opens, so a bad value fails fast.
+    val trustStore =
+        (sslMethod as? EncryptedVerify)
+            ?.certificate
+            ?.takeIf { it.isNotBlank() }
+            ?.let(MssqlTrustStore::fromCertificates)
     data class HostAndPort(
         val host: String,
         val port: Int,
@@ -72,9 +78,6 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
                 when (sslMethod) {
                     is EncryptedVerify -> {
                         append(";encrypt=true")
-                        sslMethod.trustStoreName?.let {
-                            append(";trustStoreName=${MssqlConnectionValidation.jdbcUrlValue(it)}")
-                        }
                         sslMethod.hostNameInCertificate?.let {
                             append(
                                 ";hostNameInCertificate=${MssqlConnectionValidation.jdbcUrlValue(it)}",
@@ -103,12 +106,12 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
             }
             .toString()
 
+    // The hidden Trust Store Password setting is not used. JDBC URL Params cannot name a trust
+    // store, so the driver would apply it to Java's own trust store and fail on any other value.
     val trustStorePassword =
         parameters.entries
-            .lastOrNull { (key, _) ->
-                key.equals("trustStorePassword", ignoreCase = true)
-            }
-            ?.value ?: (sslMethod as? EncryptedVerify)?.trustStorePassword
+            .lastOrNull { (key, _) -> key.equals("trustStorePassword", ignoreCase = true) }
+            ?.value
     val keyStoreSecret =
         parameters.entries
             .lastOrNull { (key, _) -> key.equals("keyStoreSecret", ignoreCase = true) }
@@ -132,6 +135,12 @@ fun MSSQLConfiguration.toSQLServerDataSource(): SQLServerDataSource {
         clientKeyPassword?.let(it::setClientKeyPassword)
         keyVaultProviderClientKey?.let(it::setKeyVaultProviderClientKey)
         accessToken?.let(it::setAccessToken)
+        // JDBC URL Params cannot name a trust store, so this is the only one the driver gets.
+        trustStore?.let { store ->
+            it.trustStore = store.path
+            it.trustStoreType = MssqlTrustStore.TYPE
+            it.setTrustStorePassword(store.password)
+        }
         it.user = user
         password?.let(it::setPassword)
     }

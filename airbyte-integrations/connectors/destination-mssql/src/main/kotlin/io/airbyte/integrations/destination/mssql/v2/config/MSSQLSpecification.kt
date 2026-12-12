@@ -142,23 +142,34 @@ class EncryptedTrust : EncryptionMethod {
 @JsonSchemaTitle("Encrypted (verify certificate)")
 @JsonSchemaDescription("Verify and use the certificate provided by the server.")
 class EncryptedVerify(
+    // The two trust store settings are hidden and kept so that saved configurations stay valid.
+    // Neither is used.
     @get:JsonSchemaTitle("Trust Store Name")
-    @get:JsonPropertyDescription("Specifies the name of the trust store.")
+    @get:JsonPropertyDescription("Deprecated. Use Certificate instead.")
     @get:JsonProperty("trustStoreName")
-    @get:JsonSchemaInject(json = """{"order":1}""")
+    @get:JsonSchemaInject(json = """{"order":2,"airbyte_hidden":true}""")
     val trustStoreName: String? = null,
     @get:JsonSchemaTitle("Trust Store Password")
-    @get:JsonPropertyDescription("Specifies the password of the trust store.")
+    @get:JsonPropertyDescription("Deprecated. Use Certificate instead.")
     @get:JsonProperty("trustStorePassword")
-    @get:JsonSchemaInject(json = """{"airbyte_secret":true,"order":2}""")
+    @get:JsonSchemaInject(json = """{"airbyte_secret":true,"order":3,"airbyte_hidden":true}""")
     val trustStorePassword: String? = null,
     @get:JsonSchemaTitle("Host Name In Certificate")
     @get:JsonPropertyDescription(
         "Specifies the host name of the server. The value of this property must match the subject property of the certificate.",
     )
     @get:JsonProperty("hostNameInCertificate")
-    @get:JsonSchemaInject(json = """{"order":3}""")
+    @get:JsonSchemaInject(json = """{"order":0,"always_show":true}""")
     val hostNameInCertificate: String? = null,
+    @get:JsonSchemaTitle("Certificate")
+    @get:JsonPropertyDescription(
+        "Certificate of the server, or of the CA that signed the server certificate, in PEM format. Leave empty when a public certificate authority signed the server certificate.",
+    )
+    @get:JsonProperty("certificate")
+    @get:JsonSchemaInject(
+        json = """{"order":1,"airbyte_secret":true,"multiline":true,"always_show":true}""",
+    )
+    val certificate: String? = null,
 ) : EncryptionMethod {
     companion object {
         const val NAME = "encrypted_verify_certificate"
