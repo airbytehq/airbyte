@@ -9,7 +9,7 @@ The Extract CDK provides functionality for source connectors including schema di
 
 ### 1.3.1 — 2026-12-12
 
-Preserve partition read and checkpoint failures when resource cleanup also fails by attaching the cleanup exception as suppressed. Cleanup failures still propagate when no earlier failure occurred.
+[#94419](https://github.com/airbytehq/airbyte/pull/94419) — Preserve partition read and checkpoint failures when resource cleanup also fails by attaching the cleanup exception as suppressed. Cleanup failures still propagate when no earlier failure occurred.
 
 ### 1.3.0 — 2026-12-10
 
