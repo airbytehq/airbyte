@@ -2015,8 +2015,10 @@ spec:
         type: string
         title: Secret Key
         description: >-
-          Stripe API key (usually starts with 'sk_live_'; find yours <a
-          href="https://dashboard.stripe.com/apikeys">here</a>).
+          Create a restricted Stripe API key (starts with 'rk_') in your <a
+          href="https://dashboard.stripe.com/apikeys">Stripe Dashboard</a>. Grant
+          Read permissions for all available resources, then select the streams
+          you want to sync in Airbyte.
         airbyte_secret: true
         order: 1
       start_date:
@@ -2152,7 +2154,7 @@ spec:
 # Each worker handles a different time slice, preventing overlap.
 concurrency_level:
   type: ConcurrencyLevel
-  default_concurrency: "{{ config.get('num_workers', 4 if 'sk_test_' in config['client_secret'] else 10) }}"
+  default_concurrency: "{{ config.get('num_workers', 4 if config['client_secret'].startswith(('sk_test_', 'rk_test_')) else 10) }}"
   max_concurrency: 100
 
 api_budget:
@@ -2172,8 +2174,7 @@ api_budget:
       rates:
         # Use call_rate_limit from config if provided, otherwise default to 25 (test/sandbox) or 100 (live)
         # Per Stripe docs: Live mode = 100 ops/sec, Sandbox = 25 ops/sec
-        # Sandbox secret keys begin with 'sk_test_', this is how we check which limit to use if live or sandbox account.
-        - limit: "{{ config.get('call_rate_limit', 25 if 'sk_test_' in config['client_secret'] else 100) }}"
+        - limit: "{{ config.get('call_rate_limit', 25 if config['client_secret'].startswith(('sk_test_', 'rk_test_')) else 100) }}"
           interval: PT1S
       matchers: []
   # Tell the CDK to recognize 429 as rate limit hit and back off accordingly
