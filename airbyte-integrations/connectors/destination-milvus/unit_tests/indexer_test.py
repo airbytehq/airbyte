@@ -53,28 +53,29 @@ class TestMilvusIndexer(unittest.TestCase):
         }
         test_cases = [
             (
-                "cloud",
+                " cLoUd ",
                 "http://example.org",
                 TokenAuth(mode="token", token="abc"),
                 "Host must start with https:// and authentication must be enabled on cloud deployment.",
             ),
             (
-                "cloud",
+                "CLOUD",
                 "https://example.org",
                 NoAuth(mode="no_auth"),
                 "Host must start with https:// and authentication must be enabled on cloud deployment.",
             ),
-            ("cloud", "https://example.org", TokenAuth(mode="token", token="abc"), None),
-            ("", "http://example.org", TokenAuth(mode="token", token="abc"), None),
-            ("", "https://example.org", TokenAuth(mode="token", token="abc"), None),
-            ("", "https://example.org", NoAuth(mode="no_auth"), None),
+            ("CLOUD", "https://example.org", TokenAuth(mode="token", token="abc"), None),
+            ("COMMUNITY", "http://example.org", TokenAuth(mode="token", token="abc"), None),
+            ("COMMUNITY", "https://example.org", TokenAuth(mode="token", token="abc"), None),
+            (None, "https://example.org", NoAuth(mode="no_auth"), None),
         ]
-        for deployment_mode, uri, auth, expected_error_message in test_cases:
-            os.environ["DEPLOYMENT_MODE"] = deployment_mode
+        for edition, uri, auth, expected_error_message in test_cases:
             self.milvus_indexer.config.host = uri
             self.milvus_indexer.config.auth = auth
 
-            result = self.milvus_indexer.check()
+            env = {"AIRBYTE_EDITION": edition} if edition is not None else {}
+            with patch.dict(os.environ, env, clear=True):
+                result = self.milvus_indexer.check()
 
             self.assertEqual(result, expected_error_message)
 
