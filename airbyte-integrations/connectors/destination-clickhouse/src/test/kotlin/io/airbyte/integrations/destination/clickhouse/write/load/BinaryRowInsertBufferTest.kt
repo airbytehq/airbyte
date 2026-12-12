@@ -8,6 +8,7 @@ import com.clickhouse.client.api.Client
 import com.clickhouse.client.api.ClientConfigProperties
 import com.clickhouse.client.api.ClientException
 import com.clickhouse.client.api.DataTransferException
+import com.clickhouse.client.api.ServerException
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.client.api.insert.InsertResponse
 import com.clickhouse.client.api.insert.InsertSettings
@@ -401,6 +402,48 @@ class BinaryRowInsertBufferTest {
             )
         }
     }
+
+    @Test
+    fun `denied access to replicated settings permits inserts but disables connector retries`() =
+        runTest {
+            val query = ClickhouseInsertSettings.REPLICATED_WINDOW_QUERY
+            val params = mapOf("name" to REPLICATED_WINDOW)
+            every { clickhouseClient.queryAll(query, params) } throws
+                ClientException(
+                    "Failed to get query response",
+                    ServerException(
+                        497,
+                        "Not enough privileges. To execute this query, grant SELECT on system.replicated_merge_tree_settings.",
+                        403,
+                        "metadata-query",
+                    ),
+                )
+            val failure = DataTransferException("insert failed", SocketException("Broken pipe"))
+            every {
+                clickhouseClient.insert(
+                    any<String>(),
+                    any<InputStream>(),
+                    ClickHouseFormat.RowBinary,
+                    any(),
+                )
+            } returns
+                CompletableFuture.completedFuture(mockk<InsertResponse>(relaxed = true)) andThen
+                CompletableFuture.failedFuture(failure)
+
+            buffer.flush()
+            val nextBuffer = BinaryRowInsertBuffer(tableName, clickhouseClient, insertSettings)
+            assertSame(failure, assertThrows<DataTransferException> { nextBuffer.flush() })
+
+            verify(exactly = 1) { clickhouseClient.queryAll(query, params) }
+            verify(exactly = 2) {
+                clickhouseClient.insert(
+                    any<String>(),
+                    any<InputStream>(),
+                    ClickHouseFormat.RowBinary,
+                    any(),
+                )
+            }
+        }
 
     @Test
     fun `flush propagates nonretryable table metadata failure without inserting`() = runTest {

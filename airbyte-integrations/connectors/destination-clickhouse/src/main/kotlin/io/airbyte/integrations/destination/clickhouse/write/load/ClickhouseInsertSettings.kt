@@ -4,7 +4,9 @@
 
 package io.airbyte.integrations.destination.clickhouse.write.load
 
+import com.clickhouse.client.api.ClickHouseException
 import com.clickhouse.client.api.Client
+import com.clickhouse.client.api.ServerException
 import com.clickhouse.client.api.insert.InsertSettings
 import io.airbyte.cdk.load.schema.model.TableName
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -17,7 +19,11 @@ import kotlinx.coroutines.withContext
 internal class ClickhouseInsertSettings(private val client: Client) {
     data class Batch(val settings: InsertSettings, val canRetryInsert: Boolean)
 
-    private data class TablePolicy(val useToken: Boolean, val noRetryReason: String?)
+    private enum class TablePolicy(val useToken: Boolean, val canRetryInsert: Boolean) {
+        NO_TOKEN(false, false),
+        TOKEN_WITHOUT_RETRIES(true, false),
+        TOKEN_WITH_RETRIES(true, true),
+    }
 
     private val log = KotlinLogging.logger {}
     private val lookupMutex = Mutex()
@@ -36,43 +42,45 @@ internal class ClickhouseInsertSettings(private val client: Client) {
         val policy = lookupMutex.withLock {
             tablePolicies.getOrPut(tableName) {
                 withContext(Dispatchers.IO) { lookupTablePolicy(tableName) }
-                    .also { policy ->
-                        policy.noRetryReason?.let { reason ->
-                            log.info {
-                                "ClickHouse connector insert retries disabled for " +
-                                    "${tableName.namespace}.${tableName.name}: $reason"
-                            }
-                        }
-                    }
             }
         }
         val settings = InsertSettings()
         if (policy.useToken) {
             settings.setDeduplicationToken(UUID.randomUUID().toString())
         }
-        return Batch(settings, canRetryInsert = policy.noRetryReason == null)
+        return Batch(settings, policy.canRetryInsert)
     }
 
     private fun lookupTablePolicy(tableName: TableName): TablePolicy {
         val useToken =
             supportsDeduplicationToken
-                ?: lookupDeduplicationTokenSupport().also { supportsDeduplicationToken = it }
-        if (!useToken) return TablePolicy(false, "the server does not support insert tokens")
+                ?: readMetadata(tableName, "SELECT version()") { lookupDeduplicationTokenSupport() }
+                    ?.also { supportsDeduplicationToken = it }
+                ?: return TablePolicy.NO_TOKEN
+        if (!useToken) {
+            log.info { "${retryDisabled(tableName)}: the server does not support insert tokens" }
+            return TablePolicy.NO_TOKEN
+        }
 
         val table =
-            client
-                .queryAll(
-                    TABLE_QUERY,
-                    mapOf("database" to tableName.namespace, "name" to tableName.name),
-                )
-                .single()
+            readMetadata(tableName, "SELECT on system.tables and system.settings") {
+                    client.queryAll(
+                        TABLE_QUERY,
+                        mapOf("database" to tableName.namespace, "name" to tableName.name),
+                    )
+                }
+                ?.single() ?: return TablePolicy.TOKEN_WITHOUT_RETRIES
         val engine = table.getString("engine")
-        if (!engine.endsWith("MergeTree"))
-            return TablePolicy(true, "$engine is not a MergeTree engine")
-        if (table.getInteger("async_insert") != 0)
-            return TablePolicy(true, "async_insert is enabled")
-        if (table.getInteger("deduplicate") != 1) {
-            return TablePolicy(true, "insert deduplication is disabled")
+        val noRetryReason =
+            when {
+                !engine.endsWith("MergeTree") -> "$engine is not a MergeTree engine"
+                table.getInteger("async_insert") != 0 -> "async_insert is enabled"
+                table.getInteger("deduplicate") != 1 -> "insert deduplication is disabled"
+                else -> null
+            }
+        if (noRetryReason != null) {
+            log.info { "${retryDisabled(tableName)}: $noRetryReason" }
+            return TablePolicy.TOKEN_WITHOUT_RETRIES
         }
 
         val replicated = engine.startsWith("Replicated")
@@ -84,19 +92,42 @@ internal class ClickhouseInsertSettings(private val client: Client) {
             }
         val window =
             tableSetting(table.getString("engine_full"), windowName)
-                ?: client
-                    .queryAll(
-                        if (replicated) REPLICATED_WINDOW_QUERY else WINDOW_QUERY,
-                        mapOf("name" to windowName),
-                    )
-                    .singleOrNull()
-                    ?.getString("value")
-        return TablePolicy(
-            true,
-            if (window?.removeSurrounding("'")?.toULongOrNull()?.let { it > 0u } == true) null
-            else "$windowName is not positive",
-        )
+                ?: run {
+                    val source =
+                        if (replicated) "system.replicated_merge_tree_settings"
+                        else "system.merge_tree_settings"
+                    val query = if (replicated) REPLICATED_WINDOW_QUERY else WINDOW_QUERY
+                    val records =
+                        readMetadata(tableName, "SELECT on $source") {
+                            client.queryAll(query, mapOf("name" to windowName))
+                        } ?: return TablePolicy.TOKEN_WITHOUT_RETRIES
+                    records.singleOrNull()?.getString("value")
+                }
+        if (window?.removeSurrounding("'")?.toULongOrNull()?.let { it > 0u } == true)
+            return TablePolicy.TOKEN_WITH_RETRIES
+        log.info { "${retryDisabled(tableName)}: $windowName is not positive" }
+        return TablePolicy.TOKEN_WITHOUT_RETRIES
     }
+
+    private fun <T : Any> readMetadata(tableName: TableName, read: String, query: () -> T): T? {
+        return try {
+            query()
+        } catch (e: ClickHouseException) {
+            val error =
+                generateSequence<Throwable>(e) { it.cause }
+                    .filterIsInstance<ServerException>()
+                    .firstOrNull() ?: throw e
+            if (error.code == SOCKET_TIMEOUT || error.code == NETWORK_ERROR) throw e
+            log.warn {
+                "${retryDisabled(tableName)}: ClickHouse rejected $read " +
+                    "(server error ${error.code}); continuing without connector insert retries."
+            }
+            null
+        }
+    }
+
+    private fun retryDisabled(tableName: TableName) =
+        "ClickHouse connector insert retries disabled for ${tableName.namespace}.${tableName.name}"
 
     private fun tableSetting(engineFull: String, name: String): String? {
         var depth = 0
@@ -136,6 +167,9 @@ internal class ClickhouseInsertSettings(private val client: Client) {
     }
 
     companion object {
+        private const val SOCKET_TIMEOUT = 209
+        private const val NETWORK_ERROR = 210
+
         internal const val TABLE_QUERY =
             "SELECT engine, engine_full, toUInt8(getSetting('async_insert')) AS async_insert, " +
                 "(SELECT toUInt8(multiIf(mode = 'enable', 1, " +
