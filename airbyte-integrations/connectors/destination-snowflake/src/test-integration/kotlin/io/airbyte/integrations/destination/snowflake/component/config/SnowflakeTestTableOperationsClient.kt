@@ -4,7 +4,6 @@
 
 package io.airbyte.integrations.destination.snowflake.component.config
 
-import io.airbyte.cdk.load.component.ColumnType
 import io.airbyte.cdk.load.component.TestTableOperationsClient
 import io.airbyte.cdk.load.data.AirbyteValue
 import io.airbyte.cdk.load.dataflow.state.PartitionKey
@@ -46,15 +45,12 @@ class SnowflakeTestTableOperationsClient(
     override suspend fun insertRecords(table: TableName, records: List<Map<String, AirbyteValue>>) {
         // TODO: we should just pass a proper column schema
         // Since we don't pass in a proper column schema, we have to recreate one here
-        // Fetch the columns and filter out the meta columns so we're just looking at user columns
-        val columnTypes =
-            client.describeTable(table).filterNot {
-                columnManager.getMetaColumnNames().contains(it.key)
-            }
+        // Fetch the user columns and their types (discoverSchema leaves out the meta columns)
+        val columnTypes = client.discoverSchema(table).columns
         val columnSchema =
             io.airbyte.cdk.load.schema.model.ColumnSchema(
                 inputToFinalColumnNames = columnTypes.keys.associateWith { it },
-                finalSchema = columnTypes.mapValues { (_, _) -> ColumnType("", true) },
+                finalSchema = columnTypes,
                 inputSchema = emptyMap(), // Not needed for insert buffer
             )
         val a =

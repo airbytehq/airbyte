@@ -127,6 +127,15 @@ open class SnowflakeSpecification : ConfigurationSpecification() {
     @Suppress("RedundantNullableReturnType")
     val trimSpace: Boolean? = true
 
+    @get:JsonSchemaTitle("Preserve Empty Strings")
+    @get:JsonPropertyDescription(
+        """Whether empty strings should be loaded as empty strings rather than NULL. Enable this option if empty strings and NULLs in string fields should be kept distinct. Also stops the string \N from being loaded as NULL.""",
+    )
+    @get:JsonProperty("preserve_empty_strings")
+    @get:JsonSchemaInject(json = """{"group": "advanced", "order": 13, "default": false}""")
+    @Suppress("RedundantNullableReturnType")
+    val preserveEmptyStrings: Boolean? = false
+
     @get:JsonSchemaTitle("JDBC URL Params")
     @get:JsonPropertyDescription(
         """Enter the additional properties to pass to the JDBC URL string when connecting to the database (formatted as key=value pairs separated by the symbol &). Example: key1=value1&key2=value2&key3=value3""",

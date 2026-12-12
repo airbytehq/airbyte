@@ -24,6 +24,7 @@ data class SnowflakeConfiguration(
     val jdbcUrlParams: String?,
     val retentionPeriodDays: Int,
     val numberDataTypeConversion: NumberDataType = NumberDataType.FLOAT,
+    val preserveEmptyStrings: Boolean = false,
 ) : DestinationConfiguration()
 
 sealed interface AuthTypeConfiguration
@@ -90,6 +91,7 @@ class SnowflakeConfigurationFactory :
                 pojo.internalTableSchema?.takeUnless(String::isBlank)
                     ?: DEFAULT_AIRBYTE_INTERNAL_NAMESPACE,
             trimSpace = pojo.trimSpace ?: true,
+            preserveEmptyStrings = pojo.preserveEmptyStrings ?: false,
             jdbcUrlParams = pojo.jdbcUrlParams,
             retentionPeriodDays = pojo.retentionPeriodDays ?: 1,
             numberDataTypeConversion = pojo.numberDataTypeConversion ?: NumberDataType.FLOAT,
