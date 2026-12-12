@@ -203,9 +203,8 @@ class CheckSectionTest(unittest.TestCase):
         assert "aws_access_key_id" in exc_info.value.message
         self._stream_reader.check_bucket_access.assert_not_called()
 
-    @patch("source_s3.v4.source.is_cloud_environment", return_value=True)
-    @patch("source_s3.v4.config.is_cloud_environment", return_value=True)
-    def test_given_bucket_section_on_cloud_when_endpoint_is_http_then_config_error(self, *_) -> None:
+    @patch.dict("os.environ", {"AIRBYTE_EDITION": "CLOUD"})
+    def test_given_bucket_section_on_cloud_when_endpoint_is_http_then_config_error(self) -> None:
         config = {**self.BUCKET_CONFIG, "endpoint": "http://my-s3-endpoint.com"}  # ignore-https-check
 
         with pytest.raises(AirbyteTracedException) as exc_info:
