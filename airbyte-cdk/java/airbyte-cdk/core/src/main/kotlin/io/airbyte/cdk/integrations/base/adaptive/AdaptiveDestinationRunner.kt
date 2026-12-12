@@ -5,7 +5,7 @@ package io.airbyte.cdk.integrations.base.adaptive
 
 import io.airbyte.cdk.integrations.base.Destination
 import io.airbyte.cdk.integrations.base.IntegrationRunner
-import io.airbyte.commons.features.EnvVariableFeatureFlags
+import io.airbyte.commons.features.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.function.Supplier
 
@@ -17,12 +17,9 @@ private val LOGGER = KotlinLogging.logger {}
  */
 object AdaptiveDestinationRunner {
 
-    private const val DEPLOYMENT_MODE_KEY = EnvVariableFeatureFlags.DEPLOYMENT_MODE
-    private const val CLOUD_MODE = "CLOUD"
-
     @JvmStatic
     fun baseOnEnv(): OssDestinationBuilder {
-        val mode = System.getenv(DEPLOYMENT_MODE_KEY)
+        val mode = AirbyteEdition.readEdition()
         return OssDestinationBuilder(mode)
     }
 
@@ -53,11 +50,11 @@ object AdaptiveDestinationRunner {
         private val destination: Destination
             get() {
                 LOGGER.info { "Running destination under deployment mode: $deploymentMode" }
-                if (deploymentMode != null && deploymentMode == CLOUD_MODE) {
+                if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudDestinationSupplier.get()
                 }
                 if (deploymentMode == null) {
-                    LOGGER.warn { "Deployment mode is null, default to OSS mode" }
+                    LOGGER.warn { "AIRBYTE_EDITION is unset; using community behavior" }
                 }
                 return ossDestinationSupplier.get()
             }

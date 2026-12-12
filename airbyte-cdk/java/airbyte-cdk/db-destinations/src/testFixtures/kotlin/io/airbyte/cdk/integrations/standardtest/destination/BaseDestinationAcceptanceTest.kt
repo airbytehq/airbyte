@@ -63,7 +63,7 @@ abstract class BaseDestinationAcceptanceTest(
         if (isCloudTest) {
             FeatureFlagsWrapper.overridingDeploymentMode(EnvVariableFeatureFlags(), "CLOUD")
         } else {
-            FeatureFlagsWrapper.overridingDeploymentMode(EnvVariableFeatureFlags(), "OSS")
+            FeatureFlagsWrapper.overridingDeploymentMode(EnvVariableFeatureFlags(), "COMMUNITY")
         }
     protected abstract val imageName: String
         /**
@@ -278,7 +278,10 @@ abstract class BaseDestinationAcceptanceTest(
                 localRoot.toString(),
                 fileTransferMountSource,
                 "host",
-                getConnectorEnv(),
+                mapOf(
+                    EnvVariableFeatureFlags.AIRBYTE_EDITION to
+                        featureFlags.deploymentMode().orEmpty(),
+                ) + getConnectorEnv(),
             )
     }
 
