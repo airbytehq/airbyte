@@ -36,12 +36,14 @@ def mock_reservations(http_mocker: HttpMocker, records: list[dict]) -> None:
     )
 
 
-def _source(catalog: ConfiguredAirbyteCatalog | None = None) -> YamlDeclarativeSource:
+def manifest_path() -> Path:
     local_manifest = Path(__file__).parents[2] / "manifest.yaml"
     ci_manifest = Path("/airbyte/integration_code/source_declarative_manifest/manifest.yaml")
-    return YamlDeclarativeSource(
-        path_to_yaml=str(ci_manifest if ci_manifest.exists() else local_manifest), catalog=catalog, config=CONFIG, state=[]
-    )
+    return ci_manifest if ci_manifest.exists() else local_manifest
+
+
+def _source(catalog: ConfiguredAirbyteCatalog | None = None) -> YamlDeclarativeSource:
+    return YamlDeclarativeSource(path_to_yaml=str(manifest_path()), catalog=catalog, config=CONFIG, state=[])
 
 
 def read_stream(name: str) -> EntrypointOutput:

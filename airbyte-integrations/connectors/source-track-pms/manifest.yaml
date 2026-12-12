@@ -450,6 +450,7 @@ definitions:
             type: PageIncrement
             page_size: 100
             start_from_page: 1
+            inject_on_first_request: true
         requester:
           $ref: "#/definitions/base_requester"
           path: users
@@ -2263,7 +2264,6 @@ definitions:
                 $ref: "#/definitions/streams/units_taxes_parent"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - id
@@ -2568,7 +2568,6 @@ definitions:
                 $ref: "#/definitions/streams/owners"
               parent_key: id
               partition_field: owner_id
-              incremental_dependency: true
       primary_key:
         - ownerId
         - id
@@ -2615,6 +2614,7 @@ definitions:
             error_handlers:
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -3033,6 +3033,12 @@ definitions:
               path:
                 - group_id
               value: "{{ stream_partition.group_id }}"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - unit_id
+              value: "{{ ((record.get('_embedded') or {}).get('unit') or {}).get('id') }}"
         - type: RemoveFields
           field_pointers:
             - - _embedded
@@ -3279,7 +3285,6 @@ definitions:
                 $ref: "#/definitions/streams/units"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - id
@@ -3319,6 +3324,7 @@ definitions:
             error_handlers:
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -4111,7 +4117,6 @@ definitions:
                 $ref: "#/definitions/streams/contacts"
               parent_key: id
               partition_field: contact_id
-              incremental_dependency: true
       primary_key:
         - contactId
         - companyId
@@ -4200,7 +4205,6 @@ definitions:
                 $ref: "#/definitions/streams/fractionals"
               parent_key: id
               partition_field: fraction_id
-              incremental_dependency: true
       primary_key:
         - fraction_id
         - id
@@ -4428,6 +4432,7 @@ definitions:
             type: PageIncrement
             page_size: 100
             start_from_page: 1
+            inject_on_first_request: true
         requester:
           $ref: "#/definitions/base_requester"
           path: users
@@ -5401,7 +5406,6 @@ definitions:
                 $ref: "#/definitions/streams/fractionals"
               parent_key: id
               partition_field: fraction_id
-              incremental_dependency: true
       primary_key:
         - fraction_id
         - id
@@ -5492,7 +5496,6 @@ definitions:
                 $ref: "#/definitions/streams/companies"
               parent_key: id
               partition_field: company_id
-              incremental_dependency: true
       primary_key:
         - company_id
         - id
@@ -5663,7 +5666,6 @@ definitions:
                 $ref: "#/definitions/streams/units_daily_pricing_parent"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - rateTypeId
@@ -6859,6 +6861,144 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+    nodes_availability:
+      type: DeclarativeStream
+      name: nodes_availability
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/nodes/{{ stream_interval.node_id }}/availability"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    error_message: "{{  response.detail  }}"
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/nodes"
+              parent_key: id
+              partition_field: node_id
+      primary_key:
+        - node_id
+        - date
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/nodes_availability"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - node_id
+              value: "{{ stream_interval.node_id }}"
+    units_availability:
+      type: DeclarativeStream
+      name: units_availability
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/units/{{ stream_interval.unit_id }}/availability"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    error_message: "{{  response.detail  }}"
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/units"
+              parent_key: id
+              partition_field: unit_id
+      primary_key:
+        - unit_id
+        - date
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/units_availability"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - unit_id
+              value: "{{ stream_interval.unit_id }}"
   base_requester:
     type: HttpRequester
     url_base: https://{{ config.customer_domain }}/api/
@@ -6866,6 +7006,14 @@ definitions:
       type: BasicHttpAuthenticator
       password: "{{ config[\"api_secret\"] }}"
       username: "{{ config[\"api_key\"] }}"
+  # A filter inside the first child handler, not a handler of its own: a
+  # leading DefaultErrorHandler answers every unmatched status with its fallback
+  # RETRY, which would shadow the 409 skip that follows.
+  scroll_expired_filter:
+    type: HttpResponseFilter
+    action: RESET_PAGINATION
+    predicate: "{{ response.status == 422 and response.detail == 'Scroll ID has expired.' }}"
+    http_codes: []
 
 streams:
   - $ref: "#/definitions/streams/accounting_accounts"
@@ -6906,6 +7054,7 @@ streams:
   - $ref: "#/definitions/streams/maintenance_problems"
   - $ref: "#/definitions/streams/maintenance_work_orders"
   - $ref: "#/definitions/streams/nodes"
+  - $ref: "#/definitions/streams/nodes_availability"
   - $ref: "#/definitions/streams/nodes_types"
   - $ref: "#/definitions/streams/owners"
   - $ref: "#/definitions/streams/owners_contracts"
@@ -6936,6 +7085,7 @@ streams:
   - $ref: "#/definitions/streams/units"
   - $ref: "#/definitions/streams/units_amenities"
   - $ref: "#/definitions/streams/units_amenity_groups"
+  - $ref: "#/definitions/streams/units_availability"
   - $ref: "#/definitions/streams/units_bed_types"
   - $ref: "#/definitions/streams/units_blocks"
   - $ref: "#/definitions/streams/units_channel"
@@ -17901,6 +18051,10 @@ schemas:
       id:
         type: number
       unitId:
+        type:
+          - number
+          - "null"
+      unit_id:
         type:
           - number
           - "null"
@@ -32869,4 +33023,40 @@ schemas:
         type:
           - number
           - "null"
+    additionalProperties: true
+  nodes_availability:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - node_id
+      - date
+    properties:
+      date:
+        type: string
+      count:
+        type:
+          - number
+          - "null"
+      total:
+        type:
+          - number
+          - "null"
+      node_id:
+        type: number
+    additionalProperties: true
+  units_availability:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - unit_id
+      - date
+    properties:
+      date:
+        type: string
+      count:
+        type:
+          - number
+          - "null"
+      unit_id:
+        type: number
     additionalProperties: true
