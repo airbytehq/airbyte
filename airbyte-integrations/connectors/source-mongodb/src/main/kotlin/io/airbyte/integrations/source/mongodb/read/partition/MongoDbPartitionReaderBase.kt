@@ -38,15 +38,14 @@ abstract class MongoDbPartitionReaderBase(
     private var outputMessageRouter: OutputMessageRouter? = null
     @Volatile private var readFailure: Throwable? = null
 
-    final override suspend fun run() {
-        try {
-            readPartition()
-        } catch (e: Throwable) {
-            // The CDK checkpoints a timed-out partition rather than failing it.
-            if (e !is TimeoutCancellationException) readFailure = e
-            throw e
-        }
+    final override suspend fun run(): Unit = runCatching {
+        readPartition()
     }
+        .onFailure {
+            // The CDK checkpoints a timed-out partition rather than failing it.
+            if (it !is TimeoutCancellationException) readFailure = it
+        }
+        .getOrThrow()
 
     protected abstract suspend fun readPartition()
 
