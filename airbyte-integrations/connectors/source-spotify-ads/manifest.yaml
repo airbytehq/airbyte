@@ -127,6 +127,7 @@ definitions:
             type: DpathExtractor
             field_path:
               - rows
+          schema_normalization: Default
         paginator:
           type: DefaultPaginator
           page_token_option:
@@ -615,14 +616,300 @@ schemas:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
-    properties: {}
+    required:
+      - id
+    properties:
+      id:
+        type: string
+      business_id:
+        type:
+          - string
+          - "null"
+      created_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      updated_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      country_code:
+        type:
+          - string
+          - "null"
+      industry:
+        type:
+          - string
+          - "null"
+      website:
+        type:
+          - string
+          - "null"
+      billing_address:
+        type:
+          - object
+          - "null"
+        additionalProperties: true
+        properties:
+          name:
+            type:
+              - string
+              - "null"
+          street:
+            type:
+              - string
+              - "null"
+          city:
+            type:
+              - string
+              - "null"
+          region:
+            type:
+              - string
+              - "null"
+          postal_code:
+            type:
+              - string
+              - "null"
+          region_geo_id:
+            type:
+              - string
+              - "null"
+          tax_region:
+            type:
+              - string
+              - "null"
+      legal_entity_name:
+        type:
+          - string
+          - "null"
+      status:
+        type:
+          - string
+          - "null"
+      status_reason:
+        type:
+          - string
+          - "null"
+      name:
+        type:
+          - string
+          - "null"
+      ad_account_role:
+        type:
+          - string
+          - "null"
+      tax_id:
+        type:
+          - string
+          - "null"
+      currency_code:
+        type:
+          - string
+          - "null"
+      test_account_type:
+        type:
+          - string
+          - "null"
   campaigns:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
-    properties: {}
+    required:
+      - id
+    properties:
+      id:
+        type: string
+      name:
+        type:
+          - string
+          - "null"
+      created_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      updated_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      purchase_order:
+        type:
+          - string
+          - "null"
+      status:
+        type:
+          - string
+          - "null"
+      objective:
+        type:
+          - string
+          - "null"
+      delivery_goal_group:
+        type:
+          - string
+          - "null"
   campaign_performance:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
-    properties: {}
+    required:
+      - day
+      - campaign_id
+    properties:
+      day:
+        type: string
+        format: date
+      campaign_id:
+        type: string
+      campaign_name:
+        type:
+          - string
+          - "null"
+      campaign_status:
+        type:
+          - string
+          - "null"
+      entity_id:
+        type:
+          - string
+          - "null"
+      entity_name:
+        type:
+          - string
+          - "null"
+      entity_status:
+        type:
+          - string
+          - "null"
+      impressions:
+        type:
+          - integer
+          - "null"
+      clicks:
+        type:
+          - integer
+          - "null"
+      spend:
+        type:
+          - number
+          - "null"
+      ctr:
+        type:
+          - number
+          - "null"
+      reach:
+        type:
+          - integer
+          - "null"
+      frequency:
+        type:
+          - number
+          - "null"
+      completion_rate:
+        type:
+          - number
+          - "null"
+      completes:
+        type:
+          - integer
+          - "null"
+      conversion_rate:
+        type:
+          - number
+          - "null"
+      e_cpm:
+        type:
+          - number
+          - "null"
+      e_cpcl:
+        type:
+          - number
+          - "null"
+      first_quartiles:
+        type:
+          - integer
+          - "null"
+      intent_rate:
+        type:
+          - number
+          - "null"
+      listeners:
+        type:
+          - integer
+          - "null"
+      midpoints:
+        type:
+          - integer
+          - "null"
+      new_listeners:
+        type:
+          - integer
+          - "null"
+      new_listener_conversion_rate:
+        type:
+          - number
+          - "null"
+      new_listener_streams:
+        type:
+          - number
+          - "null"
+      off_spotify_impressions:
+        type:
+          - integer
+          - "null"
+      paid_listens:
+        type:
+          - integer
+          - "null"
+      paid_listens_frequency:
+        type:
+          - number
+          - "null"
+      paid_listens_reach:
+        type:
+          - integer
+          - "null"
+      skips:
+        type:
+          - integer
+          - "null"
+      starts:
+        type:
+          - integer
+          - "null"
+      streams:
+        type:
+          - integer
+          - "null"
+      streams_per_new_listener:
+        type:
+          - number
+          - "null"
+      streams_per_user:
+        type:
+          - number
+          - "null"
+      third_quartiles:
+        type:
+          - integer
+          - "null"
+      video_views:
+        type:
+          - integer
+          - "null"
+      video_expands:
+        type:
+          - integer
+          - "null"
+      video_expand_rate:
+        type:
+          - number
+          - "null"
+      unmutes:
+        type:
+          - integer
+          - "null"
