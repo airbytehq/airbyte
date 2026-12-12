@@ -41,11 +41,9 @@ abstract class MongoDbPartitionReaderBase(
     final override suspend fun run() {
         try {
             readPartition()
-        } catch (e: TimeoutCancellationException) {
-            // The CDK checkpoints a timed-out partition rather than failing it.
-            throw e
         } catch (e: Throwable) {
-            readFailure = e
+            // The CDK checkpoints a timed-out partition rather than failing it.
+            if (e !is TimeoutCancellationException) readFailure = e
             throw e
         }
     }
@@ -112,21 +110,18 @@ abstract class MongoDbPartitionReaderBase(
 
     override fun releaseResources() {
         val primaryFailure = readFailure
+        val resources = listOfNotNull(outputMessageRouter) + acquiredResources.orEmpty().values
+        outputMessageRouter = null
+        acquiredResources = null
+
         var failure = primaryFailure
-        fun close(resource: AutoCloseable) {
+        for (resource in resources) {
             try {
                 resource.close()
             } catch (e: Throwable) {
                 val previous = failure
                 if (previous == null) failure = e else if (previous !== e) previous.addSuppressed(e)
             }
-        }
-        try {
-            outputMessageRouter?.let(::close)
-        } finally {
-            outputMessageRouter = null
-            acquiredResources?.values?.forEach(::close)
-            acquiredResources = null
         }
         if (primaryFailure == null) failure?.let { throw it }
     }
