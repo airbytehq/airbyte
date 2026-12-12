@@ -43,7 +43,6 @@ jobs:
     if: needs.generate-matrix.outputs.connectors-matrix != '[]' && !contains(github.event.pull_request.labels.*.name, 'skip-jvm-toolchain-matrix')
     runs-on: linux-24.04-large
     env:
-      GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
       GCP_PROJECT_ID: ${{ secrets.GCP_PROJECT_ID || vars.GCP_PROJECT_ID }}
       DD_TAGS: "connector.name:${{ matrix.connector }}"
 
@@ -92,8 +91,11 @@ jobs:
       - name: Fetch connector secrets
         if: matrix.connector && (vars.GCP_PROJECT_ID != '')
         env:
+          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
-        run: airbyte-ops secrets fetch "${MATRIX_CONNECTOR}"
+        run: |
+          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
 
       - name: Run CDK upgrade
         if: matrix.connector
