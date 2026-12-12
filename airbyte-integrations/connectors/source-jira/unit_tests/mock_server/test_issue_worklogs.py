@@ -1,6 +1,7 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 
 from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 from unittest import TestCase
 
 import freezegun
@@ -9,16 +10,121 @@ from conftest import get_source
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
-from airbyte_cdk.test.mock_http import HttpMocker
+from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 from airbyte_cdk.test.state_builder import StateBuilder
 from mock_server.config import ConfigBuilder
 from mock_server.request_builder import JiraRequestBuilder
-from mock_server.response_builder import JiraJqlResponseBuilder, JiraPaginatedResponseBuilder
+from mock_server.response_builder import JiraErrorResponseBuilder, JiraSimpleResponseBuilder
 
 
 _NOW = datetime.now(timezone.utc)
 _STREAM_NAME = "issue_worklogs"
+_PARENT_STREAM_NAME = "updated_worklog_ids"
 _DOMAIN = "airbyteio.atlassian.net"
+
+_START_DATE = "2024-01-01T00:00:00Z"
+_START_MS = 1704067200000
+# 2024-01-10T00:00:00.000Z, 2024-01-12T00:00:00.000Z and 2024-01-14T00:00:00.123Z as epoch milliseconds
+_JAN_10_MS = 1704844800000
+_JAN_12_MS = 1705017600000
+_JAN_14_MS = 1705190400123
+_JAN_10 = "2024-01-10T00:00:00.000+0000"
+_JAN_12 = "2024-01-12T00:00:00.000+0000"
+_JAN_14 = "2024-01-14T00:00:00.123+0000"
+
+
+def _config() -> ConfigBuilder:
+    return ConfigBuilder().with_domain(_DOMAIN).with_start_date_str(_START_DATE)
+
+
+def _worklog(worklog_id: int, issue_id: str, updated: str) -> Dict[str, Any]:
+    return {
+        "id": str(worklog_id),
+        "issueId": issue_id,
+        "self": f"https://{_DOMAIN}/rest/api/3/issue/{issue_id}/worklog/{worklog_id}",
+        "author": {"accountId": "user1", "displayName": "User One", "active": True},
+        "timeSpent": "2h",
+        "timeSpentSeconds": 7200,
+        "started": updated,
+        "created": updated,
+        "updated": updated,
+    }
+
+
+def _updated_request(since: int) -> HttpRequest:
+    return JiraRequestBuilder.updated_worklog_ids_endpoint(_DOMAIN).with_query_param("since", str(since)).build()
+
+
+def _updated_response(since: int, values: List[List[int]], until: Optional[int] = None, last_page: bool = True) -> HttpResponse:
+    """`values` holds one [worklogId, updatedTime] pair per worklog, from the oldest to the newest."""
+    if until is None:
+        until = values[-1][1] if values else since
+    body = {
+        "values": [{"worklogId": worklog_id, "updatedTime": updated_time, "properties": []} for worklog_id, updated_time in values],
+        "since": since,
+        "until": until,
+        "self": f"https://{_DOMAIN}/rest/api/3/worklog/updated?since={since}",
+        "lastPage": last_page,
+    }
+    if not last_page:
+        body["nextPage"] = f"https://{_DOMAIN}/rest/api/3/worklog/updated?since={until}"
+    return JiraSimpleResponseBuilder().with_body(body).build()
+
+
+def _list_request(worklog_ids: List[int]) -> HttpRequest:
+    return JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN).with_body({"ids": worklog_ids}).build()
+
+
+def _list_response(worklogs: List[Dict[str, Any]]) -> HttpResponse:
+    return JiraSimpleResponseBuilder().with_body(worklogs).build()
+
+
+def _projects_request(issue_ids: List[str]) -> HttpRequest:
+    return JiraRequestBuilder.issue_bulkfetch_endpoint(_DOMAIN).with_body({"issueIdsOrKeys": issue_ids, "fields": ["project"]}).build()
+
+
+def _projects_response(project_key_by_issue_id: Dict[str, str]) -> HttpResponse:
+    issues = [
+        {"id": issue_id, "key": f"{project_key}-{issue_id}", "fields": {"project": {"id": "1", "key": project_key}}}
+        for issue_id, project_key in project_key_by_issue_id.items()
+    ]
+    return JiraSimpleResponseBuilder().with_body({"issues": issues, "issueErrors": []}).build()
+
+
+def _bad_request() -> HttpResponse:
+    return JiraErrorResponseBuilder().with_error_messages(["Bad request"]).with_status_code(400).build()
+
+
+def _read(
+    config: Dict[str, Any], sync_mode: SyncMode = SyncMode.full_refresh, state: Optional[Any] = None, expecting_exception: bool = False
+):
+    catalog = CatalogBuilder().with_stream(_STREAM_NAME, sync_mode).build()
+    source = get_source(config=config, state=state)
+    return read(source, config=config, catalog=catalog, state=state, expecting_exception=expecting_exception)
+
+
+def _bulk_state(parent_cursor: int, cursor: str = _JAN_10) -> Any:
+    return (
+        StateBuilder()
+        .with_stream_state(
+            _STREAM_NAME,
+            {
+                "use_global_cursor": True,
+                "state": {"updated": cursor},
+                "lookback_window": 0,
+                "parent_state": {_PARENT_STREAM_NAME: {"updatedTime": str(parent_cursor)}},
+            },
+        )
+        .build()
+    )
+
+
+def _parent_cursor(stream_state: Dict[str, Any]) -> int:
+    """The CDK writes the parent cursor as a string or as an integer, which depends on its version."""
+    parent_state = stream_state["parent_state"]
+    assert list(parent_state) == [_PARENT_STREAM_NAME]
+    assert list(parent_state[_PARENT_STREAM_NAME]) == ["updatedTime"]
+    return int(parent_state[_PARENT_STREAM_NAME]["updatedTime"])
 
 
 @freezegun.freeze_time(_NOW.isoformat())
@@ -26,497 +132,281 @@ class TestIssueWorklogsStream(TestCase):
     """
     Tests for the Jira 'issue_worklogs' stream.
 
-    This is a semi-incremental (client-side incremental) substream of issues.
-    Endpoint: /rest/api/3/issue/{issueIdOrKey}/worklog
-    Parent stream: issues (via JQL search)
-    Has transformations: AddFields for issueId
-    Has incremental_dependency: true
-    Extract field: worklogs
-    Cursor field: updated (client-side filtering)
+    The parent is a hidden stream on GET /rest/api/3/worklog/updated, which returns the IDs of the worklogs that
+    changed after `since`. A GroupingPartitionRouter sends the IDs in groups of 1000 to POST /rest/api/3/worklog/list.
+    When the config has `projects`, a record filter sends one POST /rest/api/3/issue/bulkfetch request per page.
+    Cursor field: updated, kept as one global cursor. The parent cursor is `updatedTime` in epoch milliseconds.
     """
 
     @HttpMocker()
-    def test_full_refresh_with_parent_issues(self, http_mocker: HttpMocker):
-        """
-        Test that connector correctly fetches worklogs from multiple parent issues.
-
-        Per the playbook: "All substreams should be tested against at least two parent records"
-        """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
-
-        # Parent issues from JQL search
-        issue_records = [
-            {
-                "id": "10001",
-                "key": "PROJ-1",
-                "fields": {
-                    "summary": "Test Issue 1",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-01T00:00:00.000+0000",
-                    "updated": "2024-01-15T00:00:00.000+0000",
-                },
-            },
-            {
-                "id": "10002",
-                "key": "PROJ-2",
-                "fields": {
-                    "summary": "Test Issue 2",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-02T00:00:00.000+0000",
-                    "updated": "2024-01-16T00:00:00.000+0000",
-                },
-            },
-        ]
-
-        # Worklogs for issue 10001
-        issue1_worklogs = [
-            {
-                "id": "100001",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100001",
-                "author": {
-                    "accountId": "user1",
-                    "displayName": "User One",
-                    "active": True,
-                },
-                "timeSpent": "2h",
-                "timeSpentSeconds": 7200,
-                "started": "2024-01-10T09:00:00.000+0000",
-                "created": "2024-01-10T10:00:00.000+0000",
-                "updated": "2024-01-10T10:00:00.000+0000",
-            },
-            {
-                "id": "100002",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100002",
-                "author": {
-                    "accountId": "user2",
-                    "displayName": "User Two",
-                    "active": True,
-                },
-                "timeSpent": "1h 30m",
-                "timeSpentSeconds": 5400,
-                "started": "2024-01-12T14:00:00.000+0000",
-                "created": "2024-01-12T15:30:00.000+0000",
-                "updated": "2024-01-12T15:30:00.000+0000",
-            },
-        ]
-
-        # Worklogs for issue 10002
-        issue2_worklogs = [
-            {
-                "id": "200001",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10002/worklog/200001",
-                "author": {
-                    "accountId": "user1",
-                    "displayName": "User One",
-                    "active": True,
-                },
-                "timeSpent": "3h",
-                "timeSpentSeconds": 10800,
-                "started": "2024-01-14T10:00:00.000+0000",
-                "created": "2024-01-14T13:00:00.000+0000",
-                "updated": "2024-01-14T13:00:00.000+0000",
-            },
-        ]
-
-        # Mock parent issues endpoint (JQL search)
+    def test_full_refresh_reads_all_updated_worklogs_with_one_request(self, http_mocker: HttpMocker):
+        """Three worklog IDs go into one request. Without `projects`, the stream sends no project request."""
         http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records(issue_records).with_pagination(start_at=0, max_results=50, total=2, is_last=True).build(),
+            _updated_request(_START_MS),
+            _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_12_MS], [200001, _JAN_14_MS]]),
+        )
+        http_mocker.post(
+            _list_request([100001, 100002, 200001]),
+            _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10001", _JAN_12), _worklog(200001, "10002", _JAN_14)]),
         )
 
-        # Mock worklogs endpoint for issue 10001
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10001").with_any_query_params().build(),
-            JiraPaginatedResponseBuilder("worklogs")
-            .with_records(issue1_worklogs)
-            .with_pagination(start_at=0, max_results=50, total=2, is_last=True)
-            .build(),
-        )
+        output = _read(_config().build())
 
-        # Mock worklogs endpoint for issue 10002
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10002").with_any_query_params().build(),
-            JiraPaginatedResponseBuilder("worklogs")
-            .with_records(issue2_worklogs)
-            .with_pagination(start_at=0, max_results=50, total=1, is_last=True)
-            .build(),
-        )
-
-        source = get_source(config=config)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
-        output = read(source, config=config, catalog=catalog)
-
-        # Should have 3 worklogs total (2 from issue 10001, 1 from issue 10002)
+        records = {record.record.data["id"]: record.record.data for record in output.records}
         assert len(output.records) == 3
-
-        # Verify worklog IDs
-        worklog_ids = [r.record.data["id"] for r in output.records]
-        assert "100001" in worklog_ids
-        assert "100002" in worklog_ids
-        assert "200001" in worklog_ids
-
-        # Verify issueId transformation is applied
-        for record in output.records:
-            assert "issueId" in record.record.data
+        assert {worklog_id: record["issueId"] for worklog_id, record in records.items()} == {
+            "100001": "10001",
+            "100002": "10001",
+            "200001": "10002",
+        }
+        assert records["200001"]["updated"] == _JAN_14
+        assert records["100001"]["timeSpentSeconds"] == 7200
+        assert not any(log.log.level == "ERROR" for log in output.logs)
 
     @HttpMocker()
-    def test_incremental_sync_with_state(self, http_mocker: HttpMocker):
-        """
-        Test incremental sync with prior state.
+    def test_sends_one_request_per_1000_worklog_ids(self, http_mocker: HttpMocker):
+        """1001 worklog IDs give two requests: one with 1000 IDs and one with the last ID."""
+        worklog_ids = [20000 + index for index in range(1001)]
+        http_mocker.get(
+            _updated_request(_START_MS),
+            _updated_response(_START_MS, [[worklog_id, _JAN_10_MS + index] for index, worklog_id in enumerate(worklog_ids)]),
+        )
+        http_mocker.post(_list_request(worklog_ids[:1000]), _list_response([_worklog(worklog_ids[0], "10001", _JAN_10)]))
+        http_mocker.post(_list_request(worklog_ids[1000:]), _list_response([_worklog(worklog_ids[1000], "10002", _JAN_12)]))
 
-        The issue_worklogs stream is semi_incremental (client-side filtering).
-        """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        output = _read(_config().build())
 
-        # State with cursor for the stream
+        assert sorted((record.record.data["id"], record.record.data["issueId"]) for record in output.records) == [
+            (str(worklog_ids[0]), "10001"),
+            (str(worklog_ids[1000]), "10002"),
+        ]
+
+    @HttpMocker()
+    def test_parent_pagination_starts_the_next_page_at_until(self, http_mocker: HttpMocker):
+        """
+        While `lastPage` is false, the next request sends `until` as `since`. `since` includes equal values, so the
+        next page repeats the last ID. The stream sends that ID one time.
+        """
+        http_mocker.get(
+            _updated_request(_START_MS),
+            _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_12_MS]], last_page=False),
+        )
+        http_mocker.get(
+            _updated_request(_JAN_12_MS),
+            _updated_response(_JAN_12_MS, [[100002, _JAN_12_MS], [100003, _JAN_14_MS]]),
+        )
+        http_mocker.post(
+            _list_request([100001, 100002, 100003]),
+            _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10001", _JAN_12), _worklog(100003, "10002", _JAN_14)]),
+        )
+
+        output = _read(_config().build())
+
+        assert sorted(record.record.data["id"] for record in output.records) == ["100001", "100002", "100003"]
+
+    @HttpMocker()
+    def test_projects_filter_keeps_worklogs_of_configured_projects(self, http_mocker: HttpMocker):
+        """
+        With `projects`, one request reads the project of each issue on the page. The stream drops the worklogs of
+        an issue in a different project and of an issue that the response does not contain.
+        """
+        http_mocker.get(
+            _updated_request(_START_MS),
+            _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_10_MS + 1], [200001, _JAN_12_MS], [300001, _JAN_14_MS]]),
+        )
+        http_mocker.post(
+            _list_request([100001, 100002, 200001, 300001]),
+            _list_response(
+                [
+                    _worklog(100001, "10001", _JAN_10),
+                    _worklog(100002, "10001", _JAN_10),
+                    _worklog(200001, "10002", _JAN_12),
+                    _worklog(300001, "10003", _JAN_14),
+                ]
+            ),
+        )
+        http_mocker.post(_projects_request(["10001", "10002", "10003"]), _projects_response({"10001": "PROJ1", "10002": "OTHER"}))
+
+        output = _read(_config().with_projects(["PROJ1"]).build())
+
+        assert sorted((record.record.data["id"], record.record.data["issueId"]) for record in output.records) == [
+            ("100001", "10001"),
+            ("100002", "10001"),
+        ]
+
+    @HttpMocker()
+    def test_incremental_sync_migrates_per_issue_state(self, http_mocker: HttpMocker):
+        """
+        A state of the per-issue stream starts the parent at the old global cursor minus `lookback_window`.
+        The new state has one global cursor, no per-issue entries and the cursor of the new parent.
+        """
         state = (
             StateBuilder()
             .with_stream_state(
                 _STREAM_NAME,
                 {
                     "use_global_cursor": False,
-                    "state": {"updated": "2024-01-10T00:00:00.000+0000"},
-                    "lookback_window": 0,
-                    "states": [{"partition": {"issue_id": "10001"}, "cursor": {"updated": "2024-01-10T00:00:00.000+0000"}}],
+                    "state": {"updated": "2024-01-10T00:00:00+0000"},
+                    "lookback_window": 60,
+                    "states": [
+                        {"partition": {"issue_id": "10001", "parent_slice": {}}, "cursor": {"updated": "2024-01-10T00:00:00+0000"}},
+                        {"partition": {"issue_id": "10002", "parent_slice": {}}, "cursor": {"updated": "2024-01-05T00:00:00+0000"}},
+                    ],
+                    "parent_state": {
+                        "issues": {
+                            "use_global_cursor": False,
+                            "lookback_window": 2,
+                            "state": {"updated": "2024-01-11T00:00:00+0000"},
+                            "states": [{"partition": {}, "cursor": {"updated": "2024-01-11T00:00:00+0000"}}],
+                        }
+                    },
                 },
             )
             .build()
         )
-
-        # Parent issues from JQL search
-        issue_records = [
-            {
-                "id": "10001",
-                "key": "PROJ-1",
-                "fields": {
-                    "summary": "Test Issue 1",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-01T00:00:00.000+0000",
-                    "updated": "2024-01-15T00:00:00.000+0000",
-                },
-            },
-        ]
-
-        # Worklogs (API returns all, client-side filtering applies)
-        all_worklogs = [
-            {
-                "id": "100001",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100001",
-                "author": {"accountId": "user1", "displayName": "User One", "active": True},
-                "timeSpent": "2h",
-                "timeSpentSeconds": 7200,
-                "started": "2024-01-08T09:00:00.000+0000",
-                "created": "2024-01-08T10:00:00.000+0000",
-                "updated": "2024-01-08T10:00:00.000+0000",
-            },
-            {
-                "id": "100002",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100002",
-                "author": {"accountId": "user2", "displayName": "User Two", "active": True},
-                "timeSpent": "1h",
-                "timeSpentSeconds": 3600,
-                "started": "2024-01-14T14:00:00.000+0000",
-                "created": "2024-01-14T15:00:00.000+0000",
-                "updated": "2024-01-14T15:00:00.000+0000",
-            },
-        ]
-
-        # Mock parent issues endpoint
-        http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records(issue_records).with_pagination(start_at=0, max_results=50, total=1, is_last=True).build(),
+        migrated_since = _JAN_10_MS - 60_000
+        http_mocker.get(_updated_request(migrated_since), _updated_response(migrated_since, [[100002, _JAN_12_MS], [200001, _JAN_14_MS]]))
+        http_mocker.post(
+            _list_request([100002, 200001]),
+            _list_response([_worklog(100002, "10001", _JAN_12), _worklog(200001, "10002", _JAN_14)]),
         )
 
-        # Mock worklogs endpoint
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10001").with_any_query_params().build(),
-            JiraPaginatedResponseBuilder("worklogs")
-            .with_records(all_worklogs)
-            .with_pagination(start_at=0, max_results=50, total=2, is_last=True)
-            .build(),
-        )
+        output = _read(_config().build(), sync_mode=SyncMode.incremental, state=state)
 
-        source = get_source(config=config, state=state)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.incremental).build()
-        output = read(source, config=config, catalog=catalog, state=state)
-
-        # Client-side filtering should only return worklogs updated after state cursor
-        # Worklog 100002 (updated 2024-01-14) should be returned, worklog 100001 (updated 2024-01-08) filtered out
-        assert len(output.records) == 1
-        assert output.records[0].record.data["id"] == "100002"
-
-        # Verify state message is emitted
-        assert len(output.state_messages) > 0
+        assert sorted(record.record.data["id"] for record in output.records) == ["100002", "200001"]
+        final_state = output.most_recent_state.stream_state.__dict__
+        assert final_state["use_global_cursor"] is True
+        assert "states" not in final_state
+        assert final_state["state"]["updated"].startswith("2024-01-14T00:00:00")
+        assert _parent_cursor(final_state) == _JAN_14_MS
 
     @HttpMocker()
-    def test_pagination_within_worklogs(self, http_mocker: HttpMocker):
+    def test_state_keeps_the_newest_updated_time_and_the_next_sync_starts_there(self, http_mocker: HttpMocker):
         """
-        Test that pagination works correctly within the worklogs substream.
+        `worklog/updated` does not return the worklogs that changed in the minute before the request. The parent
+        cursor is the newest `updatedTime` that the stream read, not the time of the request and not `until`.
+        The next sync sends that value as `since`, so it reads a worklog that the first sync did not get.
         """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
-
-        # Parent issue
-        issue_records = [
-            {
-                "id": "10001",
-                "key": "PROJ-1",
-                "fields": {
-                    "summary": "Test Issue 1",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-01T00:00:00.000+0000",
-                    "updated": "2024-01-15T00:00:00.000+0000",
-                },
-            },
-        ]
-
-        # Worklogs page 1
-        page1_worklogs = [
-            {
-                "id": "100001",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100001",
-                "author": {"accountId": "user1", "displayName": "User One", "active": True},
-                "timeSpent": "2h",
-                "timeSpentSeconds": 7200,
-                "started": "2024-01-10T09:00:00.000+0000",
-                "created": "2024-01-10T10:00:00.000+0000",
-                "updated": "2024-01-10T10:00:00.000+0000",
-            },
-            {
-                "id": "100002",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100002",
-                "author": {"accountId": "user1", "displayName": "User One", "active": True},
-                "timeSpent": "1h",
-                "timeSpentSeconds": 3600,
-                "started": "2024-01-11T09:00:00.000+0000",
-                "created": "2024-01-11T10:00:00.000+0000",
-                "updated": "2024-01-11T10:00:00.000+0000",
-            },
-        ]
-
-        # Worklogs page 2
-        page2_worklogs = [
-            {
-                "id": "100003",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100003",
-                "author": {"accountId": "user2", "displayName": "User Two", "active": True},
-                "timeSpent": "3h",
-                "timeSpentSeconds": 10800,
-                "started": "2024-01-12T09:00:00.000+0000",
-                "created": "2024-01-12T12:00:00.000+0000",
-                "updated": "2024-01-12T12:00:00.000+0000",
-            },
-        ]
-
-        # Mock parent issues endpoint
+        request_time_ms = int(_NOW.timestamp() * 1000)
         http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records(issue_records).with_pagination(start_at=0, max_results=50, total=1, is_last=True).build(),
+            _updated_request(_START_MS),
+            _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_12_MS]], until=request_time_ms),
+        )
+        http_mocker.post(
+            _list_request([100001, 100002]), _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10001", _JAN_12)])
         )
 
-        # Mock worklogs endpoint with pagination
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10001").with_any_query_params().build(),
-            [
-                JiraPaginatedResponseBuilder("worklogs")
-                .with_records(page1_worklogs)
-                .with_pagination(start_at=0, max_results=2, total=3, is_last=False)
-                .build(),
-                JiraPaginatedResponseBuilder("worklogs")
-                .with_records(page2_worklogs)
-                .with_pagination(start_at=2, max_results=2, total=3, is_last=True)
-                .build(),
-            ],
+        first_output = _read(_config().build(), sync_mode=SyncMode.incremental)
+
+        first_state = first_output.most_recent_state.stream_state.__dict__
+        assert _parent_cursor(first_state) == _JAN_12_MS
+
+        http_mocker.get(_updated_request(_JAN_12_MS), _updated_response(_JAN_12_MS, [[100002, _JAN_12_MS], [100003, _JAN_12_MS + 30_000]]))
+        http_mocker.post(
+            _list_request([100002, 100003]),
+            _list_response([_worklog(100002, "10001", _JAN_12), _worklog(100003, "10001", "2024-01-12T00:00:30.000+0000")]),
         )
+        state = StateBuilder().with_stream_state(_STREAM_NAME, first_state).build()
 
-        source = get_source(config=config)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
-        output = read(source, config=config, catalog=catalog)
+        second_output = _read(_config().build(), sync_mode=SyncMode.incremental, state=state)
 
-        # Should have 3 worklogs total
-        assert len(output.records) == 3
-        worklog_ids = [r.record.data["id"] for r in output.records]
-        assert "100001" in worklog_ids
-        assert "100002" in worklog_ids
-        assert "100003" in worklog_ids
+        assert sorted(record.record.data["id"] for record in second_output.records) == ["100002", "100003"]
+        second_state = second_output.most_recent_state.stream_state.__dict__
+        assert _parent_cursor(second_state) == _JAN_12_MS + 30_000
 
     @HttpMocker()
-    def test_empty_parent_issues_no_worklogs(self, http_mocker: HttpMocker):
-        """
-        Test that connector handles empty parent issues gracefully.
-        """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
+    def test_lookback_window_minutes_moves_since_back(self, http_mocker: HttpMocker):
+        """`lookback_window_minutes` from the config moves the start of the parent back from its cursor."""
+        since = _JAN_12_MS - 10 * 60_000
+        http_mocker.get(_updated_request(since), _updated_response(since, [[100002, _JAN_12_MS]]))
+        http_mocker.post(_list_request([100002]), _list_response([_worklog(100002, "10001", _JAN_12)]))
 
-        # No parent issues
-        http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records([]).with_pagination(start_at=0, max_results=50, total=0, is_last=True).build(),
-        )
+        output = _read(_config().with_lookback_window_minutes(10).build(), sync_mode=SyncMode.incremental, state=_bulk_state(_JAN_12_MS))
 
-        source = get_source(config=config)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
-        output = read(source, config=config, catalog=catalog)
+        assert [record.record.data["id"] for record in output.records] == ["100002"]
+
+    @HttpMocker()
+    def test_no_updated_worklogs_send_no_worklog_request(self, http_mocker: HttpMocker):
+        """Without updated worklog IDs, the stream sends no request to worklog/list and keeps the parent cursor."""
+        http_mocker.get(_updated_request(_JAN_12_MS), _updated_response(_JAN_12_MS, []))
+
+        output = _read(_config().build(), sync_mode=SyncMode.incremental, state=_bulk_state(_JAN_12_MS))
 
         assert len(output.records) == 0
         assert not any(log.log.level == "ERROR" for log in output.logs)
+        assert _parent_cursor(output.most_recent_state.stream_state.__dict__) == _JAN_12_MS
 
     @HttpMocker()
-    def test_issue_with_no_worklogs(self, http_mocker: HttpMocker):
-        """
-        Test that connector handles issues with no worklogs gracefully.
-        """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
+    def test_deleted_worklog_gives_no_record(self, http_mocker: HttpMocker):
+        """worklog/list leaves out an ID that no longer exists. The stream emits the worklogs that the response has."""
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_12_MS]]))
+        http_mocker.post(_list_request([100001, 100002]), _list_response([_worklog(100002, "10001", _JAN_12)]))
 
-        # Parent issue
-        issue_records = [
-            {
-                "id": "10001",
-                "key": "PROJ-1",
-                "fields": {
-                    "summary": "Test Issue 1",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-01T00:00:00.000+0000",
-                    "updated": "2024-01-15T00:00:00.000+0000",
-                },
-            },
-        ]
+        output = _read(_config().build())
 
-        # Mock parent issues endpoint
-        http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records(issue_records).with_pagination(start_at=0, max_results=50, total=1, is_last=True).build(),
-        )
-
-        # Mock worklogs endpoint with empty response
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10001").with_any_query_params().build(),
-            JiraPaginatedResponseBuilder("worklogs")
-            .with_records([])
-            .with_pagination(start_at=0, max_results=50, total=0, is_last=True)
-            .build(),
-        )
-
-        source = get_source(config=config)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
-        output = read(source, config=config, catalog=catalog)
-
-        assert len(output.records) == 0
+        assert [record.record.data["id"] for record in output.records] == ["100002"]
         assert not any(log.log.level == "ERROR" for log in output.logs)
 
     @HttpMocker()
-    def test_issueId_transformation_applied(self, http_mocker: HttpMocker):
-        """
-        Test that the AddFields transformation correctly adds issueId to each record.
-        """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
+    def test_http_400_on_updated_worklog_ids_fails_the_sync(self, http_mocker: HttpMocker):
+        """The shared error handler ignores 400. The parent stream does not use it."""
+        http_mocker.get(_updated_request(_START_MS), _bad_request())
 
-        # Parent issue
-        issue_records = [
-            {
-                "id": "10001",
-                "key": "PROJ-1",
-                "fields": {
-                    "summary": "Test Issue 1",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-01T00:00:00.000+0000",
-                    "updated": "2024-01-15T00:00:00.000+0000",
-                },
-            },
-        ]
+        output = _read(_config().build(), expecting_exception=True)
 
-        # Worklog without issueId (will be added by transformation)
-        worklogs = [
-            {
-                "id": "100001",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100001",
-                "author": {"accountId": "user1", "displayName": "User One", "active": True},
-                "timeSpent": "2h",
-                "timeSpentSeconds": 7200,
-                "started": "2024-01-10T09:00:00.000+0000",
-                "created": "2024-01-10T10:00:00.000+0000",
-                "updated": "2024-01-10T10:00:00.000+0000",
-            },
-        ]
-
-        # Mock parent issues endpoint
-        http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records(issue_records).with_pagination(start_at=0, max_results=50, total=1, is_last=True).build(),
-        )
-
-        # Mock worklogs endpoint
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10001").with_any_query_params().build(),
-            JiraPaginatedResponseBuilder("worklogs")
-            .with_records(worklogs)
-            .with_pagination(start_at=0, max_results=50, total=1, is_last=True)
-            .build(),
-        )
-
-        source = get_source(config=config)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
-        output = read(source, config=config, catalog=catalog)
-
-        assert len(output.records) == 1
-        # Verify issueId transformation is applied with correct value
-        assert output.records[0].record.data["issueId"] == "10001"
+        assert len(output.records) == 0
+        assert len(output.errors) > 0
 
     @HttpMocker()
-    def test_worklogs_request_uses_max_results_5000(self, http_mocker: HttpMocker):
+    def test_http_400_on_worklog_list_fails_the_sync(self, http_mocker: HttpMocker):
+        """One ignored 400 would drop up to 1000 worklogs, so the stream fails."""
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS]]))
+        http_mocker.post(_list_request([100001]), _bad_request())
+
+        output = _read(_config().build(), expecting_exception=True)
+
+        assert len(output.records) == 0
+        assert len(output.errors) > 0
+
+    @HttpMocker()
+    def test_issue_errors_on_project_request_fail_the_sync(self, http_mocker: HttpMocker):
         """
-        Test that the worklogs endpoint is requested with maxResults=5000.
-
-        The issue_worklogs stream overrides the shared paginator page_size (50) with 5000
-        so that far more worklogs are returned per request, reducing the number of paginated
-        calls against the /issue/{issueIdOrKey}/worklog endpoint.
+        Jira puts an issue in `issueErrors` when a retriable error prevents its read. The stream fails, so that
+        the cursor does not move past the worklogs of that issue.
         """
-        config = ConfigBuilder().with_domain(_DOMAIN).build()
-
-        issue_records = [
-            {
-                "id": "10001",
-                "key": "PROJ-1",
-                "fields": {
-                    "summary": "Test Issue 1",
-                    "project": {"id": "10001", "key": "PROJ1"},
-                    "created": "2024-01-01T00:00:00.000+0000",
-                    "updated": "2024-01-15T00:00:00.000+0000",
-                },
-            },
-        ]
-
-        worklogs = [
-            {
-                "id": "100001",
-                "self": "https://airbyteio.atlassian.net/rest/api/3/issue/10001/worklog/100001",
-                "author": {"accountId": "user1", "displayName": "User One", "active": True},
-                "timeSpent": "2h",
-                "timeSpentSeconds": 7200,
-                "started": "2024-01-10T09:00:00.000+0000",
-                "created": "2024-01-10T10:00:00.000+0000",
-                "updated": "2024-01-10T10:00:00.000+0000",
-            },
-        ]
-
-        # Mock parent issues endpoint
-        http_mocker.get(
-            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
-            JiraJqlResponseBuilder().with_records(issue_records).with_pagination(start_at=0, max_results=50, total=1, is_last=True).build(),
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_10_MS]]))
+        http_mocker.post(
+            _list_request([100001, 100002]),
+            _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10002", _JAN_10)]),
         )
-
-        # Mock worklogs endpoint, matching the exact maxResults=5000 query param
-        http_mocker.get(
-            JiraRequestBuilder.issue_worklogs_endpoint(_DOMAIN, "10001").with_max_results(5000).build(),
-            JiraPaginatedResponseBuilder("worklogs")
-            .with_records(worklogs)
-            .with_pagination(start_at=0, max_results=5000, total=1, is_last=True)
+        http_mocker.post(
+            _projects_request(["10001", "10002"]),
+            JiraSimpleResponseBuilder()
+            .with_body(
+                {
+                    "issues": [{"id": "10001", "key": "PROJ1-1", "fields": {"project": {"id": "1", "key": "PROJ1"}}}],
+                    "issueErrors": [{"id": "10002", "errorMessage": "Timeout"}],
+                }
+            )
             .build(),
         )
 
-        source = get_source(config=config)
-        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
-        output = read(source, config=config, catalog=catalog)
+        output = _read(_config().with_projects(["PROJ1"]).build(), sync_mode=SyncMode.incremental, expecting_exception=True)
 
-        # If the request had not used maxResults=5000, the mock above would not match and
-        # no records would be returned.
-        assert len(output.records) == 1
-        assert output.records[0].record.data["id"] == "100001"
+        assert len(output.records) == 0
+        assert len(output.errors) > 0
+        assert not any(
+            message.state.stream.stream_state.__dict__.get("parent_state") for message in output.state_messages
+        ), "the parent cursor must not move past worklogs that the stream did not emit"
+
+    @HttpMocker()
+    def test_http_400_on_project_request_fails_the_sync(self, http_mocker: HttpMocker):
+        """An ignored 400 on the project request would drop each worklog of the page, so the stream fails."""
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS]]))
+        http_mocker.post(_list_request([100001]), _list_response([_worklog(100001, "10001", _JAN_10)]))
+        http_mocker.post(_projects_request(["10001"]), _bad_request())
+
+        output = _read(_config().with_projects(["PROJ1"]).build(), expecting_exception=True)
+
+        assert len(output.records) == 0
+        assert len(output.errors) > 0
