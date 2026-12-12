@@ -114,6 +114,47 @@ def test_refresh_token_across_check_and_read(
     assert read_config["refresh_token"] == expected_refresh_2
 
 
+def test_read_refreshes_rejected_saved_access_token(requests_mock: Mocker, capsys: pytest.CaptureFixture[str], sleeps: list[float]) -> None:
+    config = {
+        **_CONFIG,
+        "is_sandbox": False,
+        "access_token": "rejected-access",
+        "token_expiry_date": "2025-01-01T01:00:00Z",
+    }
+    headers = {"Pardot-Business-Unit-Id": config["pardot_business_unit_id"]}
+    requests_mock.get(
+        _CAMPAIGNS_URL,
+        request_headers={**headers, "Authorization": "Bearer rejected-access"},
+        status_code=401,
+        json={"code": 184, "message": "access_token is invalid, unknown, or malformed"},
+    )
+    token_request = requests_mock.post(
+        _TOKEN_URL.format(domain="login"), complete_qs=True, json={"access_token": "new-access", "refresh_token": "refresh-1"}
+    )
+    requests_mock.get(
+        _CAMPAIGNS_URL,
+        request_headers={**headers, "Authorization": "Bearer new-access"},
+        json={"values": [{"id": 1, "updatedAt": "2024-01-01T01:00:00Z"}], "nextPageUrl": None},
+    )
+    catalog = CatalogBuilder().with_stream("campaigns", SyncMode.incremental).build()
+
+    output = read(get_source(config, catalog), config, catalog)
+
+    assert not output.errors, [message.trace.error.internal_message for message in output.errors]
+    assert [record.record.data["id"] for record in output.records] == [1]
+    assert [request.method for request in requests_mock.request_history] == ["GET", "POST", "GET"]
+    assert parse_qs(token_request.last_request.text) == {
+        "grant_type": ["refresh_token"],
+        "client_id": [config["client_id"]],
+        "client_secret": [config["client_secret"]],
+        "refresh_token": ["refresh-0"],
+    }
+    [updated_config] = _updated_configs(capsys.readouterr().out)
+    assert updated_config["access_token"] == "new-access"
+    assert updated_config["refresh_token"] == "refresh-1"
+    assert sleeps == [2]
+
+
 def test_invalid_grant_is_a_config_error(requests_mock: Mocker, capsys: pytest.CaptureFixture[str]) -> None:
     token_request = requests_mock.post(_TOKEN_URL.format(domain="login"), complete_qs=True, status_code=400, json=_INVALID_GRANT)
     catalog = CatalogBuilder().with_stream("campaigns", SyncMode.incremental).build()

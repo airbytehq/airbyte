@@ -1,13 +1,9 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
-import time
-from datetime import timedelta
-
 import pytest
 import requests
 import yaml
 from conftest import get_source
-from freezegun import freeze_time
 
 from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.sources.declarative.models.declarative_component_schema import DefaultErrorHandler as DefaultErrorHandlerModel
@@ -42,20 +38,6 @@ _DAILY_LIMIT_MESSAGE = (
     "Reached the Pardot daily API request limit. The limit resets at the start of the next day in the Pardot account's time zone."
 )
 _COMPOSITE_HANDLER_TYPE = "".join(("Composite", "ErrorHandler"))
-
-
-@pytest.fixture
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    recorded: list[float] = []
-    with freeze_time("2025-01-01T00:00:00Z") as frozen:
-
-        def advance_clock(seconds: float = 0, *_args, **_kwargs) -> None:
-            if seconds:
-                recorded.append(seconds)
-            frozen.tick(delta=timedelta(seconds=seconds))
-
-        monkeypatch.setattr(time, "sleep", advance_clock)
-        yield recorded
 
 
 def _read_campaigns() -> EntrypointOutput:
@@ -172,7 +154,7 @@ def test_server_error_waits_7200_seconds_once_before_failing(sleeps: list[float]
     assert sleeps == [7201]
 
 
-def test_401_fails_without_retry(sleeps: list[float]) -> None:
+def test_401_after_token_refresh_fails_as_config_error(sleeps: list[float]) -> None:
     response = HttpResponse(
         body='{"code":184,"message":"access_token is invalid, unknown, or malformed"}',
         status_code=401,
@@ -184,5 +166,7 @@ def test_401_fails_without_retry(sleeps: list[float]) -> None:
         error = _error_trace(_read_campaigns())
 
     assert error.failure_type == FailureType.config_error
-    http_mocker.assert_number_of_calls(_CAMPAIGNS_REQUEST, 1)
-    assert sleeps == []
+    assert error.message == "Refreshed OAuth access token is rejected by the API."
+    http_mocker.assert_number_of_calls(_TOKEN_REQUEST, 2)
+    http_mocker.assert_number_of_calls(_CAMPAIGNS_REQUEST, 2)
+    assert sleeps == [2]
