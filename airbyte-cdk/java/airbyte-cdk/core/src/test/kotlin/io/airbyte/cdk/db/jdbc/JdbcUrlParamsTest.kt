@@ -100,6 +100,29 @@ class JdbcUrlParamsTest {
     @ValueSource(
         strings =
             [
+                "loginTimeout=5&LOGINTIMEOUT=100",
+                "loginTimeout=5&loginTimeout=6&LoginTimeout=7",
+            ],
+    )
+    fun aNameRepeatedWithDifferentCapitalizationIsRefusedWithOrWithoutEnforcement(
+        jdbcUrlParams: String,
+    ) {
+        for (enforced in listOf(ENFORCED, NOT_ENFORCED)) {
+            val error =
+                assertThrows(ConfigErrorException::class.java) {
+                    JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), enforced)
+                }
+            assertEquals(
+                "JDBC URL parameters contain the same name more than once with different capitalization.",
+                error.message,
+            )
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
                 "loginTimeout",
                 "loginTimeout=",
                 "=$SECRET_VALUE",
@@ -265,6 +288,7 @@ class JdbcUrlParamsTest {
                 "$SECRET_NAME=$SECRET_VALUE",
                 "loginTimeout=$SECRET_VALUE&$SECRET_NAME",
                 "uſer=$SECRET_VALUE",
+                "loginTimeout=$SECRET_VALUE&LOGINTIMEOUT=$SECRET_VALUE",
             ],
     )
     fun noMessageContainsTheValue(jdbcUrlParams: String) {

@@ -30,7 +30,8 @@ object JdbcUrlParams {
      *   letter, a digit, `.`, `_`, `-` or `$` (so that Unicode case rules cannot match a name to a
      *   listed one). Names match without regard to case. Without it, every name is accepted.
      * - Returns each name as the value spells it. When a name repeats with the same spelling, the
-     *   last value replaces the earlier one.
+     *   last value replaces the earlier one. Refuses a name that repeats with different
+     *   capitalization, with or without [enforceAllowedNames].
      *
      * The error messages never contain text from the value, because a parameter value can be a
      * credential.
@@ -56,6 +57,7 @@ object JdbcUrlParams {
         }
         val allowedLowercase = acceptedNames.map { it.lowercase(Locale.ROOT) }.toSet()
         val parameters = LinkedHashMap<String, String>()
+        val spellings = HashMap<String, String>()
         val pairs = jdbcUrlParams.trimStart().removePrefix("?")
         for (pair in pairs.split("&").dropLastWhile { it.isEmpty() }) {
             val nameAndValue = pair.split("=", limit = 2)
@@ -67,6 +69,12 @@ object JdbcUrlParams {
             }
             if (enforceAllowedNames) {
                 enforceAllowedName(name, acceptedNames, allowedLowercase)
+            }
+            val previousSpelling = spellings.putIfAbsent(name.lowercase(Locale.ROOT), name)
+            if (previousSpelling != null && previousSpelling != name) {
+                throw ConfigErrorException(
+                    "JDBC URL parameters contain the same name more than once with different capitalization.",
+                )
             }
             parameters[name] = nameAndValue[1]
         }
