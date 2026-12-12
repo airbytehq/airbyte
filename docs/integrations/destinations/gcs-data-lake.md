@@ -222,6 +222,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                                 | Subject                                                                               |
 |:--------|:-----------|:-------------------------------------------------------------|:--------------------------------------------------------------------------------------|
+| 1.0.18  | 2026-12-10 | [94382](https://github.com/airbytehq/airbyte/pull/94382)     | Use connector-configured GCS credentials with REST catalogs on Airbyte Cloud. Upgrade `iceberg-gcp` to 1.11.0 to match Iceberg core. |
 | 1.0.17  | 2026-12-08 | [94230](https://github.com/airbytehq/airbyte/pull/94230)     | Use Google's token endpoint for service account keys.                                 |
 | 1.0.16  | 2026-12-08 | [94222](https://github.com/airbytehq/airbyte/pull/94222)     | Accept only service account keys.                                                     |
 | 1.0.15 | 2026-11-20 | [94016](https://github.com/airbytehq/airbyte/pull/94016) | Update base image to java-connector-base 2.0.6. |
