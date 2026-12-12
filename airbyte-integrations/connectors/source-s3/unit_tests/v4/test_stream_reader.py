@@ -8,7 +8,7 @@ import logging
 from datetime import datetime, timedelta
 from itertools import product
 from typing import Any, Dict, List, Optional, Set
-from unittest.mock import ANY, MagicMock, Mock, PropertyMock, patch
+from unittest.mock import ANY, MagicMock, Mock, PropertyMock, call, patch
 
 import boto3
 import pytest
@@ -26,6 +26,7 @@ from airbyte_cdk.sources.file_based.config.abstract_file_based_spec import Abstr
 from airbyte_cdk.sources.file_based.exceptions import CustomFileBasedException, ErrorListingFiles, FileBasedSourceError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import FileReadMode
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 logger = logging.Logger("")
@@ -346,6 +347,88 @@ def test_get_iam_s3_client(boto3_client_mock):
 
     # Assertions to validate the s3 client
     assert s3_client is not None
+
+
+@pytest.fixture
+def role_reader(monkeypatch):
+    for name in ("AIRBYTE_EDITION", "DEPLOYMENT_MODE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ASSUME_ROLE_EXTERNAL_ID"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    reader = SourceS3StreamReader()
+    reader.config = Config(
+        bucket="test",
+        credentials={"auth_type": "iam_role", "role_arn": "arn:aws:iam::123456789012:role/my-role"},
+        streams=[],
+    )
+    return reader
+
+
+@pytest.mark.parametrize("cloud_signal", ["AIRBYTE_EDITION", "DEPLOYMENT_MODE"])
+@pytest.mark.parametrize("missing_value", [None, "", " \t"])
+@pytest.mark.parametrize("missing_name", ["AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ASSUME_ROLE_EXTERNAL_ID"])
+def test_cloud_iam_role_rejects_incomplete_bootstrap_before_creating_clients(
+    role_reader, monkeypatch, cloud_signal, missing_name, missing_value
+):
+    monkeypatch.setenv(cloud_signal, "cLoUd")
+    for name in ("AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_ASSUME_ROLE_EXTERNAL_ID"):
+        if name != missing_name:
+            monkeypatch.setenv(name, "configured")
+        elif missing_value is not None:
+            monkeypatch.setenv(name, missing_value)
+
+    with patch.object(boto3, "client") as client, patch.object(boto3, "Session") as session:
+        with pytest.raises(AirbyteTracedException, match="S3 IAM Role authentication is unavailable") as raised:
+            _ = role_reader.s3_client
+        client.assert_not_called()
+        session.assert_not_called()
+
+    assert raised.value.failure_type == FailureType.config_error
+
+
+@pytest.mark.parametrize(
+    "cloud_signal, external_id",
+    [("AIRBYTE_EDITION", "workspace-id"), ("DEPLOYMENT_MODE", "workspace-id"), (None, "custom-external-id"), (None, None)],
+)
+@pytest.mark.parametrize("session_token", [None, " \t", "bootstrap-token"], ids=["without-token", "blank-token", "with-token"])
+def test_iam_role_bootstrap_credentials_are_used_for_initial_assumption_and_refresh(
+    role_reader, monkeypatch, cloud_signal, external_id, session_token
+):
+    if external_id:
+        monkeypatch.setenv("AWS_ASSUME_ROLE_EXTERNAL_ID", external_id)
+    if session_token is not None:
+        monkeypatch.setenv("AWS_SESSION_TOKEN", session_token)
+    if cloud_signal:
+        monkeypatch.setenv(cloud_signal, "CLOUD")
+        monkeypatch.setenv("AWS_ACCESS_KEY_ID", "bootstrap-key")
+        monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "bootstrap-secret")
+
+    with (
+        patch.object(boto3, "client") as client,
+        patch.object(boto3, "Session") as session,
+        patch("source_s3.v4.stream_reader.RefreshableCredentials.create_from_metadata") as create_credentials,
+    ):
+        client.return_value.assume_role.return_value = {
+            "Credentials": {
+                "AccessKeyId": "assumed-key",
+                "SecretAccessKey": "assumed-secret",
+                "SessionToken": "assumed-token",
+                "Expiration": datetime.now(),
+            }
+        }
+        assert role_reader.s3_client is session.return_value.client.return_value
+        refresh = create_credentials.call_args.kwargs["refresh_using"]
+        assert refresh() == create_credentials.call_args.kwargs["metadata"]
+
+    bootstrap_keys = {"aws_access_key_id": "bootstrap-key", "aws_secret_access_key": "bootstrap-secret"} if cloud_signal else {}
+    if cloud_signal and session_token and session_token.strip():
+        bootstrap_keys["aws_session_token"] = session_token
+    assert client.call_args_list == [call("sts", **bootstrap_keys)] * 2
+    assume_role = call(
+        RoleArn="arn:aws:iam::123456789012:role/my-role",
+        RoleSessionName="airbyte-source-s3",
+        **({"ExternalId": external_id} if external_id else {}),
+    )
+    assert client.return_value.assume_role.call_args_list == [assume_role] * 2
 
 
 @pytest.mark.parametrize(
