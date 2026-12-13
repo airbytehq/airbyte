@@ -98,7 +98,7 @@ The Status page offers users visibility into the recent history of your syncs. F
 
 ### Resolving connection errors
 
-If the most recent sync failed, you see the error message that helps to diagnose next steps. If a sync starts to fail, Airbyte automatically disables it after multiple consecutive failures or consecutive days of failure.
+If the most recent sync failed, you see the error message that helps to diagnose next steps. After a failed sync, Airbyte automatically disables the connection only if it has failed at least 30 times in a row and hasn't had a successful sync for at least 7 days.
 
 #### Rate-limited syncs
 

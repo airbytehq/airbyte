@@ -22,18 +22,18 @@ You configure notifications for each workspace separately. Once you do, Airbyte 
 | **Successful syncs**                    | &#10003; | &#10003;     | A sync from any of your connections succeeds. If syncs runs frequently or if there are many syncs in the workspace, this event can be noisy.           |
 | **Connection Updates**                  | &#10003; | &#10003;     | A connection is updated automatically. For example, a source schema is automatically updated.                                                          |
 | **Connection Updates Requiring Action** | &#10003; | &#10003;     | A connection update requires you to take action. For example, a breaking change.                                                                       |
-| **Warning - Repeated Failures**         | &#10003; | &#10003;     | Airbyte is at risk of turning off a connection due to repeated failures. It has failed 20 times consecutively and his not been successful in the last 4 days. |
+| **Warning - Repeated Failures**         | &#10003; | &#10003;     | After a failed sync, Airbyte warns you if the connection has failed at least 20 times in a row or hasn't had a successful sync for at least 4 days.    |
 | **Sync Disabled - Repeated Failures**   | &#10003; | &#10003;     | Airbyte has turned off a connection due to repeated failures. It has failed 30 times consecutively and has not been successful in the last 7 days.     |
 | **Warning - Upgrade Required**          | &#10003; |              | A new connector version is available, but you need to manually upgrade.                                                                                |
 | **Sync Disabled - Upgrade Required**    | &#10003; |              | Airbyte turned off one or more connections automatically because you missed the deadline to upgrade the connector.                                     |
-| **Queued syncs**                        | &#10003; | &#10003;     | A sync from any of your connections is queued due to capacity limits. Off by default. See [Manage and monitor data workers](./manage-data-workers.md).      |
+| **Queued syncs**                        | &#10003; |              | Airbyte queues a sync when it doesn't have enough capacity to run it. See [Manage and monitor data workers](./manage-data-workers.md).                 |
 
 :::tip Billing alerts
 Billing alerts aren't part of workspace notifications. They're only available in Airbyte Cloud, for organizations on the Standard and Plus plans. They aren't available on the Pro or Enterprise Flex plans, or in self-managed Airbyte. You set them up for your whole organization on the Billing page. See [Billing notifications](./manage-credits.md#billing-notifications).
 :::
 
 :::note
-"Queued syncs" notifications default to off because capacity enforcement queuing is expected behavior for most organizations. Enable this notification if you want awareness when syncs are waiting for capacity.
+**Queued syncs** notifications are available only to Airbyte Cloud organizations with access to [on-demand capacity](./manage-data-workers.md#on-demand-capacity). These notifications are off by default. Turn them on to find out when syncs are waiting for capacity.
 :::
 
 ### Enabling schema update notifications
@@ -191,13 +191,13 @@ Webhook doesn't contain payload and only works for Slack notifications.
 <details>
   <summary>Warning - Upgrade Required</summary>
 
-Webhook doesn't contain payload and only works for Slack notifications.
+Airbyte sends this notification by email only.
 
 </details>
 <details>
   <summary>Sync Disabled - Upgrade Required</summary>
 
-Webhook doesn't contain payload and only works for Slack notifications.
+Airbyte sends this notification by email only.
 
 </details>
 <details>
