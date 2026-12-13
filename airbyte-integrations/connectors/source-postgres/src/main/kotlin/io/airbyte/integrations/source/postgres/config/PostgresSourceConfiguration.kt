@@ -122,6 +122,11 @@ constructor(
     override fun makeWithoutExceptionHandling(
         pojo: PostgresSourceConfigurationSpecification,
     ): PostgresSourceConfiguration {
+        if (pojo.cloudSqlIamAuth == true) {
+            throw ConfigErrorException(
+                "This connector version does not support Google Cloud SQL IAM authentication. Disable it to use an existing authentication method.",
+            )
+        }
         val realHost: String = pojo.host
         val realPort: Int = pojo.port
         val jdbcProperties = mutableMapOf<String, String>()
