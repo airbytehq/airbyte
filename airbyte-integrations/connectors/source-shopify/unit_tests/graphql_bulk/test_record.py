@@ -230,6 +230,9 @@ def test_order_agreement_gift_card_sale_line_item(basic_config, tmp_path) -> Non
     path = tmp_path / "test.jsonl"
     path.write_text("\n".join(json.dumps(line) for line in lines))
 
-    records = list(ShopifyBulkRecord(OrderAgreement(basic_config)).read_file(str(path)))
+    query = OrderAgreement(basic_config)
+    records = list(ShopifyBulkRecord(query).read_file(str(path)))
+
+    assert "... on GiftCardSale { id line_item: lineItem { id } }" in " ".join(query.get().split())
 
     assert records[0]["agreements"][0]["sales"][0]["line_item"] == {"id": 4, "admin_graphql_api_id": "gid://shopify/LineItem/4"}
