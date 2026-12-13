@@ -396,6 +396,7 @@ If the stream still collides at 1,000,000, or if raising the value does not chan
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 4.5.0 | 2026-12-13 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add `return.id` to return agreements in `order_agreements` |
 | 4.4.0 | 2026-12-09 | [78408](https://github.com/airbytehq/airbyte/pull/78408) | Add support for Shopify expiring offline access tokens with automatic refresh token rotation, required by Shopify starting January 1, 2027. |
 | 4.3.6 | 2026-11-10 | [91709](https://github.com/airbytehq/airbyte/pull/91709) | Update dependencies |
 | 4.3.5 | 2026-11-03 | [90900](https://github.com/airbytehq/airbyte/pull/90900) | Require Python 3.11 or newer, retaining support through Python 3.13 |

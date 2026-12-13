@@ -3147,6 +3147,11 @@ class OrderAgreement(ShopifyBulkQuery):
                                     id
                                     happenedAt
                                     reason
+                                    ... on ReturnAgreement {
+                                        return {
+                                            id
+                                        }
+                                    }
                                     sales {
                                         edges {
                                             node {
@@ -3261,6 +3266,7 @@ class OrderAgreement(ShopifyBulkQuery):
                         "id",
                         Field(name="happenedAt", alias="happened_at"),
                         "reason",
+                        InlineFragment(type="ReturnAgreement", fields=[Field(name="return", fields=["id"])]),
                         Field(name="sales", fields=sales_fields),
                     ],
                 )
@@ -3315,6 +3321,8 @@ class OrderAgreement(ShopifyBulkQuery):
         agreement = self._resolve_and_save_id(agreement)
         # convert dates from ISO-8601 to RFC-3339
         agreement["happened_at"] = self.tools.from_iso8601_to_rfc3339(agreement, "happened_at")
+        if agreement.get("return"):
+            agreement["return"] = self._resolve_and_save_id(agreement["return"])
 
         return agreement
 
