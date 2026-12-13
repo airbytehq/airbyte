@@ -229,3 +229,10 @@ def test_order_agreement_return_id(basic_config, tmp_path) -> None:
     records = list(ShopifyBulkRecord(OrderAgreement(basic_config)).read_file(str(path)))
 
     assert records[0]["agreements"][0]["return"] == {"id": 3, "admin_graphql_api_id": "gid://shopify/Return/3"}
+
+
+@pytest.mark.parametrize("access_scopes, expected", [(["read_orders"], False), (["read_orders", "read_returns"], True)])
+def test_order_agreement_return_requires_read_returns(basic_config, access_scopes, expected) -> None:
+    query = OrderAgreement({**basic_config, "access_scopes": access_scopes}).get()
+
+    assert ("... on ReturnAgreement" in query) == expected
