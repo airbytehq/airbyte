@@ -10,6 +10,7 @@ import io.airbyte.cdk.load.check.CheckIntegrationTest
 import io.airbyte.cdk.load.check.CheckTestConfig
 import io.airbyte.cdk.load.util.Jsons
 import io.airbyte.integrations.destination.bigquery.spec.BigquerySpecification
+import io.airbyte.integrations.destination.bigquery.spec.SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE
 import java.util.regex.Pattern
 import org.junit.jupiter.api.Test
 
@@ -35,9 +36,7 @@ class BigQueryCheckTest :
                     featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
                     name = "no service account key on Airbyte Cloud",
                 ) to
-                    Pattern.compile(
-                        Pattern.quote("The Service Account Key JSON is required on Airbyte Cloud."),
-                    ),
+                    Pattern.compile(Pattern.quote(SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE)),
                 // these tests somehow hang in CI.
                 // CheckTestConfig(
                 //     BigQueryDestinationTestUtils.createConfig(
