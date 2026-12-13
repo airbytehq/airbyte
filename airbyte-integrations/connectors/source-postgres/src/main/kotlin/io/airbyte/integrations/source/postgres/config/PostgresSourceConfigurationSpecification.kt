@@ -89,9 +89,11 @@ class PostgresSourceConfigurationSpecification : ConfigurationSpecification() {
 
     @JsonProperty("username")
     @JsonSchemaTitle("Username")
-    @JsonPropertyDescription("The username which is used to access the database.")
+    @JsonPropertyDescription(
+        "The username which is used to access the database. For Cloud SQL IAM, leave blank if Airbyte can determine the username from the Google credentials.",
+    )
     @JsonSchemaInject(json = """{"order":4,"group":"auth"}""")
-    lateinit var username: String
+    var username: String? = null
 
     @JsonProperty("password")
     @JsonSchemaTitle("Password")
@@ -136,7 +138,7 @@ class PostgresSourceConfigurationSpecification : ConfigurationSpecification() {
     @JsonProperty("cloud_sql_service_account_key_json")
     @JsonSchemaTitle("Google Cloud Service Account Key JSON")
     @JsonPropertyDescription(
-        "The service account key JSON for Google Cloud SQL IAM authentication.",
+        "The service account key JSON for Google Cloud SQL IAM authentication. Leave blank to use Application Default Credentials on a self-managed or Flex data plane.",
     )
     @JsonSchemaInject(json = """{"order":10,"airbyte_secret":true,"group":"auth"}""")
     var cloudSqlServiceAccountKeyJson: String? = null

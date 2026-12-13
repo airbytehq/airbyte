@@ -358,6 +358,16 @@ According to Postgres [documentation](https://www.postgresql.org/docs/current/da
 
 </HideInUI>
 
+## Configure Google Cloud SQL IAM authentication
+
+1. [Enable IAM database authentication](https://cloud.google.com/sql/docs/postgres/create-edit-iam-instances) on the Cloud SQL for PostgreSQL instance.
+2. Grant the Google identity that Airbyte uses the **Cloud SQL Instance User** role (`roles/cloudsql.instanceUser`). If you use the Cloud SQL Auth Proxy, grant the identity running the proxy the **Cloud SQL Client** role (`roles/cloudsql.client`).
+3. [Add the IAM identity as a database user](https://cloud.google.com/sql/docs/postgres/add-manage-iam-users) and grant it the PostgreSQL privileges required by your [replication method](#postgres-replication-methods).
+4. In the Airbyte source settings, enable **Google Cloud SQL IAM Authentication** and leave **Password** blank. Enter a **Google Cloud Service Account Key JSON**, or leave it blank to use Application Default Credentials on a self-managed or Flex data plane. Airbyte-hosted data planes require a key. Airbyte uses the service account email without the `.gserviceaccount.com` suffix as the database username. When Airbyte cannot determine the identity from Application Default Credentials, enter the Cloud SQL IAM database username yourself.
+5. For a direct connection, configure [SSL](#ssl-modes). If you use the [Cloud SQL Auth Proxy](https://cloud.google.com/sql/docs/postgres/connect-auth-proxy), run it without `--auto-iam-authn` so that Cloud SQL authenticates the Airbyte identity rather than the proxy identity. The proxy encrypts its connection to Cloud SQL, not its client connection. Keep the client connection local or protect it with a secure tunnel.
+
+Airbyte supplies a current login token when it opens a database connection. You don't need to generate or rotate login tokens yourself.
+
 ## IP allow list
 
 If you use Airbyte Cloud and your organization restricts access to specific IPs, add the [Airbyte Cloud IP addresses](https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist) to your allow list.
@@ -369,7 +379,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3.9.0 | 2026-12-13 | TK-TODO | Add configuration fields for Google Cloud SQL IAM authentication. |
+| 3.9.0 | 2026-12-13 | [94433](https://github.com/airbytehq/airbyte/pull/94433) | Add Google Cloud SQL IAM database authentication. |
 | 3.8.14 | 2026-12-02 | [94009](https://github.com/airbytehq/airbyte/pull/94009) | Update base image to java-connector-base 2.0.6. |
 | 3.8.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.8.12 | 2026-11-13 | [92647](https://github.com/airbytehq/airbyte/pull/92647) | Upgrade to Bulk CDK 1.2.4: exit when the output channel fails (e.g. Broken pipe after a destination failure) instead of hanging. |

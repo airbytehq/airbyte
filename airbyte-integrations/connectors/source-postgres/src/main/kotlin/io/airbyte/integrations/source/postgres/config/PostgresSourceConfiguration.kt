@@ -7,9 +7,11 @@ package io.airbyte.integrations.source.postgres.config
 import com.azure.core.credential.AccessToken
 import com.azure.core.credential.TokenRequestContext
 import com.azure.identity.ClientSecretCredentialBuilder
+import com.google.auth.oauth2.GoogleCredentials
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.CdcSourceConfiguration
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
@@ -25,6 +27,7 @@ import io.micronaut.context.annotation.Factory
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
+import java.io.IOException
 import java.net.MalformedURLException
 import java.net.URI
 import java.net.URL
@@ -111,6 +114,7 @@ constructor(
     @Value("\${${DATA_CHANNEL_PROPERTY_PREFIX}.medium}") val dataChannelMedium: String = STDIO.name,
     @Value("\${${DATA_CHANNEL_PROPERTY_PREFIX}.socket-paths}")
     val socketPaths: List<String> = emptyList(),
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) :
     SourceConfigurationFactory<
         PostgresSourceConfigurationSpecification,
@@ -122,16 +126,17 @@ constructor(
     override fun makeWithoutExceptionHandling(
         pojo: PostgresSourceConfigurationSpecification,
     ): PostgresSourceConfiguration {
-        if (pojo.cloudSqlIamAuth == true) {
-            throw ConfigErrorException(
-                "This connector version does not support Google Cloud SQL IAM authentication. Disable it to use an existing authentication method.",
-            )
-        }
+        val iamAuthentication = cloudSqlIamAuthentication(pojo)
         val realHost: String = pojo.host
         val realPort: Int = pojo.port
         val jdbcProperties = mutableMapOf<String, String>()
-        jdbcProperties["user"] = pojo.username
-        passwordOrToken(pojo)?.let { jdbcProperties["password"] = it }
+        jdbcProperties["user"] =
+            iamAuthentication?.username
+                ?: pojo.username?.takeIf(String::isNotBlank)
+                ?: throw ConfigErrorException("Enter the PostgreSQL database username.")
+        if (iamAuthentication == null) {
+            passwordOrToken(pojo)?.let { jdbcProperties["password"] = it }
+        }
 
         // Parse URL parameters.
         val pattern = "^([^=]+)=(.*)$".toRegex()
@@ -144,6 +149,15 @@ constructor(
                 log.warn { "ignoring invalid JDBC URL param '$pair'" }
             } else {
                 val key: String = result.groupValues[1].trim()
+                if (
+                    key.equals(CloudSqlIamAuthenticationPlugin.PROVIDER_ID, ignoreCase = true) ||
+                        (iamAuthentication != null &&
+                            iamAuthenticationProperties.any { key.equals(it, ignoreCase = true) })
+                ) {
+                    throw ConfigErrorException(
+                        "Remove authentication overrides from JDBC URL Params when configuring Cloud SQL IAM authentication.",
+                    )
+                }
                 val urlEncodedValue: String = result.groupValues[2].trim()
                 jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
             }
@@ -196,6 +210,9 @@ constructor(
             pojo.schemas?.filter { it.isNotBlank() }?.toSet()?.takeUnless { it.isEmpty() }
                 ?: setOf()
 
+        if (iamAuthentication != null) {
+            jdbcProperties.putAll(CloudSqlIamAuthenticationPlugin.register(iamAuthentication))
+        }
         return PostgresSourceConfiguration(
             realHost = realHost,
             realPort = realPort,
@@ -363,6 +380,12 @@ constructor(
         const val CLIENT_KEY_STORE_URL: String = "sslkey"
         const val CLIENT_KEY_STORE_PASS: String = "sslpassword"
         const val SSL_MODE: String = "sslmode"
+        private val iamAuthenticationProperties =
+            setOf(
+                "password",
+                "user",
+                CloudSqlIamAuthenticationPlugin.pluginProperty,
+            )
     }
 
     private fun passwordOrToken(pojo: PostgresSourceConfigurationSpecification): String? {
@@ -385,5 +408,36 @@ constructor(
 
             return accessToken.token
         } else return pojo.password
+    }
+
+    private fun cloudSqlIamAuthentication(
+        pojo: PostgresSourceConfigurationSpecification,
+    ): CloudSqlIamAuthentication? {
+        if (pojo.cloudSqlIamAuth != true) return null
+        if (pojo.servicePrincipalAuth == true) {
+            throw ConfigErrorException(
+                "Choose either Google Cloud SQL IAM authentication or Azure Entra service principal authentication, not both.",
+            )
+        }
+        val keyJson = pojo.cloudSqlServiceAccountKeyJson?.takeIf(String::isNotBlank)
+        if (keyJson == null && FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags) {
+            throw ConfigErrorException(
+                "Enter a Google Cloud Service Account Key JSON on Airbyte-hosted data planes. " +
+                    "Application Default Credentials are only available on self-managed or Flex data planes.",
+            )
+        }
+        val credentials =
+            if (keyJson != null) {
+                cloudSqlServiceAccountCredentials(keyJson)
+            } else {
+                try {
+                    GoogleCredentials.getApplicationDefault()
+                } catch (_: IOException) {
+                    throw ConfigErrorException(
+                        "Airbyte could not load Application Default Credentials. Configure a Google identity on the data plane or enter a service account key.",
+                    )
+                }
+            }
+        return CloudSqlIamAuthentication(credentials, pojo.username)
     }
 }

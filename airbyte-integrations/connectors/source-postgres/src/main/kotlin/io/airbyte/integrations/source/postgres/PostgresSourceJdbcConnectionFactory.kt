@@ -7,6 +7,7 @@ package io.airbyte.integrations.source.postgres
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.jdbc.JdbcConnectionFactory
 import io.airbyte.cdk.ssh.TunnelSession
+import io.airbyte.integrations.source.postgres.config.CloudSqlIamAuthenticationPlugin
 import io.airbyte.integrations.source.postgres.config.PostgresSourceConfiguration
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Primary
@@ -37,6 +38,14 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
         put(USER, config.jdbcProperties[USER]!!)
         // Password is optional
         config.jdbcProperties[PASSWORD]?.also { put(PASSWORD, it) }
+        config.jdbcProperties[CloudSqlIamAuthenticationPlugin.PROVIDER_ID]?.let { id ->
+            put(CloudSqlIamAuthenticationPlugin.PROVIDER_ID, id)
+            val pluginProperty = CloudSqlIamAuthenticationPlugin.pluginProperty
+            put(pluginProperty, config.jdbcProperties.getValue(pluginProperty))
+            config.jdbcProperties
+                .filterKeys { it.startsWith("ssl", ignoreCase = true) }
+                .let(::putAll)
+        }
     }
 
     override fun get(): Connection {
