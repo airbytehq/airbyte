@@ -18,7 +18,7 @@ Several types of mapping are possible in Airbyte, and you can combine them toget
 
 ### Hash
 
-Hashing is an **irreversible** process that protects sensitive data by obscuring it. Airbyte supports MD5, SHA-256, and SHA-512 hashing methods. Support for MD2, SHA-1, and SHA-384 is only available [through the API](https://reference.airbyte.com).
+Hashing is an **irreversible** process that protects sensitive data by obscuring it. Airbyte supports MD5, SHA-256, and SHA-512 hashing methods. MD2, SHA-1, SHA-224, and SHA-384 are available only [through the API](https://reference.airbyte.com).
 
 ![](images/mapping-hash.png)
 
@@ -79,7 +79,7 @@ There are many reasons you might want to filter rows.
 - **Compliance**: You don't want to keep data longer than is needed for a defined business purpose, and you want to ensure you don't accidentally archive data from individuals who opted out of data collection.
 
 :::note
-You can only filter fields whose type is string and number.
+In the Airbyte UI, you can filter only string and number fields. If you configure a filter through the API, Airbyte compares field values as text. For example, to match the JSON value `true`, use the string `"true"` as the comparison value.
 :::
 
 ## Considerations and limitations
@@ -96,7 +96,7 @@ Before you begin mapping fields, consider the following.
 
 ## Create a new mapping
 
-Follow these steps to create a new mapping. Once you add a mapping to a stream, you cannot disable that stream until you [delete that stream's mappings](#delete).
+Follow these steps to create a new mapping. In the Airbyte UI, you can disable a stream without first deleting its mappings, as long as at least one stream remains enabled in the connection.
 
 1. Click **Connections** in the sidebar.
 2. Click the connection on which you want to set up mappings.
