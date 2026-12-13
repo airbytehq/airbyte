@@ -69,8 +69,20 @@
                   }
                 },
                 "required" : [ "credential_type", "hmac_key_access_id", "hmac_key_secret" ]
+              }, {
+                "title" : "Workload Identity / Application Default Credentials",
+                "type" : "object",
+                "additionalProperties" : true,
+                "properties" : {
+                  "credential_type" : {
+                    "type" : "string",
+                    "enum" : [ "APPLICATION_DEFAULT_CREDENTIALS" ],
+                    "default" : "APPLICATION_DEFAULT_CREDENTIALS"
+                  }
+                },
+                "required" : [ "credential_type" ]
               } ],
-              "description" : "An HMAC key is a type of credential and can be associated with a service account or a user account in Cloud Storage. Read more <a href=\"https://cloud.google.com/storage/docs/authentication/hmackeys\">here</a>.",
+              "description" : "Use an HMAC key or the workload's Application Default Credentials on a deployment that supports keyless authentication.",
               "title" : "Credential",
               "order" : 0,
               "type" : "object"
@@ -122,7 +134,7 @@
       },
       "credentials_json" : {
         "type" : "string",
-        "description" : "The contents of the JSON service account key. Check out the <a href=\"https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key\">docs</a> if you need help generating this key. On a self-managed deployment, default credentials are used if this field is left empty.",
+        "description" : "The contents of the JSON service account key. Check out the <a href=\"https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key\">docs</a> if you need help generating this key. Leave this empty to use Application Default Credentials on a deployment that supports keyless authentication.",
         "title" : "Service Account Key JSON",
         "group" : "connection",
         "order" : 4,
