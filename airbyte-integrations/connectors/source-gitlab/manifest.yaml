@@ -203,12 +203,24 @@ spec:
                 path: ["projects_list"]
                 value: "{{ config.get('projects').split(' ') if config.get('projects') else [] }}"
             condition: "{{ not config.get('projects_list', False) }}"
+    transformations:
+      # In-memory only, not in the spec; see AGENTS.md section 2.
+      - type: ConfigAddFields
+        fields:
+          - type: AddedFieldDefinition
+            path: ["oauth_api_url"]
+            value: "{{ config.get('api_url', 'gitlab.com') if (config.get('credentials') if config.get('credentials') is mapping else {}).get('auth_type') == 'oauth2.0' else 'gitlab.com' }}"
     validations:
       - type: DpathValidator
         field_path: ["api_url"]
         validation_strategy:
           type: CustomValidationStrategy
           class_name: source_declarative_manifest.components.ValidateApiUrl
+      - type: DpathValidator
+        field_path: ["oauth_api_url"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.ValidateOAuthApiUrl
 
 definitions:
   # Authenticators
@@ -220,7 +232,7 @@ definitions:
     client_id: "{{ config['credentials']['client_id'] }}"
     client_secret: "{{ config['credentials']['client_secret'] }}"
     refresh_token: "{{ config['credentials']['refresh_token'] }}"
-    token_refresh_endpoint: "https://{{ config.get('api_url', 'gitlab.com') }}/oauth/token"
+    token_refresh_endpoint: "https://gitlab.com/oauth/token"
     refresh_token_updater:
       refresh_token_error_status_codes: [400, 401]
       refresh_token_error_key: "error"
@@ -432,6 +444,23 @@ definitions:
     cursor_datetime_formats: "#/definitions/cursor_datetime_formats"
     global_substream_cursor: true
 
+  # Streams that were Full Refresh only before 4.6.0. They start from the epoch, not `start_date`, so
+  # Full Refresh and the first Incremental sync still return every record, as before. No `step`: one window.
+  full_history_updated_at_incremental_sync:
+    type: DatetimeBasedCursor
+    cursor_field: "updated_at"
+    start_datetime: "1970-01-01T00:00:00Z"
+    datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+    cursor_datetime_formats: "#/definitions/cursor_datetime_formats"
+    start_time_option:
+      type: RequestOption
+      field_name: "updated_after"
+      inject_into: request_parameter
+    end_time_option:
+      type: RequestOption
+      field_name: "updated_before"
+      inject_into: request_parameter
+
   base_pipelines_incremental_child_stream:
     $ref: "#/definitions/base_projects_child_stream"
     retriever: "#/definitions/pipelines_child_streams_retriever"
@@ -495,6 +524,7 @@ definitions:
   group_milestones_stream:
     name: "group_milestones"
     $ref: "#/definitions/base_groups_child_stream"
+    incremental_sync: "#/definitions/full_history_updated_at_incremental_sync"
     $parameters:
       path: "groups/{{ stream_slice.id }}/milestones"
     schema_loader:
@@ -628,6 +658,7 @@ definitions:
   project_milestones_stream:
     name: "project_milestones"
     $ref: "#/definitions/base_projects_child_stream"
+    incremental_sync: "#/definitions/full_history_updated_at_incremental_sync"
     $parameters:
       path: "projects/{{ stream_slice.id }}/milestones"
     schema_loader:
@@ -740,6 +771,7 @@ definitions:
   deployments_stream:
     name: "deployments"
     $ref: "#/definitions/base_projects_child_stream"
+    incremental_sync: "#/definitions/full_history_updated_at_incremental_sync"
     transformations:
       - "#/definitions/add_project_id_field"
       - type: AddFields
@@ -761,6 +793,9 @@ definitions:
             value: "{{ (record.get('environment') or {}).get('id') }}"
     $parameters:
       path: "projects/{{ stream_slice.id }}/deployments"
+      request_parameters:
+        order_by: "updated_at"
+        sort: "asc"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -778,6 +813,11 @@ definitions:
             parent_key: "iid"
             stream: "#/definitions/merge_requests_stream"
             partition_field: "iid"
+            incremental_dependency: true
+            extra_fields: [["updated_at"]]
+    incremental_sync:
+      $ref: "#/definitions/pipelines_child_incremental_sync"
+      cursor_field: "merge_request_updated_at"
     transformations:
       - type: AddFields
         fields:
@@ -787,6 +827,9 @@ definitions:
           - type: AddedFieldDefinition
             path: ["merge_request_iid"]
             value: "{{ stream_slice.iid }}"
+          - type: AddedFieldDefinition
+            path: ["merge_request_updated_at"]
+            value: "{{ stream_slice.extra_fields['updated_at'] }}"
     $parameters:
       path: "projects/{{ stream_slice.parent_slice.id }}/merge_requests/{{ stream_slice.iid }}/commits"
     schema_loader:
@@ -3703,6 +3746,12 @@ schemas:
         type:
         - 'null'
         - integer
+      merge_request_updated_at:
+        description: The `updated_at` of the parent merge request; used as the incremental cursor.
+        type:
+        - 'null'
+        - string
+        format: date-time
   merge_requests:
     $schema: https://json-schema.org/draft-07/schema#
     type: object
