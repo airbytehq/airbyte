@@ -5,7 +5,7 @@ data:
   dockerImageTag: 0.1.1
   dockerRepository: local/destination-s3-encrypted
   githubIssueLabel: destination-s3-encrypted
-  icon: s3.svg
+  icon: icon.svg
   license: ELv2
   name: S3 Encrypted
   releaseStage: alpha
