@@ -495,15 +495,12 @@ def test_conversions_resume_from_0_1_x_per_entity_state(
         if request.method == "POST"
     ]
     assert actual_bodies == [(list(entity_ids), [f'{{"type":"date_range","since":"{expected_since}","until":"2026-09-14"}}'])]
-    # Without a custom state migration the saved `use_global_cursor: false` wins, so upgraded connections keep their
-    # 0.1.x entries and add one entry per entity group.
+    # The grouping router makes the cursor global, and from CDK 7.51.1 that wins over the saved
+    # `use_global_cursor: false`, so the 0.1.x per-entity entries are dropped after the first sync.
     stream_state = output.most_recent_state.stream_state.__dict__
-    assert stream_state["use_global_cursor"] is False
+    assert stream_state["use_global_cursor"] is True
     assert stream_state["state"] == {"date": "2026-09-12"}
-    assert stream_state["states"][:2] == saved_state["states"]
-    [group_state] = stream_state["states"][2:]
-    assert group_state["partition"]["entity_id"] == list(entity_ids)
-    assert group_state["cursor"] == {"date": "2026-09-12"}
+    assert not stream_state.get("states")
 
 
 @freeze_time("2026-09-15T06:00:00Z")
@@ -529,8 +526,7 @@ def test_conversions_resume_from_the_global_state_of_a_new_connection(requests_m
 
 
 @freeze_time("2026-09-15T06:00:00Z")
-def test_upgraded_state_gains_one_entry_when_a_new_campaign_is_listed_last(requests_mock: Mocker) -> None:
-    # Parents are listed oldest first, so a new campaign joins the last group and the other groups keep their keys.
+def test_upgraded_state_stays_global_when_a_new_campaign_is_listed(requests_mock: Mocker) -> None:
     campaign_ids = [f"cmpn_{index:03}" for index in range(150)]
     _mock_one_conversions_row_per_entity(requests_mock)
     config = {**_CONFIG, "lookback_window": 2}
@@ -539,32 +535,26 @@ def test_upgraded_state_gains_one_entry_when_a_new_campaign_is_listed_last(reque
         _mock_page(requests_mock, "/campaigns?limit=500&order=asc", *ids)
         return _read("campaign_conversions", SyncMode.incremental, state, config).most_recent_state.stream_state.__dict__
 
-    def group_keys(stream_state: dict) -> list:
-        return [entry["partition"]["entity_id"] for entry in stream_state["states"] if isinstance(entry["partition"]["entity_id"], list)]
-
     first = sync(
         campaign_ids, StateBuilder().with_stream_state("campaign_conversions", _state_written_by_0_1_x(("cmpn_000", "cmpn_001"))).build()
     )
     second = sync(campaign_ids + ["cmpn_150"], StateBuilder().with_stream_state("campaign_conversions", first).build())
 
-    assert first["use_global_cursor"] is False
-    assert group_keys(first) == [campaign_ids[:100], campaign_ids[100:]]
-    assert group_keys(second) == [campaign_ids[:100], campaign_ids[100:], campaign_ids[100:] + ["cmpn_150"]]
-    assert len(second["states"]) == len(first["states"]) + 1
+    for stream_state in (first, second):
+        assert stream_state["use_global_cursor"] is True
+        assert not stream_state.get("states")
 
 
 @pytest.mark.parametrize(
-    "saved_state,use_global_cursor",
+    "saved_state",
     [
-        (_state_written_by_0_1_x(("ad_1",)), False),
-        ({"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 0, "parent_state": {}}, True),
+        _state_written_by_0_1_x(("ad_1",)),
+        {"use_global_cursor": True, "state": {"date": "2026-09-10"}, "lookback_window": 0, "parent_state": {}},
     ],
     ids=["upgraded_from_0_1_x", "new_connection"],
 )
 @freeze_time("2026-09-15T06:00:00Z")
-def test_0_1_11_manifest_reads_state_written_by_the_current_connector(
-    requests_mock: Mocker, saved_state: dict, use_global_cursor: bool
-) -> None:
+def test_0_1_11_manifest_reads_state_written_by_the_current_connector(requests_mock: Mocker, saved_state: dict) -> None:
     _mock_campaign_ad_group_ad(requests_mock)
     row = {"entity_id": "ad_1", "date": "2026-09-10", "conversions": 1}
     response = {"object": "list", "data": [row], "count": 1, "account_currency": "USD"}
@@ -574,7 +564,8 @@ def test_0_1_11_manifest_reads_state_written_by_the_current_connector(
 
     current_output = _read("ad_conversions", SyncMode.incremental, old_state, config)
     current_stream_state = current_output.most_recent_state.stream_state.__dict__
-    assert current_stream_state["use_global_cursor"] is use_global_cursor
+    assert current_stream_state["use_global_cursor"] is True
+    assert not current_stream_state.get("states")
     assert current_stream_state["state"] == {"date": "2026-09-10"}
 
     rollback_state = StateBuilder().with_stream_state("ad_conversions", current_stream_state).build()
