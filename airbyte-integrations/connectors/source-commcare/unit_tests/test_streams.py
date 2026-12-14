@@ -151,3 +151,16 @@ def test_incremental_read_with_state(requests_mock):
         message.state.stream.stream_state for message in output.state_messages if message.state.stream.stream_descriptor.name == "Survey"
     )
     assert form_state == AirbyteStateBlob({"indexed_on": "2022-02-01T00:00:00.123456"})
+
+
+def test_renamed_form_fails_sync_before_case_stream(requests_mock):
+    _mock_api(requests_mock)
+    catalog = CatalogBuilder().with_stream("Old Survey", SyncMode.incremental).with_stream("zzz_case", SyncMode.incremental).build()
+
+    output = read(SourceCommcare(), CONFIG, catalog, expecting_exception=True)
+
+    assert "Old Survey" in output.errors[0].trace.error.internal_message
+    assert "Refresh the schema" in output.errors[0].trace.error.internal_message
+    assert output.records == []
+    assert output.state_messages == []
+    assert not [request for request in requests_mock.request_history if urlparse(request.url).path.endswith("/case")]

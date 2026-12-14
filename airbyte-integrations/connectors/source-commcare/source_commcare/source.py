@@ -266,6 +266,18 @@ class Form(IncrementalStream):
 
 # Source
 class SourceCommcare(AbstractSource):
+    @property
+    def raise_exception_on_missing_stream(self) -> bool:
+        # Form streams get their names from the forms of the app. A renamed form leaves the old name in the catalog.
+        # Fail the sync, so that the user refreshes the schema.
+        return True
+
+    @property
+    def stop_sync_on_stream_failure(self) -> bool:
+        # Case keeps only the cases linked to forms read in the same sync. Stop before zzz_case when a stream fails,
+        # so that its cursor does not move past the cases of forms that were not read.
+        return True
+
     def check_connection(self, logger, config) -> Tuple[bool, any]:
         if "api_key" not in config:
             return False, None
