@@ -4,7 +4,7 @@ products: enterprise-flex
 
 # Scaling Airbyte
 
-Airbyte's most scalable self-managed option is [Enterprise Flex](../enterprise-flex/readme.md). Airbyte runs the control plane for you in Airbyte Cloud, and you run one or more data planes in your own infrastructure. Scaling Airbyte means scaling those data planes: giving them enough compute, running enough of them in the right places, and tuning how many jobs they run at once.
+Airbyte's most scalable self-managed option is [Enterprise Flex](/platform/hybrid-deployment). Airbyte runs the control plane for you in Airbyte Cloud, and you run one or more data planes in your own infrastructure. Scaling Airbyte means scaling those data planes: giving them enough compute, running enough of them in the right places, and tuning how many jobs they run at once.
 
 This guide explains what to scale and how. It assumes you already have a data plane running. If you don't, see [Deploy a data plane with Helm](../enterprise-flex/data-plane.md).
 
@@ -53,9 +53,9 @@ Start with a mid-sized cluster (for example, nodes with 4 or 8 cores) and tune f
 A data plane belongs to a region, and each workspace runs its connections in one region. Add data planes when you need to:
 
 - **Run in more places.** Create a region and a data plane for each geography or cloud where data must stay, then assign workspaces to those regions. See [Determine which regions you need](../enterprise-flex/getting-started.md#determine-which-regions-you-need).
-- **Add availability within a region.** Run two or more data planes in the same region. Both must belong to the same Airbyte region and use the same secrets manager. See [Limitations and considerations](../enterprise-flex/getting-started.md#limitations-and-considerations).
+- **Add availability within a region.** Run two or more data planes in the same Airbyte region and make sure each can read the same connector credentials. See [Limitations and considerations](../enterprise-flex/getting-started.md#limitations-and-considerations).
 
-Data planes only make outbound requests to the control plane, so adding a data plane doesn't require new inbound network rules. Each data plane must use the same secrets manager as the control plane.
+Data planes only make outbound requests to the control plane, so adding a data plane doesn't require new inbound network rules. For secrets manager configuration, see [Secrets manager requirements](../enterprise-flex/data-plane.md#secrets-manager-requirements).
 
 ## Control concurrency
 
