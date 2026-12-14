@@ -723,6 +723,53 @@ def test_traced_exception_without_api_error():
     assert result.failure_type == FailureType.system_error
 
 
+@pytest.mark.parametrize(
+    "http_status, error_body",
+    [
+        pytest.param(
+            500,
+            {
+                "code": 2,
+                "message": "An unexpected error has occurred. Please retry your request later.",
+                "type": "OAuthException",
+                "is_transient": True,
+            },
+            id="ad_account_service_error",
+        ),
+        pytest.param(
+            400,
+            {
+                "code": 2,
+                "error_subcode": 1504043,
+                "message": "Service temporarily unavailable",
+                "type": "OAuthException",
+                "is_transient": False,
+            },
+            id="insights_service_error_without_transient_flag",
+        ),
+        pytest.param(
+            500,
+            {"code": 1, "message": "An unknown error occurred", "error_user_title": "Unexpected API error"},
+            id="unknown_api_error_with_user_title",
+        ),
+    ],
+)
+def test_traced_exception_classifies_meta_service_errors_as_transient(http_status: int, error_body: dict[str, int | str | bool]) -> None:
+    error = FacebookRequestError(
+        message="Call was not successful",
+        request_context={},
+        http_status=http_status,
+        http_headers={},
+        body=json.dumps({"error": error_body}),
+    )
+
+    result = traced_exception(error)
+
+    assert result.failure_type == FailureType.transient_error
+    assert result.message == "The Facebook Marketing API cannot complete the request due to a temporary service error."
+    assert result.internal_message == str(error)
+
+
 ERROR_USER_TITLE = "First Dof Value Should Match Object Story Spec Field"
 ERROR_USER_MSG = (
     "For a Degrees of freedom enabled ad, the first value of Asset Feed Spec field "
