@@ -15,7 +15,7 @@ import org.junit.jupiter.api.io.TempDir
 
 /**
  * Opt-in: writes one Kotlin-encrypted file through a real OpenBao Proxy so the Python reader can
- * open it (`tools/decryption/openbao/verify_kotlin_output.py`). Skipped unless
+ * open it (reader configuration: `tools/decryption/README.md`). Skipped unless
  * `OPENBAO_LIVE_ADDR` is set, e.g. `http://127.0.0.1:18100` from `kubectl port-forward`.
  * Optional: `OPENBAO_LIVE_KEY_URI` and `OPENBAO_LIVE_OUT` (default `build/openbao-live`).
  */

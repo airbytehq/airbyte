@@ -242,11 +242,11 @@ injects its token. Set from deployment configuration (not profile or user data):
 
 Never reuse a `profile_id` for a different provider: ciphertext stores only the
 profile ID, so remapping an ID that already has data makes that data unreadable
-with no warning. Use new IDs (for example `pii-bao-v1`). Deployment steps,
-failure behaviour and the Kyverno policy are in
-`deploy/openbao/writer-proxy/README.md`. The Python readers do not yet open
-`openbao-transit` profiles natively; `tools/decryption/openbao/verify_kotlin_output.py`
-shows how output written through the Proxy is read back.
+with no warning. Use new IDs (for example `pii-bao-v1`). Provision the Proxy and
+mount the profile registry through your deployment configuration. The Python
+readers support `openbao-transit` profiles natively through `RemoteKek`; see the
+[reader configuration](../../../tools/decryption/README.md#openbao-transit-profiles)
+for reading output written through the Proxy.
 
 Java Tink 1.24.0 / GCP extension 1.12.0 are pinned, with runtime transitive versions
 in `gradle.lockfile`. Python `tink[gcpkms]==1.16.1` and transitive dependencies are

@@ -195,8 +195,9 @@ uv run --frozen --project tools/decryption python -m airbyte_secure_codec ...
 `AIRBYTE_OPENBAO_ALLOW_INSECURE_HTTP=true` and is accepted only for loopback, `*.svc` and
 `*.svc.cluster.local`, because keysets cross that link in clear text. The reader never encrypts.
 Never reuse a `profile_id` for a different provider: ciphertext stores only the profile ID.
-`di` has its own copy of this code (`aiknow-core/di/decryption`); keep both in step.
-Writer-side deployment: `deploy/openbao/writer-proxy/README.md`.
+Keep deployed writers and readers on compatible versions. Provision the Proxy and
+profile registry through your deployment configuration; see the
+[writer configuration](../../airbyte-integrations/connectors/destination-secure-postgres/README.md#openbao-transit-provider-openbao-transit).
 
 Input is JSONL: one exported row object per line, including `_airbyte_raw_id`,
 `_airbyte_encrypted_keyset` and all selected SQL columns. A PostgreSQL `row_to_json(...)` export renders BYTEA as
