@@ -52,7 +52,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                               | Subject                                                                         |
 | :------ | :--------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------ |
-| 0.3.14 | 2026-12-14 | [94447](https://github.com/airbytehq/airbyte/pull/94447) | Upgrade to `source-declarative-manifest` 7.51.0 |
+| 0.3.14 | 2026-12-14 | [94447](https://github.com/airbytehq/airbyte/pull/94447) | Upgrade to `source-declarative-manifest` 7.51.0. Fix incremental syncs that start from a saved state; on 0.3.13 these syncs failed. |
 | 0.3.13 | 2025-02-15 | [53979](https://github.com/airbytehq/airbyte/pull/53979) | Update dependencies |
 | 0.3.12 | 2025-02-08 | [53469](https://github.com/airbytehq/airbyte/pull/53469) | Update dependencies |
 | 0.3.11 | 2025-02-01 | [52968](https://github.com/airbytehq/airbyte/pull/52968) | Update dependencies |
