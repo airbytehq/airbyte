@@ -12,6 +12,23 @@ from airbyte_cdk.sources.streams import Stream
 from . import constants
 
 
+def _to_json_value(value: Any) -> Any:
+    """
+    The Azure SDK returns `TablesEntityDatetime` for `Edm.DateTime` and `bytes` for `Edm.Binary`.
+    The CDK cannot serialize these types, so emit the strings that the connector emitted before CDK 7:
+    an ISO 8601 string and the UTF-8 text. Binary data that is not UTF-8 raises `UnicodeDecodeError`, as before.
+    """
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, bytes):
+        return value.decode()
+    return value
+
+
+def _to_record_data(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {key: _to_json_value(value) for key, value in row.items()}
+
+
 class AzureTableStream(Stream):
     primary_key = None
     cursor_field = None
@@ -55,7 +72,9 @@ class AzureTableStream(Stream):
             for row in self.azure_table_reader.read_table(table_client, filter_query=None):
                 yield AirbyteMessage(
                     type=Type.RECORD,
-                    record=AirbyteRecordMessage(stream=self.stream_name, data=row, emitted_at=int(datetime.now().timestamp()) * 1000),
+                    record=AirbyteRecordMessage(
+                        stream=self.stream_name, data=_to_record_data(row), emitted_at=int(datetime.now().timestamp()) * 1000
+                    ),
                 )
         if sync_mode == SyncMode.incremental:
             cursor_field = cursor_field[0]
@@ -64,7 +83,9 @@ class AzureTableStream(Stream):
             for row in rows:
                 yield AirbyteMessage(
                     type=Type.RECORD,
-                    record=AirbyteRecordMessage(stream=self.stream_name, data=row, emitted_at=int(datetime.now().timestamp()) * 1000),
+                    record=AirbyteRecordMessage(
+                        stream=self.stream_name, data=_to_record_data(row), emitted_at=int(datetime.now().timestamp()) * 1000
+                    ),
                 )
 
             if len(list(rows)) > 0:

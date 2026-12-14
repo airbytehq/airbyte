@@ -2,8 +2,11 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
+import pytest
+from azure.data.tables._deserialize import _convert_to_entity
 from source_azure_table.streams import AzureTableStream
 
+from airbyte_cdk.entrypoint import AirbyteEntrypoint
 from airbyte_cdk.models import (
     AirbyteCatalog,
     AirbyteStream,
@@ -117,3 +120,54 @@ def test_read_incremental_uses_and_emits_state(mocker, config, tables, source, l
     assert state_messages[-1].state.stream.stream_state.__dict__ == {"PartitionKey": "3"}
     read_table.assert_called_once()
     assert read_table.call_args.kwargs["filter_query"] == "PartitionKey gt '1'"
+
+
+@pytest.mark.parametrize(
+    "sync_mode, cursor_field",
+    [
+        pytest.param(SyncMode.full_refresh, [], id="full_refresh"),
+        pytest.param(SyncMode.incremental, ["PartitionKey"], id="incremental"),
+    ],
+)
+def test_read_serializes_datetime_and_binary_properties(mocker, config, tables, source, logger, sync_mode, cursor_field):
+    """The Azure SDK returns `TablesEntityDatetime` and `bytes` values, which the CDK cannot serialize."""
+    mocker.patch("source_azure_table.azure_table.AzureTableReader.get_tables", return_value=tables)
+    mocker.patch("source_azure_table.azure_table.AzureTableReader.get_table_client", return_value=mocker.Mock())
+    entity = _convert_to_entity(
+        {
+            "PartitionKey": "1",
+            "RowKey": "a",
+            "CreatedOn": "2026-12-01T08:30:00.1234567Z",
+            "CreatedOn@odata.type": "Edm.DateTime",
+            "Payload": "aGVsbG8=",
+            "Payload@odata.type": "Edm.Binary",
+        }
+    )
+    assert type(entity["CreatedOn"]).__name__ == "TablesEntityDatetime"
+    assert isinstance(entity["Payload"], bytes)
+    mocker.patch("source_azure_table.azure_table.AzureTableReader.read_table", return_value=iter([entity]))
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(
+                    name="AzureTable1",
+                    json_schema=source.get_typed_schema,
+                    supported_sync_modes=[SyncMode.full_refresh, SyncMode.incremental],
+                    source_defined_cursor=True,
+                    default_cursor_field=["PartitionKey"],
+                ),
+                sync_mode=sync_mode,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=cursor_field,
+            )
+        ]
+    )
+
+    messages = list(source.read(logger, config, catalog, state=[]))
+    records = [message for message in messages if message.type == Type.RECORD]
+
+    assert [message.record.data for message in records] == [
+        {"PartitionKey": "1", "RowKey": "a", "CreatedOn": "2026-12-01T08:30:00.123456+00:00", "Payload": "hello"}
+    ]
+    assert '"CreatedOn":"2026-12-01T08:30:00.123456+00:00"' in AirbyteEntrypoint.airbyte_message_to_string(records[0])
+    assert '"Payload":"hello"' in AirbyteEntrypoint.airbyte_message_to_string(records[0])
