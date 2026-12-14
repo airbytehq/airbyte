@@ -15,6 +15,8 @@ import io.airbyte.cdk.load.schema.model.ColumnSchema
 import io.airbyte.cdk.load.schema.model.StreamTableSchema
 import io.airbyte.cdk.load.schema.model.TableName
 import io.airbyte.cdk.load.table.ColumnNameMapping
+import io.airbyte.integrations.destination.postgres.encryption.EncryptionSpecification
+import io.airbyte.integrations.destination.postgres.encryption.TinkFieldEncryptor
 import io.airbyte.integrations.destination.postgres.schema.PostgresColumnManager
 import io.airbyte.integrations.destination.postgres.spec.PostgresConfiguration
 import io.airbyte.integrations.destination.postgres.sql.COUNT_TOTAL_ALIAS
@@ -39,6 +41,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 internal class PostgresAirbyteClientTest {
     private lateinit var client: PostgresAirbyteClient
@@ -59,6 +63,7 @@ internal class PostgresAirbyteClientTest {
         columnManager = mockk()
         postgresConfiguration = mockk()
         every { postgresConfiguration.legacyRawTablesOnly } returns false
+        every { postgresConfiguration.encryption } returns null
         every { columnManager.getMetaColumnNames() } returns emptySet()
         client =
             PostgresAirbyteClient(
@@ -347,8 +352,13 @@ internal class PostgresAirbyteClientTest {
         }
     }
 
-    @Test
-    fun testCopyTable() {
+    @ParameterizedTest
+    @CsvSource("false, false", "false, true", "true, false", "true, true")
+    fun testCopyTable(rawMode: Boolean, encryptionEnabled: Boolean) {
+        every { postgresConfiguration.legacyRawTablesOnly } returns rawMode
+        every { postgresConfiguration.encryption } returns
+            if (encryptionEnabled) EncryptionSpecification(enabled = true) else null
+        every { columnManager.getMetaColumnNames() } returns setOf(COLUMN_NAME_AB_RAW_ID)
         val columnNameMapping =
             ColumnNameMapping(mapOf("col1" to "targetCol1", "col2" to "targetCol2"))
         val sourceTableName = TableName(namespace = "namespace", name = "source")
@@ -376,10 +386,12 @@ internal class PostgresAirbyteClientTest {
             )
             verify(exactly = 1) { mockConnection.close() }
             verify(exactly = 1) {
-                // Verify that correct values (meta columns + mapped columns) are passed
-                // meta columns are empty in setup
                 sqlGenerator.copyTable(
-                    match { it.containsAll(listOf("targetCol1", "targetCol2")) },
+                    listOf(COLUMN_NAME_AB_RAW_ID) +
+                        (if (rawMode) listOf("_airbyte_data")
+                        else listOf("targetCol1", "targetCol2")) +
+                        (if (encryptionEnabled) listOf(TinkFieldEncryptor.KEYSET_COLUMN)
+                        else emptyList()),
                     sourceTableName,
                     targetTableName,
                 )
