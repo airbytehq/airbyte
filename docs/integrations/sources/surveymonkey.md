@@ -76,6 +76,10 @@ You can stream the following data from SurveyMonkey using the [sync modes](/plat
 | [SurveyCollectors](https://api.surveymonkey.com/v3/docs?shell#api-endpoints-get-surveys-survey_id-collectors) | Full refresh |
 | [Collectors](https://api.surveymonkey.com/v3/docs?shell#api-endpoints-get-collectors-collector_id-) | Full refresh | 
 
+### Surveys that are new to the connection
+
+In incremental mode, the `survey_responses` stream keeps the point where the last sync stopped. A survey can be new to the connection, for example when you add its ID to **Survey Monkey survey IDs**. The connector then reads the responses of that survey from that point, not from the start date. To read the older responses of that survey, refresh the `survey_responses` stream.
+
 ## Rate limits
 
 SurveyMonkey's API has [default rate limits](https://developer.surveymonkey.com/api/v3/#request-and-response-limits) for draft and private apps. Airbyte uses caching to economize its usage of the API. However, if you need a higher quota, SurveyMonkey offers temporary and permanent options to increase your rate limits.
