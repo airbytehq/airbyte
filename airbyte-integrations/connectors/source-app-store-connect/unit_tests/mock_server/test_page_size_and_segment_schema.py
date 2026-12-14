@@ -21,6 +21,12 @@ _SEGMENT_STREAMS = [
     "analytics_installations_segments_historical",
     "analytics_app_download_segments",
     "analytics_app_download_segments_historical",
+    "analytics_app_store_discovery_and_engagement_segments",
+    "analytics_app_store_discovery_and_engagement_segments_historical",
+    "analytics_app_sessions_segments",
+    "analytics_app_sessions_segments_historical",
+    "analytics_app_download_detailed_segments",
+    "analytics_app_download_detailed_segments_historical",
 ]
 
 

@@ -1138,7 +1138,8 @@ definitions:
           field_path:
             - schema_loader
             - query
-          value: "{{ components_values.get('query', None) }}"
+          value: "{{ '%r' | format(components_values.get('query', '')) }}"
+          value_type: string
           condition: "{{ components_values.get('query', False) }}"
           create_or_update: true
         - type: ComponentMappingDefinition
@@ -1284,7 +1285,8 @@ definitions:
             - requester
             - $parameters
             - query
-          value: "{{ components_values.get('query', None) }}"
+          value: "{{ '%r' | format(components_values.get('query', '')) }}"
+          value_type: string
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:

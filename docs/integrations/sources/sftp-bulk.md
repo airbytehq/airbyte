@@ -9,7 +9,7 @@ This page contains the setup guide and reference information for the [SFTP Bulk]
 The SFTP Bulk connector offers several features that are not available in the standard SFTP source connector:
 
 - **Bulk ingestion of files**: This connector can consolidate and process multiple files as a single data stream in your destination system.
-- **Incremental loading**: This connector supports incremental loading, allowing you to sync files from the SFTP server to your destination based on their creation or last modification time.
+- **Incremental loading**: This connector supports incremental loading, allowing you to sync files from the SFTP server to your destination based on their last modification time.
 - **Load most recent file**: You can choose to load only the most recent file from the designated folder path. This feature is particularly useful when dealing with snapshot files that are regularly added and contain the latest data.
 
 ## Prerequisites
@@ -135,7 +135,7 @@ If your files are in a subfolder, include the folder in your glob pattern, like 
 
 ## Supported sync modes
 
-The SFTP Bulk source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The SFTP Bulk source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                        | Support | Notes |
 |:-------------------------------|:-------:|:------|
@@ -146,7 +146,7 @@ The SFTP Bulk source connector supports the following [sync modes](https://docs.
 
 ## Supported Streams
 
-This source provides a single stream per file with a dynamic schema. The current supported type files are Avro, CSV, JSONL, Parquet, and Document File Type Format.
+This source provides a single stream per file with a dynamic schema. The current supported type files are Avro, CSV, Excel, JSONL, Parquet, and Document File Type Format.
 
 ## File Size Limitations
 
@@ -171,6 +171,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                     |
 |:--------|:-----------|:---------------------------------------------------------|:------------------------------------------------------------|
+| 1.9.5 | 2026-12-08 | [94320](https://github.com/airbytehq/airbyte/pull/94320) | Update the CDK to 7.50.5: file transfer refuses a file whose path resolves outside its staging folder |
 | 1.9.4 | 2026-11-03 | [90893](https://github.com/airbytehq/airbyte/pull/90893) | Require Python 3.11 or later |
 | 1.9.3 | 2026-10-20 | [89517](https://github.com/airbytehq/airbyte/pull/89517) | Allow Python 3.13 and upgrade base image to python-connector-base 4.1.1 |
 | 1.9.2 | 2026-04-07 | [76108](https://github.com/airbytehq/airbyte/pull/76108) | Catch `struct.error` during private key parsing and re-raise `AirbyteTracedException` instead of swallowing config errors as warnings |
