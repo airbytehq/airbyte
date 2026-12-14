@@ -1,0 +1,16 @@
+{
+  "version": 1,
+  "id": "users-schema-v1",
+  "streams": [
+    {
+      "namespace": "app",
+      "stream": "users",
+      "fields": {
+        "/id": {"type": "integer", "nullable": false, "action": "cleartext"},
+        "/email": {"type": "string", "nullable": true, "action": "encrypt"},
+        "/phone": {"type": "string", "nullable": true, "action": "encrypt"},
+        "/profile": {"type": "json", "nullable": true, "action": "encrypt"}
+      }
+    }
+  ]
+}

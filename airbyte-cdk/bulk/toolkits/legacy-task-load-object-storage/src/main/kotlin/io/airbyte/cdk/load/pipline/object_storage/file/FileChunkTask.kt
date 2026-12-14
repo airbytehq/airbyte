@@ -45,6 +45,7 @@ class FileChunkTask<T>(
         PartitionedQueue<PipelineEvent<ObjectKey, ObjectLoaderPartFormatter.FormattedPart>>,
     private val partitioner: ObjectLoaderFormattedPartPartitioner<StreamKey, T>,
     private val partition: Int,
+    private val fileProcessor: FileTransferProcessor? = null,
 ) : Task {
     private val log = KotlinLogging.logger {}
 
@@ -68,43 +69,39 @@ class FileChunkTask<T>(
                 val stream = catalog.getStream(event.key.stream)
 
                 val filePath =
-                    Path.of(
-                            pathFactory.getFinalDirectory(stream),
-                            file.sourceFileRelativePath,
-                        )
+                    Path.of(pathFactory.getFinalDirectory(stream), file.sourceFileRelativePath)
                         .toString()
 
-                // We enrich the record with the file_path. Ideally the schema modification
-                // should be handled outside of this scope but the hook doesn't exist.
-                event.context?.parentRecord?.enrichRecordWithFilePath(filePath)
-
-                val localFile = fileHandleFactory.make(file.stagingFileUrl)
-                val fileInputStream = localFile.inputStream()
-
-                // iterate over the file and emit a part for each partSizeBytes read
-                val parts =
-                    FilePartIterator(
-                        fileInputStream,
-                        partSizeBytes,
+                val parent = event.context?.parentRecord
+                val prepared =
+                    fileProcessor?.prepare(
+                        file.stagingFileUrl,
+                        file.fileSizeBytes,
                         filePath,
+                        requireNotNull(parent),
                     )
-
-                val fileSize = file.fileSizeBytes
-                // Why +1? We expect a final marker even if size % partSize == 0.
-                val numParts = (fileSize / partSizeBytes) + 1
-                log.info { "Processing file ${file.stagingFileUrl} with $numParts parts" }
-
+                val outputPath = prepared?.objectKey ?: filePath
+                parent?.enrichRecordWithFilePath(outputPath)
+                val localFile = fileHandleFactory.make(prepared?.localPath ?: file.stagingFileUrl)
                 val uploadId = uploadIdGenerator.generate()
-                val objectKey = ObjectKey(stream.mappedDescriptor, filePath, uploadId)
-
-                parts.forEach {
-                    log.info { "Read ${it.bytes?.size ?: 0} bytes from ${file.stagingFileUrl}" }
-
-                    publishPart(objectKey, it, event.context!!)
+                val objectKey =
+                    ObjectKey(
+                        stream.mappedDescriptor,
+                        outputPath,
+                        uploadId,
+                        prepared,
+                        fileProcessor != null,
+                    )
+                try {
+                    localFile.inputStream().use { input ->
+                        FilePartIterator(input, partSizeBytes, outputPath).forEach {
+                            publishPart(objectKey, it, event.context!!)
+                        }
+                    }
+                } finally {
+                    if (prepared != null) fileProcessor!!.readingFinished(prepared)
                 }
-
-                fileInputStream.close()
-                localFile.delete()
+                if (prepared == null) localFile.delete()
             }
         }
     }

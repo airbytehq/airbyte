@@ -23,6 +23,7 @@ class ForwardFileRecordTask<T>(
         PartitionedQueue<PipelineEvent<StreamKey, ObjectLoaderUploadCompleter.UploadResult<T>>>,
     private val outputQueue: PartitionedQueue<PipelineEvent<StreamKey, DestinationRecordRaw>>,
     private val partition: Int,
+    private val fileProcessor: FileTransferProcessor? = null,
 ) : Task {
     override val terminalCondition: TerminalCondition = OnEndOfSync
 
@@ -32,7 +33,7 @@ class ForwardFileRecordTask<T>(
 
     @VisibleForTesting
     suspend fun handleEvent(
-        event: PipelineEvent<StreamKey, ObjectLoaderUploadCompleter.UploadResult<T>>,
+        event: PipelineEvent<StreamKey, ObjectLoaderUploadCompleter.UploadResult<T>>
     ) {
         val toPublish: PipelineEvent<StreamKey, DestinationRecordRaw>? =
             when (event) {
@@ -42,6 +43,11 @@ class ForwardFileRecordTask<T>(
                     if (event.value.remoteObject == null) {
                         null
                     } else {
+                        fileProcessor?.completed(
+                            event.value.remoteObject
+                                as io.airbyte.cdk.load.file.object_storage.RemoteObject<*>,
+                            event.context!!.parentRecord!!,
+                        )
                         PipelineMessage(
                             event.context!!.parentCheckpointCounts!!,
                             event.key,

@@ -1,0 +1,15 @@
+<FindBugsFilter>
+    <!-- K2 continuation re-entry passes null placeholders and reloads saved arguments after
+         recognizing its resume flag. Limit this exclusion to generated invokeSuspend methods,
+         these three state machines, and this one null-parameter warning. Handwritten code
+         and every other warning remain analyzed. Root repository exclusions are merged too. -->
+    <Match>
+        <Bug pattern="NP_NONNULL_PARAM_VIOLATION" />
+        <Method name="invokeSuspend" />
+        <Or>
+            <Class name="io.airbyte.integrations.destination.postgres.dataflow.SecurePostgresParseStage$apply$1" />
+            <Class name="io.airbyte.integrations.destination.postgres.encryption.EncryptionRuntime$preflight$1" />
+            <Class name="io.airbyte.integrations.destination.postgres.encryption.JsonRecordEncryptor$transform$1" />
+        </Or>
+    </Match>
+</FindBugsFilter>

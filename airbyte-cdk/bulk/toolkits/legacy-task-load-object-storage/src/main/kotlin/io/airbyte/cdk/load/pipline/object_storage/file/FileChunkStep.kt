@@ -34,6 +34,7 @@ class FileChunkStep<T : RemoteObject<*>>(
         PartitionedQueue<PipelineEvent<ObjectKey, ObjectLoaderPartFormatter.FormattedPart>>,
     private val pathFactory: ObjectStoragePathFactory,
     private val uploadIdGenerator: UploadIdGenerator,
+    @jakarta.annotation.Nullable private val fileProcessor: FileTransferProcessor? = null,
 ) : LoadPipelineStep {
     override val numWorkers: Int = 1
 
@@ -48,5 +49,6 @@ class FileChunkStep<T : RemoteObject<*>>(
             partQueue,
             ObjectLoaderFormattedPartPartitioner(),
             partition,
+            fileProcessor,
         )
 }

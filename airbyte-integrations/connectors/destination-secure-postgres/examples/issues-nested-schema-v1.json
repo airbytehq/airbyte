@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "id": "issues-nested-schema-v1",
+  "streams": [
+    {
+      "namespace": "app",
+      "stream": "issues",
+      "fields": {
+        "/fields/description": {
+          "type": "string",
+          "nullable": true,
+          "action": "encrypt"
+        },
+        "/fields/status": {
+          "type": "string",
+          "nullable": false,
+          "action": "cleartext"
+        },
+        "/fields/internal_note": {
+          "type": "string",
+          "nullable": true,
+          "action": "discard"
+        }
+      }
+    }
+  ]
+}

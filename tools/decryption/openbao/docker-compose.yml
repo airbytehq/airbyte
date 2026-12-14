@@ -1,0 +1,13 @@
+# OpenBao dev server chỉ dùng để thử nghiệm local. KHÔNG dùng cho production:
+# dev mode lưu dữ liệu trong RAM, tự unseal, dùng root token cố định, không TLS.
+services:
+  openbao:
+    image: openbao/openbao:2.7.3
+    container_name: airbyte-openbao-dev
+    command: ["server", "-dev", "-dev-root-token-id=dev-root", "-dev-listen-address=0.0.0.0:8200"]
+    ports:
+      - "127.0.0.1:8200:8200"
+    cap_add:
+      - IPC_LOCK
+    environment:
+      BAO_DEV_ROOT_TOKEN_ID: dev-root

@@ -49,4 +49,7 @@ interface StreamingUpload<T : RemoteObject<*>> {
      * This is a temporary hack to support empty files.
      */
     suspend fun complete(): T
+
+    /** Best-effort cancellation for implementations supporting multipart uploads. */
+    suspend fun abort() {}
 }

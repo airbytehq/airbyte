@@ -33,8 +33,32 @@ import kotlinx.coroutines.async
  */
 @Singleton
 @Requires(bean = ObjectLoader::class)
-class UploadsInProgress<T : RemoteObject<*>> {
+class UploadsInProgress<T : RemoteObject<*>>(
+    @jakarta.annotation.Nullable
+    private val fileProcessor:
+        io.airbyte.cdk.load.pipline.object_storage.file.FileTransferProcessor? =
+        null
+) {
     val byKey: ConcurrentHashMap<String, ObjectLoaderPartLoader.State<T>> = ConcurrentHashMap()
+
+    @jakarta.annotation.PreDestroy
+    fun close() {
+        if (fileProcessor == null) return
+        kotlinx.coroutines.runBlocking {
+            kotlinx.coroutines.withTimeoutOrNull(5000) {
+                for (state in byKey.values) {
+                    try {
+                        if (state.streamingUpload.isCompleted && !state.streamingUpload.isCancelled)
+                            state.streamingUpload.await().abort()
+                        else state.streamingUpload.cancel()
+                    } catch (_: Exception) {
+                        /* bucket lifecycle also cleans crash/orphan uploads */
+                    }
+                }
+            }
+        }
+        byKey.clear()
+    }
 }
 
 // TODO: Add unit tests
@@ -45,6 +69,10 @@ class ObjectLoaderPartLoader<T : RemoteObject<*>>(
     private val catalog: DestinationCatalog,
     private val uploads: UploadsInProgress<T>,
     private val destinationConfig: DestinationConfiguration,
+    @jakarta.annotation.Nullable
+    private val fileProcessor:
+        io.airbyte.cdk.load.pipline.object_storage.file.FileTransferProcessor? =
+        null,
 ) :
     BatchAccumulator<
         ObjectLoaderPartLoader.State<T>,
@@ -84,14 +112,32 @@ class ObjectLoaderPartLoader<T : RemoteObject<*>>(
 
     override suspend fun start(key: ObjectKey, part: Int): State<T> {
         val stream = catalog.getStream(key.stream)
+        val extraMetadata = fileProcessor?.uploadMetadata(key) ?: emptyMap()
+        val baseMetadata = destinationConfig.metadataFor(stream)
+        val metadata = baseMetadata + extraMetadata
+        if (fileProcessor != null) {
+            require(
+                baseMetadata.keys.none {
+                    it.lowercase().startsWith("airbyte-encryption-") ||
+                        it.lowercase() in extraMetadata
+                }
+            ) {
+                "Conflicting file metadata"
+            }
+            require(
+                metadata.entries.sumOf {
+                    it.key.toByteArray(Charsets.UTF_8).size +
+                        it.value.toByteArray(Charsets.UTF_8).size
+                } <= 2048
+            ) {
+                "Object metadata exceeds limit"
+            }
+        }
         return uploads.byKey.computeIfAbsent(key.uploadId ?: key.objectKey) {
             State(
                 key.objectKey,
                 CoroutineScope(Dispatchers.IO).async {
-                    client.startStreamingUpload(
-                        key.objectKey,
-                        metadata = destinationConfig.metadataFor(stream),
-                    )
+                    client.startStreamingUpload(key.objectKey, metadata = metadata)
                 },
             )
         }

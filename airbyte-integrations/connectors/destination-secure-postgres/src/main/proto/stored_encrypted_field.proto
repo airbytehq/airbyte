@@ -1,0 +1,19 @@
+syntax = "proto3";
+
+package airbyte.secure.v1;
+
+option java_package = "io.airbyte.integrations.destination.postgres.encryption.proto";
+option java_multiple_files = true;
+
+// Untrusted routing metadata until the caller authenticates tink_ciphertext with AAD v2.
+// Dataset, raw row identity and concrete JSON path come from trusted reader context.
+message StoredEncryptedField {
+  uint32 envelope_version = 1;
+  string profile_id = 2;
+  uint32 payload_version = 3;
+  uint32 aad_version = 4;
+  string stream_id = 5;
+  string field_id = 6;
+  bytes tink_ciphertext = 7;
+  bytes keyset_sha256 = 8;
+}

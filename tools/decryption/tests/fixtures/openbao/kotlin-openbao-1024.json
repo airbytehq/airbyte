@@ -1,0 +1,11 @@
+{
+  "test_only" : true,
+  "note" : "Fake Transit: AES-GCM with kek_key_hex. Not a real key.",
+  "profile_id" : "s3-bao-v1",
+  "kms_key_uri" : "openbao://transit_test/keys/test-key",
+  "kek_key_hex" : "0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f20",
+  "dataset_id" : "openbao-fixture-v1",
+  "file_id" : "7c1f2a3b-4d5e-4f60-8a71-92b3c4d5e6f7",
+  "plaintext_size" : 1024,
+  "plaintext_sha256" : "2bce1ba628720664be4b9fdd77aae0678e5f0f3f02fc6ff641ec879094f6a404"
+}

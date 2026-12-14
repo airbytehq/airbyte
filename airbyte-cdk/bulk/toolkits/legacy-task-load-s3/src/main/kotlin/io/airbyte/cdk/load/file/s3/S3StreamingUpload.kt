@@ -13,9 +13,9 @@ import aws.smithy.kotlin.runtime.content.ByteStream
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
 import io.airbyte.cdk.load.command.s3.S3BucketConfiguration
 import io.airbyte.cdk.load.file.object_storage.StreamingUpload
-import io.airbyte.cdk.load.util.setOnce
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.sync.withLock
 import org.apache.mina.util.ConcurrentHashSet
 
 @SuppressFBWarnings("NP_NONNULL_PARAM_VIOLATION", justification = "Kotlin async continuation")
@@ -26,7 +26,7 @@ class S3StreamingUpload(
 ) : StreamingUpload<S3Object> {
     private val log = KotlinLogging.logger {}
     private val uploadedParts = ConcurrentHashSet<CompletedPart>()
-    private val isComplete = AtomicBoolean(false)
+    private val completedSuccessfully = AtomicBoolean(false)
 
     override suspend fun uploadPart(part: ByteArray, index: Int) {
         log.debug { "Uploading part $index to ${response.key} (uploadId=${response.uploadId}" }
@@ -44,7 +44,7 @@ class S3StreamingUpload(
                 CompletedPart {
                     this.partNumber = index
                     this.eTag = uploadResponse.eTag
-                },
+                }
             )
         } catch (e: Exception) {
             log.error(e) {
@@ -54,40 +54,36 @@ class S3StreamingUpload(
         }
     }
 
-    override suspend fun complete(): S3Object {
-        try {
-            if (isComplete.setOnce()) {
-                log.debug {
-                    "Completing multipart upload to ${response.key} (uploadId=${response.uploadId}"
-                }
-                val partsSorted = uploadedParts.toList().sortedBy { it.partNumber }
-                if (partsSorted.isEmpty()) {
-                    log.warn {
-                        "Skipping empty upload to ${response.key} (uploadId=${response.uploadId}"
-                    }
-                    return S3Object(response.key!!, bucketConfig)
-                }
-
-                val request = CompleteMultipartUploadRequest {
-                    uploadId = response.uploadId
+    override suspend fun abort() {
+        if (!completedSuccessfully.get()) {
+            client.abortMultipartUpload(
+                aws.sdk.kotlin.services.s3.model.AbortMultipartUploadRequest {
                     bucket = response.bucket
                     key = response.key
-                    this.multipartUpload = CompletedMultipartUpload { parts = partsSorted }
+                    uploadId = response.uploadId
                 }
-                // S3 will handle enforcing no gaps in the part numbers
-                client.completeMultipartUpload(request)
-            } else {
-                log.warn {
-                    "Complete called multiple times for ${response.key} (uploadId=${response.uploadId}"
-                }
-            }
-        } catch (e: Exception) {
-            log.error(e) {
-                "Failed to complete upload to ${response.key} (uploadId=${response.uploadId}; parts=${uploadedParts.map {it.partNumber}.sortedBy { it }}"
-            }
-            throw e
+            )
         }
-
-        return S3Object(response.key!!, bucketConfig)
     }
+
+    private val completionMutex = kotlinx.coroutines.sync.Mutex()
+
+    override suspend fun complete(): S3Object =
+        completionMutex.withLock {
+            if (!completedSuccessfully.get()) {
+                val partsSorted = uploadedParts.toList().sortedBy { it.partNumber }
+                if (partsSorted.isNotEmpty()) {
+                    client.completeMultipartUpload(
+                        CompleteMultipartUploadRequest {
+                            uploadId = response.uploadId
+                            bucket = response.bucket
+                            key = response.key
+                            multipartUpload = CompletedMultipartUpload { parts = partsSorted }
+                        }
+                    )
+                    completedSuccessfully.set(true)
+                }
+            }
+            S3Object(response.key!!, bucketConfig)
+        }
 }

@@ -1,0 +1,22 @@
+{
+  "enabled": true,
+  "config_version": 2,
+  "dataset_id": "mysql-app-v1",
+  "profile_id": "gcp-pii-profile-v1",
+  "strict_policy": true,
+  "null_handling": "preserve_sql_null",
+  "policies": [
+    {
+      "namespace": "app",
+      "stream": "issues",
+      "stream_id": "issues-v1",
+      "fields": [
+        {
+          "path": "/fields/description",
+          "field_id": "issue-description-v1",
+          "storage": "jsonb_node"
+        }
+      ]
+    }
+  ]
+}

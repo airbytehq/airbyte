@@ -1,0 +1,30 @@
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "source-attachment"
+version = "0.1.0"
+description = "Airbyte File Transfer source for application-managed attachment requests"
+requires-python = ">=3.11,<3.14"
+dependencies = [
+    "airbyte-cdk[file-based]==7.45.0",
+    "airbyte-secure-codec==0.1.0",
+    "psycopg[binary]==3.2.13",
+    "requests==2.32.5",
+    "google-auth==2.62.2",
+    # The file-based extra installs chardet; requests 2.32.5 supports versions below 6.
+    "chardet>=3.0.2,<6",
+]
+
+[project.scripts]
+source-attachment = "source_attachment.run:run"
+
+[dependency-groups]
+dev = ["pytest>=9,<10"]
+
+[tool.uv.sources]
+airbyte-secure-codec = {path = "../../../tools/decryption"}
+
+[tool.hatch.build.targets.wheel]
+packages = ["source_attachment"]

@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "dataset_id": "reports-poc-v1",
+  "stream_id": "users-v1",
+  "raw_id_column": "_airbyte_raw_id",
+  "fields": [
+    {
+      "field_id": "email-v1",
+      "column": "email",
+      "storage": "bytea",
+      "encoding": "postgres_hex",
+      "type": "string",
+      "nullable": true,
+      "profile_ids": [
+        "gcp-pii-profile-v1"
+      ]
+    },
+    {
+      "field_id": "phone-v1",
+      "column": "phone",
+      "storage": "bytea",
+      "encoding": "postgres_hex",
+      "type": "string",
+      "nullable": true,
+      "profile_ids": [
+        "gcp-pii-profile-v1"
+      ]
+    },
+    {
+      "field_id": "profile-v1",
+      "column": "profile",
+      "storage": "bytea",
+      "encoding": "postgres_hex",
+      "type": "json",
+      "nullable": true,
+      "profile_ids": [
+        "gcp-pii-profile-v1"
+      ]
+    }
+  ]
+}

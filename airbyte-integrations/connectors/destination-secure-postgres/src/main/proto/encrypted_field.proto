@@ -1,0 +1,31 @@
+syntax = "proto3";
+
+package airbyte.secure.v1;
+
+import "google/protobuf/struct.proto";
+
+option java_package = "io.airbyte.integrations.destination.postgres.encryption.proto";
+option java_multiple_files = true;
+
+// Each encrypted column/path gets its own message. Field numbers 1–11 match the guide.
+// Do not reuse removed field numbers. Reserve them and add a new payload version instead.
+message EncryptedFieldValue {
+  uint32 format_version = 1;
+
+  oneof data {
+    string string_value = 2;
+    sint32 int_value = 3;
+    sint64 long_value = 4;
+    bool boolean_value = 5;
+    string decimal_value = 6;
+    string date_value = 7;
+    string timestamp_value = 8; // ISO local datetime + offset; no implicit system timezone.
+    bytes json_value = 9; // UTF-8 JSON object/array; numeric precision is a codec responsibility.
+    bytes binary_value = 10;
+    google.protobuf.NullValue null_value = 11;
+    string big_integer_value = 12;
+    string local_timestamp_value = 13;
+    string time_value = 14;
+    string offset_time_value = 15;
+  }
+}

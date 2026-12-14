@@ -125,3 +125,8 @@ airbyte-integrations/connectors/**/airbyte-cdk-load/
 AGENT.md
 .claude/settings.local.json
 /docs/platform/connector-development/config-based/understanding-the-yaml-file/reference/
+
+# Local encryption deployment configuration and verification evidence
+/deploy/openbao/
+/airbyte-integrations/connectors/destination-secure-postgres/verification.json
+/tools/decryption/openbao/verify_kotlin_output.py

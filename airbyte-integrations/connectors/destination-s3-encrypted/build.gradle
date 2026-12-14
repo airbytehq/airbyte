@@ -1,0 +1,34 @@
+plugins {
+    id 'application'
+    id 'airbyte-bulk-connector'
+    id 'io.airbyte.gradle.docker'
+    id 'airbyte-connector-docker-convention'
+}
+airbyteBulkConnector {
+    core = 'load'
+    toolkits = ['legacy-task-load-s3', 'legacy-task-load-avro', 'load-aws']
+    useLegacyTaskLoader = true
+}
+application {
+    mainClass = 'io.airbyte.integrations.destination.s3_encrypted.S3V2Destination'
+    applicationDefaultJvmArgs = ['-XX:+ExitOnOutOfMemoryError', '-XX:MaxRAMPercentage=75.0']
+}
+airbyte.docker.imageName.set('destination-s3-encrypted')
+tasks.named('dockerBuildx').configure { registry = ''; tag = '0.1.1' }
+dependencies {
+    implementation 'com.google.crypto.tink:tink:1.24.0'
+    implementation 'com.google.crypto.tink:tink-gcpkms:1.12.0'
+    implementation 'com.fasterxml.jackson.module:jackson-module-kotlin'
+    testImplementation 'io.mockk:mockk:1.14.11'
+    testImplementation 'aws.sdk.kotlin:s3:1.3.98'
+    testImplementation 'org.junit.jupiter:junit-jupiter:5.13.4'
+    testRuntimeOnly 'org.junit.jupiter:junit-jupiter-engine:5.13.4'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher:1.13.4'
+}
+configurations.all { exclude group: 'org.slf4j', module: 'slf4j-reload4j' }
+configurations.runtimeClasspath { resolutionStrategy.activateDependencyLocking() }
+
+test {
+    environment 'AIRBYTE_S3_ENCRYPTION_STAGING_ROOT', layout.buildDirectory.dir('test-staging').get().asFile.absolutePath
+    doFirst { mkdir(layout.buildDirectory.dir('test-staging').get().asFile) }
+}

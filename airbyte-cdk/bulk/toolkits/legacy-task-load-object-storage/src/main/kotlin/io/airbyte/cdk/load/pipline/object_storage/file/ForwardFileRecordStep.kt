@@ -23,13 +23,10 @@ class ForwardFileRecordStep<T>(
         PartitionedQueue<PipelineEvent<StreamKey, ObjectLoaderUploadCompleter.UploadResult<T>>>,
     @Named("recordQueue")
     private val outputQueue: PartitionedQueue<PipelineEvent<StreamKey, DestinationRecordRaw>>,
+    @jakarta.annotation.Nullable private val fileProcessor: FileTransferProcessor? = null,
 ) : LoadPipelineStep {
     override val numWorkers: Int = 1
 
     override fun taskForPartition(partition: Int) =
-        ForwardFileRecordTask(
-            inputQueue,
-            outputQueue,
-            partition,
-        )
+        ForwardFileRecordTask(inputQueue, outputQueue, partition, fileProcessor)
 }

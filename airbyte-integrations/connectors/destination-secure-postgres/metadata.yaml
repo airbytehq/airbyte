@@ -1,0 +1,49 @@
+data:
+  ab_internal:
+    requireVersionIncrementsInPullRequests: false
+  connectorSubtype: database
+  connectorType: destination
+  definitionId: 04382f2b-5076-44cc-80f4-b09e8eebaa2b
+  dockerImageTag: 0.1.0
+  dockerRepository: airbyte/destination-secure-postgres
+  documentationUrl: https://docs.airbyte.com/integrations/destinations/postgres
+  githubIssueLabel: destination-secure-postgres
+  icon: icon.svg
+  license: ELv2
+  name: Secure Postgres
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/java-connector-base:2.0.4@sha256:5f343797cfcf021ca98ba9bdf5970ef66cbf6222d8cc17b0d61d13860a5bcc2b
+  registryOverrides:
+    cloud:
+      enabled: false
+    oss:
+      enabled: false
+  releaseStage: alpha
+  supportLevel: community
+  supportsDbt: true
+  supportsRefreshes: true
+  tags:
+    - language:java
+  connectorTestSuitesOptions:
+    - suite: unitTests
+    - suite: integrationTests
+  externalDocumentationUrls:
+    - title: PostgreSQL documentation
+      url: https://www.postgresql.org/docs/current/
+      type: api_reference
+    - title: Release Notes
+      url: https://www.postgresql.org/docs/release/
+      type: api_release_history
+    - title: Client authentication
+      url: https://www.postgresql.org/docs/current/client-authentication.html
+      type: authentication_guide
+    - title: Database roles and privileges
+      url: https://www.postgresql.org/docs/current/user-manag.html
+      type: permissions_scopes
+    - title: SQL commands
+      url: https://www.postgresql.org/docs/current/sql-commands.html
+      type: sql_reference
+    - title: PostgreSQL server source code
+      url: https://github.com/postgres/postgres
+      type: code_repository
+metadataSpecVersion: "1.0"

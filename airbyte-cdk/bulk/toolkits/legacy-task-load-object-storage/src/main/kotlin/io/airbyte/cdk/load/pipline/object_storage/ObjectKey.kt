@@ -12,4 +12,6 @@ data class ObjectKey(
     val objectKey: String,
     // optional string id to differentiate between uploads with the same key
     val uploadId: String? = null,
+    val fileTransfer: io.airbyte.cdk.load.pipline.object_storage.file.PreparedFileTransfer? = null,
+    val isFileTransfer: Boolean = false,
 ) : WithStream

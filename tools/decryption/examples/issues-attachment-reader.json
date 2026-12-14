@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "dataset_id": "jira-app-v1",
+  "stream_id": "issues-v1",
+  "raw_id_column": "_airbyte_raw_id",
+  "fields": [
+    {
+      "field_id": "issue-attachment-v1",
+      "column": "fields",
+      "storage": "jsonb_node",
+      "path": "/attachment",
+      "aad_path": "/fields/attachment",
+      "type": "json",
+      "nullable": true,
+      "profile_ids": [
+        "gcp-pii-profile-v1"
+      ]
+    }
+  ]
+}

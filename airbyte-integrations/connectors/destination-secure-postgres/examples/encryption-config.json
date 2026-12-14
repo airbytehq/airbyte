@@ -1,0 +1,32 @@
+{
+  "enabled": true,
+  "config_version": 2,
+  "dataset_id": "reports-poc-v1",
+  "profile_id": "gcp-pii-profile-v1",
+  "strict_policy": true,
+  "null_handling": "preserve_sql_null",
+  "policies": [
+    {
+      "namespace": "app",
+      "stream": "users",
+      "stream_id": "users-v1",
+      "fields": [
+        {
+          "path": "/email",
+          "field_id": "email-v1",
+          "storage": "bytea"
+        },
+        {
+          "path": "/phone",
+          "field_id": "phone-v1",
+          "storage": "bytea"
+        },
+        {
+          "path": "/profile",
+          "field_id": "profile-v1",
+          "storage": "bytea"
+        }
+      ]
+    }
+  ]
+}

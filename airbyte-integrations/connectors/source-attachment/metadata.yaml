@@ -1,0 +1,21 @@
+data:
+  connectorSubtype: file
+  connectorType: source
+  definitionId: e5a06cff-d312-4c38-8844-3f82d033d30d
+  dockerImageTag: 0.1.0
+  dockerRepository: local/source-attachment
+  githubIssueLabel: source-attachment
+  name: Attachment
+  license: ELv2
+  releaseStage: alpha
+  supportLevel: community
+  supportsFileTransfer: true
+  sourceType: file
+  documentationUrl: https://docs.airbyte.com/platform/understanding-airbyte/airbyte-protocol
+  tags: [language:python]
+  connectorIPCOptions:
+    dataChannel:
+      version: 0.0.2
+      supportedSerialization: [JSONL]
+      supportedTransport: [STDIO]
+metadataSpecVersion: '1.0'

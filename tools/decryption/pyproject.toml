@@ -1,0 +1,13 @@
+[project]
+name = "airbyte-secure-codec"
+version = "0.1.0"
+description = "Typed Protobuf, envelope/AAD and Tink reader shared with destination-secure-postgres"
+requires-python = ">=3.11"
+dependencies = ["protobuf==6.33.6", "tink[gcpkms]==1.16.1"]
+
+[build-system]
+requires = ["hatchling==1.27.0"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/airbyte_secure_codec"]

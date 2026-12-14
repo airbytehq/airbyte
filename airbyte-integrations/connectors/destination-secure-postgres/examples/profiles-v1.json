@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "profiles": {
+    "gcp-pii-profile-v1": {
+      "provider": "gcp-kms",
+      "kms_key_uri": "gcp-kms://projects/example-project/locations/global/keyRings/airbyte-poc/cryptoKeys/pii",
+      "dek_algorithm": "AES-256-GCM",
+      "payload_version": 1
+    }
+  }
+}
