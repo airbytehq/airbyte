@@ -2,6 +2,7 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
+import logging
 from http import HTTPStatus
 from unittest.mock import MagicMock
 
@@ -9,8 +10,10 @@ import pytest
 import requests
 from source_kyve.source import KYVEStream as KyveStream
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import AirbyteStream, ConfiguredAirbyteStream, DestinationSyncMode, SyncMode
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ResponseAction
+from airbyte_cdk.sources.utils.schema_helpers import InternalConfig
+from airbyte_cdk.sources.utils.slice_logger import DebugSliceLogger
 
 from . import config, pool_data
 from .test_data import MOCK_RESPONSE_BINARY
@@ -230,13 +233,15 @@ def test_full_refresh_paginates_past_first_page(patch_base_class, mocker, reques
     mocker.patch.object(KyveStream, "path", return_value="/kyve/v1/bundles/0")
     mocker.patch.object(KyveStream, "parse_response", return_value=[{"key": "value"}])
     stream = KyveStream(config, pool_data)
+    # A resumed attempt sets the saved state on the stream. Full refresh must not use it.
+    stream.state = {"offset": "5"}
 
     list(
         stream.read_records(
             sync_mode=SyncMode.full_refresh,
             cursor_field=["offset"],
             stream_slice={},
-            stream_state={"offset": 0},
+            stream_state={"offset": "5"},
         )
     )
 
@@ -250,6 +255,8 @@ def test_incremental_first_page_uses_state_offset(patch_base_class, mocker, requ
     mocker.patch.object(KyveStream, "path", return_value="/kyve/v1/bundles/0")
     mocker.patch.object(KyveStream, "parse_response", return_value=[{"key": "value"}])
     stream = KyveStream(config, pool_data)
+    # AbstractSource._read_stream sets the saved state on the stream before the read.
+    stream.state = {"offset": 500}
 
     list(
         stream.read_records(
@@ -261,6 +268,48 @@ def test_incremental_first_page_uses_state_offset(patch_base_class, mocker, requ
     )
 
     assert requests_mock.request_history[0].qs["pagination.offset"] == ["500"]
+
+
+def test_incremental_without_state_paginates_past_first_page(patch_base_class, mocker, requests_mock):
+    url = f"{config['url_base'].rstrip('/')}/kyve/v1/bundles/0"
+    requests_mock.get(
+        url,
+        [
+            {"json": {"pagination": {"next_key": "next"}}},
+            {"json": {"pagination": {"next_key": "next"}}},
+            {"json": {"pagination": {}}},
+        ],
+    )
+    mocker.patch.object(KyveStream, "path", return_value="/kyve/v1/bundles/0")
+    mocker.patch.object(KyveStream, "parse_response", return_value=[{"key": "value"}])
+    stream = KyveStream(config, pool_data)
+    # AbstractSource._read_stream sets an empty state on the stream when no state is saved.
+    stream.state = {}
+    configured_stream = ConfiguredAirbyteStream(
+        stream=AirbyteStream(
+            name=stream.name,
+            json_schema=stream.get_json_schema(),
+            supported_sync_modes=[SyncMode.full_refresh, SyncMode.incremental],
+        ),
+        sync_mode=SyncMode.incremental,
+        destination_sync_mode=DestinationSyncMode.append,
+        cursor_field=["offset"],
+    )
+
+    records = list(
+        stream.read(
+            configured_stream=configured_stream,
+            logger=logging.getLogger("airbyte"),
+            slice_logger=DebugSliceLogger(),
+            stream_state={},
+            state_manager=None,
+            internal_config=InternalConfig(),
+        )
+    )
+
+    offsets = [request.qs["pagination.offset"][0] for request in requests_mock.request_history]
+    assert offsets == ["0", "100", "200"]
+    assert len(records) == 3
 
 
 @pytest.mark.parametrize(

@@ -90,7 +90,9 @@ class KYVEStream(HttpStream, IncrementalMixin):
         stream_slice: Optional[Mapping[str, Any]] = None,
         stream_state: Optional[Mapping[str, Any]] = None,
     ) -> Iterable[StreamData]:
-        if sync_mode == SyncMode.full_refresh:
+        # CDK 7 passes `self.state` as `stream_state`. Without a saved state that is the start offset,
+        # and `request_params` would then request the start offset on every page.
+        if sync_mode == SyncMode.full_refresh or self._cursor_value is None:
             stream_state = {}
 
         yield from super().read_records(
