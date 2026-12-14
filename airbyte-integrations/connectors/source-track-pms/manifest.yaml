@@ -7097,7 +7097,7 @@ definitions:
       - type: AddedFieldDefinition
         path:
           - _airbyte_record_md5
-        value: "{{ record | hash('md5') }}"
+        value: "{{ record | tojson | hash('md5') }}"
         value_type: string
   # A filter inside the first child handler, not a handler of its own: a
   # leading DefaultErrorHandler answers every unmatched status with its fallback
