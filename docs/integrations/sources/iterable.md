@@ -142,6 +142,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |:--------|:-----------|:---------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.1.1 | 2026-12-14 | [94453](https://github.com/airbytehq/airbyte/pull/94453) | Upgrade to `airbyte-cdk` `7.51.0` |
 | 1.1.0 | 2026-11-26 | [94078](https://github.com/airbytehq/airbyte/pull/94078) | Read the `users` stream through the asynchronous Export API (start a job, poll it, download its files) instead of the synchronous `GET /api/export/data.json`, which Iterable closes before large user exports finish. Record shape unchanged. |
 | 1.0.2 | 2026-11-11 | [85908](https://github.com/airbytehq/airbyte/pull/85908) | Paginate `GET /api/campaigns` (the `campaigns` stream and the campaign lookup used by `campaigns_metrics`) using the Iterable API's page and pageSize parameters. |
 | 1.0.1 | 2026-09-16 | [78129](https://github.com/airbytehq/airbyte/pull/78129) | Improve the error message for Iterable Export API response closures after retries. |
