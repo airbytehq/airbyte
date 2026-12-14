@@ -192,6 +192,15 @@ def test_convert_type(type, nullable, result):
         ([Decimal("1231232.123459999990457054844258706536")], ["1231232.123459999990457054844258706536"]),
         ([datetime.fromisoformat("2019-01-01 20:12:02+01:30"), 2], ["2019-01-01T20:12:02+01:30", 2]),
         ([True, 2], [True, 2]),
+        ([b"abc", [b"a", b"b"]], ["abc", ["a", "b"]]),
+        (
+            [{"a": Decimal("1.5"), "n": Decimal("10"), "d": date.fromisoformat("2024-01-01")}],
+            [{"a": 1.5, "n": 10, "d": "2024-01-01"}],
+        ),
+        (
+            [[{"ts": datetime.fromisoformat("2019-01-01 20:12:02"), "b": b"xy", "l": [Decimal("2.5")], "s": {"x": Decimal("0.1")}}]],
+            [[{"ts": "2019-01-01T20:12:02", "b": "xy", "l": [2.5], "s": {"x": 0.1}}]],
+        ),
     ],
 )
 def test_format_fetch_result(data, expected):
@@ -317,6 +326,9 @@ def test_read_records_serialize_through_cdk_entrypoint(mock_connection, config_n
         "col5": {"type": "string", "format": "date"},
         "col6": {"type": "array", "items": {"type": "integer"}},
         "col7": {"type": ["null", "string"]},
+        "col8": {"type": "string"},
+        "col9": {"type": "string"},
+        "col10": {"type": "array", "items": {"type": "string"}},
     }
     catalog = ConfiguredAirbyteCatalogSerializer.load(
         {
@@ -342,6 +354,20 @@ def test_read_records_serialize_through_cdk_entrypoint(mock_connection, config_n
             date(2022, 1, 2),
             [1, 2, 3],
             None,
+            # BYTEA
+            b"abc",
+            # STRUCT
+            {
+                "a": Decimal("1.5"),
+                "n": Decimal("10"),
+                "d": date(2024, 1, 1),
+                "ts": datetime(2022, 1, 1, 10, 0, 0),
+                "b": b"xy",
+                "l": [Decimal("2.5"), date(2024, 1, 2)],
+                "s": {"x": Decimal("0.1")},
+            },
+            # ARRAY(STRUCT)
+            [{"d": date(2024, 1, 1)}],
         ]
     ]
 
@@ -359,7 +385,20 @@ def test_read_records_serialize_through_cdk_entrypoint(mock_connection, config_n
         "col4": "2022-01-01T10:00:00",
         "col5": "2022-01-02",
         "col6": [1, 2, 3],
+        "col8": "abc",
+        "col9": {
+            "a": 1.5,
+            "n": 10,
+            "d": "2024-01-01",
+            "ts": "2022-01-01T10:00:00",
+            "b": "xy",
+            "l": [2.5, "2024-01-02"],
+            "s": {"x": 0.1},
+        },
+        "col10": [{"d": "2024-01-01"}],
     }
+    # An integral NUMERIC value in a STRUCT is a JSON integer (10), not a float (10.0)
+    assert type(serialized_message["record"]["data"]["col9"]["n"]) is int
     assert isinstance(serialized_message["record"]["emitted_at"], int)
     assert AirbyteMessageSerializer.load(serialized_message) == messages[0]
 
