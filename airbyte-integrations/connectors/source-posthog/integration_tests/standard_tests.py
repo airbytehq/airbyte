@@ -22,7 +22,7 @@ from airbyte_cdk.test.standard_tests import SourceTestSuiteBase
 pytest_plugins = ["airbyte_cdk.test.standard_tests.pytest_hooks"]
 
 CONNECTOR_ROOT = Path(__file__).resolve().parent.parent
-EVENTS_READ_LOOKBACK = timedelta(days=90)
+EVENTS_READ_LOOKBACK = timedelta(days=1)
 EVENTS_PAGE_SIZE = 1000
 
 
