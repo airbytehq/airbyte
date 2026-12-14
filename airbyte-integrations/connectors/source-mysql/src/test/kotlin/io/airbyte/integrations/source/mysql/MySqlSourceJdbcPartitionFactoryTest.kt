@@ -117,7 +117,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
 
             val configSpec =
                 MySqlSourceConfigurationSpecification().apply {
-                    host = ""
+                    host = "localhost"
                     port = 0
                     username = "foo"
                     password = "bar"

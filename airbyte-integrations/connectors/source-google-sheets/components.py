@@ -4,28 +4,136 @@
 
 from __future__ import annotations
 
+import ast
 import json
 import logging
 import re
 from collections import Counter
 from dataclasses import dataclass
-from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Union
+from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
+from urllib.parse import urlsplit
 
 import dpath
 import requests
 import unidecode
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
 
 from airbyte_cdk.models import FailureType
+from airbyte_cdk.sources.declarative.auth.oauth import DeclarativeOauth2Authenticator
 from airbyte_cdk.sources.declarative.decoders.json_decoder import JsonDecoder
 from airbyte_cdk.sources.declarative.extractors.dpath_extractor import DpathExtractor
 from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
 from airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler import DefaultErrorHandler
+from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from airbyte_cdk.sources.types import Config, StreamSlice
+from airbyte_cdk.utils import AirbyteTracedException
+from airbyte_cdk.utils.datetime_helpers import AirbyteDateTime
 
 
 logger = logging.getLogger("airbyte")
+
+
+class ValidateGoogleSheetsConfig:
+    def transform(self, config: MutableMapping[str, Any]) -> None:
+        if "spreadsheet_id" not in config:
+            return
+        spreadsheet_id = self.extract_spreadsheet_id(config["spreadsheet_id"])
+        if spreadsheet_id:
+            config["spreadsheet_id"] = spreadsheet_id
+
+    @staticmethod
+    def extract_spreadsheet_id(value: Any) -> str:
+        value = value.strip() if isinstance(value, str) else ""
+        match = re.fullmatch(r"([A-Za-z0-9_-]+)/?", value)
+        spreadsheet_id = match.group(1) if match else ""
+        if value.startswith("https://"):
+            match = re.search(r"/([-\w]{20,})([/]?)", value)
+            if match:
+                spreadsheet_id = match.group(1)
+            else:
+                try:
+                    url = urlsplit(value)
+                    match = re.fullmatch(r"/spreadsheets/(?:u/\d+/)?d/([\w-]+)(?:/.*)?", url.path, flags=re.ASCII)
+                    if url.netloc == "docs.google.com" and match:
+                        spreadsheet_id = match.group(1)
+                except ValueError:
+                    return ""
+        return spreadsheet_id
+
+
+class ValidateSpreadsheetLink(ValidationStrategy):
+    def validate(self, value: Any) -> None:
+        if not ValidateGoogleSheetsConfig.extract_spreadsheet_id(value):
+            message = "Spreadsheet Link is invalid. Enter a spreadsheet ID or a https://docs.google.com/spreadsheets/d/<id>/ URL."
+            raise AirbyteTracedException(
+                message=message, internal_message="Invalid Spreadsheet Link format.", failure_type=FailureType.config_error
+            )
+
+
+class ValidateServiceAccountCredentials(ValidationStrategy):
+    def validate(self, credentials: Mapping[str, Any]) -> None:
+        if credentials.get("auth_type") == "Service":
+            try:
+                account = json.loads(credentials.get("service_account_info", ""))
+                if not isinstance(account, dict) or not all(
+                    isinstance(account.get(key), str) and account[key] for key in ("private_key", "client_email", "token_uri")
+                ):
+                    raise ValueError()
+                load_pem_private_key(account["private_key"].encode(), password=None)
+            except (ValueError, TypeError):
+                message = "Service account credentials are invalid. Upload the complete service-account JSON key downloaded from Google Cloud, or create a new key."
+                raise AirbyteTracedException(
+                    message=message, internal_message="Invalid service-account JSON or private key.", failure_type=FailureType.config_error
+                )
+
+
+_JINJA_OPENERS = ("{{", "{%", "{#")
+
+
+class ValidateStreamNameOverrides(ValidationStrategy):
+    """A Custom Stream Name becomes a stream name, which the CDK renders as a template. It must not hold `{{`, `{%` or `{#`."""
+
+    @staticmethod
+    def _resolved(name: str) -> str:
+        """The name after the CDK's literal step (`value_type: string`): a string literal is decoded, other text is kept."""
+        try:
+            evaluated = ast.literal_eval(name)
+        except (ValueError, SyntaxError, TypeError):
+            return name
+        return evaluated if isinstance(evaluated, str) else name
+
+    def validate(self, value: Any) -> None:
+        if not isinstance(value, list):
+            return
+        for index, override in enumerate(value):
+            if not isinstance(override, Mapping):
+                continue
+            name = override.get("custom_stream_name")
+            if not isinstance(name, str) or any(opener in text for text in (name, self._resolved(name)) for opener in _JINJA_OPENERS):
+                message = (
+                    f"Stream Name Overrides: the Custom Stream Name of item {index + 1} must be text without {{{{, {{% or {{#. "
+                    "Change the name, then retry."
+                )
+                raise AirbyteTracedException(
+                    message=message,
+                    internal_message=f"stream_name_overrides[{index}].custom_stream_name is not a string, or holds a Jinja opener.",
+                    failure_type=FailureType.config_error,
+                )
+
+
+class GoogleSheetsOAuthAuthenticator(DeclarativeOauth2Authenticator):
+    def refresh_access_token(self) -> Tuple[str, AirbyteDateTime]:
+        try:
+            return super().refresh_access_token()
+        except requests.HTTPError as error:
+            if error.response is not None and error.response.status_code in (400, 401, 403):
+                message = "Google authentication failed. Re-authenticate the source for expired or revoked OAuth credentials, or replace the service-account JSON key."
+                raise AirbyteTracedException(
+                    message=message, internal_message="Google rejected the token request.", failure_type=FailureType.config_error
+                ) from error
+            raise
 
 
 def sheet_column_label(col_index: int) -> str:
@@ -54,8 +162,21 @@ class RangePartitionRouter(SinglePartitionRouter):
         self.sheet_row_count = parameters.get("row_count", 0)
         self.sheet_id = parameters.get("sheet_id")
         self.batch_size = parameters.get("batch_size", 1000000)
+        self.stream_name = parameters.get("stream_name")
 
     def stream_slices(self) -> Iterable[StreamSlice]:
+        # The CDK renders a stream's name again for every record (RecordSelector.name) and reads it as a Python literal,
+        # so `2024.10` or `"Q1"` would label its records `2024.1` or `Q1`. Fail this stream before any request instead.
+        if (
+            isinstance(self.stream_name, str)
+            and str(InterpolatedString.create(self.stream_name, parameters={}).eval({})) != self.stream_name
+        ):
+            raise AirbyteTracedException(
+                message="A sheet's name reads as a number or a quoted value that the connector can't keep as written, so its rows can't be synced. "
+                "Rename the sheet, or give it a Custom Stream Name in Stream Name Overrides, then retry.",
+                internal_message="The stream name does not survive the CDK's per-record rendering of RecordSelector.name.",
+                failure_type=FailureType.config_error,
+            )
         start_range = 2  # skip 1 row, as expected column (fields) names there
 
         while start_range <= self.sheet_row_count:

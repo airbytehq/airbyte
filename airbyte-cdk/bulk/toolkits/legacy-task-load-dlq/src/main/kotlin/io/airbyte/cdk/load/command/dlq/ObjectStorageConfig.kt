@@ -4,6 +4,8 @@
 
 package io.airbyte.cdk.load.command.dlq
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfiguration
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfiguration
@@ -49,12 +51,32 @@ class S3ObjectStorageConfig<T : OutputStream>(
 }
 
 fun ObjectStorageSpec?.toObjectStorageConfig(): ObjectStorageConfig =
+    toObjectStorageConfig(
+        isCloud =
+            System.getenv(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT.envVar.name)
+                ?.trim()
+                ?.equals(
+                    FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT.requiredEnvVarValue,
+                    ignoreCase = true,
+                ) == true,
+    )
+
+internal fun ObjectStorageSpec?.toObjectStorageConfig(isCloud: Boolean): ObjectStorageConfig =
     when (this) {
         null -> DisabledObjectStorageConfig()
         is DisabledObjectStorageSpec -> DisabledObjectStorageConfig()
-        is S3ObjectStorageSpec ->
+        is S3ObjectStorageSpec -> {
+            val hasKeyPair = !accessKeyId.isNullOrBlank() && !secretAccessKey.isNullOrBlank()
+            if (isCloud && !hasKeyPair && roleArn.isNullOrBlank()) {
+                throw ConfigErrorException(
+                    "S3 object_storage_config requires AWS credentials on Airbyte Cloud. " +
+                        "Set both access_key_id and secret_access_key, or set role_arn.",
+                )
+            }
             S3ObjectStorageConfig(
-                awsAccessKeyConfiguration = toAWSAccessKeyConfiguration(),
+                awsAccessKeyConfiguration =
+                    if (isCloud && !hasKeyPair) AWSAccessKeyConfiguration(null, null)
+                    else toAWSAccessKeyConfiguration(),
                 awsArnRoleConfiguration = toAWSArnRoleConfiguration(),
                 s3BucketConfiguration = toS3BucketConfiguration(),
                 objectStorageCompressionConfiguration = toCompressionConfiguration(),
@@ -66,6 +88,7 @@ fun ObjectStorageSpec?.toObjectStorageConfig(): ObjectStorageConfig =
                         fileNamePattern = fileNameFormat,
                     ),
             )
+        }
     }
 
 /**
