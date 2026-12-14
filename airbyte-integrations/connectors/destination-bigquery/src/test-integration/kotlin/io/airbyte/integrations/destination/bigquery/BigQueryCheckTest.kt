@@ -4,8 +4,11 @@
 
 package io.airbyte.integrations.destination.bigquery
 
+import com.fasterxml.jackson.databind.node.ObjectNode
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.check.CheckIntegrationTest
 import io.airbyte.cdk.load.check.CheckTestConfig
+import io.airbyte.cdk.load.util.Jsons
 import io.airbyte.integrations.destination.bigquery.spec.BigquerySpecification
 import java.util.regex.Pattern
 import org.junit.jupiter.api.Test
@@ -26,6 +29,14 @@ class BigQueryCheckTest :
                 ) to
                     Pattern.compile(
                         "Access Denied: Project fake: User does not have bigquery.datasets.create permission in project fake",
+                    ),
+                CheckTestConfig(
+                    configWithoutServiceAccountKey(),
+                    featureFlags = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+                    name = "no service account key on Airbyte Cloud",
+                ) to
+                    Pattern.compile(
+                        Pattern.quote("The Service Account Key JSON is required on Airbyte Cloud."),
                     ),
                 // these tests somehow hang in CI.
                 // CheckTestConfig(
@@ -60,4 +71,10 @@ class BigQueryCheckTest :
     override fun testFailConfigs() {
         super.testFailConfigs()
     }
+}
+
+private fun configWithoutServiceAccountKey(): String {
+    val config = Jsons.readTree(BigQueryDestinationTestUtils.standardInsertConfig) as ObjectNode
+    config.remove("credentials_json")
+    return config.toString()
 }
