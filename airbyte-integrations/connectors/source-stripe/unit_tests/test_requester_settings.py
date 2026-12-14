@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 #
 
+import json
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 from unittest.mock import patch
@@ -11,6 +12,7 @@ import requests
 from conftest import get_source
 from integration.config import ConfigBuilder
 
+from airbyte_cdk.entrypoint import AirbyteEntrypoint
 from airbyte_cdk.sources.concurrent_source.concurrent_source import ConcurrentSource
 from airbyte_cdk.sources.streams.http.http_client import HttpClient
 from airbyte_cdk.sources.streams.http.tcp_keepalive import TcpKeepaliveHTTPAdapter
@@ -38,6 +40,13 @@ def test_every_http_requester_opts_in() -> None:
         assert requester["use_tcp_keepalive"] is True
         assert requester["connect_timeout_in_seconds"] == 30
         assert requester["read_timeout_in_seconds"] == 80
+
+
+def test_spec_without_client_secret() -> None:
+    entrypoint = AirbyteEntrypoint(get_source({}))
+    messages = [json.loads(message) for message in entrypoint.run(entrypoint.parse_args(["spec"]))]
+    spec = next(message["spec"] for message in messages if message["type"] == "SPEC")
+    assert "client_secret" in spec["connectionSpecification"]["required"]
 
 
 def _build_streams_with_client_spy(config: Dict[str, Any], state=None):
