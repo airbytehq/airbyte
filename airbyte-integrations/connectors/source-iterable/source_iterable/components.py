@@ -4,7 +4,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Iterable, Mapping
+from typing import Any, Dict, Iterable, Mapping
 
 import requests
 
@@ -24,10 +24,80 @@ class EventsRecordExtractor(DpathExtractor):
             yield {**record_dict_common_fields, "data": record_dict}
 
 
-@dataclass
-class UsersRecordExtractor(DpathExtractor):
-    """Extracts user records, keeping standard Iterable-managed fields at the top level
-    and placing all custom/tenant-specific dataFields into a generic `data` object.
+# Fields documented by Iterable as managed or used for sending messages.
+# Reference: https://support.iterable.com/hc/en-us/articles/217744303
+STANDARD_USER_FIELDS = frozenset(
+    {
+        # Unique identifiers
+        "email",
+        "userId",
+        # Managed by Iterable
+        "emailListIds",
+        "itblUserId",
+        "knownLitigatorFilter",
+        "profileUpdatedAt",
+        "receivedSMSDisclaimer",
+        "signupDate",
+        "signupSource",
+        "subscribedMessageTypeIds",
+        "unsubscribedChannelIds",
+        "unsubscribedMessageTypeIds",
+        "userListIds",
+        # Geolocation fields populated by Iterable from the user's IP
+        "city",
+        "region",
+        # Fields used for sending messages
+        "country",
+        "devices",
+        "ip",
+        "locale",
+        "phoneNumber",
+        "profile",
+        "timeZone",
+        "whatsAppPhoneNumber",
+        # Iterable-internal fields (the export returns them as flat dotted keys)
+        "itblInternal.emailDomain",
+        "itblInternal.phoneCountry",
+        "itblInternal.phoneType",
+        "itblInternal.documentCreatedAt",
+        "itblInternal.documentUpdatedAt",
+        "itblInternal.isUnknownUser",
+        "itblDS.brandAffinityLabel",
+        "itblDS.predictiveGoals",
+    }
+)
+
+# The export API emits these as space-separated timestamps ("2021-04-14 16:52:31 +00:00")
+# while the schema declares format: date-time (RFC3339); normalize so typed destinations
+# do not null the values into _airbyte_meta.changes.
+USER_TIMESTAMP_FIELDS = (
+    "signupDate",
+    "profileUpdatedAt",
+    "itblInternal.documentCreatedAt",
+    "itblInternal.documentUpdatedAt",
+)
+_USER_TIMESTAMP_FORMATS = (
+    "%Y-%m-%d %H:%M:%S %z",
+    "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%d %H:%M:%S.%f %z",
+    "%Y-%m-%dT%H:%M:%S.%f%z",
+)
+
+
+def normalize_user_timestamp(value: Any) -> Any:
+    """Rewrite Iterable's space-separated timestamps to RFC 3339. Other values pass through."""
+    if not isinstance(value, str):
+        return value
+    for fmt in _USER_TIMESTAMP_FORMATS:
+        try:
+            return datetime.strptime(value, fmt).isoformat()
+        except ValueError:
+            continue
+    return value
+
+
+def standardize_user_record(record: Mapping[str, Any]) -> Dict[str, Any]:
+    """Keep the fields Iterable manages at the top level and move everything else under `data`.
 
     Standard fields are those documented at:
     https://support.iterable.com/hc/en-us/articles/217744303-User-Profile-Fields-Used-by-Iterable
@@ -38,89 +108,15 @@ class UsersRecordExtractor(DpathExtractor):
     are not declared in the stream schema - are routed into `data` so destinations
     that materialize only declared fields never drop them.
     """
-
-    # Fields documented by Iterable as managed or used for sending messages.
-    # Reference: https://support.iterable.com/hc/en-us/articles/217744303
-    STANDARD_FIELDS = frozenset(
-        {
-            # Unique identifiers
-            "email",
-            "userId",
-            # Managed by Iterable
-            "emailListIds",
-            "itblUserId",
-            "knownLitigatorFilter",
-            "profileUpdatedAt",
-            "receivedSMSDisclaimer",
-            "signupDate",
-            "signupSource",
-            "subscribedMessageTypeIds",
-            "unsubscribedChannelIds",
-            "unsubscribedMessageTypeIds",
-            "userListIds",
-            # Geolocation fields populated by Iterable from the user's IP
-            "city",
-            "region",
-            # Fields used for sending messages
-            "country",
-            "devices",
-            "ip",
-            "locale",
-            "phoneNumber",
-            "profile",
-            "timeZone",
-            "whatsAppPhoneNumber",
-            # Iterable-internal fields (the export returns them as flat dotted keys)
-            "itblInternal.emailDomain",
-            "itblInternal.phoneCountry",
-            "itblInternal.phoneType",
-            "itblInternal.documentCreatedAt",
-            "itblInternal.documentUpdatedAt",
-            "itblInternal.isUnknownUser",
-            "itblDS.brandAffinityLabel",
-            "itblDS.predictiveGoals",
-        }
-    )
-
-    # The export API emits these as space-separated timestamps ("2021-04-14 16:52:31 +00:00")
-    # while the schema declares format: date-time (RFC3339); normalize so typed destinations
-    # do not null the values into _airbyte_meta.changes.
-    TIMESTAMP_FIELDS = (
-        "signupDate",
-        "profileUpdatedAt",
-        "itblInternal.documentCreatedAt",
-        "itblInternal.documentUpdatedAt",
-    )
-    _TIMESTAMP_FORMATS = (
-        "%Y-%m-%d %H:%M:%S %z",
-        "%Y-%m-%dT%H:%M:%S%z",
-        "%Y-%m-%d %H:%M:%S.%f %z",
-        "%Y-%m-%dT%H:%M:%S.%f%z",
-    )
-
-    @classmethod
-    def _normalize_timestamp(cls, value: Any) -> Any:
-        if not isinstance(value, str):
-            return value
-        for fmt in cls._TIMESTAMP_FORMATS:
-            try:
-                return datetime.strptime(value, fmt).isoformat()
-            except ValueError:
-                continue
-        return value
-
-    def extract_records(self, response: requests.Response) -> Iterable[Mapping[str, Any]]:
-        jsonl_records = super().extract_records(response=response)
-        for record_dict in jsonl_records:
-            standard: dict[str, Any] = {}
-            data: dict[str, Any] = {}
-            for key, value in record_dict.items():
-                if key in self.STANDARD_FIELDS:
-                    standard[key] = value
-                else:
-                    data[key] = value
-            for field in self.TIMESTAMP_FIELDS:
-                if field in standard:
-                    standard[field] = self._normalize_timestamp(standard[field])
-            standard["data"] = data
-            yield standard
+    standard: Dict[str, Any] = {}
+    data: Dict[str, Any] = {}
+    for key, value in record.items():
+        if key in STANDARD_USER_FIELDS:
+            standard[key] = value
+        else:
+            data[key] = value
+    for field in USER_TIMESTAMP_FIELDS:
+        if field in standard:
+            standard[field] = normalize_user_timestamp(standard[field])
+    standard["data"] = data
+    return standard
