@@ -349,13 +349,13 @@ class TestSplittingPropertiesFunctionality:
 
         test_stream = find_stream("products", config)
 
-        # Slices match the 9,000-character property chunking (PropertyChunking.property_limit in manifest.yaml).
         property_slices = (
-            fake_properties_list[:414],
-            fake_properties_list[414:823],
-            fake_properties_list[823:1222],
-            fake_properties_list[1222:1613],
-            fake_properties_list[1613:],
+            fake_properties_list[:368],
+            fake_properties_list[368:731],
+            fake_properties_list[731:1090],
+            fake_properties_list[1090:1437],
+            fake_properties_list[1437:1784],
+            fake_properties_list[1784:],
         )
 
         for property_slice in property_slices:
