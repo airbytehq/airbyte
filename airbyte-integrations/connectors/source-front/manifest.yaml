@@ -60,6 +60,11 @@ definitions:
           - "%s"
           - "%ms"
         datetime_format: "%s"
+        lookback_window: P1D
+        start_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: q[after]
         start_datetime:
           type: MinMaxDatetime
           datetime: '{{ config["start_date"] }}'
@@ -776,6 +781,11 @@ definitions:
           - "%s"
           - "%ms"
         datetime_format: "%s"
+        lookback_window: P1D
+        start_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: q[updated_after]
         start_datetime:
           type: MinMaxDatetime
           datetime: '{{ config["start_date"] }}'
@@ -1385,6 +1395,21 @@ definitions:
               partition_field: contact_id
               stream:
                 $ref: "#/definitions/streams/contacts"
+                incremental_sync:
+                  type: DatetimeBasedCursor
+                  cursor_field: updated_at
+                  cursor_datetime_formats:
+                    - "%s"
+                    - "%ms"
+                  datetime_format: "%s"
+                  start_datetime:
+                    type: MinMaxDatetime
+                    datetime: '{{ config["start_date"] }}'
+                    datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+                  end_datetime:
+                    type: MinMaxDatetime
+                    datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+                    datetime_format: "%Y-%m-%dT%H:%M:%SZ"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: created_at
@@ -2027,6 +2052,7 @@ spec:
       start_date:
         type: string
         title: Start date
+        description: "`events` (by emission time) and `contacts` (by last update) are read from this date. Other streams ignore it."
         format: date-time
         pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
         order: 1

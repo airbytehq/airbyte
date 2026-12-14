@@ -50,6 +50,9 @@ jobs:
   init:
     name: Initialize Pre-release Publish
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
     outputs:
       run-url: ${{ steps.job-vars.outputs.run-url }}
       pr-number: ${{ steps.job-vars.outputs.pr-number }}
@@ -58,12 +61,22 @@ jobs:
       connector-name: ${{ steps.resolve-connector.outputs.connector-name }}
       connector-version: ${{ steps.connector-version.outputs.connector-version }}
     steps:
+      - name: Install uv
+        if: inputs.connector == ''
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        with:
+          ignore-empty-workdir: true
+
+      - name: Install Ops CLI
+        if: inputs.connector == ''
+        run: uv --no-config tool install --python 3.12 'airbyte-internal-ops==0.149.2'
+
       - name: Checkout to get commit SHA
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: ${{ inputs.repo || github.repository }}
           ref: refs/pull/${{ inputs.pr }}/head
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Get short SHA
         id: get-sha
@@ -86,8 +99,12 @@ jobs:
 
       - name: Resolve connector name
         id: resolve-connector
+        working-directory: ${{ runner.temp }}
         env:
           IN_CONNECTOR: ${{ inputs.connector }}
+          PR_NUMBER: ${{ inputs.pr }}
+          PR_REPOSITORY: ${{ inputs.repo || github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ -n "${IN_CONNECTOR}" ]]; then
@@ -97,11 +114,19 @@ jobs:
           fi
 
           echo "No connector provided, detecting modified connectors..."
-          MODIFIED_JSON=$(./poe-tasks/get-modified-connectors.sh --json)
-          echo "Modified connectors JSON: $MODIFIED_JSON"
-
-          CONNECTORS=$(echo "$MODIFIED_JSON" | jq -r '.connector | map(select(. != "")) | .[]')
-          CONNECTOR_COUNT=$(echo "$MODIFIED_JSON" | jq -r '.connector | map(select(. != "")) | length')
+          DETECTED_CONNECTORS=$(
+            airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
+              --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
+              --gh-token "$GITHUB_TOKEN" --output-format json |
+              jq -r '.[] | select(test("^(source|destination)-[a-z0-9_-]+\\z"))'
+          )
+          CONNECTORS=()
+          while IFS= read -r connector; do
+            if [[ -n "$connector" && $(git -C "$GITHUB_WORKSPACE" cat-file -t "HEAD:airbyte-integrations/connectors/$connector" 2>/dev/null) == tree ]]; then
+              CONNECTORS+=("$connector")
+            fi
+          done <<< "$DETECTED_CONNECTORS"
+          CONNECTOR_COUNT=${#CONNECTORS[@]}
 
           echo "Found $CONNECTOR_COUNT modified connector(s)"
 
@@ -109,11 +134,11 @@ jobs:
             echo "::error::No modified connectors found in this PR. Please specify a connector name explicitly."
             exit 1
           elif [[ "$CONNECTOR_COUNT" -gt 1 ]]; then
-            echo "::error::Multiple modified connectors found: $CONNECTORS. This workflow only supports publishing one connector at a time. Please specify a connector name explicitly."
+            echo "::error::Multiple modified connectors found: ${CONNECTORS[*]}. This workflow only supports publishing one connector at a time. Please specify a connector name explicitly."
             exit 1
           fi
 
-          CONNECTOR_NAME=$(echo "$CONNECTORS" | head -n1)
+          CONNECTOR_NAME=${CONNECTORS[0]}
           echo "Auto-detected single modified connector: $CONNECTOR_NAME"
           echo "connector-name=$CONNECTOR_NAME" >> "$GITHUB_OUTPUT"
 
@@ -164,7 +189,6 @@ jobs:
     with:
       connectors: ${{ format('--name={0}', needs.init.outputs.connector-name) }}
       with-semver-suffix: preview
-      gitref: refs/pull/${{ inputs.pr }}/head
       pr: ${{ format('{0}', inputs.pr) }}
       dry-run: ${{ inputs.dry-run }}
     secrets: inherit
@@ -174,6 +198,8 @@ jobs:
     needs: [init, publish]
     runs-on: ubuntu-24.04
     if: always() && (inputs.comment-id != '' || inputs.pr != '')
+    permissions:
+      pull-requests: write
     steps:
       - name: Determine publish status
         id: status

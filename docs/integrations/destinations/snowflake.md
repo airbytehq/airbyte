@@ -370,7 +370,11 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version         | Date       | Pull Request                                               | Subject                                                                                                                                                                                |
 |:----------------|:-----------|:-----------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 5.2.3 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
+| 5.2.7           | 2026-12-09 | [94105](https://github.com/airbytehq/airbyte/pull/94105)   | Fusion sync copies are written to Google Cloud Storage with short-lived scoped credentials (off by default; no change for syncs without Fusion)                                        |
+| 5.2.6           | 2026-12-03 | [94082](https://github.com/airbytehq/airbyte/pull/94082) | Upgrade Snowflake JDBC driver from 3.26.1 to 4.4.1 to fix [CVE-2026-86597](https://nvd.nist.gov/vuln/detail/CVE-2026-86597) (driver logs could contain tokens, encryption keys, and pre-signed URLs; fixed in JDBC 4.3.4). |
+| 5.2.5           | 2026-12-03 | [94176](https://github.com/airbytehq/airbyte/pull/94176) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
+| 5.2.4           | 2026-12-03 | [94011](https://github.com/airbytehq/airbyte/pull/94011) | Update base image to java-connector-base 2.0.6 |
+| 5.2.3           | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 5.2.2           | 2026-10-30 | [90225](https://github.com/airbytehq/airbyte/pull/90225) | Create internal stages in the internal (`raw_data_schema`) schema instead of each output schema, so the role only needs CREATE STAGE on the internal schema. |
 | 5.2.1           | 2026-10-22 | [89645](https://github.com/airbytehq/airbyte/pull/89645) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139; pin jsoup 1.23.2. |
 | 5.2.0           | 2026-10-09 | [88417](https://github.com/airbytehq/airbyte/pull/88417) | Add Programmatic Access Token as an authorization method. The token is passed to Snowflake in place of a password. |
