@@ -22,6 +22,7 @@ from airbyte_cdk.models import (
     DestinationSyncMode,
     StreamDescriptor,
     SyncMode,
+    Type,
 )
 
 
@@ -160,6 +161,28 @@ def test_read_sends_prefixed_fields(config, mock_all_requests, requests_mock):
         if request.method == "POST" and urlparse(request.url).path.endswith("/logrequests")
     )
     assert parse_qs(urlparse(create_request.url).query)["fields"] == _load_raw_schema_fields("sessions.json")
+
+
+@pytest.mark.parametrize("sync_mode", [SyncMode.full_refresh, SyncMode.incremental])
+def test_read_without_saved_state(config, mock_all_requests, sync_mode):
+    """On a first sync there is no saved state, and the CDK sets the stream state to an empty mapping."""
+    stream = next(stream for stream in SourceYandexMetrica().streams(config.copy()) if isinstance(stream, Sessions))
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=stream.as_airbyte_stream(),
+                sync_mode=sync_mode,
+                destination_sync_mode=DestinationSyncMode.append,
+            )
+        ]
+    )
+
+    messages = list(SourceYandexMetrica().read(logger, config, catalog, state=[]))
+
+    records = [message.record.data for message in messages if message.type == Type.RECORD]
+    assert [record["dateTime"] for record in records] == ["2022-09-01T12:00:00+00:00", "2022-08-01T12:00:10+00:00"]
+    states = [message.state.stream.stream_state for message in messages if message.type == Type.STATE]
+    assert states[-1] == AirbyteStateBlob({"dateTime": "2022-09-01T12:00:00+00:00"})
 
 
 @freezegun.freeze_time("2023-01-02")

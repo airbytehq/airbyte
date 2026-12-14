@@ -195,7 +195,8 @@ class IncrementalYandexMetricaStream(YandexMetricaStream, IncrementalMixin):
 
     @state.setter
     def state(self, value: Mapping[str, Any]):
-        self._cursor_value = value[self.cursor_field]
+        # The CDK sets an empty mapping when the stream has no saved state.
+        self._cursor_value = value.get(self.cursor_field, "")
 
     def parse_response(
         self,
