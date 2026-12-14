@@ -1,3 +1,7 @@
+## Version 1.0.9
+
+[#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` for the `jdbc_url_params` value. One leading `?` is ignored. A pair without `=` or without a name is refused; values are trimmed and URL-decoded and may contain `=`. On Airbyte Cloud (`FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT`) a name outside both `JdbcUrlParams.GLOBAL_ALLOWED` (empty for now) and the connector's `allowed` list, or a non-ASCII name, is refused; elsewhere every name is accepted. No connector calls it yet.
+
 ## Version 1.0.8
 
 [#89632](https://github.com/airbytehq/airbyte/pull/89632) — Bump `sshd-mina` 2.13.2 → 2.20.0 (CVE-2026-77185 and twelve further Apache MINA SSHD advisories), `mina-core` 2.0.27 → 2.0.31 (CVE-2026-41409, CVE-2026-41635, CVE-2026-47065) and `bcprov-jdk18on` 1.78.1 → 1.86 (CVE-2026-8763, CVE-2025-14813, CVE-2026-13506), removing the critical findings Docker Scout reports on every Bulk CDK connector image; no behaviour change expected.
