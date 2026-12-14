@@ -29,7 +29,7 @@ If there are more endpoints you'd like Airbyte to support, please [create an iss
 
 ## Supported sync modes
 
-The Appfollow source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Appfollow source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 
@@ -48,6 +48,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                 |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------------------------- |
+| 1.1.65 | 2026-10-27 | [89788](https://github.com/airbytehq/airbyte/pull/89788) | Update dependencies |
 | 1.1.64 | 2026-10-20 | [89111](https://github.com/airbytehq/airbyte/pull/89111) | Update dependencies |
 | 1.1.63 | 2026-10-13 | [88517](https://github.com/airbytehq/airbyte/pull/88517) | Update dependencies |
 | 1.1.62 | 2026-10-07 | [88267](https://github.com/airbytehq/airbyte/pull/88267) | Fix authentication: read the API token from the `api_secret` field exposed in the spec |
