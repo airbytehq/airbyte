@@ -60,4 +60,6 @@ class GcsHmacKeySpecification(
 sealed interface GcsAuthConfiguration
 
 data class GcsHmacKeyConfiguration(val accessKeyId: String, val secretAccessKey: String) :
-    GcsAuthConfiguration
+    GcsAuthConfiguration {
+    override fun toString() = "GcsHmacKeyConfiguration(<redacted>)"
+}

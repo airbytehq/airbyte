@@ -15,7 +15,7 @@ import com.google.cloud.bigquery.TableId
 import io.airbyte.cdk.load.file.gcs.GcsBlob
 import io.airbyte.cdk.load.file.gcs.GcsClient
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryCopyContext
-import io.airbyte.integrations.destination.bigquery.copy.BigqueryS3Copy
+import io.airbyte.integrations.destination.bigquery.copy.BigqueryFusionCopy
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryConfiguration
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryRegion
 import io.airbyte.integrations.destination.bigquery.spec.GcsFilePostProcessing
@@ -153,7 +153,7 @@ internal class BigQueryCopyLoadFixture(
 ) {
     val storage = mockk<GcsClient>()
     val bigQuery = mockk<BigQuery>()
-    val archive = mockk<BigqueryS3Copy>()
+    val archive = mockk<BigqueryFusionCopy>()
     val job = mockk<Job>(relaxed = true)
     val statistics = mockk<JobStatistics.LoadStatistics>()
     val blob = GcsBlob(objectKey, mockk { every { gcsBucketName } returns "staging-bucket" })
