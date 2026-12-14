@@ -26,39 +26,19 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
 
     companion object {
         private const val USER = "user"
-        private const val PASSWORD = "password"
-
-        private val SSL_PROPERTIES: List<String> =
-            listOf(
-                    PGProperty.SSL,
-                    PGProperty.SSL_MODE,
-                    PGProperty.SSL_ROOT_CERT,
-                    PGProperty.SSL_CERT,
-                    PGProperty.SSL_KEY,
-                    PGProperty.SSL_PASSWORD,
-                    PGProperty.SSL_PASSWORD_CALLBACK,
-                    PGProperty.SSL_FACTORY,
-                    PGProperty.SSL_FACTORY_ARG,
-                    PGProperty.SSL_HOSTNAME_VERIFIER,
-                    PGProperty.SSL_NEGOTIATION,
-                    PGProperty.SSL_RESPONSE_TIMEOUT,
-                )
-                .map { it.getName() }
     }
 
-    val replicationProps: Map<String, String> = buildMap {
-        put("assumeMinServerVersion", "9.4")
-        put("ApplicationName", "Airbyte CDC Streaming")
-        put("replication", "database")
-        // replication protocol only supports simple query mode
-        put("preferQueryMode", "simple")
-        put(USER, config.jdbcProperties[USER]!!)
-        // Password is optional
-        config.jdbcProperties[PASSWORD]?.also { put(PASSWORD, it) }
-        // Without these, pgjdbc falls back to sslmode=prefer: no server certificate verification
-        // and no client certificate.
-        SSL_PROPERTIES.forEach { key -> config.jdbcProperties[key]?.also { put(key, it) } }
-    }
+    // Same approach as Debezium's own replication connection: every driver property the regular
+    // connections use, with the settings a replication connection requires applied last.
+    val replicationProps: Map<String, String> =
+        config.jdbcProperties +
+            mapOf(
+                PGProperty.ASSUME_MIN_SERVER_VERSION.getName() to "9.4",
+                PGProperty.APPLICATION_NAME.getName() to "Airbyte CDC Streaming",
+                PGProperty.REPLICATION.getName() to "database",
+                // The replication protocol only supports the simple query mode.
+                PGProperty.PREFER_QUERY_MODE.getName() to "simple",
+            )
 
     override fun get(): Connection {
         // Setting autoCommit to false in pg jdbc allows the driver to start returning result before

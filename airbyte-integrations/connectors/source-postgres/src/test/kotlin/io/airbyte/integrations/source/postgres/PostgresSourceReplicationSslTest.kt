@@ -20,8 +20,8 @@ import org.junit.jupiter.api.assertThrows
 import org.testcontainers.containers.PostgreSQLContainer
 
 /**
- * The CDC replication connection is opened separately from the regular JDBC connections, so it must
- * be given the configured SSL properties explicitly.
+ * The CDC replication connection is opened separately from the regular JDBC connections. It must
+ * use the same driver properties, including SSL, except for the settings replication requires.
  */
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class PostgresSourceReplicationSslTest {
@@ -78,14 +78,17 @@ class PostgresSourceReplicationSslTest {
         return result.stdout
     }
 
-    private fun factory(caFile: String): PostgresSourceJdbcConnectionFactory {
+    private fun factory(
+        caFile: String,
+        jdbcUrlParams: String = "",
+    ): PostgresSourceJdbcConnectionFactory {
         val spec =
             PostgresSourceConfigurationSpecification().apply {
                 host = container.host
                 port = container.getMappedPort(PostgreSQLContainer.POSTGRESQL_PORT)
                 username = container.username
                 password = container.password
-                jdbcUrlParams = ""
+                this.jdbcUrlParams = jdbcUrlParams
                 encryptionJson =
                     SslVerifyCertificate().apply {
                         sslCertificate = exec("cat /certs/$caFile")
@@ -121,6 +124,36 @@ class PostgresSourceReplicationSslTest {
                         assertEquals("walsender", rs.getString(1))
                         assertTrue(rs.getBoolean(2))
                         assertEquals("/CN=${container.username}", rs.getString(3))
+                    }
+            }
+        }
+    }
+
+    @Test
+    fun replicationConnectionKeepsUserPropertiesButForcesReplicationSettings() {
+        val factory =
+            factory(
+                "ca.crt",
+                "options=-c%20statement_timeout%3D4321&socketTimeout=30" +
+                    "&preferQueryMode=extended&ApplicationName=custom&assumeMinServerVersion=9.0",
+            )
+        assertEquals("30", factory.replicationProps["socketTimeout"])
+        assertEquals("simple", factory.replicationProps["preferQueryMode"])
+        assertEquals("9.4", factory.replicationProps["assumeMinServerVersion"])
+
+        (factory.getReplication() as Connection).use { connection ->
+            connection.createStatement().use { statement ->
+                statement
+                    .executeQuery(
+                        "SELECT backend_type, application_name, " +
+                            "current_setting('statement_timeout') " +
+                            "FROM pg_stat_activity WHERE pid = pg_backend_pid()",
+                    )
+                    .use { rs ->
+                        assertTrue(rs.next())
+                        assertEquals("walsender", rs.getString(1))
+                        assertEquals("Airbyte CDC Streaming", rs.getString(2))
+                        assertEquals("4321ms", rs.getString(3))
                     }
             }
         }
