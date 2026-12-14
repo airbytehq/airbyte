@@ -34,6 +34,7 @@ import io.airbyte.cdk.db.jdbc.JdbcConstants.JDBC_DECIMAL_DIGITS
 import io.airbyte.cdk.db.jdbc.JdbcConstants.JDBC_IS_NULLABLE
 import io.airbyte.cdk.db.jdbc.JdbcConstants.KEY_SEQ
 import io.airbyte.cdk.db.jdbc.JdbcDatabase
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.getFullyQualifiedTableName
 import io.airbyte.cdk.db.jdbc.StreamingJdbcDatabase
@@ -107,6 +108,16 @@ abstract class AbstractJdbcSource<Datatype>(
     init {
         this.sourceOperations = sourceOperations
     }
+
+    /**
+     * Parameter names that `jdbc_url_params` may set on the data source on Airbyte Cloud, in
+     * addition to [JdbcUrlParams.GLOBAL_ALLOWED]; any other name is refused there. Outside Airbyte
+     * Cloud every name is accepted. A connector that accepts no other names returns an empty set.
+     *
+     * The property is abstract so that each connector decides its list when it moves to this CDK
+     * version.
+     */
+    protected abstract val allowedJdbcUrlParams: Set<String>
 
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
@@ -768,14 +779,15 @@ abstract class AbstractJdbcSource<Datatype>(
 
     @Throws(SQLException::class)
     public override fun createDatabase(config: JsonNode): JdbcDatabase {
-        return createDatabase(config, JdbcDataSourceUtils.DEFAULT_JDBC_PARAMETERS_DELIMITER)
-    }
-
-    @Throws(SQLException::class)
-    fun createDatabase(sourceConfig: JsonNode, delimiter: String): JdbcDatabase {
-        val jdbcConfig = toDatabaseConfig(sourceConfig)
+        // Check jdbc_url_params before toDatabaseConfig, so that connector code never reads a
+        // value this check refuses.
         val connectionProperties =
-            JdbcDataSourceUtils.getConnectionProperties(sourceConfig, delimiter)
+            JdbcUrlParams.parse(
+                config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(""),
+                allowedJdbcUrlParams,
+                enforceAllowedNames = isCloudDeployment,
+            )
+        val jdbcConfig = toDatabaseConfig(config)
         // Create the data source
         val dataSource =
             create(
@@ -798,7 +810,7 @@ abstract class AbstractJdbcSource<Datatype>(
 
         quoteString =
             (if (quoteString == null) database.metaData.identifierQuoteString else quoteString)
-        database.sourceConfig = sourceConfig
+        database.sourceConfig = config
         database.databaseConfig = jdbcConfig
         return database
     }

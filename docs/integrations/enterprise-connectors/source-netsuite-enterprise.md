@@ -23,11 +23,13 @@ Airbyte’s incubating NetSuite enterprise source connector currently offers Ful
 
 ### Requirements
 
-- **Host:** Service hostname
-- **Port:** Service port (Typically 1708)
-- **Account ID:** Identifies the NetSuite account (not the individual user account)
+- **Host:** Service hostname. Enter a single hostname, IPv4 address, or IPv6 address, without a scheme, port, or path.
+- **Port:** Service port (Typically 1708). Enter the port here, as a number from 1 to 65535, and not in **Host**.
+- **Account ID:** Identifies the NetSuite account (not the individual user account). It contains letters, digits, underscores, and hyphens, starts and ends with a letter or digit, and has at most 63 characters. Surrounding spaces are removed.
 - **Authentication method:** Select between username and password or token based authentication to connect with a NetSuite user account to connect with Airbyte. See details below.
-- **Role**: A user role with sufficient access on NetSuite for all tables to be replicated and is assigned to the user account
+- **Role**: A user role with sufficient access on NetSuite for all tables to be replicated and is assigned to the user account. The Role ID contains digits only. Surrounding spaces are removed.
+
+A Host, Port, Account ID, or Role ID value that doesn't meet these rules returns a configuration error.
 
 To find details such as host, port, Account ID and role go on NetSuite home page, scroll down to Settings at the bottom left and click "Set Up SuiteAnalytics Connect".
 
@@ -104,6 +106,17 @@ The process of setting up OAuth 2.0 for NetSuite SuiteAnalytics Connect is as fo
 
 Please consult the [NetSuite OAuth 2.0 for Connect documentation](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0907012138.html) for further details.
 
+### JDBC URL Params
+
+**JDBC URL Params** passes NetSuite JDBC driver properties to the driver, for example `queryTimeout`, `loginTimeout`, `HostNameInCertificate`, `ValidateServerCertificate`, and `ServerDataSource`.
+
+The connector manages the other connection settings itself, and the connection is always encrypted. The following properties return a configuration error:
+
+- Properties that name another server, a trust store file, a library path, a log or trace file, or other credentials.
+- The properties `ServerName`, `PortNumber`, `CustomProperties`, `user`, and `password`, when their value differs from the configured field. With token-based authentication, this also applies to `client_id`, `client_secret`, `token_id`, and `token_secret`. The connector accepts a value that matches the configured field.
+
+The connector ignores names that aren't driver properties, or that have no effect in this driver, and writes a warning to the log.
+
 ## Changelog
 
 <details>
@@ -111,6 +124,7 @@ Please consult the [NetSuite OAuth 2.0 for Connect documentation](https://docs.o
 
 | Version | Date       | Pull Request                                                    | Subject                                                                                              |
 |:--------|:-----------|:----------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------|
+| 0.3.5   | 2026-12-09 | [522](https://github.com/airbytehq/airbyte-enterprise/pull/522) | Validate Host, Port, Account ID, Role ID and JDBC URL Params                                         |
 | 0.3.2   | 2026-10-07 | [466](https://github.com/airbytehq/airbyte-enterprise/pull/466) | Persist the `transactionLine` cursor ceiling in grid checkpoints so a retried attempt does not miss rows |
 | 0.3.1   | 2026-08-17 | [461](https://github.com/airbytehq/airbyte-enterprise/pull/461) | Non-splittable `transactionLine` grid partitions                                                     |
 | 0.3.0   | 2026-08-17 | [455](https://github.com/airbytehq/airbyte-enterprise/pull/455) | Read `transactionLine` through a fixed `uniquekey` range grid                                        |
