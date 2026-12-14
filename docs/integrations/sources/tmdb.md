@@ -35,7 +35,7 @@ Just pass the generated API key and Movie ID for establishing the connection.
 
 ## Supported sync modes
 
-The Google-webfonts source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Google-webfonts source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |
@@ -100,6 +100,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject        |
 | :------ | :--------- | :------------------------------------------------------- | :------------- |
+| 1.1.65 | 2026-11-10 | [91753](https://github.com/airbytehq/airbyte/pull/91753) | Update dependencies |
 | 1.1.64 | 2026-11-03 | [90754](https://github.com/airbytehq/airbyte/pull/90754) | Update dependencies |
 | 1.1.63 | 2026-10-20 | [89431](https://github.com/airbytehq/airbyte/pull/89431) | Update dependencies |
 | 1.1.62 | 2026-10-13 | [88824](https://github.com/airbytehq/airbyte/pull/88824) | Update dependencies |
