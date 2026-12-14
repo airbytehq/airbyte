@@ -8,6 +8,8 @@ import com.google.auth.oauth2.ExternalAccountCredentials
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.auth.oauth2.ServiceAccountCredentials
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.SystemErrorException
+import io.airbyte.cdk.TransientErrorException
 import io.airbyte.cdk.util.Jsons
 import java.io.IOException
 import java.util.Collections
@@ -17,8 +19,6 @@ import java.util.WeakHashMap
 import org.postgresql.PGProperty
 import org.postgresql.plugin.AuthenticationPlugin
 import org.postgresql.plugin.AuthenticationRequestType
-import org.postgresql.util.PSQLException
-import org.postgresql.util.PSQLState
 
 internal const val CLOUD_SQL_LOGIN_SCOPE = "https://www.googleapis.com/auth/sqlservice.login"
 
@@ -47,16 +47,18 @@ internal class CloudSqlIamAuthentication(
                 "Enter the Cloud SQL IAM database username when Airbyte cannot determine it from Application Default Credentials.",
             )
 
-    fun password(): CharArray =
-        try {
-            credentials.refreshIfExpired()
-            credentials.accessToken?.tokenValue?.toCharArray()
-                ?: throw IOException("Missing access token")
-        } catch (_: IOException) {
-            throw PSQLException(TOKEN_ERROR, PSQLState.CONNECTION_FAILURE)
-        } catch (_: RuntimeException) {
-            throw PSQLException(TOKEN_ERROR, PSQLState.CONNECTION_FAILURE)
-        }
+    fun password(): CharArray {
+        val token =
+            try {
+                credentials.refreshIfExpired()
+                credentials.accessToken?.tokenValue
+            } catch (_: IOException) {
+                throw TransientErrorException(TOKEN_ERROR)
+            } catch (_: RuntimeException) {
+                throw TransientErrorException(TOKEN_ERROR)
+            }
+        return token?.toCharArray() ?: throw TransientErrorException(TOKEN_ERROR)
+    }
 
     companion object {
         private const val TOKEN_ERROR =
@@ -68,6 +70,7 @@ internal fun cloudSqlServiceAccountCredentials(keyJson: String): ServiceAccountC
     val invalidKey =
         "Enter a valid Google Cloud service account key JSON downloaded from Google Cloud IAM."
     try {
+        // A key file must contain exactly one JSON value, not a valid key followed by other data.
         val key: JsonNode =
             Jsons.reader().with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS).readTree(keyJson)
         fun field(name: String): String =
@@ -94,14 +97,13 @@ internal fun cloudSqlServiceAccountCredentials(keyJson: String): ServiceAccountC
 }
 
 class CloudSqlIamAuthenticationPlugin(properties: Properties) : AuthenticationPlugin {
-    private val authentication =
-        providers[properties.getProperty(PROVIDER_ID)]
-            ?: throw PSQLException(
-                "Cloud SQL IAM credentials are not available for this connection.",
-                PSQLState.CONNECTION_FAILURE,
-            )
+    private val providerId: String? = properties.getProperty(PROVIDER_ID)
 
-    override fun getPassword(type: AuthenticationRequestType): CharArray = authentication.password()
+    override fun getPassword(type: AuthenticationRequestType): CharArray =
+        providers[providerId]?.password()
+            ?: throw SystemErrorException(
+                "Cloud SQL IAM credentials are not available for this connection.",
+            )
 
     companion object {
         internal const val PROVIDER_ID = "airbyteCloudSqlIamProvider"

@@ -13,6 +13,8 @@ import io.airbyte.integrations.source.postgres.config.CloudSqlIamAuthentication
 import io.airbyte.integrations.source.postgres.config.CloudSqlIamAuthenticationPlugin
 import io.airbyte.integrations.source.postgres.config.PostgresSourceConfigurationFactory
 import io.airbyte.integrations.source.postgres.config.PostgresSourceConfigurationSpecification
+import io.airbyte.protocol.models.v0.AirbyteErrorTraceMessage
+import io.airbyte.protocol.models.v0.AirbyteTraceMessage
 import io.mockk.every
 import io.mockk.mockk
 import java.security.KeyPairGenerator
@@ -34,12 +36,12 @@ class PostgresSourceCloudSqlIamConfigurationTest {
             }
         val cloud = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT
         val output = CliRunner.source("check", spec, null, null, cloud).run()
-        assertTrue(
-            output
-                .statuses()
-                .single()
-                .message
-                .contains("Enter a Google Cloud Service Account Key JSON"),
+        val error = output.traces().single { it.type == AirbyteTraceMessage.Type.ERROR }.error
+        assertEquals(AirbyteErrorTraceMessage.FailureType.CONFIG_ERROR, error.failureType)
+        assertEquals(
+            "Enter a Google Cloud Service Account Key JSON on Airbyte-hosted data planes. " +
+                "Application Default Credentials are only available on self-managed or Flex data planes.",
+            error.message,
         )
     }
 
@@ -52,7 +54,8 @@ class PostgresSourceCloudSqlIamConfigurationTest {
             }
         val exception =
             assertThrows<ConfigErrorException> {
-                PostgresSourceConfigurationFactory().makeWithoutExceptionHandling(spec)
+                PostgresSourceConfigurationFactory(featureFlags = emptySet())
+                    .makeWithoutExceptionHandling(spec)
             }
         assertEquals(
             "Choose either Google Cloud SQL IAM authentication or Azure Entra service principal authentication, not both.",
@@ -76,7 +79,10 @@ class PostgresSourceCloudSqlIamConfigurationTest {
                 )
         val json =
             Jsons.valueToTree<ObjectNode>(
-                    PostgresSourceCloudHostCheckTest.config("db.example.com"),
+                    PostgresSourceCloudHostCheckTest.config("db.example.com").apply {
+                        jdbcUrlParams =
+                            "sslrootcert=server-ca.pem&sslcert=client.pem&sslkey=client.p12&sslpassword=test&sslUnknown=ignored"
+                    },
                 )
                 .put("cloud_sql_iam_auth", true)
                 .put("cloud_sql_service_account_key_json", key.toString())
@@ -94,6 +100,13 @@ class PostgresSourceCloudSqlIamConfigurationTest {
             config.jdbcProperties[CloudSqlIamAuthenticationPlugin.pluginProperty],
         )
         assertFalse(config.toString().contains("BEGIN PRIVATE KEY"))
+        val properties = PostgresSourceJdbcConnectionFactory(config).replicationProps
+        assertEquals("require", properties["sslmode"])
+        assertEquals("server-ca.pem", properties["sslrootcert"])
+        assertEquals("client.pem", properties["sslcert"])
+        assertEquals("client.p12", properties["sslkey"])
+        assertEquals("test", properties["sslpassword"])
+        assertFalse(properties.containsKey("sslUnknown"))
         val schema = CliRunner.source("spec").run().specs().single().connectionSpecification
         assertTrue(
             schema
@@ -103,6 +116,10 @@ class PostgresSourceCloudSqlIamConfigurationTest {
                 .asBoolean(),
         )
         assertFalse(schema.path("required").any { it.asText() == "username" })
+        spec.cloudSqlServiceAccountKeyJson = "$key {}"
+        assertThrows<ConfigErrorException> {
+            PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(spec)
+        }
     }
 
     @Test
@@ -114,7 +131,9 @@ class PostgresSourceCloudSqlIamConfigurationTest {
                     """{"type":"external_account","private_key":"test-secret"}"""
             }
         val exception =
-            assertThrows<ConfigErrorException> { PostgresSourceConfigurationFactory().make(spec) }
+            assertThrows<ConfigErrorException> {
+                PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(spec)
+            }
         assertFalse(exception.message.orEmpty().contains("test-secret"))
         assertNull(exception.cause)
     }

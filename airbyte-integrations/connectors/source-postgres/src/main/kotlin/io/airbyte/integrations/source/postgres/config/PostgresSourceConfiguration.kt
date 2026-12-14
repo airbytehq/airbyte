@@ -114,14 +114,12 @@ constructor(
     @Value("\${${DATA_CHANNEL_PROPERTY_PREFIX}.medium}") val dataChannelMedium: String = STDIO.name,
     @Value("\${${DATA_CHANNEL_PROPERTY_PREFIX}.socket-paths}")
     val socketPaths: List<String> = emptyList(),
-    private val featureFlags: Set<FeatureFlag> = emptySet(),
+    private val featureFlags: Set<FeatureFlag>,
 ) :
     SourceConfigurationFactory<
         PostgresSourceConfigurationSpecification,
         PostgresSourceConfiguration,
     > {
-
-    constructor() : this(STDIO.name, emptyList())
 
     override fun makeWithoutExceptionHandling(
         pojo: PostgresSourceConfigurationSpecification,
