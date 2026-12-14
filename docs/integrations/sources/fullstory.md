@@ -35,7 +35,7 @@ API Key (which acts as bearer token) is mandate for this connector to work, It c
 
 ## Supported sync modes
 
-The FullStory source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The FullStory source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |
