@@ -37,7 +37,7 @@ To access authenticated endpoints such as plugins, themes, and settings, provide
 
 ## Supported sync modes
 
-The WordPress source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The WordPress source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
@@ -87,6 +87,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | --- | --- | --- | --- |
+| 0.0.72 | 2026-11-10 | [91777](https://github.com/airbytehq/airbyte/pull/91777) | Update dependencies |
 | 0.0.71 | 2026-11-03 | [90819](https://github.com/airbytehq/airbyte/pull/90819) | Update dependencies |
 | 0.0.70 | 2026-10-27 | [90072](https://github.com/airbytehq/airbyte/pull/90072) | Update dependencies |
 | 0.0.69 | 2026-10-20 | [89460](https://github.com/airbytehq/airbyte/pull/89460) | Update dependencies |

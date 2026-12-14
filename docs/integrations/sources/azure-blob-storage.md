@@ -135,7 +135,7 @@ In the `Manage / Certificates & secrets` panel, click `Client Secrets` and creat
 
 ## Supported sync modes
 
-The Azure Blob Storage source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Azure Blob Storage source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                                        | Supported? |
 | :--------------------------------------------- | :--------- |
@@ -317,6 +317,9 @@ When using the **Copy raw files** [delivery method](/platform/using-airbyte/deli
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                      |
 |:-----------|:-----------|:---------------------------------------------------------|:---------------------------------------------------------------------------------------------|
+| 0.8.44 | 2026-12-08 | [94313](https://github.com/airbytehq/airbyte/pull/94313) | Update the CDK to 7.50.5: file transfer refuses a file whose path resolves outside its staging folder |
+| 0.8.43 | 2026-11-17 | [93059](https://github.com/airbytehq/airbyte/pull/93059) | Update dependencies |
+| 0.8.42 | 2026-11-10 | [91353](https://github.com/airbytehq/airbyte/pull/91353) | Update dependencies |
 | 0.8.41 | 2026-11-03 | [90485](https://github.com/airbytehq/airbyte/pull/90485) | Update dependencies |
 | 0.8.40 | 2026-10-27 | [89808](https://github.com/airbytehq/airbyte/pull/89808) | Update dependencies |
 | 0.8.39 | 2026-10-20 | [89104](https://github.com/airbytehq/airbyte/pull/89104) | Update dependencies |
@@ -332,7 +335,7 @@ When using the **Copy raw files** [delivery method](/platform/using-airbyte/deli
 | 0.8.29 | 2026-08-11 | [83826](https://github.com/airbytehq/airbyte/pull/83826) | Update dependencies |
 | 0.8.28 | 2026-08-04 | [83347](https://github.com/airbytehq/airbyte/pull/83347) | Update dependencies |
 | 0.8.27 | 2026-07-28 | [82801](https://github.com/airbytehq/airbyte/pull/82801) | Update dependencies |
-| 0.8.26 | 2026-07-22 | [82241](https://github.com/airbytehq/airbyte/pull/82241) | Bump base image to python-connector-base 4.1.1 (Python 3.13.14) |
+| 0.8.26 | 2026-07-24 | [82241](https://github.com/airbytehq/airbyte/pull/82241) | Bump base image to python-connector-base 4.1.1 (Python 3.13.14) |
 | 0.8.25 | 2026-07-21 | [82311](https://github.com/airbytehq/airbyte/pull/82311) | Update dependencies |
 | 0.8.24 | 2026-07-14 | [81715](https://github.com/airbytehq/airbyte/pull/81715) | Update dependencies |
 | 0.8.23 | 2026-07-07 | [81437](https://github.com/airbytehq/airbyte/pull/81437) | Update dependencies |

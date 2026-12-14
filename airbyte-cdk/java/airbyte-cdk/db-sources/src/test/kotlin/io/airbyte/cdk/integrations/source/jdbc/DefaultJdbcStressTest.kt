@@ -119,6 +119,8 @@ internal class DefaultJdbcStressTest : JdbcStressTest() {
         public override val excludedInternalNameSpaces =
             setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
 
+        override val allowedJdbcUrlParams: Set<String> = emptySet()
+
         companion object {
 
             val DRIVER_CLASS: String = DatabaseDriver.POSTGRESQL.driverClassName

@@ -17,6 +17,7 @@ import io.airbyte.cdk.integrations.destination.jdbc.JdbcGenerationHandler
 import io.airbyte.cdk.integrations.destination.jdbc.SqlOperations
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcDestinationHandler
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcSqlGenerator
+import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.json.Jsons
 import io.airbyte.commons.map.MoreMaps
 import io.airbyte.integrations.base.destination.typing_deduping.DestinationHandler
@@ -73,12 +74,26 @@ class TeradataDestination :
     }
 
     public override fun getConnectionProperties(config: JsonNode): Map<String, String> {
+        config[JdbcUtils.JDBC_URL_PARAMS_KEY]?.asText()?.let { rejectRestrictedJdbcUrlParams(it) }
         return MoreMaps.merge(appendLogMech(config), super.getConnectionProperties(config))
     }
 
-    /** Appends Logging Mechanism to JDBC URL */
+    /**
+     * Appends Logging Mechanism to JDBC URL. Rejects an Authorization Mechanism that the connector
+     * specification does not list.
+     */
     private fun appendLogMech(config: JsonNode): Map<String, String> {
         val logmechParams: MutableMap<String, String> = HashMap()
+        if (
+            config.has(TeradataConstants.LOG_MECH) &&
+                config.get(TeradataConstants.LOG_MECH).has(TeradataConstants.AUTH_TYPE) &&
+                config.get(TeradataConstants.LOG_MECH).get(TeradataConstants.AUTH_TYPE).asText() !in
+                    TeradataConstants.SUPPORTED_LOG_MECHS
+        ) {
+            throw ConfigErrorException(
+                "The Authorization Mechanism is not supported. Select TD2 or LDAP.",
+            )
+        }
         if (
             config.has(TeradataConstants.LOG_MECH) &&
                 config.get(TeradataConstants.LOG_MECH).has(TeradataConstants.AUTH_TYPE) &&
@@ -337,7 +352,9 @@ class TeradataDestination :
      */
     override fun toJdbcConfig(config: JsonNode): JsonNode {
         val schema = config[JdbcUtils.SCHEMA_KEY]?.asText() ?: TeradataConstants.DEFAULT_SCHEMA_NAME
-        val jdbcUrl = String.format("jdbc:teradata://%s/", config[JdbcUtils.HOST_KEY].asText())
+        val host = config[JdbcUtils.HOST_KEY].asText()
+        rejectUnsupportedHost(host)
+        val jdbcUrl = String.format("jdbc:teradata://%s/", host)
         val userName = config[TeradataConstants.LOG_MECH]?.get(JdbcUtils.USERNAME_KEY)?.asText()
         val password = config[TeradataConstants.LOG_MECH]?.get(JdbcUtils.PASSWORD_KEY)?.asText()
         val configBuilder =
@@ -347,6 +364,7 @@ class TeradataDestination :
         userName?.let { configBuilder.put(JdbcUtils.USERNAME_KEY, it) }
         password?.let { configBuilder.put(JdbcUtils.PASSWORD_KEY, it) }
         config[JdbcUtils.JDBC_URL_PARAMS_KEY]?.asText()?.let {
+            rejectRestrictedJdbcUrlParams(it)
             configBuilder.put(JdbcUtils.JDBC_URL_PARAMS_KEY, it)
         }
         return Jsons.jsonNode(configBuilder.build())
