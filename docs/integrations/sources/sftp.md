@@ -119,7 +119,7 @@ The **Optional fields** can be used to further configure the SFTP source connect
 
 ## Supported sync modes
 
-The SFTP source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The SFTP source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                        | Support | Notes                                                                                |
 | :----------------------------- | :-----: | :----------------------------------------------------------------------------------- |
