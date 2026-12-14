@@ -30,9 +30,19 @@ The high-level process for using Connector Builder is as follows:
 The concept pages in this section of the docs share more details related to the following topics: [global configuration](./global-configuration.md), [authentication](./authentication.md), [record processing](./record-processing.mdx), [pagination](./pagination.md), [incremental sync](./incremental-sync.md), [partitioning](./partitioning.md), and [error handling](./error-handling.md).
 
 :::tip
-Do not hardcode things like API keys or passwords while configuring a connector in the builder. They will be used, but not saved, during development when you provide them as Testing Values. For use in production, these should be passed in as user inputs after publishing the connector to the workspace, when you configure a source using your connector.
+Don't put API keys or passwords directly in your connector definition. Connector Builder saves test credentials to your Builder project so you can reuse them for testing, but doesn't include them in the published connector. Enter production credentials when you configure a source from the published connector.
 
 Follow [the tutorial](./tutorial.mdx) for an example of what this looks like in practice.
+:::
+
+### Where tests run
+
+:::warning
+On Airbyte Cloud, Connector Builder runs test reads, stream generation, and manifest resolution in Airbyte's control plane, regardless of your workspace's data plane or region. Test traffic and credentials pass through Airbyte's control plane. A passing test doesn't mean your data plane can reach the API. Checks and syncs for published connectors run in your workspace's data plane.
+
+Connector Builder stores test credentials separately from published source credentials. Don't assume Builder uses the secret storage configured for your data plane.
+
+See [Enterprise Flex limitations](../../enterprise-flex/getting-started.md#limitations-and-considerations) and [Connector Builder data residency](../../cloud/managing-airbyte-cloud/manage-data-residency.md#connector-builder-data-residency).
 :::
 
 ## Contributing the connector
