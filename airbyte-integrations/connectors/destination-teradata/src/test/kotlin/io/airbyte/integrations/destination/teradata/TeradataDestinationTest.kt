@@ -5,8 +5,10 @@
 package io.airbyte.integrations.destination.teradata
 
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.node.ObjectNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.jdbc.JdbcUtils
+import io.airbyte.commons.exceptions.ConfigErrorException
 import io.airbyte.commons.json.Jsons
 import io.airbyte.commons.map.MoreMaps
 import io.airbyte.integrations.destination.teradata.util.TeradataConstants
@@ -14,11 +16,13 @@ import java.util.stream.Stream
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
+import org.junit.jupiter.params.provider.ValueSource
 
 /**
  * Unit tests for the {@link TeradataDestination} class. These tests verify the correct construction
@@ -101,12 +105,6 @@ class TeradataDestinationTest {
         return additionalParameters
     }
 
-    private fun getBrowserAuthParams(): Map<String, Any> {
-        return ImmutableMap.builder<String, Any>()
-            .put(TeradataConstants.AUTH_TYPE, "BROWSER")
-            .build()
-    }
-
     private fun getLDAPAuthParams(): Map<String, Any> {
         return ImmutableMap.builder<String, Any>()
             .put(TeradataConstants.AUTH_TYPE, "LDAP")
@@ -151,17 +149,6 @@ class TeradataDestinationTest {
                 getHostName(),
                 TeradataConstants.LOG_MECH,
                 getLDAPAuthParams(),
-            ),
-        )
-    }
-
-    private fun buildConfigForBrowserAuth(): JsonNode {
-        return Jsons.jsonNode(
-            ImmutableMap.of(
-                JdbcUtils.HOST_KEY,
-                getHostName(),
-                TeradataConstants.LOG_MECH,
-                getBrowserAuthParams(),
             ),
         )
     }
@@ -261,19 +248,79 @@ class TeradataDestinationTest {
         assertEquals("verysecure", jdbcConfig.get(JdbcUtils.PASSWORD_KEY).asText())
     }
 
-    /**
-     * Tests that the JDBC configuration is constructed correctly using browser-based
-     * authentication.
-     */
+    @ParameterizedTest
+    @ValueSource(strings = ["BROWSER", "browser", "JWT", "ldap", ""])
+    fun testAuthTypeOutsideTheSpecificationIsRejected(authType: String) {
+        val rawConfig =
+            Jsons.jsonNode(
+                ImmutableMap.of(
+                    JdbcUtils.HOST_KEY,
+                    getHostName(),
+                    TeradataConstants.LOG_MECH,
+                    ImmutableMap.of(TeradataConstants.AUTH_TYPE, authType),
+                ),
+            )
+
+        val e =
+            assertThrows(ConfigErrorException::class.java) {
+                destination.getConnectionProperties(rawConfig)
+            }
+
+        assertEquals("The Authorization Mechanism is not supported. Select TD2 or LDAP.", e.message)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "BROWSER=value",
+                "browser=value",
+                "Browser=value",
+                "ELICIT_FILE_PATH=value",
+                "CODE_APPEND_FILE=value",
+                "code_append_file=value",
+                "elicit_file_path=value",
+                "LOGMECH=BROWSER",
+                "logmech=browser",
+                "LogMech= Browser",
+            ],
+    )
+    fun testRestrictedJdbcUrlParamIsRejected(param: String) {
+        val rawConfig = buildConfigWithExtraJdbcParameters("key1=value1&$param")
+
+        val fromJdbcConfig =
+            assertThrows(ConfigErrorException::class.java) { destination.toJdbcConfig(rawConfig) }
+        val fromConnectionProperties =
+            assertThrows(ConfigErrorException::class.java) {
+                destination.getConnectionProperties(rawConfig)
+            }
+
+        val name = param.substringBefore("=")
+        val expected =
+            "The JDBC URL parameter '$name' is not supported. Remove it from JDBC URL Params."
+        assertEquals(expected, fromJdbcConfig.message)
+        assertEquals(expected, fromConnectionProperties.message)
+    }
+
+    @ParameterizedTest
+    @ValueSource(
+        strings = ["BROWSER_TIMEOUT=30", "LOGMECH=LDAP", "LOGMECH=JWT", "TMODE=ANSI&CHARSET=UTF8"],
+    )
+    fun testOtherJdbcUrlParamsAreAccepted(extraParam: String) {
+        val jdbcConfig = destination.toJdbcConfig(buildConfigWithExtraJdbcParameters(extraParam))
+
+        assertEquals(extraParam, jdbcConfig.get(JdbcUtils.JDBC_URL_PARAMS_KEY).asText())
+    }
+
     @Test
-    fun testAuthTypeBrowserConnection() {
-        val rawConfig = buildConfigForBrowserAuth()
-        val jdbcConfig = destination.toJdbcConfig(rawConfig)
-        val connProps: Map<String, String> = destination.getConnectionProperties(rawConfig)
-        assertEquals(EXPECTED_JDBC_URL, jdbcConfig.get(JdbcUtils.JDBC_URL_KEY).asText())
-        assertEquals("BROWSER", connProps[TeradataConstants.LOG_MECH])
-        assertNull(jdbcConfig.get(JdbcUtils.USERNAME_KEY))
-        assertNull(jdbcConfig.get(JdbcUtils.PASSWORD_KEY))
+    fun testHostThatIsNotOneHostnameOrIpAddressIsRejected() {
+        val rawConfig = buildConfigNoJdbcParameters() as ObjectNode
+        rawConfig.put(JdbcUtils.HOST_KEY, "localhost/TMODE=ANSI")
+
+        val e =
+            assertThrows(ConfigErrorException::class.java) { destination.toJdbcConfig(rawConfig) }
+
+        assertEquals("Enter only a hostname or an IP address in Host.", e.message)
     }
 
     /**

@@ -27,10 +27,10 @@ on:
         required: true
         type: boolean
         default: false
-      gitref:
-        description: "The git ref to check out from the specified repository."
-        required: true
-        type: string
+      pr:
+        description: "PR number. Build from this PR's head."
+        required: false
+        type: number
   workflow_dispatch:
     inputs:
       repo:
@@ -50,14 +50,11 @@ on:
         required: true
         type: boolean
         default: false
-      gitref:
-        description: "The git ref to check out from the specified repository."
-        required: true
       comment-id:
         description: "Optional comment-id of the slash command. Ignore if not applicable."
         required: false
       pr:
-        description: "PR Number (Unused)"
+        description: "PR number. Build from this PR's head."
         type: number
         required: false
 
@@ -66,8 +63,6 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # Use the provided GITREF or default to the branch triggering the workflow.
-  GITREF: ${{ github.event.inputs.gitref || github.ref }}
   FORCE: "${{ github.event_name == 'push' || github.event.inputs.force == null && 'false' ||  github.event.inputs.force }}"
   DRY_RUN: "${{ github.event_name == 'push' && 'false' || github.event.inputs.dry-run == null && 'true' || github.event.inputs.dry-run }}"
   CDK_VERSION_FILE_PATH: "./airbyte-cdk/java/airbyte-cdk/core/src/main/resources/version.properties"
@@ -77,8 +72,14 @@ env:
 jobs:
   publish-cdk:
     name: Publish Java CDK
+    environment: bulk-cdk-publish
     runs-on: linux-24.04-large # Custom runner, defined in GitHub org settings
     timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+      issues: write
+      pull-requests: write
     steps:
       - name: Link comment to Workflow Run
         if: github.event.inputs.comment-id
@@ -88,10 +89,21 @@ jobs:
           body: |
             > :clock2: https://github.com/${{github.repository}}/actions/runs/${{github.run_id}}
 
+      - name: Resolve same-repository PR head
+        if: inputs.pr
+        id: pr-head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          pr_json=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")
+          head_sha=$(jq -er --arg repo "$GITHUB_REPOSITORY" 'select(.head.repo.full_name == $repo) | .head.sha' <<< "$pr_json")
+          printf 'sha=%s\n' "$head_sha" | tee -a "$GITHUB_OUTPUT"
+
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
-          ref: ${{ env.GITREF }}
+          ref: ${{ steps.pr-head.outputs.sha || github.ref }}
 
       - name: Read Target Java CDK version
         id: read-target-java-cdk-version
@@ -112,12 +124,19 @@ jobs:
           distribution: "zulu"
           java-version: "21"
 
+      - name: Get Docker Hub OIDC token
+        id: docker-hub-oidc
+        uses: docker/oidc-action@96ba694c64860c7209bcd1ede7d698c71564ef78 # v1.2.0
+        with:
+          connection-id: ${{ vars.DOCKER_HUB_OIDC_READ_ONLY_CONNECTION_ID }}
+          expires-in: 1800
+
       - name: Docker login
         # Some tests use testcontainers which pull images from DockerHub.
         uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
         with:
-          username: ${{ secrets.DOCKER_HUB_USERNAME }}
-          password: ${{ secrets.DOCKER_HUB_PASSWORD }}
+          username: airbyte
+          password: ${{ steps.docker-hub-oidc.outputs.token }}
 
       - name: Build Java CDK
         uses: burrunan/gradle-cache-action@3bf23b8dd95e7d2bacf2470132454fe893a178a1 # v1

@@ -42,6 +42,7 @@ from .streams import (
     SmsSendSkip,
     SmsUsageInfo,
     Templates,
+    Users,
     WebPushClick,
     WebPushSend,
     WebPushSendSkip,
@@ -78,6 +79,7 @@ class SourceIterable(YamlDeclarativeSource):
             [
                 CampaignsMetrics(authenticator=authenticator, region=region, **campaigns_date_range),
                 Templates(authenticator=authenticator, region=region, **date_range),
+                Users(authenticator=authenticator, region=region, **date_range),
                 EmailBounce(authenticator=authenticator, region=region, **date_range),
                 EmailClick(authenticator=authenticator, region=region, **date_range),
                 EmailComplaint(authenticator=authenticator, region=region, **date_range),

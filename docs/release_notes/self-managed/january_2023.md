@@ -6,7 +6,7 @@ This page includes new features and improvements to the Airbyte Cloud and Airbyt
 
 ### New features
 
-- Added the [Free Connector Program](https://docs.airbyte.com/cloud/managing-airbyte-cloud/manage-credits#enroll-in-the-free-connector-program) to Airbyte Cloud, allowing you to sync connections with alpha or beta connectors for free.
+- Added the [Free Connector Program](https://docs.airbyte.com/platform/cloud/managing-airbyte-cloud/manage-credits) to Airbyte Cloud, allowing you to sync connections with alpha or beta connectors for free.
 
 ### Improvements
 

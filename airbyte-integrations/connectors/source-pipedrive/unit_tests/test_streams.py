@@ -6,7 +6,7 @@ import logging
 import pytest
 from conftest import get_source
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
@@ -14,7 +14,7 @@ from airbyte_cdk.test.state_builder import StateBuilder
 
 
 BASE_URL = "https://api.pipedrive.com/"
-CONFIG = {"api_token": "tok", "replication_start_date": "2017-01-25 00:00:00Z"}
+CONFIG = {"credentials": {"auth_type": "api_token", "api_token": "tok"}, "replication_start_date": "2017-01-25 00:00:00Z"}
 V1_PAGE_DONE = {"pagination": {"start": 0, "limit": 500, "more_items_in_collection": False}}
 
 
@@ -55,6 +55,7 @@ _DEALS_QUERY = {
     "sort_by": "update_time",
     "sort_direction": "asc",
     "status": "open,won,lost,deleted",
+    "include_fields": "source_lead_id",
     "updated_since": "2017-01-25T00:00:00Z",
 }
 
@@ -130,8 +131,7 @@ def test_legacy_teams_reads_records():
     "status_code, body",
     [
         pytest.param(403, {"success": False, "error": "Teams feature is not enabled in your company"}, id="feature_disabled"),
-        pytest.param(404, {"success": False, "error": "Not found"}, id="endpoint_missing"),
-        pytest.param(410, {"success": False}, id="endpoint_retired"),
+        pytest.param(415, {"success": False, "error": "Feature is not enabled"}, id="feature_not_enabled"),
     ],
 )
 def test_legacy_teams_ignores_unavailable_endpoint(status_code, body):
@@ -142,6 +142,31 @@ def test_legacy_teams_ignores_unavailable_endpoint(status_code, body):
 
     assert output.records == []
     assert output.errors == []
+
+
+@pytest.mark.parametrize(
+    "status_code, body, text",
+    [
+        pytest.param(404, {"success": False, "error": "Not found"}, "404", id="endpoint_missing"),
+        pytest.param(410, {"success": False}, "permanently removed", id="endpoint_retired"),
+    ],
+)
+def test_legacy_teams_fails_when_the_endpoint_is_gone(status_code, body, text):
+    # Pipedrive documents neither status for this endpoint, so a retirement must not read as an empty stream.
+    with HttpMocker() as http_mocker:
+        http_mocker.get(_request("v1/legacyTeams", {"api_token": "tok"}), _response(body, status_code=status_code))
+
+        output = read(
+            get_source(CONFIG),
+            CONFIG,
+            CatalogBuilder().with_stream("legacy_teams", SyncMode.full_refresh).build(),
+            expecting_exception=True,
+        )
+
+    assert output.records == []
+    error = output.errors[0].trace.error
+    assert error.failure_type == FailureType.system_error
+    assert text in error.message
 
 
 # Every documented project status, so deleted projects come back too (`status` example `open,completed`).
@@ -454,6 +479,7 @@ def test_deals_v2_cursor_pagination_and_deleted_records():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2017-01-25T00:00:00Z",
                 },
             ),
@@ -468,6 +494,7 @@ def test_deals_v2_cursor_pagination_and_deleted_records():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2017-01-25T00:00:00Z",
                     "cursor": "abc",
                 },
@@ -499,6 +526,7 @@ def test_deals_updated_since_is_inclusive():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2023-02-22T08:27:54Z",
                 },
             ),
@@ -522,6 +550,7 @@ def test_deals_legacy_state_is_normalized_to_rfc3339():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2021-06-01T10:10:10Z",
                 },
             ),
@@ -973,3 +1002,40 @@ def test_leads_re_read_the_hour_before_the_saved_cursor():
         output = _read_stream("leads", SyncMode.incremental, state)
 
     assert _ids(output) == ["lead-1"]
+
+
+def test_activities_request_attendees():
+    attendee = {
+        "email": "guest@example.com",
+        "name": "Guest",
+        "status": "accepted",
+        "is_organizer": False,
+        "person_id": None,
+        "user_id": None,
+    }
+
+    with HttpMocker() as http_mocker:
+        http_mocker.get(
+            _request(
+                "api/v2/activities",
+                {
+                    "api_token": "tok",
+                    "limit": "500",
+                    "sort_by": "update_time",
+                    "sort_direction": "asc",
+                    "include_fields": "attendees",
+                    "updated_since": "2017-01-25T00:00:00Z",
+                },
+            ),
+            _response(
+                {
+                    "data": [{"id": 1, "update_time": "2024-01-01T00:00:00Z", "attendees": [attendee]}],
+                    "additional_data": {"next_cursor": None},
+                }
+            ),
+        )
+
+        output = _read_stream("activities", SyncMode.incremental)
+
+    assert _ids(output) == [1]
+    assert output.records[0].record.data["attendees"] == [attendee]
