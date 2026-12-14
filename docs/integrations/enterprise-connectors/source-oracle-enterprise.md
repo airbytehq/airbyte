@@ -133,6 +133,34 @@ configuration.
 Note that while the connector is still incubating, this may not yet be actively enforced.
 You may configure your connection to either use SSL or an available encryption scheme, or by using an SSH tunnel.
 
+## Connection settings
+
+The connector validates the following settings. A value that doesn't meet these rules returns a configuration error.
+
+- **Host**: One hostname, IPv4 address, or IPv6 address, without a scheme, port, or path.
+- **Port**: A number from 1 to 65535.
+- **Service name** and **System ID (SID)**: Letters, digits, and the characters `_ . $ # -`. The connector removes surrounding spaces.
+
+### JDBC URL Params
+
+Enter **JDBC URL Params** as `key=value` pairs separated by `&`. Property names are case-sensitive and use the Oracle JDBC driver's spelling.
+
+The connector passes driver properties to the driver. These include properties that tune timeouts, TCP keep-alive, fetch and LOB prefetch sizes, statement caching, network compression, native encryption and checksum levels, TLS version and cipher suites, and time zone, date, and character conversion. Examples are `oracle.jdbc.ReadTimeout`, `oracle.net.CONNECT_TIMEOUT`, `defaultRowPrefetch`, `oracle.jdbc.timezoneAsRegion`, and `v$session.program`. With CDC, the same properties also apply to the change data capture connection.
+
+The connector manages the other connection settings itself. The following properties return a configuration error:
+
+- Properties that name a local file, a wallet or key store, a class or provider, a proxy, an LDAP directory, a different sign-in method, or a different endpoint.
+- A `user` or `password` property that differs from the configured user or password.
+- With CDC, the properties `url`, `connection.adapter`, `out.server.name`, `initial.statements`, and `connection.factory.class`.
+
+Some properties have additional rules:
+
+- The properties `v$session.program`, `v$session.osuser`, and `oracle.jdbc.localhostName` can't contain parentheses.
+- The property `oracle.net.connectionIdPrefix` can't contain parentheses or quotes.
+- The property `internal_logon` is passed to the driver for the administrative roles `sysdba`, `sysoper`, `sysasm`, `sysbackup`, `sysdg`, and `syskm`. The connector ignores any other value.
+
+The connector ignores names that aren't Oracle JDBC driver properties and writes a warning to the log.
+
 ## Oracle encryption schemes
 
 The connection to the Oracle database instance can be established using the following schemes:
@@ -299,9 +327,10 @@ We are happy to take feedback on preferred mappings.
 
 The connector is still incubating, this section only exists to satisfy Airbyte's QA checks.
 
-| Version | Date       | Pull Request                                                   | Subject                                               |
-|:--------|:-----------|:---------------------------------------------------------------|:------------------------------------------------------|
+| Version | Date       | Pull Request                                                    | Subject                                                               |
+|:--------|:-----------|:----------------------------------------------------------------|:----------------------------------------------------------------------|
+| 0.1.6   | 2026-12-09 | [520](https://github.com/airbytehq/airbyte-enterprise/pull/520) | Validate connection settings and JDBC URL Params                      |
 | 0.1.4   | 2026-06-16 | [443](https://github.com/airbytehq/airbyte-enterprise/pull/443) | Make CDC heartbeat timeout configurable via `initial_waiting_seconds` |
-| 0.1.3   | -          | -                                                              | Previous changes                                      |
+| 0.1.3   | -          | -                                                               | Previous changes                                                      |
 
 </details>
