@@ -8,9 +8,12 @@ import threading
 from collections import deque
 from dataclasses import dataclass
 from typing import Any, Deque, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
+import requests
 from isodate import Duration, parse_duration
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.connector_state_manager import ConnectorStateManager
 from airbyte_cdk.sources.declarative.datetime.datetime_parser import DatetimeParser
 from airbyte_cdk.sources.declarative.datetime.min_max_datetime import MinMaxDatetime
@@ -20,16 +23,116 @@ from airbyte_cdk.sources.declarative.models import DeclarativeStream as Declarat
 from airbyte_cdk.sources.declarative.models import MinMaxDatetime as MinMaxDatetimeModel
 from airbyte_cdk.sources.declarative.parsers.model_to_component_factory import ModelToComponentFactory
 from airbyte_cdk.sources.declarative.partition_routers import PartitionRouter
+from airbyte_cdk.sources.declarative.requesters import HttpRequester
+from airbyte_cdk.sources.declarative.requesters.paginators.strategies.pagination_strategy import PaginationStrategy
+from airbyte_cdk.sources.declarative.requesters.request_options.request_options_provider import RequestOptionsProvider
+from airbyte_cdk.sources.declarative.retrievers import SimpleRetriever
 from airbyte_cdk.sources.message import MessageRepository
 from airbyte_cdk.sources.streams.concurrent.cursor import Cursor, CursorField
 from airbyte_cdk.sources.streams.concurrent.partitions.partition import Partition
-from airbyte_cdk.sources.types import Config, Record, StreamSlice
+from airbyte_cdk.sources.streams.core import StreamData
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
+from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 EVENTS_STREAM_NAME = "events"
 PROJECT_ID_FIELD = "project_id"
 
 _SliceKey = Tuple[str, str, str]
+
+
+@dataclass
+class EventsRateLimitFallback(BackoffStrategy):
+    wait_seconds: int
+
+    def backoff_time(
+        self, response_or_exception: Optional[Union[requests.Response, requests.RequestException]], attempt_count: int
+    ) -> Optional[float]:
+        if isinstance(response_or_exception, requests.Response) and response_or_exception.status_code == requests.codes.too_many_requests:
+            return self.wait_seconds
+        return None
+
+
+class EventsRequester(HttpRequester):
+    def get_request_params(
+        self,
+        *,
+        stream_state: Optional[StreamState] = None,
+        stream_slice: Optional[StreamSlice] = None,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+    ) -> MutableMapping[str, Any]:
+        # Ascending order avoids PostHog's descending-only time-window probe.
+        return {"orderBy": '["timestamp"]'}
+
+
+def _parse_event_timestamp(value: str) -> datetime.datetime:
+    timestamp = datetime.datetime.fromisoformat(value)
+    if timestamp.tzinfo is None:
+        return timestamp.replace(tzinfo=datetime.timezone.utc)
+    return timestamp.astimezone(datetime.timezone.utc)
+
+
+class EventsPaginationStrategy(PaginationStrategy):
+    @property
+    def initial_token(self) -> None:
+        return None
+
+    def get_page_size(self) -> int:
+        return 1000
+
+    def next_page_token(
+        self,
+        response: requests.Response,
+        last_page_size: int,
+        last_record: Optional[Record],
+        last_page_token_value: Optional[Any],
+        page_size_override: Optional[int] = None,
+        stream_slice: Optional[StreamSlice] = None,
+    ) -> Optional[str]:
+        payload = response.json()
+        if not payload.get("next") or last_record is None:
+            return None
+
+        last_timestamp = _parse_event_timestamp(last_record.data["timestamp"])
+        first_timestamp = _parse_event_timestamp(payload["results"][0]["timestamp"])
+        request_url = urlsplit(response.request.url)
+        query = dict(parse_qsl(request_url.query))
+        next_after = last_timestamp - datetime.timedelta(microseconds=1)
+        if first_timestamp == last_timestamp or next_after <= _parse_event_timestamp(query["after"]):
+            raise AirbyteTracedException(
+                message="PostHog cannot paginate the events stream because a full page shares one timestamp. "
+                "Use PostHog batch exports to retrieve these events.",
+                internal_message="The PostHog events API returned a next link but its timestamp boundary cannot advance safely.",
+                failure_type=FailureType.config_error,
+            )
+        query["after"] = next_after.isoformat(timespec="microseconds")
+        return request_url._replace(scheme="", netloc="", query=urlencode(query)).geturl()
+
+
+@dataclass
+class EventsRetriever(SimpleRetriever):
+    request_options_provider: Optional[RequestOptionsProvider] = None
+
+    def __post_init__(self, parameters: Mapping[str, Any]) -> None:
+        super().__post_init__(parameters)
+        if self.request_options_provider is not None:
+            self.request_option_provider = self.request_options_provider
+
+    def read_records(self, records_schema: Mapping[str, Any], stream_slice: Optional[StreamSlice] = None) -> Iterable[StreamData]:
+        boundary_timestamp = None
+        emitted_ids: set[str] = set()
+        for record in super().read_records(records_schema, stream_slice):
+            if isinstance(record, Record):
+                timestamp = _parse_event_timestamp(record.data["timestamp"])
+                if timestamp != boundary_timestamp:
+                    boundary_timestamp = timestamp
+                    emitted_ids.clear()
+                record_id = record.data["id"]
+                if record_id in emitted_ids:
+                    continue
+                emitted_ids.add(record_id)
+            yield record
 
 
 @dataclass
@@ -144,16 +247,16 @@ class EventsPerProjectCursor(Cursor):
         slices = []
         while start <= end_datetime:
             next_start = self._evaluate_next_start_date_safely(start)
-            slice_end = min(next_start - self._cursor_granularity, end_datetime)
-            slices.append({self._partition_field_start: self._format_date(start), self._partition_field_end: self._format_date(slice_end)})
+            # Both API bounds are exclusive. Include the shared boundary in the next slice only.
+            slice_start = start - self._cursor_granularity if slices else start
+            slice_end = min(next_start, end_datetime)
+            slices.append(
+                {self._partition_field_start: self._format_date(slice_start), self._partition_field_end: self._format_date(slice_end)}
+            )
             start = next_start
 
-        # Fix date ranges: the first slice starts exactly at the state value,
-        # and the start of each next slice is equal to the end of the previous slice
         if slices and project_state:
             slices[0][self._partition_field_start] = project_state[self._cursor_field.cursor_field_key]
-        for i in range(1, len(slices)):
-            slices[i][self._partition_field_start] = slices[i - 1][self._partition_field_end]
 
         return slices
 
