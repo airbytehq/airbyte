@@ -18,6 +18,7 @@ import io.airbyte.integrations.destination.s3_data_lake.spec.DEFAULT_CATALOG_NAM
 import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeConfiguration
 import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeConfigurationFactory
 import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeSpecification
+import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeSpecificationOss
 import java.nio.file.Files
 import java.nio.file.Path
 import org.apache.iceberg.catalog.Catalog
@@ -31,7 +32,7 @@ object S3DataLakeTestUtil {
     fun parseConfig(path: Path) =
         getConfig(
             ValidatedJsonUtils.parseOne(
-                S3DataLakeSpecification::class.java,
+                S3DataLakeSpecificationOss::class.java,
                 Files.readString(path),
             ),
         )
