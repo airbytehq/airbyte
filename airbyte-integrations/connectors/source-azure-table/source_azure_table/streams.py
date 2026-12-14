@@ -5,6 +5,9 @@
 import copy
 from datetime import datetime
 from typing import Any, Iterable, List, Mapping, MutableMapping, Optional
+from uuid import UUID
+
+from azure.data.tables import EntityProperty
 
 from airbyte_cdk.models import AirbyteMessage, AirbyteRecordMessage, SyncMode, Type
 from airbyte_cdk.sources.streams import Stream
@@ -14,14 +17,19 @@ from . import constants
 
 def _to_json_value(value: Any) -> Any:
     """
-    The Azure SDK returns `TablesEntityDatetime` for `Edm.DateTime` and `bytes` for `Edm.Binary`.
-    The CDK cannot serialize these types, so emit the strings that the connector emitted before CDK 7:
-    an ISO 8601 string and the UTF-8 text. Binary data that is not UTF-8 raises `UnicodeDecodeError`, as before.
+    The Azure SDK returns `TablesEntityDatetime` for `Edm.DateTime`, `bytes` for `Edm.Binary`, `UUID` for `Edm.Guid`
+    and the `EntityProperty` tuple for `Edm.Int64`. The CDK cannot serialize every combination of these types,
+    so emit the JSON values that the connector emitted before CDK 7: an ISO 8601 string, the UTF-8 text,
+    the GUID string and a `[value, type]` list. Binary data that is not UTF-8 raises `UnicodeDecodeError`, as before.
     """
     if isinstance(value, datetime):
         return value.isoformat()
     if isinstance(value, bytes):
         return value.decode()
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, EntityProperty):
+        return list(value)
     return value
 
 

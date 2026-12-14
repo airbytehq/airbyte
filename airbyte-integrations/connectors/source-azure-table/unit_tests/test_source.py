@@ -2,7 +2,11 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
+import json
+from uuid import UUID
+
 import pytest
+from azure.data.tables import EntityProperty
 from azure.data.tables._deserialize import _convert_to_entity
 from source_azure_table.streams import AzureTableStream
 
@@ -129,8 +133,8 @@ def test_read_incremental_uses_and_emits_state(mocker, config, tables, source, l
         pytest.param(SyncMode.incremental, ["PartitionKey"], id="incremental"),
     ],
 )
-def test_read_serializes_datetime_and_binary_properties(mocker, config, tables, source, logger, sync_mode, cursor_field):
-    """The Azure SDK returns `TablesEntityDatetime` and `bytes` values, which the CDK cannot serialize."""
+def test_read_serializes_typed_properties(mocker, config, tables, source, logger, sync_mode, cursor_field):
+    """The Azure SDK returns `TablesEntityDatetime`, `bytes`, `UUID` and `EntityProperty` values, which the CDK cannot serialize together."""
     mocker.patch("source_azure_table.azure_table.AzureTableReader.get_tables", return_value=tables)
     mocker.patch("source_azure_table.azure_table.AzureTableReader.get_table_client", return_value=mocker.Mock())
     entity = _convert_to_entity(
@@ -141,10 +145,16 @@ def test_read_serializes_datetime_and_binary_properties(mocker, config, tables, 
             "CreatedOn@odata.type": "Edm.DateTime",
             "Payload": "aGVsbG8=",
             "Payload@odata.type": "Edm.Binary",
+            "ExternalId": "c9da6455-213d-42c9-9a79-3e9149a57833",
+            "ExternalId@odata.type": "Edm.Guid",
+            "Total": "9007199254740993",
+            "Total@odata.type": "Edm.Int64",
         }
     )
     assert type(entity["CreatedOn"]).__name__ == "TablesEntityDatetime"
     assert isinstance(entity["Payload"], bytes)
+    assert isinstance(entity["ExternalId"], UUID)
+    assert isinstance(entity["Total"], EntityProperty)
     mocker.patch("source_azure_table.azure_table.AzureTableReader.read_table", return_value=iter([entity]))
     catalog = ConfiguredAirbyteCatalog(
         streams=[
@@ -167,7 +177,14 @@ def test_read_serializes_datetime_and_binary_properties(mocker, config, tables, 
     records = [message for message in messages if message.type == Type.RECORD]
 
     assert [message.record.data for message in records] == [
-        {"PartitionKey": "1", "RowKey": "a", "CreatedOn": "2026-12-01T08:30:00.123456+00:00", "Payload": "hello"}
+        {
+            "PartitionKey": "1",
+            "RowKey": "a",
+            "CreatedOn": "2026-12-01T08:30:00.123456+00:00",
+            "Payload": "hello",
+            "ExternalId": "c9da6455-213d-42c9-9a79-3e9149a57833",
+            "Total": [9007199254740993, "Edm.Int64"],
+        }
     ]
-    assert '"CreatedOn":"2026-12-01T08:30:00.123456+00:00"' in AirbyteEntrypoint.airbyte_message_to_string(records[0])
-    assert '"Payload":"hello"' in AirbyteEntrypoint.airbyte_message_to_string(records[0])
+    assert [type(value) for value in records[0].record.data.values()] == [str, str, str, str, str, list]
+    assert json.loads(AirbyteEntrypoint.airbyte_message_to_string(records[0]))["record"]["data"] == records[0].record.data
