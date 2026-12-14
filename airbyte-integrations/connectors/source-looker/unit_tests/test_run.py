@@ -3,6 +3,7 @@
 #
 
 import json
+import re
 import sys
 
 import pytest
@@ -59,3 +60,27 @@ def test_read_uses_config_from_cli_arguments(requests_mock, tmp_path, monkeypatc
     assert color_collections.last_request.headers["Authorization"] == "token test-token"
     records = [message["record"] for message in messages if message["type"] == "RECORD"]
     assert [(record["stream"], record["data"]) for record in records] == [("color_collections", {"id": "1", "label": "Default"})]
+
+
+def test_content_metadata_reads_each_dashboard_once(requests_mock, tmp_path, monkeypatch, capsys):
+    requests_mock.post(f"{API}/login", json={"access_token": "test-token", "expires_in": 3600})
+    for parent, ids in {"dashboards": ["11", "12"], "folders": ["21", "22"], "boards": ["31", "32"], "looks": ["41", "42"]}.items():
+        requests_mock.get(f"{API}/{parent}", json=[{"id": cid, "content_metadata_id": cid} for cid in ids])
+    content_metadata = requests_mock.get(
+        re.compile(rf"{API}/content_metadata/\d+$"), json=lambda request, context: {"id": request.path.rsplit("/", 1)[-1]}
+    )
+    catalog = {
+        "streams": [
+            {
+                "stream": {"name": "content_metadata", "json_schema": {}, "supported_sync_modes": ["full_refresh"]},
+                "sync_mode": "full_refresh",
+                "destination_sync_mode": "overwrite",
+            }
+        ]
+    }
+
+    messages = _run(["read"], tmp_path, monkeypatch, capsys, config=CONFIG, catalog=catalog)
+
+    assert sorted(request.path.rsplit("/", 1)[-1] for request in content_metadata.request_history) == ["11", "12"]
+    records = [message["record"]["data"] for message in messages if message["type"] == "RECORD"]
+    assert sorted(record["id"] for record in records) == ["11", "12"]

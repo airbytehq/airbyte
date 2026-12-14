@@ -275,34 +275,13 @@ definitions:
             type: DpathExtractor
             field_path: []
         partition_router:
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/dashboards"
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/folders"
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/boards"
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/looks"
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              parent_key: content_metadata_id
+              partition_field: content_metadata_id
+              stream:
+                $ref: "#/definitions/streams/dashboards"
       schema_loader:
         type: InlineSchemaLoader
         schema:
