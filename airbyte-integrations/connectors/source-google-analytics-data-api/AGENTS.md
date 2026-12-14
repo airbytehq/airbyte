@@ -88,6 +88,23 @@ If rate-limited requests increase and a higher quota is needed, you must reach o
 
 **Why this matters:** Unlike most Google connectors where rate limit issues can be resolved by bumping quotas in the GCP console, GA4 rate limit issues require an external escalation through DoIT. This means rate limit problems cannot be quickly self-resolved and require coordination with external parties.
 
+## 7. Custom Report Values Are Serialized in Component Mappings and Validated
+
+`custom_reports_array` drives the dynamic report streams through `components_mapping`. The CDK renders each mapping value with Jinja, parses the result (a literal step, then YAML), and builds stream components from it; strings in the built stream — including `request_body_json` entries and the stream name — are then rendered a **second** time at runtime, with the config in scope. These rules keep config-derived values as data:
+
+- **Serialize every config-derived value in a mapping.** Inside a larger YAML/JSON text, wrap it with `| tojson` so it stays one scalar whatever it contains. When it is the whole value of a mapping, use `{{ '%r' | format(x) }}` together with `value_type: string` (a bare `| tojson` is unwrapped by the resolver's literal step). Apply `| tojson` only to a loop variable or inside an `{% if %}` guard — it raises on an undefined value.
+- **The stream name mapping (`field_path: ["name"]`) is left unserialized on purpose.** Today's YAML step normalizes report names (e.g. `Report #1` → `Report`, surrounding spaces trimmed, wrapping quotes dropped) and those normalized names are the stream names existing connections sync; serializing would rename them. The name is protected by validation instead.
+- **`CustomReportsValidationStrategy` (in `components.py`, wired under `spec.config_normalization_rules.validations`) rejects template syntax before any stream is built.** A report `name`, `dimensions` item or `metrics` item containing `{` or `\`, or any other custom-report value containing `{{`, `{%` or `{#`, fails `check`, `discover` and `read` with a config error. So does a report key named `source_config_<n>`, whatever its value: the resolver stores its own values under those names (`source_config_1` holds the property ID, or the `single_stream_per_report` gate), so a report may not use them.
+- **The other config fields that a mapping reads are checked in the connector against the spec's own rules.** The entrypoint already checks the config against the spec. These strategies (same place) apply the same rules inside the connector, matched the same way, so every value the spec accepts is accepted. Anything else is a config error.
+  - `PropertyIdsValidationStrategy`: `property_ids` must be a list of strings matching `^[0-9]*$`. The property ID is the other config value in the stream name, and it also reaches the request path and the `property_id` record field.
+  - `DateFieldValidationStrategy`: `date_ranges_start_date` and `date_ranges_end_date` must be strings matching `^[0-9]{4}-[0-9]{2}-[0-9]{2}$`. Both are written into the request body of reports that have no date dimension.
+  - `BooleanFieldValidationStrategy`: `single_stream_per_report` and `keep_empty_rows` must be booleans. The first decides what `source_config_1` holds, and the second is written into the request body.
+  - `lookback_window` and `window_in_days` need no strategy, because their mappings coerce them with `| int`.
+
+  The date and boolean strategies read the field's name from a `field_name` key next to `class_name` in the manifest; keep it equal to the validator's `field_path`. When a mapping starts to read another config field, check that field the same way.
+
+When adding or editing a mapping that reads from the config, serialize the value and keep these rules intact. `unit_tests/test_custom_reports_injection.py` pins these behaviors.
+
 ## Incremental Stream Considerations
 
 The Google Analytics Data API v1 uses `runReport` and `runRealtimeReport` methods that accept date ranges. The connector dynamically generates report streams based on user configuration. The `google_analytics_stream_template` in the manifest defines the base template for these report streams. Report generation inherently uses date ranges and the connector handles incremental via date windowing.
