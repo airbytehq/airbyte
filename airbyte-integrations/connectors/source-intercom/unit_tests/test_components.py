@@ -13,6 +13,8 @@ import requests
         ({"X-RateLimit-Limit": 167, "X-RateLimit-Remaining": 100}, 0.01),
         ({"X-RateLimit-Limit": 167, "X-RateLimit-Remaining": 83}, 1.5),
         ({"X-RateLimit-Limit": 167, "X-RateLimit-Remaining": 16}, 8.0),
+        ({"X-RateLimit-Limit": 167, "X-RateLimit-Remaining": 0}, 8.0),
+        ({"X-RateLimit-Limit": 167}, 1.0),
         ({}, 1.0),
     ],
 )
