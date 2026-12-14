@@ -298,10 +298,10 @@ class RedshiftSqlGenerator(private val config: RedshiftConfiguration) {
             |        PARTITION BY ${primaryKeyTargetColumns.joinToString(", ")}
             |        ORDER BY
             |          $cursorOrderClause $EXTRACTED_AT_COLUMN_NAME DESC
-            |      ) AS row_number
+            |      ) AS _airbyte_row_number
             |    FROM ${getFullyQualifiedName(sourceTableName)}
             |  ) AS deduplicated
-            |  WHERE row_number = 1
+            |  WHERE _airbyte_row_number = 1
         """
             .trimMargin()
     }
