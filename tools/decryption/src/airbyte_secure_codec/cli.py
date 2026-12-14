@@ -17,6 +17,10 @@ def _output_value(value):
         return base64.b64encode(value).decode("ascii")
     if isinstance(value, (date, datetime, time)):
         return value.isoformat()
+    if isinstance(value, list):
+        return [_output_value(item) for item in value]
+    if isinstance(value, dict):
+        return {key: _output_value(item) for key, item in value.items()}
     return value
 
 
