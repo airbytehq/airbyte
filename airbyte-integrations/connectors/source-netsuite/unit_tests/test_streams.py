@@ -2,6 +2,7 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 #
 
+import itertools
 import logging
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
@@ -20,7 +21,7 @@ from source_netsuite.constraints import (
     SLICE_DATE_FORMAT,
 )
 from source_netsuite.errors import DateFormatExeption
-from source_netsuite.streams import IncrementalNetsuiteStream, NetsuiteStream
+from source_netsuite.streams import CustomIncrementalNetsuiteStream, IncrementalNetsuiteStream, NetsuiteStream
 
 from airbyte_cdk import AirbyteTracedException
 from airbyte_cdk.models import FailureType, SyncMode
@@ -599,6 +600,49 @@ def test_full_refresh_fails_when_all_records_have_user_errors(requests_mock):
     assert exc_info.value.failure_type == FailureType.system_error
     assert stream._records_attempted == 2
     assert stream._user_error_skipped == 2
+
+
+def test_full_refresh_read_through_the_cdk_ends_after_the_last_page(requests_mock):
+    """
+    `Stream.read` drives this read, as it does in a sync. A stream without a cursor field that the
+    CDK treats as resumable never completes: the pages are read again after the last one. The
+    record cap turns that endless read into a failed assertion.
+    """
+    stream = _make_real_stream()
+    collection_url = f"{stream.url_base}{RECORD_PATH}journalentry"
+
+    def collection(request, context):
+        if request.qs.get("offset") == ["2"]:
+            return {"items": [{"links": [{"href": _record_url(3)}]}], "hasMore": False, "offset": 2, "count": 1}
+        return {
+            "items": [{"links": [{"href": _record_url(1)}]}, {"links": [{"href": _record_url(2)}]}],
+            "hasMore": True,
+            "offset": 0,
+            "count": 2,
+        }
+
+    requests_mock.get(collection_url, json=collection)
+    for record_id in (1, 2, 3):
+        requests_mock.get(_record_url(record_id), json={"id": str(record_id), "type": "journalentry"})
+
+    with patch.object(NetsuiteStream, "get_json_schema", return_value={"type": "object", "properties": {}}):
+        records = list(itertools.islice(stream.read_only_records(), 20))
+
+    assert records == [{"id": str(record_id), "type": "journalentry"} for record_id in (1, 2, 3)]
+    collection_requests = [request for request in requests_mock.request_history if request.url.split("?")[0] == collection_url]
+    assert [request.qs.get("offset") for request in collection_requests] == [None, ["2"]]
+
+
+@pytest.mark.parametrize(
+    "stream_class, expected",
+    [
+        pytest.param(NetsuiteStream, False, id="no cursor field: plain full refresh"),
+        pytest.param(IncrementalNetsuiteStream, True, id="lastModifiedDate cursor: resumable"),
+        pytest.param(CustomIncrementalNetsuiteStream, True, id="lastmodified cursor: resumable"),
+    ],
+)
+def test_only_streams_with_a_cursor_field_are_resumable(stream_class, expected):
+    assert _make_real_stream(stream_class).is_resumable is expected
 
 
 def test_incremental_retries_rejected_date_format_on_same_slice(requests_mock):

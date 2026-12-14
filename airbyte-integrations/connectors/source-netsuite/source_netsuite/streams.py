@@ -59,6 +59,14 @@ class NetsuiteStream(HttpStream, ABC):
     raise_on_http_errors = True
 
     @property
+    def is_resumable(self) -> bool:
+        # CDK 7 treats every HttpStream as resumable, but it attaches a resumable full refresh
+        # cursor only to streams that keep the default `read_records`. This class overrides
+        # `read_records`, so a stream without a cursor field must stay a plain full refresh:
+        # otherwise the read never completes and starts again after the last page.
+        return self.supports_incremental
+
+    @property
     def default_datetime_format(self) -> str:
         return NETSUITE_INPUT_DATE_FORMATS[self.index_datetime_format]
 
