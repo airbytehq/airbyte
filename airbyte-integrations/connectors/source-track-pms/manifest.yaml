@@ -450,6 +450,7 @@ definitions:
             type: PageIncrement
             page_size: 100
             start_from_page: 1
+            inject_on_first_request: true
         requester:
           $ref: "#/definitions/base_requester"
           path: users
@@ -1809,6 +1810,249 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+    reservations_fees:
+      type: DeclarativeStream
+      name: reservations_fees
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: pms/reservations/{{ stream_partition.reservation_id }}/fees
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: >-
+                      {{ response.status == 409 and response.detail == 'Invalid
+                      page provided' }}
+                    http_codes: []
+                    error_message: >-
+                      Track's inappropriate 409 for page numbers too high.
+                      Nothing to do but continue to work with the vendor.
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: >-
+                      Track rate limit (10,000 requests per 5 minutes) met,
+                      waiting 5 minutes and 5 seconds to reset.
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - fees
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/reservations"
+              parent_key: id
+              partition_field: reservation_id
+      primary_key:
+        - reservation_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/reservations_fees"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - reservation_id
+              value: "{{ stream_partition.reservation_id }}"
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+    reservations_tags:
+      type: DeclarativeStream
+      name: reservations_tags
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: pms/reservations/{{ stream_partition.reservation_id }}/tags
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: >-
+                      {{ response.status == 409 and response.detail == 'Invalid
+                      page provided' }}
+                    http_codes: []
+                    error_message: >-
+                      Track's inappropriate 409 for page numbers too high.
+                      Nothing to do but continue to work with the vendor.
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: >-
+                      Track rate limit (10,000 requests per 5 minutes) met,
+                      waiting 5 minutes and 5 seconds to reset.
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - tags
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/reservations"
+              parent_key: id
+              partition_field: reservation_id
+      primary_key:
+        - reservation_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/reservations_tags"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - reservation_id
+              value: "{{ stream_partition.reservation_id }}"
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+    housekeeping_zones:
+      type: DeclarativeStream
+      name: housekeeping_zones
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: pms/housekeeping/zones
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: >-
+                      {{ response.status == 409 and response.detail == 'Invalid
+                      page provided' }}
+                    http_codes: []
+                    error_message: >-
+                      Track's inappropriate 409 for page numbers too high.
+                      Nothing to do but continue to work with the vendor.
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: >-
+                      Track rate limit (10,000 requests per 5 minutes) met,
+                      waiting 5 minutes and 5 seconds to reset.
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - zones
+      primary_key:
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/housekeeping_zones"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
     nodes_types:
       type: DeclarativeStream
       name: nodes_types
@@ -2020,7 +2264,6 @@ definitions:
                 $ref: "#/definitions/streams/units_taxes_parent"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - id
@@ -2325,7 +2568,6 @@ definitions:
                 $ref: "#/definitions/streams/owners"
               parent_key: id
               partition_field: owner_id
-              incremental_dependency: true
       primary_key:
         - ownerId
         - id
@@ -2366,11 +2608,13 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: pms/reservations
           http_method: GET
+          use_cache: false
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -2789,6 +3033,12 @@ definitions:
               path:
                 - group_id
               value: "{{ stream_partition.group_id }}"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - unit_id
+              value: "{{ ((record.get('_embedded') or {}).get('unit') or {}).get('id') }}"
         - type: RemoveFields
           field_pointers:
             - - _embedded
@@ -3035,7 +3285,6 @@ definitions:
                 $ref: "#/definitions/streams/units"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - id
@@ -3075,6 +3324,7 @@ definitions:
             error_handlers:
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -3867,7 +4117,6 @@ definitions:
                 $ref: "#/definitions/streams/contacts"
               parent_key: id
               partition_field: contact_id
-              incremental_dependency: true
       primary_key:
         - contactId
         - companyId
@@ -3956,7 +4205,6 @@ definitions:
                 $ref: "#/definitions/streams/fractionals"
               parent_key: id
               partition_field: fraction_id
-              incremental_dependency: true
       primary_key:
         - fraction_id
         - id
@@ -4184,6 +4432,7 @@ definitions:
             type: PageIncrement
             page_size: 100
             start_from_page: 1
+            inject_on_first_request: true
         requester:
           $ref: "#/definitions/base_requester"
           path: users
@@ -5157,7 +5406,6 @@ definitions:
                 $ref: "#/definitions/streams/fractionals"
               parent_key: id
               partition_field: fraction_id
-              incremental_dependency: true
       primary_key:
         - fraction_id
         - id
@@ -5248,7 +5496,6 @@ definitions:
                 $ref: "#/definitions/streams/companies"
               parent_key: id
               partition_field: company_id
-              incremental_dependency: true
       primary_key:
         - company_id
         - id
@@ -5419,7 +5666,6 @@ definitions:
                 $ref: "#/definitions/streams/units_daily_pricing_parent"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - rateTypeId
@@ -5941,9 +6187,6 @@ definitions:
             field_path:
               - _embedded
               - units
-          record_filter:
-            type: RecordFilter
-            condition: "{{ record['lodgingTypeId'] != None }}"
       primary_key:
         - id
       schema_loader:
@@ -6462,9 +6705,6 @@ definitions:
             field_path:
               - _embedded
               - unitTypes
-          record_filter:
-            type: RecordFilter
-            condition: "{{ record['lodgingTypeId'] != None }}"
       primary_key:
         - id
       schema_loader:
@@ -6621,6 +6861,144 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+    nodes_availability:
+      type: DeclarativeStream
+      name: nodes_availability
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/nodes/{{ stream_interval.node_id }}/availability"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    error_message: "{{  response.detail  }}"
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/nodes"
+              parent_key: id
+              partition_field: node_id
+      primary_key:
+        - node_id
+        - date
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/nodes_availability"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - node_id
+              value: "{{ stream_interval.node_id }}"
+    units_availability:
+      type: DeclarativeStream
+      name: units_availability
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/units/{{ stream_interval.unit_id }}/availability"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    error_message: "{{  response.detail  }}"
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/units"
+              parent_key: id
+              partition_field: unit_id
+      primary_key:
+        - unit_id
+        - date
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/units_availability"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - unit_id
+              value: "{{ stream_interval.unit_id }}"
   base_requester:
     type: HttpRequester
     url_base: https://{{ config.customer_domain }}/api/
@@ -6628,6 +7006,14 @@ definitions:
       type: BasicHttpAuthenticator
       password: "{{ config[\"api_secret\"] }}"
       username: "{{ config[\"api_key\"] }}"
+  # A filter inside the first child handler, not a handler of its own: a
+  # leading DefaultErrorHandler answers every unmatched status with its fallback
+  # RETRY, which would shadow the 409 skip that follows.
+  scroll_expired_filter:
+    type: HttpResponseFilter
+    action: RESET_PAGINATION
+    predicate: "{{ response.status == 422 and response.detail == 'Scroll ID has expired.' }}"
+    http_codes: []
 
 streams:
   - $ref: "#/definitions/streams/accounting_accounts"
@@ -6663,10 +7049,12 @@ streams:
   - $ref: "#/definitions/streams/housekeeping_clean_types"
   - $ref: "#/definitions/streams/housekeeping_task_list"
   - $ref: "#/definitions/streams/housekeeping_work_orders"
+  - $ref: "#/definitions/streams/housekeeping_zones"
   - $ref: "#/definitions/streams/lodging_types"
   - $ref: "#/definitions/streams/maintenance_problems"
   - $ref: "#/definitions/streams/maintenance_work_orders"
   - $ref: "#/definitions/streams/nodes"
+  - $ref: "#/definitions/streams/nodes_availability"
   - $ref: "#/definitions/streams/nodes_types"
   - $ref: "#/definitions/streams/owners"
   - $ref: "#/definitions/streams/owners_contracts"
@@ -6681,7 +7069,9 @@ streams:
   - $ref: "#/definitions/streams/reservations_cancellation_policies"
   - $ref: "#/definitions/streams/reservations_cancellation_reasons"
   - $ref: "#/definitions/streams/reservations_discount_reasons"
+  - $ref: "#/definitions/streams/reservations_fees"
   - $ref: "#/definitions/streams/reservations_guarantee_policies"
+  - $ref: "#/definitions/streams/reservations_tags"
   - $ref: "#/definitions/streams/reservations_types"
   - $ref: "#/definitions/streams/reservations_v2"
   - $ref: "#/definitions/streams/reviews"
@@ -6695,16 +7085,17 @@ streams:
   - $ref: "#/definitions/streams/units"
   - $ref: "#/definitions/streams/units_amenities"
   - $ref: "#/definitions/streams/units_amenity_groups"
+  - $ref: "#/definitions/streams/units_availability"
   - $ref: "#/definitions/streams/units_bed_types"
   - $ref: "#/definitions/streams/units_blocks"
   - $ref: "#/definitions/streams/units_channel"
-  - $ref: "#/definitions/streams/units_daily_pricing_v2"
   - $ref: "#/definitions/streams/units_daily_pricing_parent"
+  - $ref: "#/definitions/streams/units_daily_pricing_v2"
   - $ref: "#/definitions/streams/units_taxes"
   - $ref: "#/definitions/streams/units_taxes_parent"
   - $ref: "#/definitions/streams/units_types"
-  - $ref: "#/definitions/streams/units_types_daily_pricing_v2"
   - $ref: "#/definitions/streams/units_types_daily_pricing_parent"
+  - $ref: "#/definitions/streams/units_types_daily_pricing_v2"
   - $ref: "#/definitions/streams/users"
   - $ref: "#/definitions/streams/users_pii_redacted"
 
@@ -7277,6 +7668,9 @@ metadata:
       primaryKeysArePresent: true
       responsesAreSuccessful: true
   autoImportSchema:
+    housekeeping_zones: false
+    reservations_fees: false
+    reservations_tags: false
     tags: false
     nodes: false
     roles: false
@@ -7356,6 +7750,169 @@ metadata:
     reservations_cancellation_policies: false
 
 schemas:
+  housekeeping_zones:
+    type: object
+    properties:
+      id:
+        type: number
+      name:
+        type:
+          - string
+          - 'null'
+      type:
+        type:
+          - string
+          - 'null'
+      isActive:
+        type:
+          - boolean
+          - 'null'
+      createdBy:
+        type:
+          - string
+          - 'null'
+      createdAt:
+        type:
+          - string
+          - 'null'
+      updatedBy:
+        type:
+          - string
+          - 'null'
+      updatedAt:
+        type:
+          - string
+          - 'null'
+    additionalProperties: true
+    $schema: http://json-schema.org/schema#
+    required:
+      - id
+  reservations_fees:
+    type: object
+    properties:
+      id:
+        type: number
+      chargeId:
+        type:
+          - number
+          - 'null'
+      chargeInline:
+        type:
+          - object
+          - 'null'
+        properties:
+          id:
+            type:
+              - number
+              - 'null'
+          name:
+            type:
+              - string
+              - 'null'
+          displayName:
+            type:
+              - string
+              - 'null'
+          realizedAt:
+            type:
+              - string
+              - 'null'
+          allowFeeRemoval:
+            type:
+              - boolean
+              - 'null'
+        additionalProperties: true
+      quantity:
+        type:
+          - number
+          - 'null'
+      chargeOwner:
+        type:
+          - boolean
+          - 'null'
+      unitValue:
+        type:
+          - number
+          - 'null'
+      value:
+        type:
+          - number
+          - 'null'
+      displayAs:
+        type:
+          - string
+          - 'null'
+      createdAt:
+        type:
+          - string
+          - 'null'
+      createdBy:
+        type:
+          - string
+          - 'null'
+      updatedAt:
+        type:
+          - string
+          - 'null'
+      updatedBy:
+        type:
+          - string
+          - 'null'
+      reservation_id:
+        type: number
+    additionalProperties: true
+    $schema: http://json-schema.org/schema#
+    required:
+      - reservation_id
+      - id
+  reservations_tags:
+    type: object
+    properties:
+      id:
+        type: number
+      name:
+        type:
+          - string
+          - 'null'
+      color:
+        type:
+          - string
+          - 'null'
+      description:
+        type:
+          - string
+          - 'null'
+      relatedTo:
+        type:
+          - string
+          - 'null'
+      bookingDotComType:
+        type:
+          - string
+          - 'null'
+      createdAt:
+        type:
+          - string
+          - 'null'
+      createdBy:
+        type:
+          - string
+          - 'null'
+      updatedAt:
+        type:
+          - string
+          - 'null'
+      updatedBy:
+        type:
+          - string
+          - 'null'
+      reservation_id:
+        type: number
+    additionalProperties: true
+    $schema: http://json-schema.org/schema#
+    required:
+      - reservation_id
+      - id
   tags:
     type: object
     $schema: http://json-schema.org/schema#
@@ -17494,6 +18051,10 @@ schemas:
       id:
         type: number
       unitId:
+        type:
+          - number
+          - "null"
+      unit_id:
         type:
           - number
           - "null"
@@ -32462,4 +33023,40 @@ schemas:
         type:
           - number
           - "null"
+    additionalProperties: true
+  nodes_availability:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - node_id
+      - date
+    properties:
+      date:
+        type: string
+      count:
+        type:
+          - number
+          - "null"
+      total:
+        type:
+          - number
+          - "null"
+      node_id:
+        type: number
+    additionalProperties: true
+  units_availability:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - unit_id
+      - date
+    properties:
+      date:
+        type: string
+      count:
+        type:
+          - number
+          - "null"
+      unit_id:
+        type: number
     additionalProperties: true
