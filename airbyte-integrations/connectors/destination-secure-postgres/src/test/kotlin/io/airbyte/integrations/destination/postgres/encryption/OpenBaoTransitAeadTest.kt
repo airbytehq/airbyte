@@ -24,6 +24,7 @@ import java.util.TreeMap
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertArrayEquals
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -42,11 +43,15 @@ class OpenBaoTransitAeadTest {
         val body: String,
     )
 
-    private data class Reply(val status: Int, val body: String, val hangMillis: Long = 0)
+    private data class Reply(
+        val status: Int, val body: String, val hangMillis: Long = 0,
+        val bodyDelayMillis: Long = 0, val byteDelayMillis: Long = 0,
+    )
 
     private val mapper = ObjectMapper()
     private val seen = CopyOnWriteArrayList<Seen>()
     private val sleeps = CopyOnWriteArrayList<Long>()
+    private val headersSent = AtomicInteger()
     private lateinit var server: HttpServer
     private lateinit var base: URI
 
@@ -89,8 +94,22 @@ class OpenBaoTransitAeadTest {
         val bytes = reply.body.toByteArray(Charsets.UTF_8)
         exchange.responseHeaders.add("Content-Type", "application/json")
         exchange.sendResponseHeaders(reply.status, if (bytes.isEmpty()) -1 else bytes.size.toLong())
-        if (bytes.isNotEmpty()) exchange.responseBody.use { it.write(bytes) }
-        exchange.close()
+        headersSent.incrementAndGet()
+        try {
+            if (reply.bodyDelayMillis > 0) Thread.sleep(reply.bodyDelayMillis)
+            if (bytes.isNotEmpty()) exchange.responseBody.use { output ->
+                if (reply.byteDelayMillis > 0) {
+                    for (byte in bytes) {
+                        output.write(byte.toInt()); output.flush()
+                        Thread.sleep(reply.byteDelayMillis)
+                    }
+                } else output.write(bytes)
+            }
+        } catch (_: java.io.IOException) {
+            // Deadline tests deliberately cancel the response while the server is writing.
+        } finally {
+            exchange.close()
+        }
     }
 
     /** A tiny Transit: AES-GCM with a fixed key, honouring associated_data like the real one. */
@@ -119,6 +138,27 @@ class OpenBaoTransitAeadTest {
         OpenBaoTransitClient(base, nanoTime = nanoTime, sleeper = { sleeps += it })
 
     private fun aead() = OpenBaoTransitAead(client(), "transit_test", "test-key")
+
+    @Test
+    fun `stalled and trickling bodies cannot outlive the remaining deadline`() {
+        for (trickle in listOf(false, true)) {
+            responder = { request, _ -> transit(request).copy(
+                bodyDelayMillis = if (trickle) 0 else 1000,
+                byteDelayMillis = if (trickle) 30 else 0,
+            ) }
+            val ticks = listOf(0L, 9_750_000_000L).iterator()
+            val before = headersSent.get()
+            val started = System.nanoTime()
+            client { if (ticks.hasNext()) ticks.next() else 11_000_000_000L }.use { client ->
+                val error = assertThrows<OpenBaoException> {
+                    client.encrypt("transit_test", "test-key", byteArrayOf(1), aad)
+                }
+                assertEquals("DEADLINE_EXCEEDED", error.code)
+            }
+            assertTrue(headersSent.get() > before, "The response must reach its body phase")
+            assertTrue(System.nanoTime() - started < 900_000_000L, "The body must be cancelled before it completes")
+        }
+    }
 
     @Test
     fun `encrypt sends the transit request without a token and binds associated data`() {

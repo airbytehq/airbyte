@@ -13,6 +13,13 @@ import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
 import java.security.GeneralSecurityException
 import java.time.Duration
+import java.nio.ByteBuffer
+import java.util.concurrent.CompletableFuture
+import java.util.concurrent.CompletionStage
+import java.util.concurrent.ExecutionException
+import java.util.concurrent.Flow
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.Base64
 
 /**
@@ -130,7 +137,9 @@ internal constructor(
             if (remaining.isZero || remaining.isNegative) throw OpenBaoException(DEADLINE_EXCEEDED)
             val code =
                 try {
-                    return parse(send(uri, payload, minOf(REQUEST_TIMEOUT, remaining)), field)
+                    val value = parse(send(uri, payload, minOf(REQUEST_TIMEOUT, remaining)), field)
+                    if (nanoTime() >= deadline) throw OpenBaoException(DEADLINE_EXCEEDED)
+                    return value
                 } catch (e: OpenBaoRetryable) {
                     e.code
                 }
@@ -149,6 +158,7 @@ internal constructor(
     }
 
     private fun send(uri: URI, payload: ByteArray, timeout: Duration): ByteArray {
+        val deadline = System.nanoTime() + timeout.toNanos()
         val request =
             HttpRequest.newBuilder(uri)
                 .timeout(timeout)
@@ -158,36 +168,76 @@ internal constructor(
                 .header("X-Vault-Request", "true")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(payload))
                 .build()
-        val response =
-            try {
-                http.send(request, HttpResponse.BodyHandlers.ofInputStream())
-            } catch (_: HttpTimeoutException) {
-                throw OpenBaoRetryable(DEADLINE_EXCEEDED)
-            } catch (_: IOException) {
-                throw OpenBaoRetryable(UNAVAILABLE)
-            } catch (e: InterruptedException) {
-                Thread.currentThread().interrupt()
-                throw e
+        // The future completes only after the bounded body subscriber completes.
+        // A headers-only response must not escape the request/operation budget.
+        val pending = http.sendAsync(request, HttpResponse.BodyHandler { info ->
+            if (info.statusCode() == 200) boundedBody() else ignoredBody()
+        })
+        val response = try {
+            val remaining = deadline - System.nanoTime()
+            if (remaining <= 0) throw TimeoutException()
+            pending.get(remaining, TimeUnit.NANOSECONDS)
+        } catch (_: TimeoutException) {
+            pending.cancel(true)
+            throw OpenBaoRetryable(DEADLINE_EXCEEDED)
+        } catch (error: InterruptedException) {
+            pending.cancel(true)
+            Thread.currentThread().interrupt()
+            throw error
+        } catch (error: ExecutionException) {
+            throw when (val cause = error.cause) {
+                is OpenBaoException -> cause
+                is HttpTimeoutException -> OpenBaoRetryable(DEADLINE_EXCEEDED)
+                is IOException -> OpenBaoRetryable(UNAVAILABLE)
+                else -> OpenBaoException(CRYPTO_FAILURE)
             }
-        response.body().use { stream ->
-            val status = response.statusCode()
-            if (status != 200) {
-                throw when (status) {
-                    400 -> OpenBaoException("INVALID_ARGUMENT")
-                    403 -> OpenBaoException("PERMISSION_DENIED")
-                    404 -> OpenBaoException("NOT_FOUND")
-                    412 -> OpenBaoException("FAILED_PRECONDITION")
-                    429 -> OpenBaoRetryable("RESOURCE_EXHAUSTED")
-                    500 -> OpenBaoException("INTERNAL")
-                    502,
-                    503,
-                    504 -> OpenBaoRetryable(UNAVAILABLE)
-                    else -> OpenBaoException(CRYPTO_FAILURE)
+        }
+        return when (response.statusCode()) {
+            200 -> response.body()
+            400 -> throw OpenBaoException("INVALID_ARGUMENT")
+            403 -> throw OpenBaoException("PERMISSION_DENIED")
+            404 -> throw OpenBaoException("NOT_FOUND")
+            412 -> throw OpenBaoException("FAILED_PRECONDITION")
+            429 -> throw OpenBaoRetryable("RESOURCE_EXHAUSTED")
+            500 -> throw OpenBaoException("INTERNAL")
+            502, 503, 504 -> throw OpenBaoRetryable(UNAVAILABLE)
+            else -> throw OpenBaoException(CRYPTO_FAILURE)
+        }
+    }
+
+    /** Cancel error bodies immediately; their contents never determine the public status. */
+    private fun ignoredBody(): HttpResponse.BodySubscriber<ByteArray> =
+        object : HttpResponse.BodySubscriber<ByteArray> {
+            override fun getBody(): CompletionStage<ByteArray> =
+                CompletableFuture.completedFuture(ByteArray(0))
+            override fun onSubscribe(subscription: Flow.Subscription) = subscription.cancel()
+            override fun onNext(item: List<ByteBuffer>) {}
+            override fun onError(error: Throwable) {}
+            override fun onComplete() {}
+        }
+
+    /** Enforce the size bound before handing any chunk to the accumulating subscriber. */
+    private fun boundedBody(): HttpResponse.BodySubscriber<ByteArray> {
+        val delegate = HttpResponse.BodySubscribers.ofByteArray()
+        return object : HttpResponse.BodySubscriber<ByteArray> {
+            private lateinit var subscription: Flow.Subscription
+            private var size = 0L
+            override fun getBody(): CompletionStage<ByteArray> = delegate.body
+            override fun onSubscribe(subscription: Flow.Subscription) {
+                this.subscription = subscription
+                delegate.onSubscribe(subscription)
+            }
+            override fun onNext(item: List<ByteBuffer>) {
+                size += item.sumOf { it.remaining().toLong() }
+                if (size > MAX_BODY_BYTES) {
+                    subscription.cancel()
+                    delegate.onError(OpenBaoException(CRYPTO_FAILURE))
+                } else {
+                    delegate.onNext(item)
                 }
             }
-            val bytes = stream.readNBytes(MAX_BODY_BYTES + 1)
-            if (bytes.size > MAX_BODY_BYTES) throw OpenBaoException(CRYPTO_FAILURE)
-            return bytes
+            override fun onError(error: Throwable) = delegate.onError(error)
+            override fun onComplete() = delegate.onComplete()
         }
     }
 
