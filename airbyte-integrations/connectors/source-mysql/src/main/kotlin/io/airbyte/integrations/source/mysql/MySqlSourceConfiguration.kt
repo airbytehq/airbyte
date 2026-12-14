@@ -104,6 +104,7 @@ constructor(
         pojo: MySqlSourceConfigurationSpecification,
     ): MySqlSourceConfiguration {
         val realHost: String = pojo.host
+        rejectUnsupportedHost(realHost)
         val realPort: Int = pojo.port
         val jdbcProperties = mutableMapOf<String, String>()
         jdbcProperties["user"] = pojo.username
@@ -120,6 +121,7 @@ constructor(
                 log.warn { "ignoring invalid JDBC URL param '$pair'" }
             } else {
                 val key: String = result.groupValues[1].trim()
+                rejectRestrictedJdbcUrlParam(key)
                 val urlEncodedValue: String = result.groupValues[2].trim()
                 jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
             }
