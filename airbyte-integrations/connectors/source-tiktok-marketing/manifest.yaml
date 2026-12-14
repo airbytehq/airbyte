@@ -16,7 +16,7 @@ definitions:
 
   requester:
     type: HttpRequester
-    url_base: '"https://{{ "sandbox-ads" if config.get(''credentials'', {}).get(''auth_type'', "") == "sandbox_access_token" else "business-api" }}.tiktok.com/open_api/v1.3/"'
+    url_base: https://business-api.tiktok.com/open_api/v1.3/
     path: "{{ parameters['path'] }}"
     http_method: GET
     error_handler:
@@ -31,25 +31,32 @@ definitions:
           error_message: "TikTok Marketing API rate limit exceeded. Please verify that only one Airbyte connection with the same credentials is running at a time. If the problem persists, even after ensuring that only one connection is running, please contact Airbyte support. {{ response.get('message', '') }}"
         - predicate: "{{ response.get('code') == 60001 }}"
           action: RETRY
-          error_message: "TikTok Marketing API is undergoing service maintenance on their side (error 60001). The connector will retry automatically, but if the issue persists you may need to re-sync after 30 minutes to a few hours. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API is under service maintenance (error 60001)."
         - predicate: "{{ response.get('code') == 50000 }}"
           action: RETRY
-          error_message: "TikTok Marketing API returned a transient server-side error (code 50000). The connector will retry automatically. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API returned a server-side error (code 50000)."
         - predicate: "{{ response.get('code') == 51041 }}"
           action: RETRY
-          error_message: "TikTok Marketing API returned a transient server-side error (code 51041). The connector will retry automatically. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API returned a server-side error (code 51041)."
         - predicate: "{{ response.get('code') == 51004 }}"
           action: RETRY
-          error_message: "TikTok Marketing API returned a transient server-side error (code 51004). The connector will retry automatically. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API returned a server-side error (code 51004)."
         - predicate: "{{ response.get('code') == 51002 }}"
           action: RETRY
-          error_message: "TikTok Marketing API returned a transient server-side error (code 51002). The connector will retry automatically. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API returned a server-side error (code 51002)."
         - predicate: "{{ response.get('code') == 51001 }}"
           action: RETRY
-          error_message: "TikTok Marketing API returned a transient server-side error (code 51001, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API returned a server-side error (code 51001, internal service timeout)."
         - predicate: "{{ response.get('code') == 51043 }}"
           action: RETRY
-          error_message: "TikTok Marketing API returned a transient server-side error (code 51043, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+          failure_type: transient_error
+          error_message: "TikTok Marketing API returned a server-side error (code 51043, internal service timeout)."
         - predicate: "{{ response.get('code') == 40002 }}"
           action: IGNORE
           error_message: "Resource not accessible or does not exist (error 40002). {{ response.get('message', '') }}"
@@ -59,7 +66,7 @@ definitions:
           error_message: "Insufficient permissions for this endpoint (error 40001). Verify that the access token has the required scopes and re-authorize the API app. {{ response.get('message', '') }}"
         - predicate: "{{ response.get('code') != 0 }}"
           action: FAIL
-          error_message: "{{ response['message'] }}"
+          error_message: "TikTok Marketing API returned an error (code {{ response.get('code') }}): {{ response.get('message', '') }}"
     authenticator:
       $ref: "#/definitions/authenticator"
     request_body_json: {}
@@ -440,25 +447,32 @@ definitions:
         error_message: "TikTok Marketing API rate limit exceeded. Please verify that only one Airbyte connection with the same credentials is running at a time. If the problem persists, even after ensuring that only one connection is running, please contact Airbyte support. {{ response.get('message', '') }}"
       - predicate: "{{ response.get('code') == 60001 }}"
         action: RETRY
-        error_message: "TikTok Marketing API is undergoing service maintenance on their side (error 60001). The connector will retry automatically, but if the issue persists you may need to re-sync after 30 minutes to a few hours. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API is under service maintenance (error 60001)."
       - predicate: "{{ response.get('code') == 50000 }}"
         action: RETRY
-        error_message: "TikTok Marketing API returned a transient server-side error (code 50000). The connector will retry automatically. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API returned a server-side error (code 50000)."
       - predicate: "{{ response.get('code') == 51041 }}"
         action: RETRY
-        error_message: "TikTok Marketing API returned a transient server-side error (code 51041). The connector will retry automatically. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API returned a server-side error (code 51041)."
       - predicate: "{{ response.get('code') == 51004 }}"
         action: RETRY
-        error_message: "TikTok Marketing API returned a transient server-side error (code 51004). The connector will retry automatically. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API returned a server-side error (code 51004)."
       - predicate: "{{ response.get('code') == 51002 }}"
         action: RETRY
-        error_message: "TikTok Marketing API returned a transient server-side error (code 51002). The connector will retry automatically. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API returned a server-side error (code 51002)."
       - predicate: "{{ response.get('code') == 51001 }}"
         action: RETRY
-        error_message: "TikTok Marketing API returned a transient server-side error (code 51001, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API returned a server-side error (code 51001, internal service timeout)."
       - predicate: "{{ response.get('code') == 51043 }}"
         action: RETRY
-        error_message: "TikTok Marketing API returned a transient server-side error (code 51043, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+        failure_type: transient_error
+        error_message: "TikTok Marketing API returned a server-side error (code 51043, internal service timeout)."
       - predicate: "{{ response.get('code') == 40002 }}"
         action: IGNORE
         error_message: "Resource not accessible or does not exist (error 40002). {{ response.get('message', '') }}"
@@ -472,7 +486,7 @@ definitions:
         action: SPLIT_REQUEST_WINDOW
       - predicate: "{{ response.get('code') != 0 }}"
         action: FAIL
-        error_message: "{{ response['message'] }}"
+        error_message: "TikTok Marketing API returned an error (code {{ response.get('code') }}): {{ response.get('message', '') }}"
 
   # Shared by the two daily report retrievers. Splitting stops at cursor_granularity (1 day);
   # the failure_message is only shown when a single day is still too large.
@@ -746,6 +760,11 @@ definitions:
           "total_view_content",
           "total_purchase",
           "total_sales_lead_value",
+          "on_web_order",
+          "total_on_web_order_value",
+          "cost_per_on_web_order",
+          "value_per_on_web_order",
+          "on_web_order_rate",
         ]
       dimensions: ["ad_id", "stat_time_day"]
     primary_key:
@@ -900,6 +919,11 @@ definitions:
           "total_onsite_shopping_value",
           "total_app_event_add_to_cart",
           "total_purchase_value",
+          "on_web_order",
+          "total_on_web_order_value",
+          "cost_per_on_web_order",
+          "value_per_on_web_order",
+          "on_web_order_rate",
         ]
       dimensions: ["adgroup_id", "stat_time_day"]
     primary_key:
@@ -1032,6 +1056,11 @@ definitions:
           "conversion_rate",
           "cost_per_conversion",
           "real_time_conversion",
+          "on_web_order",
+          "total_on_web_order_value",
+          "cost_per_on_web_order",
+          "value_per_on_web_order",
+          "on_web_order_rate",
         ]
       dimensions: ["campaign_id", "stat_time_day"]
     primary_key:
@@ -2301,31 +2330,38 @@ definitions:
               error_message: "Unsupported objective_type/optimization_goal combination, skipping. {{ response.get('message', '') }}"
             - predicate: "{{ response.get('code') == 60001 }}"
               action: RETRY
-              error_message: "TikTok Marketing API is undergoing service maintenance on their side (error 60001). The connector will retry automatically, but if the issue persists you may need to re-sync after 30 minutes to a few hours. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API is under service maintenance (error 60001)."
             - predicate: "{{ response.get('code') == 50000 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 50000). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 50000)."
             - predicate: "{{ response.get('code') == 51041 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51041). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51041)."
             - predicate: "{{ response.get('code') == 51004 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51004). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51004)."
             - predicate: "{{ response.get('code') == 51002 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51002). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51002)."
             - predicate: "{{ response.get('code') == 51001 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51001, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51001, internal service timeout)."
             - predicate: "{{ response.get('code') == 51043 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51043, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51043, internal service timeout)."
             - predicate: "{{ response.get('code') == 40002 }}"
               action: IGNORE
               error_message: "Resource not accessible or does not exist (error 40002). {{ response.get('message', '') }}"
             - predicate: "{{ response.get('code') != 0 }}"
               action: FAIL
-              error_message: "{{ response['message'] }}"
+              error_message: "TikTok Marketing API returned an error (code {{ response.get('code') }}): {{ response.get('message', '') }}"
       record_selector:
         type: RecordSelector
         extractor:
@@ -2424,31 +2460,38 @@ definitions:
               error_message: "{{ response['message'] }}"
             - predicate: "{{ response.get('code') == 60001 }}"
               action: RETRY
-              error_message: "TikTok Marketing API is undergoing service maintenance on their side (error 60001). The connector will retry automatically, but if the issue persists you may need to re-sync after 30 minutes to a few hours. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API is under service maintenance (error 60001)."
             - predicate: "{{ response.get('code') == 50000 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 50000). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 50000)."
             - predicate: "{{ response.get('code') == 51041 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51041). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51041)."
             - predicate: "{{ response.get('code') == 51004 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51004). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51004)."
             - predicate: "{{ response.get('code') == 51002 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51002). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51002)."
             - predicate: "{{ response.get('code') == 51001 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51001, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51001, internal service timeout)."
             - predicate: "{{ response.get('code') == 51043 }}"
               action: RETRY
-              error_message: "TikTok Marketing API returned a transient server-side error (code 51043, internal service timeout). The connector will retry automatically. {{ response.get('message', '') }}"
+              failure_type: transient_error
+              error_message: "TikTok Marketing API returned a server-side error (code 51043, internal service timeout)."
             - predicate: "{{ response.get('code') == 40002 }}"
               action: IGNORE
               error_message: "Resource not accessible or does not exist (error 40002). {{ response.get('message', '') }}"
             - predicate: "{{ response.get('code') != 0 }}"
               action: FAIL
-              error_message: "{{ response['message'] }}"
+              error_message: "TikTok Marketing API returned an error (code {{ response.get('code') }}): {{ response.get('message', '') }}"
       record_selector:
         type: RecordSelector
         extractor:
@@ -4490,6 +4533,31 @@ definitions:
               type:
                 - "null"
                 - string
+            on_web_order:
+              description: 'The number of Place an Order events reported by the website pixel ("Orders placed (website)" in Ads Manager).'
+              type:
+                - "null"
+                - string
+            total_on_web_order_value:
+              description: 'The total value of Place an Order events reported by the website pixel ("Orders placed value (website)" in Ads Manager).'
+              type:
+                - "null"
+                - string
+            cost_per_on_web_order:
+              description: 'The average cost of each Place an Order event reported by the website pixel ("Cost per order placed (website)" in Ads Manager).'
+              type:
+                - "null"
+                - string
+            value_per_on_web_order:
+              description: 'The average value of each Place an Order event reported by the website pixel ("Value per order placed (website)" in Ads Manager).'
+              type:
+                - "null"
+                - string
+            on_web_order_rate:
+              description: 'The unique Place an Order rate on the website ("Unique order placed rate (website)" in Ads Manager).'
+              type:
+                - "null"
+                - string
             video_play_actions:
               description: Actions related to video plays.
               type:
@@ -6090,26 +6158,25 @@ streams:
   - $ref: "#/definitions/creative_assets_music_stream"
   - $ref: "#/definitions/creative_assets_portfolios_stream"
   - $ref: "#/definitions/creative_assets_videos_stream"
-  # The following streams are only included if the config is not using a sandbox account for authentication
   - type: ConditionalStreams
-    condition: "{{ config.get('credentials', {}).get('auth_type') != 'sandbox_access_token' if 'credentials' in config else (config.get('environment', {}).get('secret') or '') != '' }}"
+    condition: "{{ 'credentials' in config or (config.get('environment', {}).get('secret') or '') != '' }}"
     streams:
-    - $ref: "#/definitions/advertiser_ids_stream"
-    - $ref: "#/definitions/ads_reports_by_country_daily_stream"
-    - $ref: "#/definitions/ad_groups_reports_by_country_daily_stream"
-    - $ref: "#/definitions/advertisers_reports_daily_stream"
-    - $ref: "#/definitions/advertisers_audience_reports_daily_stream"
-    - $ref: "#/definitions/advertisers_audience_reports_by_country_daily_stream"
-    - $ref: "#/definitions/advertisers_audience_reports_by_platform_daily_stream"
-    - $ref: "#/definitions/ads_reports_by_country_hourly_stream"
-    - $ref: "#/definitions/advertisers_reports_hourly_stream"
-    - $ref: "#/definitions/ad_groups_reports_by_country_hourly_stream"
-    - $ref: "#/definitions/advertisers_reports_lifetime_stream"
-    - $ref: "#/definitions/advertisers_audience_reports_lifetime_stream"
-    - $ref: "#/definitions/spark_ads_stream"
-    - $ref: "#/definitions/pixels"
-    - $ref: "#/definitions/pixel_instant_page_events"
-    - $ref: "#/definitions/pixel_events_statistics"
+      - $ref: "#/definitions/advertiser_ids_stream"
+  - $ref: "#/definitions/ads_reports_by_country_daily_stream"
+  - $ref: "#/definitions/ad_groups_reports_by_country_daily_stream"
+  - $ref: "#/definitions/advertisers_reports_daily_stream"
+  - $ref: "#/definitions/advertisers_audience_reports_daily_stream"
+  - $ref: "#/definitions/advertisers_audience_reports_by_country_daily_stream"
+  - $ref: "#/definitions/advertisers_audience_reports_by_platform_daily_stream"
+  - $ref: "#/definitions/ads_reports_by_country_hourly_stream"
+  - $ref: "#/definitions/advertisers_reports_hourly_stream"
+  - $ref: "#/definitions/ad_groups_reports_by_country_hourly_stream"
+  - $ref: "#/definitions/advertisers_reports_lifetime_stream"
+  - $ref: "#/definitions/advertisers_audience_reports_lifetime_stream"
+  - $ref: "#/definitions/spark_ads_stream"
+  - $ref: "#/definitions/pixels"
+  - $ref: "#/definitions/pixel_instant_page_events"
+  - $ref: "#/definitions/pixel_events_statistics"
 
 spec:
   type: Spec
@@ -6159,28 +6226,6 @@ spec:
             required:
               - app_id
               - secret
-              - access_token
-          - title: Sandbox Access Token
-            type: object
-            properties:
-              auth_type:
-                title: Auth Type
-                const: sandbox_access_token
-                order: 0
-                type: string
-              advertiser_id:
-                title: Advertiser ID
-                description:
-                  The Advertiser ID which generated for the developer's Sandbox
-                  application.
-                type: string
-              access_token:
-                title: Access Token
-                description: The long-term authorized access token.
-                airbyte_secret: true
-                type: string
-            required:
-              - advertiser_id
               - access_token
       start_date:
         title: Replication Start Date

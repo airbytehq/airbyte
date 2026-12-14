@@ -35,7 +35,7 @@ Fill now the missing configuration fields in the Airbyte source configuration. A
 
 ## Supported sync modes
 
-The **Trustpilot** source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The **Trustpilot** source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental Sync
