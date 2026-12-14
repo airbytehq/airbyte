@@ -29,6 +29,7 @@ class FakeTransit:
 
     def __init__(self, key=TEST_KEK):
         self.seen, self.sleeps = [], []
+        self.body_delay = self.trickle_delay = 0.0
         self.responder = self.transit
         self._primitive = AESGCM(key)
         outer = self
@@ -48,7 +49,16 @@ class FakeTransit:
                         self.send_header(key, value)
                     self.send_header("Content-Length", str(len(data)))
                     self.end_headers()
-                    self.wfile.write(data)
+                    self.wfile.flush()
+                    if outer.body_delay:
+                        time.sleep(outer.body_delay)
+                    if outer.trickle_delay:
+                        for byte in data:
+                            self.wfile.write(bytes([byte]))
+                            self.wfile.flush()
+                            time.sleep(outer.trickle_delay)
+                    else:
+                        self.wfile.write(data)
                 except OSError:
                     pass
 
@@ -187,6 +197,18 @@ class OpenBaoProviderTest(unittest.TestCase):
             OpenBaoTransitAead(client, "transit_test", "test-key").decrypt(b"vault:v1:AAAA", b"aad")
         self.assertEqual("UNAVAILABLE", caught.exception.code)
         self.assertEqual(2, len(self.transit.sleeps))
+
+    def test_stalled_and_trickling_response_bodies_obey_the_total_budget(self):
+        wrapped = self.wrapped(aad=b"aad")
+        for body_delay, trickle_delay in [(1.0, 0.0), (0.0, 0.03)]:
+            with self.subTest(body_delay=body_delay, trickle_delay=trickle_delay):
+                self.transit.body_delay, self.transit.trickle_delay = body_delay, trickle_delay
+                with mock.patch.object(kms, "TOTAL_BUDGET", 0.25), mock.patch.object(kms, "REQUEST_TIMEOUT", 0.2):
+                    started = time.monotonic()
+                    with self.assertRaises(OpenBaoError) as caught:
+                        self.reader_aead().decrypt(wrapped, b"aad")
+                    self.assertEqual("DEADLINE_EXCEEDED", caught.exception.code)
+                    self.assertLess(time.monotonic() - started, 0.8)
 
     def test_malformed_or_hostile_responses_are_rejected(self):
         for body in ["not json", "{}", '{"data":{}}', '{"data":{"plaintext":5}}', '{"data":{"plaintext":"!!!"}}',

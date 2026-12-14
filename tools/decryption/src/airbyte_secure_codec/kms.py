@@ -10,6 +10,7 @@ import json
 import os
 import re
 import socket
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -193,7 +194,10 @@ class OpenBaoTransitClient:
             if remaining <= 0:
                 raise OpenBaoError(DEADLINE_EXCEEDED)
             try:
-                return self._parse(self._send(url, payload, min(REQUEST_TIMEOUT, remaining)), field)
+                value = self._parse(self._send(url, payload, min(REQUEST_TIMEOUT, remaining)), field)
+                if self._clock() >= deadline:
+                    raise OpenBaoError(DEADLINE_EXCEEDED)
+                return value
             except _Retryable as retry:
                 code = retry.code
             attempt += 1
@@ -205,12 +209,13 @@ class OpenBaoTransitClient:
             self._sleep(min(min(BACKOFF_START * 2 ** (attempt - 1), BACKOFF_MAX), left))
 
     def _send(self, url, payload, timeout):
+        deadline = time.monotonic() + timeout
         request = urllib.request.Request(url, data=payload, method="POST", headers={
             "Content-Type": "application/json", "Accept": "application/json", "X-Vault-Request": "true"})
         try:
             with self._opener.open(request, timeout=timeout) as response:
                 status = response.status
-                data = response.read(MAX_BODY_BYTES + 1)
+                data = self._read_body(response, deadline)
         except urllib.error.HTTPError as error:
             error.close()
             status, data = error.code, b""
@@ -231,6 +236,40 @@ class OpenBaoTransitClient:
             raise _Retryable(UNAVAILABLE)
         raise OpenBaoError({400: "INVALID_ARGUMENT", 401: "UNAUTHENTICATED", 403: "PERMISSION_DENIED", 404: "NOT_FOUND",
                             412: "FAILED_PRECONDITION", 500: "INTERNAL"}.get(status, CRYPTO_FAILURE))
+
+    @staticmethod
+    def _read_body(response, deadline):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise _Retryable(DEADLINE_EXCEEDED)
+        expired = threading.Event()
+        # close() can wait for a buffered read's lock. Shutdown a duplicate of the
+        # public response descriptor instead: it interrupts HTTP and HTTPS reads,
+        # without taking ownership of the response's descriptor or its buffers.
+        with socket.socket(fileno=os.dup(response.fileno())) as transport:
+            def expire():
+                expired.set()
+                try:
+                    transport.shutdown(socket.SHUT_RDWR)
+                except OSError:
+                    pass
+
+            timer = threading.Timer(remaining, expire)
+            timer.daemon = True
+            timer.start()
+            try:
+                try:
+                    data = response.read(MAX_BODY_BYTES + 1)
+                except (OSError, http.client.HTTPException):
+                    if expired.is_set():
+                        raise _Retryable(DEADLINE_EXCEEDED) from None
+                    raise
+            finally:
+                timer.cancel()
+                timer.join()
+        if expired.is_set() or time.monotonic() >= deadline:
+            raise _Retryable(DEADLINE_EXCEEDED)
+        return data
 
     @staticmethod
     def _parse(data, field):
