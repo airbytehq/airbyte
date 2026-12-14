@@ -16,7 +16,7 @@ from airbyte_cdk.test.mock_http import HttpRequest, HttpResponse
 
 API_TOKEN = "test_api_token"
 START_DATE = "2024-01-01T00:00:00Z"
-CONFIG: Mapping[str, Any] = {"api_token": API_TOKEN, "replication_start_date": START_DATE}
+CONFIG: Mapping[str, Any] = {"credentials": {"auth_type": "api_token", "api_token": API_TOKEN}, "replication_start_date": START_DATE}
 BASE_URL = "https://api.pipedrive.com/"
 
 
@@ -30,9 +30,8 @@ def read_stream(stream_name: str, config: Mapping[str, Any] = CONFIG, expecting_
 
 
 def request(path: str, params: Optional[Mapping[str, str]] = None) -> HttpRequest:
-    query = {"api_token": API_TOKEN}
-    query.update(params or {})
-    return HttpRequest(url=f"{BASE_URL}{path}", query_params=query)
+    # The token travels in the `x-api-token` header, never in the query string.
+    return HttpRequest(url=f"{BASE_URL}{path}", query_params=dict(params or {}), headers={"x-api-token": API_TOKEN})
 
 
 _DEALS_QUERY = {
@@ -40,6 +39,7 @@ _DEALS_QUERY = {
     "sort_by": "update_time",
     "sort_direction": "asc",
     "status": "open,won,lost,deleted",
+    "include_fields": "source_lead_id",
     "updated_since": "2024-01-01T00:00:00Z",
 }
 

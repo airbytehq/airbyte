@@ -10,6 +10,7 @@ import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.util.Jsons
 import io.mockk.every
 import io.mockk.mockk
+import java.nio.file.Path
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -20,10 +21,8 @@ class S3CopyMetadataTest {
     fun `schemas and batch headers carry the same full run identity`() {
         val config =
             FusionConfiguration(
-                roleArn = "role",
-                externalId = null,
                 bucket = "bucket",
-                region = "region",
+                tokenFile = Path.of("/unused-token.json"),
                 connectionId = UUID(0, 4),
                 workspaceId = UUID(0, 2),
                 sourceId = UUID(0, 3),
@@ -50,10 +49,10 @@ class S3CopyMetadataTest {
                 stream.unmappedNamespace,
                 stream.unmappedName,
                 runId,
-                epochSeconds
+                epochSeconds,
             )
         assertTrue(
-            path.endsWith("/streams/public/Orders%2F%E6%97%A5%E6%9C%AC/runs/$runId/$epochSeconds/")
+            path.endsWith("/streams/public/Orders%2F%E6%97%A5%E6%9C%AC/runs/$runId/$epochSeconds/"),
         )
         val context = CsvCopyContext("stream-hash", 42, 12345, "schema-hash", path)
         val schema =
@@ -63,9 +62,9 @@ class S3CopyMetadataTest {
                     "columns" to emptyMap<String, Any>(),
                     "source_schema" to emptyMap<String, Any>(),
                     "primary_key" to emptyList<Any>(),
-                    "cursor" to emptyList<String>()
+                    "cursor" to emptyList<String>(),
                 ),
-                "schema-hash"
+                "schema-hash",
             )
         val complete = metadata.streamComplete(stream)
         val batchId = UUID(0, 7)
@@ -88,7 +87,7 @@ class S3CopyMetadataTest {
         every { stream.minimumGenerationId } returns 0L
         assertEquals(
             mapOf("job_id" to 12345L, "min_generation_id" to 0L),
-            metadata.streamComplete(stream)
+            metadata.streamComplete(stream),
         )
         assertEquals(42L, schema["generation_id"])
         assertEquals(12345L, schema["sync_id"])
@@ -102,7 +101,7 @@ class S3CopyMetadataTest {
         assertTrue(
             headers.entries.sumOf { (key, value) ->
                 (key + value).toByteArray(Charsets.UTF_8).size
-            } < 2048
+            } < 2048,
         )
         // UUIDs and the numeric epoch must also survive serialization to the JSON sidecars.
         val json = String(Jsons.writeValueAsBytes(schema), Charsets.UTF_8)

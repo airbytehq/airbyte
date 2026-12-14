@@ -64,9 +64,9 @@ class BigquerySpecification : ConfigurationSpecification() {
     // older versions of the connector represented this field as an actual JSON object,
     // so we need to use the RawJsonDeserializer.
     @get:JsonDeserialize(using = RawJsonDeserializer::class)
-    @get:JsonSchemaTitle("Service Account Key JSON (Required for cloud, optional for open-source)")
+    @get:JsonSchemaTitle("Service Account Key JSON")
     @get:JsonPropertyDescription(
-        """The contents of the JSON service account key. Check out the <a href="https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key">docs</a> if you need help generating this key. Default credentials will be used if this field is left empty.""",
+        """The contents of the JSON service account key. Check out the <a href="https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key">docs</a> if you need help generating this key. On a self-managed deployment, default credentials are used if this field is left empty.""",
     )
     @get:JsonProperty("credentials_json")
     @get:JsonSchemaInject(
@@ -214,7 +214,7 @@ enum class GcsFilePostProcessing(@get:JsonValue val postProcesing: String) {
 
 enum class TransformationPriority(@get:JsonValue val transformationPriority: String) {
     INTERACTIVE("interactive"),
-    BATCH("batch")
+    BATCH("batch"),
 }
 
 enum class CdcDeletionMode(@get:JsonValue val cdcDeletionMode: String) {

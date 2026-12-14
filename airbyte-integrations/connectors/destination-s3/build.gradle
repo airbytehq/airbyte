@@ -39,3 +39,9 @@ application {
 configurations.all {
         exclude group: "org.slf4j", module: "slf4j-reload4j"
 }
+
+dependencies {
+    implementation("aws.sdk.kotlin:s3:1.3.98")
+    implementation("aws.smithy.kotlin:http-client-engine-crt:1.3.31")
+    testImplementation("io.mockk:mockk:1.14.11")
+}

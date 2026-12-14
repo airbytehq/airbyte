@@ -95,69 +95,81 @@ definitions:
       path: "insights"
 
   events_stream:
+    type: DeclarativeStream
+    name: "events"
     $parameters:
       name: "events"
       path: "events"
     primary_key: "id"
+    # The cursor of this stream is built by `source_posthog.components.PosthogModelToComponentFactory`, which keeps
+    # one timestamp per project in the state. It uses the settings below, but not the per-partition cursor of the CDK.
     incremental_sync:
-      type: CustomIncrementalSync
-      class_name: source_posthog.components.EventsCartesianProductStreamSlicer
+      type: DatetimeBasedCursor
+      start_datetime:
+        datetime: "{{ config['start_date'] }}"
+        datetime_format: "%Y-%m-%dT%H:%M:%S%z"
+      end_datetime:
+        datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%S%z') }}"
+        datetime_format: "%Y-%m-%dT%H:%M:%S%z"
+      datetime_format: "%Y-%m-%dT%H:%M:%S.%f%z"
+      cursor_datetime_formats:
+        - "%Y-%m-%dT%H:%M:%S.%f%z"
+        - "%Y-%m-%dT%H:%M:%S+00:00"
+      cursor_granularity: "PT0.000001S"
+      step: "P{{ config.get('events_time_step', 30) }}D"
       cursor_field: timestamp
-      stream_slicers:
-        - type: SubstreamPartitionRouter
-          parent_stream_configs:
-            - stream: "#/definitions/projects_stream"
-              parent_key: "id"
-              partition_field: "project_id"
-        - type: DatetimeBasedCursor
-          start_datetime:
-            datetime: "{{ config['start_date'] }}"
-            datetime_format: "%Y-%m-%dT%H:%M:%S%z"
-          end_datetime:
-            datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%S%z') }}"
-            datetime_format: "%Y-%m-%dT%H:%M:%S%z"
-          datetime_format: "%Y-%m-%dT%H:%M:%S.%f%z"
-          cursor_datetime_formats:
-            - "%Y-%m-%dT%H:%M:%S.%f%z"
-            - "%Y-%m-%dT%H:%M:%S+00:00"
-          cursor_granularity: "PT0.000001S"
-          step: "P{{ config.get('events_time_step', 30) }}D"
-          cursor_field: timestamp
-          start_time_option:
-            field_name: after
-            inject_into: request_parameter
-          end_time_option:
-            field_name: before
-            inject_into: request_parameter
+      start_time_option:
+        type: RequestOption
+        field_name: after
+        inject_into: request_parameter
+      end_time_option:
+        type: RequestOption
+        field_name: before
+        inject_into: request_parameter
     schema_loader:
       $ref: "#/definitions/schema_loader"
     retriever:
-      transformations:
-        - class_name: "source_posthog.components.EventsSimpleRetriever"
-          fields:
-            - path: ["name"]
-              value: "{{ parameters['name'] }}"
-            - path: ["primary_key"]
-              value: "{{ parameters['primary_key'] }}"
-      name: "{{ parameters['name'] }}"
-      primary_key: "{{ parameters['primary_key'] }}"
+      type: CustomRetriever
+      class_name: source_posthog.components.EventsRetriever
+      ignore_stream_slicer_parameters_on_paginated_requests: true
       record_selector:
         $ref: "#/definitions/selector"
       requester:
         $ref: "#/definitions/requester"
+        type: CustomRequester
+        class_name: source_posthog.components.EventsRequester
         path: "/projects/{{ stream_slice.project_id }}/{{ parameters['name'] }}/"
+        error_handler:
+          type: CustomErrorHandler
+          class_name: airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler.DefaultErrorHandler
+          max_retries: 10
+          max_time: 7200
+          backoff_strategies:
+            - type: WaitTimeFromHeader
+              header: Retry-After
+            - type: CustomBackoffStrategy
+              class_name: source_posthog.components.EventsRateLimitFallback
+              wait_seconds: 3600
       paginator:
         type: "DefaultPaginator"
+        $parameters:
+          url_base: "#/definitions/requester/url_base"
         page_size_option:
+          type: RequestOption
           inject_into: "request_parameter"
           field_name: "limit"
         pagination_strategy:
-          type: "OffsetIncrement"
-          page_size: 10000
+          type: CustomPaginationStrategy
+          class_name: source_posthog.components.EventsPaginationStrategy
         page_token_option:
-          type: RequestOption
-          field_name: "offset"
-          inject_into: "request_parameter"
+          type: RequestPath
+      partition_router:
+        type: SubstreamPartitionRouter
+        parent_stream_configs:
+          - type: ParentStreamConfig
+            stream: "#/definitions/projects_stream"
+            parent_key: "id"
+            partition_field: "project_id"
 
 streams:
   - "#/definitions/projects_stream"
@@ -171,3 +183,15 @@ streams:
 check:
   type: CheckStream
   stream_names: ["projects"]
+
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+    # Pace the 1,200/hour analytics allowance across minutes instead of bursting at 240/minute.
+    - type: MovingWindowCallRatePolicy
+      rates:
+        - limit: 20
+          interval: PT1M
+      matchers:
+        - method: GET
+          url_path_pattern: "/api/projects/[^/]+/events/?$"

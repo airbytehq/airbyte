@@ -26,6 +26,7 @@ import io.airbyte.cdk.load.toolkits.iceberg.parquet.SimpleTableIdGenerator
 import io.airbyte.cdk.load.toolkits.iceberg.parquet.TableIdGenerator
 import io.airbyte.integrations.destination.s3_data_lake.catalog.GlueTableIdGenerator
 import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeSpecification
+import io.airbyte.integrations.destination.s3_data_lake.spec.S3DataLakeSpecificationOss
 import io.airbyte.protocol.models.v0.AirbyteRecordMessageMetaChange.Change
 import io.airbyte.protocol.models.v0.AirbyteRecordMessageMetaChange.Reason
 import java.nio.file.Files
@@ -53,7 +54,7 @@ abstract class S3DataLakeWriteTest(
 ) :
     IcebergWriteTest(
         configContents,
-        S3DataLakeSpecification::class.java,
+        S3DataLakeSpecificationOss::class.java,
         getCatalog,
         cleaner,
         tableIdGenerator,
@@ -159,7 +160,8 @@ class GlueWriteTest :
                       "id": 1,
                       "array": [42, "potato"]
                     }
-                    """.trimIndent(),
+                    """
+                        .trimIndent(),
                     emittedAtMs = 100,
                 ),
             ),
@@ -305,7 +307,7 @@ class GlueWriteTest :
                         ),
                         Dedupe(
                             primaryKey = listOf(listOf("RecordId")),
-                            cursor = listOf("updatedAt")
+                            cursor = listOf("updatedAt"),
                         ),
                     ),
             )
@@ -483,7 +485,8 @@ class NessieMinioWriteTest :
                     "warehouse_location": "s3://demobucket/",
                     "main_branch_name": "main"
                 }
-                """.trimIndent()
+                """
+                .trimIndent()
         }
 
         @JvmStatic
@@ -545,7 +548,8 @@ class RestWriteTest :
                     "warehouse_location": "s3://warehouse/",
                     "main_branch_name": "main"
                 }
-                """.trimIndent()
+                """
+                .trimIndent()
         }
 
         @JvmStatic

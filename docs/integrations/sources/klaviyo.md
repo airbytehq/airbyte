@@ -52,7 +52,7 @@ The two report streams also need `metrics:read`, because the connector lists you
 9. For **Lookback Window (Days)**, enter the number of days to look back when syncing data in incremental mode. This helps capture any late-arriving data. Defaults to 0 days if not provided. Only applies to the events_detailed stream; for Flow Series Reports, use **Reporting Lookback Window (Days)** instead.
 10. (Optional) For **Reporting Lookback Window (Days)**, enter the number of days of Flow Series Reports data to re-sync on every incremental run. Klaviyo revises conversion attribution after a send, so set this to at least your attribution window to pick up those revisions. Re-synced days replace the rows already written for them. Defaults to 0. See [Analytics streams](#analytics-streams) for details.
 11. (Optional) For **Report Stream Conversion Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to limit the Campaign Values Reports and Flow Series Reports streams to specific conversion metrics. If not provided, the connector fetches reports for all metrics, which can be slow due to rate limits. See [Analytics streams](#analytics-streams) for details.
-12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events are synced. See [Event stream filtering](#event-stream-filtering) below.
+12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events returned by Klaviyo are synced. See [Event stream filtering](#event-stream-filtering) below.
 13. Click **Set up source**.
 
 ### For Airbyte Open Source
@@ -68,12 +68,12 @@ The two report streams also need `metrics:read`, because the connector lists you
 9. For **Lookback Window (Days)**, enter the number of days to look back when syncing data in incremental mode. This helps capture any late-arriving data. Defaults to 0 days if not provided. Only applies to the events_detailed stream; for Flow Series Reports, use **Reporting Lookback Window (Days)** instead.
 10. (Optional) For **Reporting Lookback Window (Days)**, enter the number of days of Flow Series Reports data to re-sync on every incremental run. Klaviyo revises conversion attribution after a send, so set this to at least your attribution window to pick up those revisions. Re-synced days replace the rows already written for them. Defaults to 0. See [Analytics streams](#analytics-streams) for details.
 11. (Optional) For **Report Stream Conversion Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to limit the Campaign Values Reports and Flow Series Reports streams to specific conversion metrics. If not provided, the connector fetches reports for all metrics, which can be slow due to rate limits. See [Analytics streams](#analytics-streams) for details.
-12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events are synced. See [Event stream filtering](#event-stream-filtering) below.
+12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events returned by Klaviyo are synced. See [Event stream filtering](#event-stream-filtering) below.
 13. Click **Set up source**.
 
 ## Supported sync modes
 
-The Klaviyo source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Klaviyo source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -82,20 +82,20 @@ The Klaviyo source connector supports the following [sync modes](https://docs.ai
 
 ## Supported Streams
 
-- [Campaigns](https://developers.klaviyo.com/en/v2024-10-15/reference/get_campaigns)
-- [Campaigns Detailed](https://developers.klaviyo.com/en/v2024-10-15/reference/get_campaigns)
-- [Campaign Values Reports](https://developers.klaviyo.com/en/v2024-10-15/reference/query_campaign_values) - Analytics stream for campaign performance metrics
-- [Email Templates](https://developers.klaviyo.com/en/v2024-10-15/reference/get_templates)
-- [Events](https://developers.klaviyo.com/en/v2024-10-15/reference/get_events)
-- [Events Detailed](https://developers.klaviyo.com/en/v2024-10-15/reference/get_event)
-- [Flows](https://developers.klaviyo.com/en/v2024-10-15/reference/get_flows)
-- [Flow Series Reports](https://developers.klaviyo.com/en/v2024-10-15/reference/query_flow_series) - Analytics stream for automated flow performance over time
-- [GlobalExclusions](https://developers.klaviyo.com/en/v2024-10-15/reference/get_profiles)
-- [Lists](https://developers.klaviyo.com/en/v2024-10-15/reference/get_lists)
-- [Lists Detailed](https://developers.klaviyo.com/en/v2024-10-15/reference/get_lists)
-- [Metrics](https://developers.klaviyo.com/en/v2024-10-15/reference/get_metrics)
-- [Profiles](https://developers.klaviyo.com/en/v2024-10-15/reference/get_profiles)
-- [Segments](https://developers.klaviyo.com/en/v2024-10-15/reference/get_segments)
+- [Campaigns](https://developers.klaviyo.com/en/v2026-01-15/reference/get_campaigns)
+- [Campaigns Detailed](https://developers.klaviyo.com/en/v2026-01-15/reference/get_campaigns)
+- [Campaign Values Reports](https://developers.klaviyo.com/en/v2026-01-15/reference/query_campaign_values) - Analytics stream for campaign performance metrics
+- [Email Templates](https://developers.klaviyo.com/en/v2026-01-15/reference/get_templates)
+- [Events](https://developers.klaviyo.com/en/v2026-01-15/reference/get_events)
+- [Events Detailed](https://developers.klaviyo.com/en/v2026-01-15/reference/get_events)
+- [Flows](https://developers.klaviyo.com/en/v2026-01-15/reference/get_flows)
+- [Flow Series Reports](https://developers.klaviyo.com/en/v2026-01-15/reference/query_flow_series) - Analytics stream for automated flow performance over time
+- [GlobalExclusions](https://developers.klaviyo.com/en/v2026-01-15/reference/get_profiles)
+- [Lists](https://developers.klaviyo.com/en/v2026-01-15/reference/get_lists)
+- [Lists Detailed](https://developers.klaviyo.com/en/v2026-01-15/reference/get_list)
+- [Metrics](https://developers.klaviyo.com/en/v2026-01-15/reference/get_metrics)
+- [Profiles](https://developers.klaviyo.com/en/v2026-01-15/reference/get_profiles)
+- [Segments](https://developers.klaviyo.com/en/v2026-01-15/reference/get_segments)
 
 ### Metrics stream
 
@@ -146,6 +146,10 @@ To find your conversion metric IDs:
 
 ### Event stream filtering
 
+:::note
+Since October 26, 2026, [Klaviyo's Events API](https://developers.klaviyo.com/en/docs/changelog_#events-api) no longer returns aggregate-only events: anonymous activity Klaviyo records only for aggregate statistics and reporting, such as some signup form views. This applies to all API revisions. **Events** (`events`) and **Events Detailed** (`events_detailed`) can sync successfully while returning fewer rows, even when you filter by metric ID. Clearing a stream or increasing the lookback window won't recover these rows. Use Klaviyo reporting for aggregate counts, or contact Klaviyo Support if you need individual records for an existing workflow.
+:::
+
 The **Events** and **Events Detailed** streams can filter server-side by metric ID, using the **Event Stream Metric IDs** configuration field.
 
 Klaviyo's `metric_id` filter only supports the `equals` operator, so the connector issues a separate set of requests for each metric ID you configure. Each additional metric ID multiplies the number of API requests per sync. If syncs hit Klaviyo [rate limits](https://developers.klaviyo.com/en/docs/rate_limits_and_error_handling), reduce the number of configured metrics or lower the **Number of concurrent threads** setting.
@@ -166,11 +170,11 @@ The connector waits at most 10 minutes for any single retry. When `Retry-After` 
 
 [Create an issue](https://github.com/airbytehq/airbyte/issues) if you encounter rate limit issues that aren't retried successfully.
 
-The `Campaigns Detailed` stream contains fields `estimated_recipient_count` and `campaign_message` in addition to info from the `Campaigns` stream. Additional time is needed to fetch extra data.
+The `Campaigns Detailed` stream fetches `estimated_recipient_count` with an additional API request per campaign. If the campaign contains a related campaign-messages link, the connector follows it to populate `campaign_messages`.
 
-The `Lists Detailed` stream contains field `profile_count` in addition to info from the `Lists` stream. Additional time is needed to fetch extra data due to Klaviyo API [limitation](https://developers.klaviyo.com/en/reference/get_list).
+The `Lists Detailed` stream requests the `profile_count` field from the [Get List](https://developers.klaviyo.com/en/v2026-01-15/reference/get_list) endpoint with an additional API request per list.
 
-The `Events Detailed` stream contains field `name` for `metric` relationship - addition to [info](https://developers.klaviyo.com/en/reference/get_event).
+The `Events Detailed` stream adds the metric's `name` to each event's `relationships.metric.data` object.
 
 The `Profiles` stream can experience transient API errors under heavy load. To mitigate this, you can use the **Disable Fetching Predictive Analytics** setting to improve the success rate of syncs. This setting only affects the `predictive_analytics` field. Subscription and consent data on profile records is unaffected and is always fetched.
 
@@ -199,6 +203,13 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                |
 |:--------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 4.0.6 | 2026-11-17 | [93259](https://github.com/airbytehq/airbyte/pull/93259) | Update dependencies |
+| 4.0.5 | 2026-11-10 | [91622](https://github.com/airbytehq/airbyte/pull/91622) | Update dependencies |
+| 4.0.4 | 2026-11-03 | [90629](https://github.com/airbytehq/airbyte/pull/90629) | Update dependencies |
+| 4.0.3 | 2026-10-27 | [89977](https://github.com/airbytehq/airbyte/pull/89977) | Update dependencies |
+| 4.0.2 | 2026-10-20 | [89305](https://github.com/airbytehq/airbyte/pull/89305) | Update dependencies |
+| 4.0.1 | 2026-10-13 | [88714](https://github.com/airbytehq/airbyte/pull/88714) | Update dependencies |
+| 4.0.0 | 2026-10-08 | [85352](https://github.com/airbytehq/airbyte/pull/85352) | Upgrade to Klaviyo API revision `2026-01-15`. Some nested fields in `campaigns` and `campaigns_detailed` move to new paths. See the [migration guide](https://docs.airbyte.com/integrations/sources/klaviyo-migrations#upgrading-to-400) |
 | 3.0.6 | 2026-10-06 | [87223](https://github.com/airbytehq/airbyte/pull/87223) | Update dependencies |
 | 3.0.5 | 2026-09-22 | [86678](https://github.com/airbytehq/airbyte/pull/86678) | Update dependencies |
 | 3.0.4 | 2026-09-15 | [86109](https://github.com/airbytehq/airbyte/pull/86109) | Update dependencies |

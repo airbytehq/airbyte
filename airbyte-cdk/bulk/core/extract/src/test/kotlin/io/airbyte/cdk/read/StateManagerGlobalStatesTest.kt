@@ -80,7 +80,8 @@ class StateManagerGlobalStatesTest {
         val checkpoint: List<AirbyteStateMessage> = stateManager.checkpoint()
         Assertions.assertEquals(
             listOf(
-                    """{
+                    """
+                    |{
                     |"type":"GLOBAL",
                     |"global":{"shared_state":{"cdc":"starting"},
                     |"stream_states":[
@@ -91,7 +92,8 @@ class StateManagerGlobalStatesTest {
                     |]},
                     |"sourceStats":{"recordCount":579.0}
                     |}
-                """.trimMargin(),
+                    """
+                        .trimMargin(),
                 )
                 .map { Jsons.readTree(it) },
             checkpoint.map { Jsons.valueToTree<JsonNode>(it) },
@@ -179,7 +181,8 @@ class StateManagerGlobalStatesTest {
         val checkpointOngoing: List<AirbyteStateMessage> = stateManager.checkpoint()
         Assertions.assertEquals(
             listOf(
-                    """{
+                    """
+                    |{
                     |"type":"GLOBAL",
                     |"global":{"shared_state":{"cdc":"starting"},
                     |"stream_states":[
@@ -189,7 +192,8 @@ class StateManagerGlobalStatesTest {
                     |"stream_state":{}}
                     |]},"sourceStats":{"recordCount":123.0}
                     |}
-                """.trimMargin(),
+                    """
+                        .trimMargin(),
                 )
                 .map { Jsons.readTree(it) },
             checkpointOngoing.map { Jsons.valueToTree<JsonNode>(it) },
@@ -206,7 +210,8 @@ class StateManagerGlobalStatesTest {
         val checkpointCompleted: List<AirbyteStateMessage> = stateManager.checkpoint()
         Assertions.assertEquals(
             listOf(
-                    """{
+                    """
+                    |{
                     |"type":"GLOBAL",
                     |"global":{"shared_state":{"cdc":"starting"},
                     |"stream_states":[
@@ -216,8 +221,10 @@ class StateManagerGlobalStatesTest {
                     |"stream_state":{}}
                     |]},"sourceStats":{"recordCount":456.0}
                     |}
-                """.trimMargin(),
-                    """{
+                    """
+                        .trimMargin(),
+                    """
+                    |{
                     |"type":"GLOBAL",
                     |"global":{"shared_state":{"cdc":"starting"},
                     |"stream_states":[
@@ -227,7 +234,8 @@ class StateManagerGlobalStatesTest {
                     |"stream_state":{}}
                     |]},"sourceStats":{"recordCount":789.0}
                     |}
-                """.trimMargin(),
+                    """
+                        .trimMargin(),
                 )
                 .map { Jsons.readTree(it) },
             checkpointCompleted.map { Jsons.valueToTree<JsonNode>(it) },
@@ -269,7 +277,8 @@ class StateManagerGlobalStatesTest {
         val checkpoint: List<AirbyteStateMessage> = stateManager.checkpoint()
         Assertions.assertEquals(
             listOf(
-                    """{
+                    """
+                    |{
                     |"type":"GLOBAL",
                     |"global":{"shared_state":{"cdc":"starting"},
                     |"stream_states":[
@@ -279,7 +288,8 @@ class StateManagerGlobalStatesTest {
                     |"stream_state":{}}
                     |]},"sourceStats":{"recordCount":789.0}
                     |}
-                """.trimMargin(),
+                    """
+                        .trimMargin(),
                 )
                 .map { Jsons.readTree(it) },
             checkpoint.map { Jsons.valueToTree<JsonNode>(it) },
@@ -321,7 +331,8 @@ class StateManagerGlobalStatesTest {
         val checkpoint: List<AirbyteStateMessage> = stateManager.checkpoint()
         Assertions.assertEquals(
             listOf(
-                    """{
+                    """
+                    |{
                     |"type":"GLOBAL",
                     |"global":{"shared_state":{"cdc":"ongoing"},
                     |"stream_states":[
@@ -332,12 +343,114 @@ class StateManagerGlobalStatesTest {
                     |]},
                     |"sourceStats":{"recordCount":741.0}
                     |}
-                """.trimMargin(),
+                    """
+                        .trimMargin(),
                 )
                 .map { Jsons.readTree(it) },
             checkpoint.map { Jsons.valueToTree<JsonNode>(it) },
         )
         Assertions.assertEquals(emptyList<AirbyteStateMessage>(), stateManager.checkpoint())
+    }
+
+    /** The input is exactly what [testColdStart] checkpoints, so this covers the round trip. */
+    @Test
+    @Property(name = "airbyte.connector.catalog.resource", value = "fakesource/cdc-catalog.json")
+    @Property(
+        name = "airbyte.connector.state.json",
+        value =
+            """
+{"type": "GLOBAL", "global": {
+    "shared_state": { "cdc": "starting" },
+    "stream_states": [{
+        "stream_descriptor": { "name": "KV", "namespace": "PUBLIC" },
+        "stream_state": { "initial_sync": "ongoing" }
+    }, {
+        "stream_descriptor": { "name": "EVENTS", "namespace": "PUBLIC" },
+        "stream_state": { "full_refresh": "ongoing" }
+}]}}""",
+    )
+    fun testFullRefreshWarmStart() {
+        val streams: Streams = prelude()
+        Assertions.assertEquals(
+            Jsons.readTree("{ \"cdc\": \"starting\" }"),
+            stateManager.scoped(streams.global).current(),
+        )
+        Assertions.assertEquals(
+            Jsons.readTree("{ \"initial_sync\": \"ongoing\" }"),
+            stateManager.scoped(streams.kv).current(),
+        )
+        Assertions.assertEquals(
+            Jsons.readTree("{ \"full_refresh\": \"ongoing\" }"),
+            stateManager.scoped(streams.events).current(),
+        )
+        Assertions.assertEquals(listOf<CatalogValidationFailure>(), handler.get())
+        stateManager
+            .scoped(streams.events)
+            .set(Jsons.readTree("{\"full_refresh\":\"completed\"}"), 321L, null, null)
+        val checkpoint: List<AirbyteStateMessage> = stateManager.checkpoint()
+        Assertions.assertEquals(
+            listOf(
+                    """
+                    |{
+                    |"type":"GLOBAL",
+                    |"global":{"shared_state":{"cdc":"starting"},
+                    |"stream_states":[
+                    |{"stream_descriptor":{"name":"KV","namespace":"PUBLIC"},
+                    |"stream_state":{"initial_sync":"ongoing"}},
+                    |{"stream_descriptor":{"name":"EVENTS","namespace":"PUBLIC"},
+                    |"stream_state":{"full_refresh":"completed"}}
+                    |]},"sourceStats":{"recordCount":321.0}
+                    |}
+                    """
+                        .trimMargin(),
+                )
+                .map { Jsons.readTree(it) },
+            checkpoint.map { Jsons.valueToTree<JsonNode>(it) },
+        )
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.catalog.resource", value = "fakesource/cdc-catalog.json")
+    @Property(
+        name = "airbyte.connector.state.json",
+        value =
+            """
+{"type": "GLOBAL", "global": {
+    "shared_state": { "cdc": "starting" },
+    "stream_states": [{
+        "stream_descriptor": { "name": "EVENTS", "namespace": "PUBLIC" },
+        "stream_state": {}
+}]}}""",
+    )
+    fun testFullRefreshEmptyPlaceholderInGlobalState() {
+        val streams: Streams = prelude()
+        // Connectors treat the {} placeholder as a cold start.
+        Assertions.assertEquals(
+            Jsons.objectNode(),
+            stateManager.scoped(streams.events).current(),
+        )
+        Assertions.assertEquals(listOf<CatalogValidationFailure>(), handler.get())
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.catalog.resource", value = "fakesource/cdc-catalog.json")
+    @Property(
+        name = "airbyte.connector.state.json",
+        value =
+            """[{"type": "GLOBAL", "global": {
+    "shared_state": { "cdc": "starting" }
+}}, {"type": "STREAM", "stream": {
+    "stream_descriptor": { "name": "EVENTS", "namespace": "PUBLIC" },
+    "stream_state": { "full_refresh": "ongoing" }
+}}]""",
+    )
+    fun testFullRefreshFallsBackToStreamState() {
+        val streams: Streams = prelude()
+        Assertions.assertEquals(
+            Jsons.readTree("{ \"full_refresh\": \"ongoing\" }"),
+            stateManager.scoped(streams.events).current(),
+        )
+        Assertions.assertEquals(listOf<CatalogValidationFailure>(), handler.get())
     }
 
     private fun prelude(): Streams {

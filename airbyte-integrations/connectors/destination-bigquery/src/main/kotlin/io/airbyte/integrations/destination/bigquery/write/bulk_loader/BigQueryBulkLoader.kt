@@ -24,8 +24,8 @@ import io.airbyte.cdk.load.write.db.BulkLoaderFactory
 import io.airbyte.integrations.destination.bigquery.BigQueryConsts
 import io.airbyte.integrations.destination.bigquery.BigQueryUtils
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryCopyContext
-import io.airbyte.integrations.destination.bigquery.copy.BigqueryS3Copy
-import io.airbyte.integrations.destination.bigquery.copy.DisabledBigqueryS3Copy
+import io.airbyte.integrations.destination.bigquery.copy.BigqueryFusionCopy
+import io.airbyte.integrations.destination.bigquery.copy.DisabledBigqueryFusionCopy
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryConfiguration
 import io.airbyte.integrations.destination.bigquery.spec.GcsFilePostProcessing
@@ -51,7 +51,7 @@ class BigQueryBulkLoader(
     private val bigQueryConfiguration: BigqueryConfiguration,
     private val tableId: TableId,
     private val schema: Schema,
-    private val archive: BigqueryS3Copy = DisabledBigqueryS3Copy,
+    private val archive: BigqueryFusionCopy = DisabledBigqueryFusionCopy,
     private val copyContext: BigqueryCopyContext? = null,
 ) : BulkLoader<GcsBlob> {
     override suspend fun load(remoteObject: GcsBlob) {
@@ -101,7 +101,7 @@ class BigQueryBulkLoader(
             // This should be impossible: the load job uses the default setting of maxBadRecords=0,
             // so the job is supposed to fail if there were any bad records.
             throw RuntimeException(
-                "${tableId.toPrettyString()}: Nonzero bad records detected: ${stats.badRecords}"
+                "${tableId.toPrettyString()}: Nonzero bad records detected: ${stats.badRecords}",
             )
         }
 
@@ -139,7 +139,7 @@ class BigQueryBulkLoaderFactory(
     private val typingDedupingStreamStateStore: StreamStateStore<TypingDedupingExecutionConfig>?,
     private val directLoadStreamStateStore: StreamStateStore<DirectLoadTableExecutionConfig>?,
     @Named("dataChannelMedium") private val dataChannelMedium: DataChannelMedium,
-    private val archive: BigqueryS3Copy,
+    private val archive: BigqueryFusionCopy,
 ) : BulkLoaderFactory<StreamKey, GcsBlob> {
     override val numPartWorkers: Int = 2
     override val numUploadWorkers: Int = 10
@@ -204,7 +204,7 @@ class BigQueryBulkLoaderFactory(
         }
 
         throw RuntimeException(
-            "Timeout waiting for StreamStateStore to be populated for stream $streamDescriptor. This indicates a coordination issue between workers."
+            "Timeout waiting for StreamStateStore to be populated for stream $streamDescriptor. This indicates a coordination issue between workers.",
         )
     }
 }

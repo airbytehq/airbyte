@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.bigquery.spec
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
 import io.airbyte.cdk.load.command.gcs.GcsClientConfiguration
@@ -36,19 +38,37 @@ data class GcsStagingConfiguration(
     val filePostProcessing: GcsFilePostProcessing,
 ) : LoadingMethodConfiguration
 
+internal const val SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE =
+    "The Service Account Key JSON is required on Airbyte Cloud. Paste the key file of the " +
+        "service account that writes to BigQuery."
+
 @Singleton
-class BigqueryConfigurationFactory :
+class BigqueryConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
     DestinationConfigurationFactory<BigquerySpecification, BigqueryConfiguration> {
+
+    constructor() : this(emptySet())
+
+    /**
+     * Builds the configuration from the connector config.
+     *
+     * - On Airbyte Cloud, rejects a config whose `credentials_json` is missing or blank. Without a
+     *   key the BigQuery client uses the application default credentials of the environment, which
+     *   only a self-managed deployment provides to the connector.
+     */
     override fun makeWithoutExceptionHandling(pojo: BigquerySpecification): BigqueryConfiguration {
+        if (
+            pojo.credentialsJson.isNullOrBlank() &&
+                featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
+        ) {
+            throw ConfigErrorException(SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE)
+        }
         val loadingMethodConfig =
-            when (pojo.loadingMethod) {
-                is GcsStagingSpecification -> {
-                    val gcsStagingSpec = pojo.loadingMethod as GcsStagingSpecification
+            when (val loadingMethod = pojo.loadingMethod) {
+                is GcsStagingSpecification ->
                     GcsStagingConfiguration(
-                        GcsClientConfiguration(gcsStagingSpec, pojo.datasetLocation.gcsRegion),
-                        gcsStagingSpec.filePostProcessing ?: GcsFilePostProcessing.DELETE,
+                        GcsClientConfiguration(loadingMethod, pojo.datasetLocation.gcsRegion),
+                        loadingMethod.filePostProcessing ?: GcsFilePostProcessing.DELETE,
                     )
-                }
                 is BatchedStandardInsertSpecification,
                 null -> BatchedStandardInsertConfiguration
             }
@@ -62,11 +82,8 @@ class BigqueryConfigurationFactory :
             // default to hard delete for backwards compatibility.
             cdcDeletionMode = pojo.cdcDeletionMode ?: CdcDeletionMode.HARD_DELETE,
             internalTableDataset =
-                if (pojo.internalTableDataset.isNullOrBlank()) {
-                    DbConstants.DEFAULT_RAW_TABLE_NAMESPACE
-                } else {
-                    pojo.internalTableDataset!!
-                },
+                pojo.internalTableDataset?.takeUnless(String::isBlank)
+                    ?: DbConstants.DEFAULT_RAW_TABLE_NAMESPACE,
             legacyRawTablesOnly = pojo.legacyRawTablesOnly ?: false,
         )
     }

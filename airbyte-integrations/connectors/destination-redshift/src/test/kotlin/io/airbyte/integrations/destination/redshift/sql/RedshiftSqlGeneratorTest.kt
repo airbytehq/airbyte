@@ -325,10 +325,10 @@ internal class RedshiftSqlGeneratorTest {
                   PARTITION BY "id"
                   ORDER BY
                     "updated_at" DESC NULLS LAST, "_airbyte_extracted_at" DESC
-                ) AS row_number
+                ) AS _airbyte_row_number
               FROM "ns"."staging"
             ) AS deduplicated
-            WHERE row_number = 1
+            WHERE _airbyte_row_number = 1
             """
         assertEqualsIgnoreWhitespace(expected, sql)
     }
@@ -345,6 +345,22 @@ internal class RedshiftSqlGeneratorTest {
 
         assertTrue(sql.contains(""""_airbyte_extracted_at" DESC"""))
         assertFalse(sql.contains("NULLS LAST"))
+    }
+
+    @Test
+    fun `selectDeduped helper column does not collide with a row_number user column`() {
+        val sql =
+            sqlGenerator.selectDeduped(
+                primaryKeyTargetColumns = listOf(""""id""""),
+                cursorTargetColumn = """"updated_at"""",
+                allTargetColumns = listOf(""""id"""", """"row_number"""", """"updated_at""""),
+                sourceTableName = TableName(namespace = "ns", name = "staging"),
+            )
+
+        assertTrue(sql.contains(") AS _airbyte_row_number"))
+        assertTrue(sql.contains("WHERE _airbyte_row_number = 1"))
+        assertFalse(sql.contains("AS row_number"))
+        assertTrue(sql.contains("""SELECT "id", "row_number", "updated_at""""))
     }
 
     @Test
@@ -402,7 +418,7 @@ internal class RedshiftSqlGeneratorTest {
 
         assertTrue(
             sql.contains(
-                """"ns"."final"."_airbyte_extracted_at" < deduped_source."_airbyte_extracted_at""""
+                """"ns"."final"."_airbyte_extracted_at" < deduped_source."_airbyte_extracted_at"""",
             ),
         )
         // Should NOT have the 4-way cursor comparison
@@ -587,11 +603,11 @@ internal class RedshiftSqlGeneratorTest {
         val dedupTableName = match!!.groupValues[1]
         assertTrue(
             dedupTableName.length <= 127,
-            "Dedup temp table name exceeds 127 chars: ${dedupTableName.length}"
+            "Dedup temp table name exceeds 127 chars: ${dedupTableName.length}",
         )
         assertTrue(
             dedupTableName.startsWith(dedupPrefix),
-            "Dedup temp table name should start with $dedupPrefix"
+            "Dedup temp table name should start with $dedupPrefix",
         )
     }
 
@@ -652,7 +668,7 @@ internal class RedshiftSqlGeneratorTest {
                             ColumnTypeChange(
                                 originalType = ColumnType("super", true),
                                 newType = ColumnType("varchar(65535)", true),
-                            )
+                            ),
                     ),
             )
 
@@ -678,7 +694,7 @@ internal class RedshiftSqlGeneratorTest {
                             ColumnTypeChange(
                                 originalType = ColumnType("varchar(65535)", true),
                                 newType = ColumnType("super", true),
-                            )
+                            ),
                     ),
             )
 
@@ -706,7 +722,7 @@ internal class RedshiftSqlGeneratorTest {
                             ColumnTypeChange(
                                 originalType = ColumnType("bigint", false),
                                 newType = ColumnType("decimal(38,9)", false),
-                            )
+                            ),
                     ),
             )
 
@@ -737,7 +753,9 @@ internal class RedshiftSqlGeneratorTest {
         assertTrue(sql.contains("""COPY "ns"."tbl""""))
         assertTrue(sql.contains("FROM 's3://bucket/path/file.csv.gz'"))
         assertTrue(
-            sql.contains("CREDENTIALS 'aws_access_key_id=AKIATEST;aws_secret_access_key=secret123'")
+            sql.contains(
+                "CREDENTIALS 'aws_access_key_id=AKIATEST;aws_secret_access_key=secret123'",
+            ),
         )
         assertTrue(sql.contains("CSV GZIP"))
         assertTrue(sql.contains("REGION 'us-east-1'"))
@@ -843,7 +861,7 @@ internal class RedshiftSqlGeneratorTest {
                                 ColumnTypeChange(
                                     originalType = ColumnType("bigint", false),
                                     newType = ColumnType("decimal(38,9)", false),
-                                )
+                                ),
                         ),
                 )
 

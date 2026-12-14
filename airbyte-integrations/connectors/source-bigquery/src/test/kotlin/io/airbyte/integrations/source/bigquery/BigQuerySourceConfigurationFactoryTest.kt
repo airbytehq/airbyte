@@ -1,21 +1,50 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.source.bigquery
 
+import com.fasterxml.jackson.databind.node.ObjectNode
+import com.google.auth.oauth2.ServiceAccountCredentials
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.util.Jsons
 import io.airbyte.integrations.source.bigquery.readapi.BigQueryReadApiAvailability
+import io.airbyte.integrations.source.bigquery.readapi.BigQueryReadApiClientFactory
+import java.net.URI
 import java.security.KeyPairGenerator
 import java.util.Base64
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.parallel.Isolated
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.MethodSource
 
+/**
+ * The emulator is selected through a JVM-wide system property ([BigQueryEmulator.SYSTEM_PROPERTY])
+ * which the emulator-backed test classes set for their connector runs. Every test here starts
+ * without it and the value found before is restored afterwards; the class is [Isolated] so that no
+ * connector context started by another class meanwhile reads what a test here sets.
+ */
+@Isolated
 class BigQuerySourceConfigurationFactoryTest {
 
-    @AfterEach
+    private var emulatorHostBefore: String? = null
+
+    @BeforeEach
     fun clearEmulatorProperty() {
+        emulatorHostBefore = System.getProperty(BigQueryEmulator.SYSTEM_PROPERTY)
         System.clearProperty(BigQueryEmulator.SYSTEM_PROPERTY)
+    }
+
+    @AfterEach
+    fun restoreEmulatorProperty() {
+        val before: String? = emulatorHostBefore
+        if (before == null) {
+            System.clearProperty(BigQueryEmulator.SYSTEM_PROPERTY)
+        } else {
+            System.setProperty(BigQueryEmulator.SYSTEM_PROPERTY, before)
+        }
     }
 
     private fun parse(json: String): BigQuerySourceConfigurationSpecification =
@@ -66,6 +95,7 @@ class BigQuerySourceConfigurationFactoryTest {
         Assertions.assertEquals(
             mapOf(
                 "ProjectId" to "my-project",
+                "EnableDiagnosticTelemetry" to "0",
                 "OAuthServiceAcctEmail" to "airbyte@my-project.iam.gserviceaccount.com",
                 "OAuthPvtKey" to PRIVATE_KEY_PEM,
                 // The Storage Read API is on by default, for the read path and for the driver.
@@ -89,7 +119,7 @@ class BigQuerySourceConfigurationFactoryTest {
             BigQuerySourceConfigurationFactory(
                 featureFlags = cloud,
                 dataChannelMedium = "STDIO",
-                socketPaths = emptyList()
+                socketPaths = emptyList(),
             )
         Assertions.assertEquals(1, stdio.makeWithoutExceptionHandling(spec).maxConcurrency)
         val sockets =
@@ -104,7 +134,7 @@ class BigQuerySourceConfigurationFactoryTest {
             BigQuerySourceConfigurationFactory(
                 featureFlags = cloud,
                 dataChannelMedium = "SOCKET",
-                socketPaths = emptyList()
+                socketPaths = emptyList(),
             )
         Assertions.assertEquals(1, noSockets.makeWithoutExceptionHandling(spec).maxConcurrency)
     }
@@ -115,7 +145,7 @@ class BigQuerySourceConfigurationFactoryTest {
             BigQuerySourceConfigurationFactory(
                 featureFlags = cloud,
                 dataChannelMedium = "STDIO",
-                socketPaths = emptyList()
+                socketPaths = emptyList(),
             )
         Assertions.assertEquals(
             4,
@@ -152,7 +182,7 @@ class BigQuerySourceConfigurationFactoryTest {
                 }
             Assertions.assertEquals(
                 "'max_db_connections' must be a positive integer, got $bad.",
-                e.message
+                e.message,
             )
         }
     }
@@ -167,7 +197,7 @@ class BigQuerySourceConfigurationFactoryTest {
         val selfManaged = BigQuerySourceConfigurationFactory(featureFlags = emptySet())
         val asked: BigQuerySourceConfiguration =
             selfManaged.makeWithoutExceptionHandling(
-                parse(configJson(maxDbConnections = 4, useStorageReadApi = true))
+                parse(configJson(maxDbConnections = 4, useStorageReadApi = true)),
             )
         Assertions.assertFalse(asked.useStorageReadApi)
         Assertions.assertFalse(asked.jdbcProperties.containsKey("EnableHighThroughputAPI"))
@@ -200,7 +230,7 @@ class BigQuerySourceConfigurationFactoryTest {
             }
         Assertions.assertEquals(
             "'max_db_connections' must be a positive integer, got 0.",
-            e.message
+            e.message,
         )
     }
 
@@ -229,14 +259,14 @@ class BigQuerySourceConfigurationFactoryTest {
         val factory =
             BigQuerySourceConfigurationFactory(
                 featureFlags = cloud,
-                readApiAvailability = availability
+                readApiAvailability = availability,
             )
         val config: BigQuerySourceConfiguration =
             factory.make(
                 Jsons.readValue(
                     configJson(useStorageReadApi = true),
-                    BigQuerySourceConfigurationSpecification::class.java
-                )
+                    BigQuerySourceConfigurationSpecification::class.java,
+                ),
             )
         Assertions.assertTrue(config.useStorageReadApi)
         Assertions.assertEquals("1", config.jdbcProperties["EnableHighThroughputAPI"])
@@ -329,7 +359,7 @@ class BigQuerySourceConfigurationFactoryTest {
             }
         Assertions.assertTrue(
             e.message!!.startsWith("'credentials_json' is not valid JSON"),
-            e.message
+            e.message,
         )
     }
 
@@ -342,7 +372,7 @@ class BigQuerySourceConfigurationFactoryTest {
                 make(configJson(credentialsJson = userKey))
             }
         Assertions.assertEquals(
-            "'credentials_json' must be a service account key (\"type\": \"service_account\"), got \"type\": \"authorized_user\".",
+            "'credentials_json' has an invalid 'type'.",
             e.message,
         )
         val array =
@@ -358,8 +388,8 @@ class BigQuerySourceConfigurationFactoryTest {
             Assertions.assertThrows(ConfigErrorException::class.java) {
                 make(
                     configJson(
-                        credentialsJson = """{"type":"service_account","client_email":"a@b.c"}"""
-                    )
+                        credentialsJson = """{"type":"service_account","client_email":"a@b.c"}""",
+                    ),
                 )
             }
         Assertions.assertEquals(
@@ -406,6 +436,7 @@ class BigQuerySourceConfigurationFactoryTest {
         Assertions.assertEquals(
             mapOf(
                 "ProjectId" to "my-project",
+                "EnableDiagnosticTelemetry" to "0",
                 "OAuthAccessToken" to BigQueryEmulator.DUMMY_ACCESS_TOKEN,
                 "EndpointOverrides" to "BIGQUERY=http://localhost:9050",
             ),
@@ -413,7 +444,134 @@ class BigQuerySourceConfigurationFactoryTest {
         )
     }
 
+    @ParameterizedTest
+    @MethodSource("invalidCredentialFields")
+    fun testRejectsUnsupportedCredentialFieldsBeforeKeyLoading(field: String, value: Any?) {
+        val key = Jsons.objectNode().put("type", "service_account")
+        key.set<com.fasterxml.jackson.databind.JsonNode>(
+            field,
+            Jsons.readTree(Jsons.writeValueAsString(value)),
+        )
+        val directConfig = make(configJson()).copy(credentialsJson = key.toString())
+        val loadPaths =
+            listOf<() -> Any>(
+                { make(configJson(credentialsJson = key.toString())) },
+                { BigQueryClientFactory.create(directConfig) },
+                { BigQueryReadApiClientFactory.create(directConfig) },
+            )
+        for (load in loadPaths) {
+            val error = Assertions.assertThrows(ConfigErrorException::class.java) { load() }
+            Assertions.assertTrue(error.message!!.contains("'$field'"), error.message)
+            Assertions.assertNull(error.cause)
+            Assertions.assertFalse(error.message!!.contains("example.com"))
+        }
+    }
+
+    @ParameterizedTest
+    @MethodSource("acceptedCredentialFields")
+    fun testAcceptedKeyFieldsUseGoogleEndpoints(tokenUri: String?, universeDomain: String?) {
+        val key = Jsons.readTree(SERVICE_ACCOUNT_KEY) as ObjectNode
+        if (tokenUri == null) key.remove("token_uri") else key.put("token_uri", tokenUri)
+        if (universeDomain != null) key.put("universe_domain", universeDomain)
+        val config = make(configJson(credentialsJson = key.toString()))
+        val nativeCredentials =
+            BigQueryClientFactory.create(config).options.credentials as ServiceAccountCredentials
+        Assertions.assertEquals(
+            URI.create(GOOGLE_TOKEN_ENDPOINT),
+            nativeCredentials.tokenServerUri,
+        )
+        Assertions.assertEquals("googleapis.com", nativeCredentials.universeDomain)
+        BigQueryReadApiClientFactory.create(config).use { client ->
+            val credentials =
+                client.settings.credentialsProvider.credentials as ServiceAccountCredentials
+            Assertions.assertEquals(
+                URI.create(GOOGLE_TOKEN_ENDPOINT),
+                credentials.tokenServerUri,
+            )
+            Assertions.assertEquals("googleapis.com", credentials.universeDomain)
+        }
+    }
+
+    @Test
+    fun testRejectsTrailingJsonWithoutIncludingInput() {
+        val error =
+            Assertions.assertThrows(ConfigErrorException::class.java) {
+                make(
+                    configJson(
+                        credentialsJson = SERVICE_ACCOUNT_KEY + " {\"value\":\"example.com\"}",
+                    ),
+                )
+            }
+        Assertions.assertEquals("'credentials_json' is not valid JSON.", error.message)
+        Assertions.assertNull(error.cause)
+    }
+
     companion object {
+        @JvmStatic
+        fun invalidCredentialFields(): List<Arguments> =
+            mapOf(
+                    "type" to
+                        listOf(
+                            null,
+                            "",
+                            "authorized_user",
+                            "external_account",
+                            "impersonated_service_account",
+                            "SERVICE_ACCOUNT",
+                            true,
+                            123,
+                            emptyList<String>(),
+                            emptyMap<String, String>(),
+                        ),
+                    "token_uri" to
+                        listOf(
+                            null,
+                            "",
+                            " ",
+                            "\t",
+                            "https://example.com/token",
+                            "https://oauth2.googleapis.com/token/",
+                            "https://oauth2.googleapis.com/token?x=1",
+                            "https://oauth2.googleapis.com/token#fragment",
+                            "https://oauth2.googleapis.com:443/token",
+                            URI("http", "oauth2.googleapis.com", "/token", null).toString(),
+                            "https://OAUTH2.GOOGLEAPIS.COM/token",
+                            " https://oauth2.googleapis.com/token",
+                            true,
+                            123,
+                            emptyList<String>(),
+                            emptyMap<String, String>(),
+                        ),
+                    "universe_domain" to
+                        listOf(
+                            null,
+                            "example.com",
+                            "GOOGLEAPIS.COM",
+                            " googleapis.com",
+                            "googleapis.com.",
+                            "\u00a0",
+                            "\u2003",
+                            true,
+                            123,
+                            emptyList<String>(),
+                            emptyMap<String, String>(),
+                        ),
+                )
+                .flatMap { (field, values) -> values.map { Arguments.of(field, it) } }
+
+        @JvmStatic
+        fun acceptedCredentialFields(): List<Arguments> =
+            listOf(
+                    null,
+                    "https://oauth2.googleapis.com/token",
+                    "https://accounts.google.com/o/oauth2/token",
+                )
+                .flatMap { tokenUri ->
+                    listOf(null, "googleapis.com", "", " ", "\t", "\u0000\u001f").map {
+                        Arguments.of(tokenUri, it)
+                    }
+                }
+
         /** A throwaway RSA key generated for this test run, PEM-encoded like a real key file. */
         val PRIVATE_KEY_PEM: String =
             KeyPairGenerator.getInstance("RSA")
@@ -436,7 +594,7 @@ class BigQuerySourceConfigurationFactoryTest {
                     .put("private_key", PRIVATE_KEY_PEM)
                     .put("client_email", "airbyte@my-project.iam.gserviceaccount.com")
                     .put("client_id", "123")
-                    .put("token_uri", "https://oauth2.googleapis.com/token")
+                    .put("token_uri", "https://oauth2.googleapis.com/token"),
             )
     }
 }

@@ -19,7 +19,7 @@ class JdbcSource :
     AbstractJdbcSource<JDBCType>(
         DatabaseDriver.POSTGRESQL.driverClassName,
         Supplier { AdaptiveStreamingQueryConfig() },
-        JdbcUtils.defaultSourceOperations
+        JdbcUtils.defaultSourceOperations,
     ),
     Source {
     // no-op for JdbcSource since the config it receives is designed to be use for JDBC.
@@ -29,6 +29,8 @@ class JdbcSource :
 
     override val excludedInternalNameSpaces: Set<String>
         get() = setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
+
+    override val allowedJdbcUrlParams: Set<String> = emptySet()
 
     companion object {
 

@@ -11,12 +11,14 @@ import io.airbyte.cdk.load.write.StreamLoader
 /** Legacy CloseStreamTask runs after all batch loads and archives have finished. */
 internal class BigqueryCopyStreamLoader(
     private val delegate: StreamLoader,
-    private val archive: BigqueryS3Copy,
+    private val archive: BigqueryFusionCopy,
     private val syncManager: SyncManager,
 ) : StreamLoader {
     override val stream: DestinationStream
         get() = delegate.stream
+
     override suspend fun start() = delegate.start()
+
     override suspend fun close(hadNonzeroRecords: Boolean, streamFailure: StreamProcessingFailed?) {
         delegate.close(hadNonzeroRecords, streamFailure)
         if (
