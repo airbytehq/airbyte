@@ -21,7 +21,7 @@ This Younium source uses the [Younium API](https://developer.younium.com/).
 
 ## Supported sync modes
 
-The Younium source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Younium source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |
@@ -50,6 +50,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                    |
 | :------ | :--------- | :------------------------------------------------------- | :--------------------------------------------------------- |
+| 0.4.69 | 2026-11-10 | [91791](https://github.com/airbytehq/airbyte/pull/91791) | Update dependencies |
 | 0.4.68 | 2026-11-03 | [90820](https://github.com/airbytehq/airbyte/pull/90820) | Update dependencies |
 | 0.4.67 | 2026-10-27 | [90070](https://github.com/airbytehq/airbyte/pull/90070) | Update dependencies |
 | 0.4.66 | 2026-10-20 | [89464](https://github.com/airbytehq/airbyte/pull/89464) | Update dependencies |

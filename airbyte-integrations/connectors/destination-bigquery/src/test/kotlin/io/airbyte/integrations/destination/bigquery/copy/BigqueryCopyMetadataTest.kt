@@ -96,16 +96,14 @@ class BigqueryCopyMetadataTest {
     private val runId = UUID.fromString("11111111-1111-1111-1111-111111111111")
     private val config =
         FusionConfiguration(
-            roleArn = "arn:aws:iam::123456789012:role/archive",
             bucket = "archive",
-            region = "us-east-1",
+            tokenFile = Path.of("/unused-fusion-token.json"),
             connectionId = UUID.fromString("22222222-2222-2222-2222-222222222222"),
             workspaceId = UUID.fromString("33333333-3333-3333-3333-333333333333"),
             sourceId = UUID.fromString("44444444-4444-4444-4444-444444444444"),
             organizationId = UUID.fromString("55555555-5555-5555-5555-555555555555"),
             destinationId = UUID.fromString("66666666-6666-6666-6666-666666666666"),
             prefix = "fusion",
-            externalId = null,
         )
     private val schema =
         ObjectType(
@@ -348,7 +346,7 @@ class BigqueryCopyMetadataTest {
                         }
                     }
                 }
-            EnabledBigqueryS3Copy(
+            EnabledBigqueryFusionCopy(
                     config,
                     bigquery(raw),
                     metadata,
@@ -899,14 +897,12 @@ class BigqueryCopyMetadataTest {
         val changed =
             BigqueryCopyMetadata(
                 FusionConfiguration(
-                    roleArn = config.roleArn,
                     bucket = config.bucket,
-                    region = config.region,
+                    tokenFile = config.tokenFile,
                     connectionId = config.connectionId,
                     workspaceId = config.workspaceId,
                     sourceId = config.sourceId,
                     prefix = config.prefix,
-                    externalId = config.externalId,
                     organizationId = UUID.randomUUID(),
                     destinationId = UUID.randomUUID(),
                 ),
@@ -1016,7 +1012,7 @@ class BigqueryCopyMetadataTest {
                     uploaded[key] = Jsons.readTree(Files.readAllBytes(path))
                 }
             }
-        EnabledBigqueryS3Copy(
+        EnabledBigqueryFusionCopy(
                 config,
                 configuration,
                 metadata,
@@ -1275,7 +1271,7 @@ class BigqueryCopyMetadataTest {
                         override fun close() = Unit
                     }
             }
-        EnabledBigqueryS3Copy(
+        EnabledBigqueryFusionCopy(
                 config,
                 configuration,
                 metadata,
@@ -1583,7 +1579,7 @@ class BigqueryCopyMetadataTest {
                 epochSeconds = epochSeconds,
             )
         val archive =
-            EnabledBigqueryS3Copy(
+            EnabledBigqueryFusionCopy(
                 config,
                 bigquery(raw),
                 metadata,
