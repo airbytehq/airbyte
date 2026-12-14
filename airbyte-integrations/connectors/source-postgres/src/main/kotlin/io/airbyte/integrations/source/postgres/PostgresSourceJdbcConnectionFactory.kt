@@ -37,6 +37,9 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
         put(USER, config.jdbcProperties[USER]!!)
         // Password is optional
         config.jdbcProperties[PASSWORD]?.also { put(PASSWORD, it) }
+        // Without these, pgjdbc falls back to sslmode=prefer: no server certificate verification
+        // and no client certificate.
+        putAll(config.jdbcProperties.filterKeys { it.startsWith("ssl", ignoreCase = true) })
     }
 
     override fun get(): Connection {
