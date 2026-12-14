@@ -10,10 +10,6 @@ on:
         description: "The repository name"
         required: false
         type: string
-      gitref:
-        description: "The git reference (branch or tag)"
-        required: false
-        type: string
       comment-id:
         description: "The ID of the comment triggering the workflow"
         required: false
@@ -39,8 +35,24 @@ jobs:
         run: |
           echo "Push event, but we're either not on a fork or we don't have BYO secrets; no need to run tests."
           echo "skip=true" >> $GITHUB_OUTPUT
+      - name: Resolve PR head
+        if: inputs.pr
+        id: pr-head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr }}
+        run: |
+          pr_json=$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")
+          head_repo=$(jq -er '.head.repo.full_name' <<< "$pr_json")
+          head_sha=$(jq -er '.head.sha' <<< "$pr_json")
+          {
+            printf 'repo=%s\n' "$head_repo"
+            printf 'sha=%s\n' "$head_sha"
+          } | tee -a "$GITHUB_OUTPUT"
     outputs:
       skip: ${{ steps.set-skip-flag.outputs.skip || 'false' }}
+      head-repo: ${{ steps.pr-head.outputs.repo }}
+      head-sha: ${{ steps.pr-head.outputs.sha }}
 
   post-start-comment:
     name: "Post Start Comment"
@@ -74,8 +86,8 @@ jobs:
     if: needs.get-context.outputs.skip != 'true'
     uses: ./.github/workflows/connector-ci-checks.yml
     with:
-      repo: "${{ inputs.repo || github.repository }}"
-      gitref: "${{ inputs.gitref || github.ref_name }}"
+      repo: ${{ needs.get-context.outputs.head-repo || inputs.repo || github.repository }}
+      gitref: ${{ needs.get-context.outputs.head-sha || github.ref_name }}
       comment-id: "${{ needs.post-start-comment.outputs.comment-id }}"
       pr: "${{ github.event_name == 'workflow_dispatch' && inputs.pr || '' }}"
     secrets: inherit
