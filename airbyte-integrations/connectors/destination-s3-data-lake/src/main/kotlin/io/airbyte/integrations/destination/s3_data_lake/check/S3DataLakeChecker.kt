@@ -57,7 +57,7 @@ class S3DataLakeChecker(
      */
     override fun check() {
         val catalogProperties = s3DataLakeUtil.toCatalogProperties(config)
-        val catalog = icebergUtil.createCatalog(DEFAULT_CATALOG_NAME, catalogProperties)
+        val catalog = s3DataLakeUtil.createCatalog(DEFAULT_CATALOG_NAME, catalogProperties)
 
         val defaultNamespace =
             config.icebergCatalogConfiguration.catalogConfiguration.let {

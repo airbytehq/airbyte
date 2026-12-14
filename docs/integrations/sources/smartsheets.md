@@ -51,7 +51,7 @@ You'll also need the ID of the Spreadsheet you'd like to sync. Unlike Google She
 
 ## Supported sync modes
 
-The Smartsheets source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Smartsheets source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh | Overwrite
 - Full Refresh | Append
