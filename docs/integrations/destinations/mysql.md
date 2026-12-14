@@ -66,7 +66,7 @@ The following JDBC URL parameters are set by Airbyte and cannot be overridden by
 - `requireSSL=true` (unless `ssl` is set to false)
 - `verifyServerCertificate=false` (unless `ssl` is set to false)
 - `zeroDateTimeBehavior=convertToNull`
-- `allowLoadLocalInfile=true`
+- `allowLoadLocalInfile=false`, `allowUrlInLocalInfile=false` and `allowLoadLocalInfileInPath` (the connector loads data with `LOAD DATA LOCAL INFILE` from its own load directory only)
 - `connectionTimeZone=LOCAL` (the connector writes and reads `_airbyte_extracted_at` in the connector's own time zone; do not set `connectionTimeZone` or its alias `serverTimezone` in `jdbc_url_params`)
 
 ## Known Limitations
@@ -117,6 +117,8 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------------------------------------------------------------------------------------- |
+| 1.1.4 | 2026-12-08 | [94225](https://github.com/airbytehq/airbyte/pull/94225) | Limit `LOAD DATA LOCAL INFILE` to the connector's own load directory, accept only a hostname or an IP address in Host, and reject JDBC URL params that make the driver read local files or load classes by name |
+| 1.1.3 | 2026-11-20 | [94028](https://github.com/airbytehq/airbyte/pull/94028) | Update base image to java-connector-base 2.0.6 |
 | 1.1.2 | 2026-10-26 | [89768](https://github.com/airbytehq/airbyte/pull/89768) | Upgrade MySQL Connector/J 8.0.22 to 9.6.0 and pin `connectionTimeZone=LOCAL` so typing no longer skips records on servers west of UTC (MySQL and MySQL Strict Encrypt destinations). |
 | 1.1.1 | 2025-08-04 | [63736](https://github.com/airbytehq/airbyte/pull/63736) | Use MySQL/MariaDB compatible timestamp format |
 | 1.1.0 | 2025-03-25 | [50861](https://github.com/airbytehq/airbyte/pull/50861) | add support for mariadb |
