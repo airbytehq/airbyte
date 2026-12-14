@@ -128,7 +128,7 @@ Add the following scopes to your custom app to ensure Airbyte can sync all avail
 
 ## Supported sync modes
 
-The Shopify source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Shopify source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
@@ -256,6 +256,17 @@ Data related to [marketing attribution](https://www.shopify.com/au/blog/marketin
 
 If you use Airbyte Cloud and your organization restricts access to specific IPs, add the [Airbyte Cloud IP addresses](https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist) to your allow list.
 
+Airbyte's Shopify app accepts Admin API requests only from the IP addresses below. If you authenticate with **OAuth2.0**, the connector works only when it runs in Airbyte Cloud or Airbyte Agents. To run the connector anywhere else, such as Airbyte Open Source, authenticate with **API Password** and your own [custom app](#create-a-custom-app).
+
+If you also use Airbyte Agents, add the [Airbyte Agents IP addresses](https://docs.airbyte.com/ai-agents/admin/ip-allowlist) to your allow list too. The table lists the addresses for both products.
+
+| Product        | Cloud provider | Region       | IP addresses                                                                                                                    |
+| :------------- | :------------- | :----------- | :------------------------------------------------------------------------------------------------------------------------------ |
+| Airbyte Cloud  | GCP            | us-west3     | 34.106.109.131, 34.106.196.165, 34.106.60.246, 34.106.229.69, 34.106.127.139, 34.106.218.58, 34.106.115.240, 34.106.225.141 |
+| Airbyte Cloud  | GCP            | us-central1  | 34.33.7.0/29                                                                                                                    |
+| Airbyte Cloud  | AWS            | eu-west-3    | 13.37.4.46, 13.37.142.60, 35.181.124.238                                                                                        |
+| Airbyte Agents | AWS            | us-west-2    | 44.226.44.242, 35.163.106.179, 44.227.212.246                                                                                   |
+
 ## Data type map
 
 | Integration Type | Airbyte Type |
@@ -277,6 +288,20 @@ Expand to see details about Shopify connector limitations and troubleshooting
 </summary>
 
 ### Connector limitations
+
+#### Expiring OAuth access tokens
+
+Shopify is replacing non-expiring offline access tokens with expiring ones. An expiring access token lasts one hour and comes with a refresh token. Starting in version 4.4.0, when a source's **OAuth2.0** credentials include a refresh token, the connector gets a new access token whenever the current one expires and saves the new refresh token that Shopify returns with it.
+
+A source whose **OAuth2.0** credentials hold only a non-expiring access token keeps using that token, and upgrading the connector doesn't convert it. Starting April 1, 2027, Shopify rejects Admin API requests made with a non-expiring token from a public app, such as the Airbyte Cloud app, with a `403` error. In Airbyte Cloud, re-authenticate each **OAuth2.0** source after it's upgraded to version 4.4.0 or later and before April 1, 2027, so that it gets an expiring token. After that, don't pin the source to a version earlier than 4.4.0, because earlier versions can't refresh the token.
+
+With expiring tokens, Shopify enforces these rules:
+
+- **One current token per app and store.** Authenticating or re-authenticating a source retires the tokens of every other source that connects to the same store through the same app. In Airbyte Cloud, **OAuth2.0** sources normally share the Airbyte app. The other sources then fail with `Refresh token was rejected by the OAuth provider` or `Shopify authentication failed`, and re-authenticating one of them retires the tokens of the rest. Use one source per store and share it between connections.
+- **A refresh token expires 90 days after it's issued.** Each sync that gets a new access token also gets a new refresh token. If a source's connections don't sync for 90 days, for example because they're paused, re-authenticate the source.
+- **One refresh at a time.** Two syncs that refresh the same source's tokens at once can leave the source with a refresh token that Shopify has already replaced. Schedule connections that share a source so their syncs don't overlap.
+
+On Airbyte Open Source, you can't use Airbyte's Shopify app (see [IP allow list](#ip-allow-list)). To use expiring tokens from your own Shopify app, select **OAuth2.0** and enter your app's **Client ID** and **Client Secret**, plus the **Access Token** and **Refresh Token** that Shopify's [authorization code grant](https://shopify.dev/docs/apps/build/authentication-authorization/access-tokens#authorization-code-grant) returns when you request it with `expiring=1`.
 
 #### Rate limiting
 
@@ -371,6 +396,8 @@ If the stream still collides at 1,000,000, or if raising the value does not chan
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 4.4.0 | 2026-12-09 | [78408](https://github.com/airbytehq/airbyte/pull/78408) | Add support for Shopify expiring offline access tokens with automatic refresh token rotation, required by Shopify starting January 1, 2027. |
+| 4.3.6 | 2026-11-10 | [91709](https://github.com/airbytehq/airbyte/pull/91709) | Update dependencies |
 | 4.3.5 | 2026-11-03 | [90900](https://github.com/airbytehq/airbyte/pull/90900) | Require Python 3.11 or newer, retaining support through Python 3.13 |
 | 4.3.4 | 2026-11-03 | [89704](https://github.com/airbytehq/airbyte/pull/89704) | Emit `transactions` of orders updated since the saved state so transaction status changes, such as refunds going from `PENDING` to `SUCCESS`, are captured by incremental syncs; refresh `transactions` to correct stale rows |
 | 4.3.3 | 2026-11-03 | [90723](https://github.com/airbytehq/airbyte/pull/90723) | Update dependencies |
@@ -399,7 +426,7 @@ If the stream still collides at 1,000,000, or if raising the value does not chan
 | 3.3.2 | 2026-04-24 | [76969](https://github.com/airbytehq/airbyte/pull/76969) | Replace in-memory sort of bulk GraphQL records with a disk-backed external merge sort to fix OOM failures on large metafield syncs |
 | 3.3.1 | 2026-04-22 | [76920](https://github.com/airbytehq/airbyte/pull/76920) | Fix `AttributeError` from null logger in `LimitReducingErrorHandler` when handling non-500 HTTP errors |
 | 3.3.0 | 2026-04-15 | [76327](https://github.com/airbytehq/airbyte/pull/76327) | Upgrade airbyte-cdk dependency from v6 to v7 |
-| 3.2.3 | 2026-03-20 | [75255](https://github.com/airbytehq/airbyte/pull/75255) | Upgrade Shopify API version from 2025-01 to 2025-10 |
+| 3.2.3 | 2026-03-26 | [75255](https://github.com/airbytehq/airbyte/pull/75255) | Upgrade Shopify API version from 2025-01 to 2025-10 |
 | 3.2.2 | 2026-03-09 | [72849](https://github.com/airbytehq/airbyte/pull/72849) | Fix missing fulfillment orders by querying fulfillmentOrders endpoint directly; add configurable `fulfillment_orders_include_closed` option (default: false) |
 | 3.2.1 | 2026-02-04 | [72810](https://github.com/airbytehq/airbyte/pull/72810) | feat(source-shopify): Add id and position fields to product_variants.options schema (AI-Triage PR) |
 | 3.2.0 | 2026-01-20 | [72209](https://github.com/airbytehq/airbyte/pull/72209) | Add `CollectionProducts` stream for all product-collection associations |

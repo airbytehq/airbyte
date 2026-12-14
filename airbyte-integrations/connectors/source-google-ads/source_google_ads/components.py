@@ -1008,7 +1008,11 @@ class CustomGAQuerySchemaLoader(SchemaLoader):
 
     @staticmethod
     def get_credentials(config: Mapping[str, Any]) -> MutableMapping[str, Any]:
-        credentials = config["credentials"]
+        credentials = {
+            field: config["credentials"][field]
+            for field in ("developer_token", "client_id", "client_secret", "refresh_token", "access_token")
+            if field in config["credentials"]
+        }
         # use_proto_plus is set to True, because setting to False returned wrong value types, which breaks the backward compatibility.
         # For more info read the related PR's description: https://github.com/airbytehq/airbyte/pull/9996
         credentials.update(use_proto_plus=True)
