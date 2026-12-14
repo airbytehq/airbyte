@@ -33,6 +33,20 @@ def validated_sql_name(sql_name: Any) -> str:
     raise ValueError(f"Invalid SQL name: {sql_name}")
 
 
+def raw_table_identifier(stream_name: str) -> str:
+    """Return the quoted identifier of the raw table of a stream.
+
+    The stream name comes from the catalog and can hold spaces, quotes, semicolons and other characters
+    that end an unquoted name, so it is written as a quoted identifier: inside double quotes, with each
+    double quote doubled. DuckDB refuses a quoted identifier that holds a NUL character, so the
+    statement fails for such a name. DuckDB matches identifiers without regard to letter case
+    whether they are quoted or not, so a stream that wrote to `_airbyte_raw_<name>` before keeps
+    the same table.
+    """
+    table_name = f"_airbyte_raw_{stream_name}"
+    return '"' + table_name.replace('"', '""') + '"'
+
+
 class DestinationDuckdb(Destination):
     @staticmethod
     def _get_destination_path(destination_path: str) -> str:
@@ -93,7 +107,7 @@ class DestinationDuckdb(Destination):
 
         for configured_stream in configured_catalog.streams:
             name = configured_stream.stream.name
-            table_name = f"_airbyte_raw_{name}"
+            table_name = raw_table_identifier(name)
             if configured_stream.destination_sync_mode == DestinationSyncMode.overwrite:
                 # delete the tables
                 logger.info(f"Dropping tables for overwrite: {table_name}")
@@ -142,7 +156,7 @@ class DestinationDuckdb(Destination):
 
     @staticmethod
     def _safe_write(*, con: duckdb.DuckDBPyConnection, buffer: Dict[str, Dict[str, List[Any]]], schema_name: str, stream_name: str):
-        table_name = f"_airbyte_raw_{stream_name}"
+        table_name = raw_table_identifier(stream_name)
         try:
             pa_table = pa.Table.from_pydict(buffer[stream_name])
         except:

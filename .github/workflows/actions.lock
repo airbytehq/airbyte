@@ -159,7 +159,7 @@ workflows:
     '.github/workflows/connector-image-build.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
-        - 'anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e'
+        - 'anchore/scan-action@v7.4.3'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
         - 'docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25'
         - 'docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2'
@@ -173,6 +173,7 @@ workflows:
         - 'actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
         - 'enricomi/publish-unit-test-result-action@3a74b2957438d0b6e2e61d67b05318aa25c9e6c6'
+        - 'geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118'
         - 'google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093'
         - 'gradle/actions@0723195856401067f7a2779048b490ace7a47d7c'
     '.github/workflows/connectors-cdk-version-check.yml':
@@ -197,7 +198,7 @@ workflows:
     '.github/workflows/docker-connector-base-image-tests.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
-        - 'anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e'
+        - 'anchore/scan-action@v7.4.3'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
         - 'docker/build-push-action@ca052bb54ab0790a636c9b5f226502c73d547a25'
         - 'docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2'
@@ -206,7 +207,7 @@ workflows:
         - 'gradle/actions@0723195856401067f7a2779048b490ace7a47d7c'
     '.github/workflows/docker-connector-image-publishing.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
-        - 'anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e'
+        - 'anchore/scan-action@v7.4.3'
         - 'docker/build-push-action@263435318d21b8e681c14492fe198d362a7d2c83'
         - 'docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2'
         - 'docker/oidc-action@96ba694c64860c7209bcd1ede7d698c71564ef78'
@@ -363,7 +364,7 @@ workflows:
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
         - 'actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405'
         - 'actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02'
-        - 'anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e'
+        - 'anchore/scan-action@v7.4.3'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
         - 'astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e'
         - 'cloudposse-github-actions/get-pr@6db391bee79f3640fca3026877ced2f2b1f2a992'
@@ -585,9 +586,9 @@ dependencies:
         commit: 'sha1-4b810e26f7bb2a331c698af186f890cbf20d5f72'
         owner_id: 1964421
         repo_id: 264434109
-    'anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e':
-        ref: 'v6.5.1'
-        commit: 'sha1-1638637db639e0ade3258b51db49a9a137574c3e'
+    'anchore/scan-action@v7.4.3':
+        ref: 'v7.4.3'
+        commit: 'sha1-11983a512817154c80a9db660c1a184be7513ed6'
         owner_id: 16208487
         repo_id: 212692077
     'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57':
@@ -680,6 +681,11 @@ dependencies:
         commit: 'sha1-3a74b2957438d0b6e2e61d67b05318aa25c9e6c6'
         owner_id: 44700269
         repo_id: 290227969
+    'geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118':
+        ref: 'v6.0.0'
+        commit: 'sha1-176a747ab7e287e3ff4787bf8a148716375ca118'
+        owner_id: 1429781
+        repo_id: 258660849
     'github/codeql-action@54f647b7e1bb85c95cddabcd46b0c578ec92bc1a':
         ref: 'v4.36.3'
         commit: 'sha1-54f647b7e1bb85c95cddabcd46b0c578ec92bc1a'
