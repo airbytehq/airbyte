@@ -3,10 +3,8 @@
 #
 
 
-import sys
-
-from destination_google_sheets import DestinationGoogleSheets
+from destination_google_sheets.run import run
 
 
 if __name__ == "__main__":
-    DestinationGoogleSheets().run(sys.argv[1:])
+    run()
