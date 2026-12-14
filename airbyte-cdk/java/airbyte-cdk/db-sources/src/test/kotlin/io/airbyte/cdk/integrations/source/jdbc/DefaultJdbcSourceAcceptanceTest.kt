@@ -173,6 +173,8 @@ internal class DefaultJdbcSourceAcceptanceTest :
         override val excludedInternalNameSpaces =
             setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
 
+        override val allowedJdbcUrlParams: Set<String> = emptySet()
+
         override fun getSupportedStateType(
             config: JsonNode?,
         ): AirbyteStateMessage.AirbyteStateType {
