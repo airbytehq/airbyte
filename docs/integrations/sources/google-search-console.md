@@ -281,8 +281,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
-|:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 2.1.23 | 2026-12-10 | [94366](https://github.com/airbytehq/airbyte/pull/94366) | Validate custom report names |
 | 2.1.22 | 2026-11-17 | [93216](https://github.com/airbytehq/airbyte/pull/93216) | Update dependencies |
 | 2.1.21 | 2026-11-10 | [89240](https://github.com/airbytehq/airbyte/pull/89240) | Update dependencies |
