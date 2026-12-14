@@ -52,7 +52,7 @@ To set up the Shiftbase source connector, you'll need:
 
 ## Supported sync modes
 
-The Shiftbase source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Shiftbase source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -119,6 +119,8 @@ The Shiftbase API has rate limiting in place. The connector handles rate limits 
 
 | Version | Date | Pull Request | Subject |
 |:---|:---|:---|:---|
+| 0.0.11 | 2026-11-17 | [93355](https://github.com/airbytehq/airbyte/pull/93355) | Update dependencies |
+| 0.0.10 | 2026-11-10 | [91721](https://github.com/airbytehq/airbyte/pull/91721) | Update dependencies |
 | 0.0.9 | 2026-11-03 | [90745](https://github.com/airbytehq/airbyte/pull/90745) | Update dependencies |
 | 0.0.8 | 2026-10-20 | [89396](https://github.com/airbytehq/airbyte/pull/89396) | Update dependencies |
 | 0.0.7 | 2026-10-13 | [88794](https://github.com/airbytehq/airbyte/pull/88794) | Update dependencies |

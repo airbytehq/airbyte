@@ -1,4 +1,4 @@
-version: 6.4.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -387,6 +387,15 @@ spec:
         title: API Key
         airbyte_secret: true
     additionalProperties: true
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["domain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Enter only your Agile CRM subdomain (the part before `.agilecrm.com`), using letters, digits, and internal hyphens.
 
 metadata:
   autoImportSchema:
