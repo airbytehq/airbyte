@@ -82,6 +82,21 @@ class ReaderFailureTests(unittest.TestCase):
         self.assertIsNone(raised.exception.__cause__)
         reader.close()
 
+    def test_malformed_encoded_cells_are_row_corruption_before_key_access(self):
+        for encoding, value in [("postgres_hex", "\\xgg"), ("base64", "é"), ("base64", "A===")]:
+            with self.subTest(encoding=encoding, value=value):
+                mapping = {**self.mapping, "fields": [dict(self.mapping["fields"][0], encoding=encoding)]}
+                factory = MagicMock()
+                reader = RowDecryptor(REGISTRY, mapping, factory)
+                try:
+                    with self.assertRaises(RowDecryptionError) as raised:
+                        reader.decrypt_document({**self.row, "email": value})
+                    self.assertIs(type(raised.exception), RowDecryptionError)
+                    self.assertIsNone(raised.exception.__cause__)
+                    factory.assert_not_called()
+                finally:
+                    reader.close()
+
 
 if __name__ == "__main__":
     unittest.main()

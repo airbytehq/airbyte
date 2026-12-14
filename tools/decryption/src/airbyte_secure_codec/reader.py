@@ -190,16 +190,19 @@ def _binary(value, encoding):
         return bytes(value)
     if not isinstance(value, str) or len(value) > 2 * MAX_ENVELOPE_BYTES + 2:
         raise RowDecryptionError()
-    if encoding == "base64":
-        raw = base64.b64decode(value, validate=True)
-        if base64.b64encode(raw).decode("ascii") != value:
-            raise RowDecryptionError()
-    else:
-        if not value.startswith("\\x"):
-            raise RowDecryptionError()
-        raw = bytes.fromhex(value[2:])
-        if "\\x" + raw.hex() != value:
-            raise RowDecryptionError()
+    try:
+        if encoding == "base64":
+            raw = base64.b64decode(value, validate=True)
+            if base64.b64encode(raw).decode("ascii") != value:
+                raise RowDecryptionError()
+        else:
+            if not value.startswith("\\x"):
+                raise RowDecryptionError()
+            raw = bytes.fromhex(value[2:])
+            if "\\x" + raw.hex() != value:
+                raise RowDecryptionError()
+    except ValueError:
+        raise RowDecryptionError() from None
     if len(raw) > MAX_ENVELOPE_BYTES:
         raise RowDecryptionError()
     return raw
