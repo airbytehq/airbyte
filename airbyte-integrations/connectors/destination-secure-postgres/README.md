@@ -36,11 +36,11 @@ Use the runtime-generated schema when provisioning the connector:
 ./gradlew :airbyte-integrations:connectors:destination-secure-postgres:run --args=--spec --no-scan
 ```
 
-Known snapshot discrepancy: `src/main/resources/spec.json` and the integration
-fixtures `expected-spec-oss.json` / `expected-spec-cloud.json` still describe the
-legacy required `approved_manifest` field. They need regeneration before the
-spec snapshot integration tests can be treated as current. The runtime generates
-its specification from the Kotlin models and does not require this field.
+The runtime generates its specification from the Kotlin models. The checked-in
+`src/main/resources/spec.json` and `expected-spec-oss.json` / `expected-spec-cloud.json`
+integration fixtures mirror that schema. When changing configuration models,
+regenerate and review the snapshots with `PostgresSpecTest`; the current schema
+does not declare or require `approved_manifest`.
 
 Example fragment for a catalog containing `app.users.email`:
 

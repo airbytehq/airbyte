@@ -28,9 +28,6 @@
           "strict_policy" : {
             "type" : "boolean"
           },
-          "approved_manifest" : {
-            "type" : "string"
-          },
           "null_handling" : {
             "type" : "string"
           },
@@ -74,7 +71,7 @@
             }
           }
         },
-        "required" : [ "enabled", "config_version", "dataset_id", "profile_id", "strict_policy", "approved_manifest", "null_handling", "policies" ]
+        "required" : [ "enabled", "config_version", "dataset_id", "profile_id", "strict_policy", "null_handling", "policies" ]
       },
       "host" : {
         "type" : "string",
