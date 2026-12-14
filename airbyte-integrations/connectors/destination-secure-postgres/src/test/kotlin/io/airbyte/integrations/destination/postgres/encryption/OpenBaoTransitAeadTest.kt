@@ -17,9 +17,9 @@ import java.net.InetSocketAddress
 import java.net.URI
 import java.nio.file.Files
 import java.nio.file.Path
-import java.util.HexFormat
 import java.security.GeneralSecurityException
 import java.util.Base64
+import java.util.HexFormat
 import java.util.TreeMap
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -44,8 +44,11 @@ class OpenBaoTransitAeadTest {
     )
 
     private data class Reply(
-        val status: Int, val body: String, val hangMillis: Long = 0,
-        val bodyDelayMillis: Long = 0, val byteDelayMillis: Long = 0,
+        val status: Int,
+        val body: String,
+        val hangMillis: Long = 0,
+        val bodyDelayMillis: Long = 0,
+        val byteDelayMillis: Long = 0,
     )
 
     private val mapper = ObjectMapper()
@@ -97,14 +100,16 @@ class OpenBaoTransitAeadTest {
         headersSent.incrementAndGet()
         try {
             if (reply.bodyDelayMillis > 0) Thread.sleep(reply.bodyDelayMillis)
-            if (bytes.isNotEmpty()) exchange.responseBody.use { output ->
-                if (reply.byteDelayMillis > 0) {
-                    for (byte in bytes) {
-                        output.write(byte.toInt()); output.flush()
-                        Thread.sleep(reply.byteDelayMillis)
-                    }
-                } else output.write(bytes)
-            }
+            if (bytes.isNotEmpty())
+                exchange.responseBody.use { output ->
+                    if (reply.byteDelayMillis > 0) {
+                        for (byte in bytes) {
+                            output.write(byte.toInt())
+                            output.flush()
+                            Thread.sleep(reply.byteDelayMillis)
+                        }
+                    } else output.write(bytes)
+                }
         } catch (_: java.io.IOException) {
             // Deadline tests deliberately cancel the response while the server is writing.
         } finally {
@@ -116,18 +121,28 @@ class OpenBaoTransitAeadTest {
     private fun transit(request: Seen): Reply {
         val body = mapper.readTree(request.body)
         val associated =
-            body.path("associated_data").takeIf { it.isTextual }?.textValue()?.let {
-                Base64.getDecoder().decode(it)
-            } ?: ByteArray(0)
+            body
+                .path("associated_data")
+                .takeIf { it.isTextual }
+                ?.textValue()
+                ?.let {
+                    Base64.getDecoder().decode(it)
+                } ?: ByteArray(0)
         return try {
             if (request.path.contains("/encrypt/")) {
                 val clear = Base64.getDecoder().decode(body.path("plaintext").textValue())
                 val sealed = Base64.getEncoder().encodeToString(kek.encrypt(clear, associated))
-                Reply(200, """{"data":{"ciphertext":"vault:v1:$sealed","key_version":1},"warnings":["w"],"lease_id":""}""")
+                Reply(
+                    200,
+                    """{"data":{"ciphertext":"vault:v1:$sealed","key_version":1},"warnings":["w"],"lease_id":""}""",
+                )
             } else {
                 val ct = body.path("ciphertext").textValue().removePrefix("vault:v1:")
                 val clear = kek.decrypt(Base64.getDecoder().decode(ct), associated)
-                Reply(200, """{"data":{"plaintext":"${Base64.getEncoder().encodeToString(clear)}"}}""")
+                Reply(
+                    200,
+                    """{"data":{"plaintext":"${Base64.getEncoder().encodeToString(clear)}"}}""",
+                )
             }
         } catch (_: GeneralSecurityException) {
             Reply(400, """{"errors":["CANARY-body decryption failed"]}""")
@@ -142,21 +157,29 @@ class OpenBaoTransitAeadTest {
     @Test
     fun `stalled and trickling bodies cannot outlive the remaining deadline`() {
         for (trickle in listOf(false, true)) {
-            responder = { request, _ -> transit(request).copy(
-                bodyDelayMillis = if (trickle) 0 else 1000,
-                byteDelayMillis = if (trickle) 30 else 0,
-            ) }
+            responder = { request, _ ->
+                transit(request)
+                    .copy(
+                        bodyDelayMillis = if (trickle) 0 else 1000,
+                        byteDelayMillis = if (trickle) 30 else 0,
+                    )
+            }
             val ticks = listOf(0L, 9_750_000_000L).iterator()
             val before = headersSent.get()
             val started = System.nanoTime()
-            client { if (ticks.hasNext()) ticks.next() else 11_000_000_000L }.use { client ->
-                val error = assertThrows<OpenBaoException> {
-                    client.encrypt("transit_test", "test-key", byteArrayOf(1), aad)
+            client { if (ticks.hasNext()) ticks.next() else 11_000_000_000L }
+                .use { client ->
+                    val error =
+                        assertThrows<OpenBaoException> {
+                            client.encrypt("transit_test", "test-key", byteArrayOf(1), aad)
+                        }
+                    assertEquals("DEADLINE_EXCEEDED", error.code)
                 }
-                assertEquals("DEADLINE_EXCEEDED", error.code)
-            }
             assertTrue(headersSent.get() > before, "The response must reach its body phase")
-            assertTrue(System.nanoTime() - started < 900_000_000L, "The body must be cancelled before it completes")
+            assertTrue(
+                System.nanoTime() - started < 900_000_000L,
+                "The body must be cancelled before it completes",
+            )
         }
     }
 
@@ -205,9 +228,10 @@ class OpenBaoTransitAeadTest {
                 seen.clear()
                 sleeps.clear()
                 responder = { _, _ -> Reply(case.status, """{"errors":["CANARY-body"]}""") }
-                val error = assertThrows<OpenBaoException>("status ${case.status}") {
-                    aead().encrypt(byteArrayOf(1), aad)
-                }
+                val error =
+                    assertThrows<OpenBaoException>("status ${case.status}") {
+                        aead().encrypt(byteArrayOf(1), aad)
+                    }
                 assertEquals(case.code, error.code, "status ${case.status}")
                 assertEquals(case.requests, seen.size, "requests for ${case.status}")
                 assertEquals(case.requests - 1, sleeps.size)
@@ -359,7 +383,12 @@ class OpenBaoTransitAeadTest {
             encryptor.encrypt(
                 "value-$it",
                 LogicalType.STRING,
-                EncryptionContext("dataset-v1", "users-v1", "email-v1", UUID.randomUUID().toString()),
+                EncryptionContext(
+                    "dataset-v1",
+                    "users-v1",
+                    "email-v1",
+                    UUID.randomUUID().toString(),
+                ),
             )
         }
         assertEquals(1, seen.size)
@@ -402,7 +431,12 @@ class OpenBaoTransitAeadTest {
                 encryptor.encrypt(
                     "v",
                     LogicalType.STRING,
-                    EncryptionContext("dataset-v1", "users-v1", "email-v1", UUID.randomUUID().toString()),
+                    EncryptionContext(
+                        "dataset-v1",
+                        "users-v1",
+                        "email-v1",
+                        UUID.randomUUID().toString(),
+                    ),
                 )
             }
         assertEquals("PERMISSION_DENIED", error.code)
@@ -448,7 +482,8 @@ class OpenBaoTransitAeadTest {
                 env(),
             )
             .forEachIndexed { i, e ->
-                val error = assertThrows<ConfigErrorException>("case $i") { OpenBaoAddress.parse(e) }
+                val error =
+                    assertThrows<ConfigErrorException>("case $i") { OpenBaoAddress.parse(e) }
                 assertFalse(error.message!!.contains("192.0.2.10"))
                 assertFalse(error.message!!.contains("bao.example.com"))
             }
@@ -494,16 +529,16 @@ class OpenBaoTransitAeadTest {
                 Triple("profile-v1", "/contact/phone", "+84 90 000 0000"),
             )
         val hex = HexFormat.of()
-        val vectors =
-            fields.map { (field, path, value) ->
-                val context = EncryptionContext("openbao-fixture-v1", "users-v1", field, rawId, path)
-                mapOf(
-                    "field_id" to field,
-                    "concrete_path" to path,
-                    "expected" to value,
-                    "envelope_hex" to hex.formatHex(encryptor.encrypt(value, LogicalType.STRING, context)),
-                )
-            }
+        val vectors = fields.map { (field, path, value) ->
+            val context = EncryptionContext("openbao-fixture-v1", "users-v1", field, rawId, path)
+            mapOf(
+                "field_id" to field,
+                "concrete_path" to path,
+                "expected" to value,
+                "envelope_hex" to
+                    hex.formatHex(encryptor.encrypt(value, LogicalType.STRING, context)),
+            )
+        }
         val out = Path.of("build/codec/kotlin-openbao-vectors.json")
         Files.createDirectories(out.parent)
         mapper

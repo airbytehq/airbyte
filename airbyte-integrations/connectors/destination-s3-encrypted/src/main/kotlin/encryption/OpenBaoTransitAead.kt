@@ -11,16 +11,16 @@ import java.net.http.HttpClient
 import java.net.http.HttpRequest
 import java.net.http.HttpResponse
 import java.net.http.HttpTimeoutException
+import java.nio.ByteBuffer
 import java.security.GeneralSecurityException
 import java.time.Duration
-import java.nio.ByteBuffer
+import java.util.Base64
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CompletionStage
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.Flow
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
-import java.util.Base64
 
 /**
  * Failure of an OpenBao Transit call. Carries only a status-style [code]; never the response body,
@@ -96,7 +96,12 @@ internal constructor(
 ) : AutoCloseable {
     private val mapper = ObjectMapper()
 
-    fun encrypt(mount: String, key: String, plaintext: ByteArray, associatedData: ByteArray): String {
+    fun encrypt(
+        mount: String,
+        key: String,
+        plaintext: ByteArray,
+        associatedData: ByteArray,
+    ): String {
         val body = linkedMapOf<String, String>("plaintext" to b64(plaintext))
         if (associatedData.isNotEmpty()) body["associated_data"] = b64(associatedData)
         val ciphertext = call("encrypt", mount, key, body, "ciphertext")
@@ -106,7 +111,12 @@ internal constructor(
         return ciphertext
     }
 
-    fun decrypt(mount: String, key: String, ciphertext: String, associatedData: ByteArray): ByteArray {
+    fun decrypt(
+        mount: String,
+        key: String,
+        ciphertext: String,
+        associatedData: ByteArray,
+    ): ByteArray {
         if (ciphertext.length > MAX_CIPHERTEXT_CHARS || !CIPHERTEXT.matches(ciphertext)) {
             throw OpenBaoException(CRYPTO_FAILURE)
         }
@@ -170,28 +180,33 @@ internal constructor(
                 .build()
         // The future completes only after the bounded body subscriber completes.
         // A headers-only response must not escape the request/operation budget.
-        val pending = http.sendAsync(request, HttpResponse.BodyHandler { info ->
-            if (info.statusCode() == 200) boundedBody() else ignoredBody()
-        })
-        val response = try {
-            val remaining = deadline - System.nanoTime()
-            if (remaining <= 0) throw TimeoutException()
-            pending.get(remaining, TimeUnit.NANOSECONDS)
-        } catch (_: TimeoutException) {
-            pending.cancel(true)
-            throw OpenBaoRetryable(DEADLINE_EXCEEDED)
-        } catch (error: InterruptedException) {
-            pending.cancel(true)
-            Thread.currentThread().interrupt()
-            throw error
-        } catch (error: ExecutionException) {
-            throw when (val cause = error.cause) {
-                is OpenBaoException -> cause
-                is HttpTimeoutException -> OpenBaoRetryable(DEADLINE_EXCEEDED)
-                is IOException -> OpenBaoRetryable(UNAVAILABLE)
-                else -> OpenBaoException(CRYPTO_FAILURE)
+        val pending =
+            http.sendAsync(
+                request,
+                HttpResponse.BodyHandler { info ->
+                    if (info.statusCode() == 200) boundedBody() else ignoredBody()
+                },
+            )
+        val response =
+            try {
+                val remaining = deadline - System.nanoTime()
+                if (remaining <= 0) throw TimeoutException()
+                pending.get(remaining, TimeUnit.NANOSECONDS)
+            } catch (_: TimeoutException) {
+                pending.cancel(true)
+                throw OpenBaoRetryable(DEADLINE_EXCEEDED)
+            } catch (error: InterruptedException) {
+                pending.cancel(true)
+                Thread.currentThread().interrupt()
+                throw error
+            } catch (error: ExecutionException) {
+                throw when (val cause = error.cause) {
+                    is OpenBaoException -> cause
+                    is HttpTimeoutException -> OpenBaoRetryable(DEADLINE_EXCEEDED)
+                    is IOException -> OpenBaoRetryable(UNAVAILABLE)
+                    else -> OpenBaoException(CRYPTO_FAILURE)
+                }
             }
-        }
         return when (response.statusCode()) {
             200 -> response.body()
             400 -> throw OpenBaoException("INVALID_ARGUMENT")
@@ -200,7 +215,9 @@ internal constructor(
             412 -> throw OpenBaoException("FAILED_PRECONDITION")
             429 -> throw OpenBaoRetryable("RESOURCE_EXHAUSTED")
             500 -> throw OpenBaoException("INTERNAL")
-            502, 503, 504 -> throw OpenBaoRetryable(UNAVAILABLE)
+            502,
+            503,
+            504 -> throw OpenBaoRetryable(UNAVAILABLE)
             else -> throw OpenBaoException(CRYPTO_FAILURE)
         }
     }
@@ -210,9 +227,13 @@ internal constructor(
         object : HttpResponse.BodySubscriber<ByteArray> {
             override fun getBody(): CompletionStage<ByteArray> =
                 CompletableFuture.completedFuture(ByteArray(0))
+
             override fun onSubscribe(subscription: Flow.Subscription) = subscription.cancel()
+
             override fun onNext(item: List<ByteBuffer>) {}
+
             override fun onError(error: Throwable) {}
+
             override fun onComplete() {}
         }
 
@@ -222,11 +243,14 @@ internal constructor(
         return object : HttpResponse.BodySubscriber<ByteArray> {
             private lateinit var subscription: Flow.Subscription
             private var size = 0L
+
             override fun getBody(): CompletionStage<ByteArray> = delegate.body
+
             override fun onSubscribe(subscription: Flow.Subscription) {
                 this.subscription = subscription
                 delegate.onSubscribe(subscription)
             }
+
             override fun onNext(item: List<ByteBuffer>) {
                 size += item.sumOf { it.remaining().toLong() }
                 if (size > MAX_BODY_BYTES) {
@@ -236,7 +260,9 @@ internal constructor(
                     delegate.onNext(item)
                 }
             }
+
             override fun onError(error: Throwable) = delegate.onError(error)
+
             override fun onComplete() = delegate.onComplete()
         }
     }
@@ -288,8 +314,8 @@ internal constructor(
  * Tink [Aead] backed by an OpenBao Transit key (`aes256-gcm96`, not derived). Tink's own HashiCorp
  * integration is unusable here: it sends AAD as `context`, which only applies to derived keys.
  *
- * The wrapped keyset is the UTF-8 bytes of Transit's `vault:vN:...` string, kept as opaque bytes.
- * A writer only calls [encrypt]; [decrypt] exists for tests and diagnostic tools.
+ * The wrapped keyset is the UTF-8 bytes of Transit's `vault:vN:...` string, kept as opaque bytes. A
+ * writer only calls [encrypt]; [decrypt] exists for tests and diagnostic tools.
  */
 class OpenBaoTransitAead(
     private val client: OpenBaoTransitClient,

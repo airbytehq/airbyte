@@ -12,8 +12,8 @@ import java.io.ByteArrayInputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.util.UUID
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 
@@ -46,7 +46,8 @@ class S3V2Checker<T : OutputStream>(
                     "/_encryption_check/" +
                     id +
                     ".tink"
-            val activeUpload = client.startStreamingUpload(
+            val activeUpload =
+                client.startStreamingUpload(
                     key.trimStart('/'),
                     metadata = mapOf("airbyte-encryption-format" to "tink-streaming-file-v1"),
                 )

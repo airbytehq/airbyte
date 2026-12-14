@@ -12,11 +12,11 @@ import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.TimeoutCancellationException
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.BeforeEach
@@ -37,16 +37,19 @@ class S3V2CheckerTest {
     fun setup() {
         mockkObject(S3ClientFactory.Companion)
         every { S3ClientFactory.make(config, null) } returns client
-        every { config.encryption } returns EncryptionSpecification(datasetId = "test", profileId = "test")
-        every { config.objectStoragePathConfiguration } returns mockk {
-            every { prefix } returns "check-test"
-        }
+        every { config.encryption } returns
+            EncryptionSpecification(datasetId = "test", profileId = "test")
+        every { config.objectStoragePathConfiguration } returns
+            mockk {
+                every { prefix } returns "check-test"
+            }
         every { config.partSizeBytes } returns 2
         every { runtime.session(any()) } returns session
-        every { session.encrypt(any(), any(), any(), any(), any()) } answers {
-            staging = arg(4)
-            Files.write(staging.resolve("ciphertext.tink"), byteArrayOf(1, 2, 3))
-        }
+        every { session.encrypt(any(), any(), any(), any(), any()) } answers
+            {
+                staging = arg(4)
+                Files.write(staging.resolve("ciphertext.tink"), byteArrayOf(1, 2, 3))
+            }
         coEvery { client.startStreamingUpload(any(), any()) } returns upload
         coEvery { upload.uploadPart(any(), any()) } just Runs
         coEvery { upload.abort() } just Runs
@@ -61,7 +64,10 @@ class S3V2CheckerTest {
     fun `part failure aborts upload and removes local staging`() {
         val failure = IOException("part failure")
         coEvery { upload.uploadPart(any(), any()) } throws failure
-        assertSame(failure, assertThrows<IOException> { S3V2Checker<OutputStream>(runtime, null).check(config) })
+        assertSame(
+            failure,
+            assertThrows<IOException> { S3V2Checker<OutputStream>(runtime, null).check(config) },
+        )
         coVerify(exactly = 1) { upload.abort() }
         coVerify(exactly = 0) { upload.complete() }
         assertFalse(Files.exists(staging))
@@ -89,13 +95,20 @@ class S3V2CheckerTest {
 
     @Test
     fun `cancellation still allows suspending abort cleanup`() {
-        coEvery { upload.uploadPart(any(), any()) } coAnswers {
-            currentCoroutineContext().cancel()
-            throw CancellationException("cancelled check")
-        }
+        coEvery { upload.uploadPart(any(), any()) } coAnswers
+            {
+                currentCoroutineContext().cancel()
+                throw CancellationException("cancelled check")
+            }
         var aborted = false
-        coEvery { upload.abort() } coAnswers { delay(10); aborted = true }
-        assertThrows<CancellationException> { S3V2Checker<OutputStream>(runtime, null).check(config) }
+        coEvery { upload.abort() } coAnswers
+            {
+                delay(10)
+                aborted = true
+            }
+        assertThrows<CancellationException> {
+            S3V2Checker<OutputStream>(runtime, null).check(config)
+        }
         assertTrue(aborted)
         assertFalse(Files.exists(staging))
     }
@@ -106,7 +119,8 @@ class S3V2CheckerTest {
         val cleanup = IOException("abort failure")
         coEvery { upload.uploadPart(any(), any()) } throws original
         coEvery { upload.abort() } throws cleanup
-        val raised = assertThrows<IOException> { S3V2Checker<OutputStream>(runtime, null).check(config) }
+        val raised =
+            assertThrows<IOException> { S3V2Checker<OutputStream>(runtime, null).check(config) }
         assertSame(original, raised)
         assertTrue(raised.suppressed.any { it is IOException && it.message == cleanup.message })
         assertFalse(Files.exists(staging))
@@ -118,7 +132,8 @@ class S3V2CheckerTest {
         coEvery { upload.uploadPart(any(), any()) } throws original
         coEvery { upload.abort() } coAnswers { awaitCancellation() }
         val started = System.nanoTime()
-        val raised = assertThrows<IOException> { S3V2Checker<OutputStream>(runtime, null).check(config) }
+        val raised =
+            assertThrows<IOException> { S3V2Checker<OutputStream>(runtime, null).check(config) }
         assertSame(original, raised)
         assertTrue(raised.suppressed.any { it is TimeoutCancellationException })
         assertTrue(System.nanoTime() - started < 7_000_000_000L)

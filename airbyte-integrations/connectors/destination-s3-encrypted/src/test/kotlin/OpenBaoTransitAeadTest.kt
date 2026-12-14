@@ -2,10 +2,9 @@
 package io.airbyte.integrations.destination.s3_encrypted
 
 import com.fasterxml.jackson.databind.ObjectMapper
-import com.google.crypto.tink.Aead
 import com.google.crypto.tink.KeysetHandle
-import com.google.crypto.tink.StreamingAead
 import com.google.crypto.tink.RegistryConfiguration
+import com.google.crypto.tink.StreamingAead
 import com.google.crypto.tink.TinkProtoKeysetFormat
 import com.google.crypto.tink.aead.AeadConfig
 import com.google.crypto.tink.aead.PredefinedAeadParameters
@@ -14,15 +13,15 @@ import com.sun.net.httpserver.HttpExchange
 import com.sun.net.httpserver.HttpServer
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.integrations.destination.s3_encrypted.encryption.*
-import java.nio.file.Files
-import java.nio.file.Path
-import java.nio.file.StandardCopyOption
-import java.util.HexFormat
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.URI
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
 import java.security.GeneralSecurityException
 import java.util.Base64
+import java.util.HexFormat
 import java.util.TreeMap
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
@@ -50,8 +49,11 @@ class OpenBaoTransitAeadTest {
     )
 
     private data class Reply(
-        val status: Int, val body: String, val hangMillis: Long = 0,
-        val bodyDelayMillis: Long = 0, val byteDelayMillis: Long = 0,
+        val status: Int,
+        val body: String,
+        val hangMillis: Long = 0,
+        val bodyDelayMillis: Long = 0,
+        val byteDelayMillis: Long = 0,
     )
 
     private val mapper = ObjectMapper()
@@ -103,14 +105,16 @@ class OpenBaoTransitAeadTest {
         headersSent.incrementAndGet()
         try {
             if (reply.bodyDelayMillis > 0) Thread.sleep(reply.bodyDelayMillis)
-            if (bytes.isNotEmpty()) exchange.responseBody.use { output ->
-                if (reply.byteDelayMillis > 0) {
-                    for (byte in bytes) {
-                        output.write(byte.toInt()); output.flush()
-                        Thread.sleep(reply.byteDelayMillis)
-                    }
-                } else output.write(bytes)
-            }
+            if (bytes.isNotEmpty())
+                exchange.responseBody.use { output ->
+                    if (reply.byteDelayMillis > 0) {
+                        for (byte in bytes) {
+                            output.write(byte.toInt())
+                            output.flush()
+                            Thread.sleep(reply.byteDelayMillis)
+                        }
+                    } else output.write(bytes)
+                }
         } catch (_: java.io.IOException) {
             // Deadline tests deliberately cancel the response while the server is writing.
         } finally {
@@ -122,18 +126,28 @@ class OpenBaoTransitAeadTest {
     private fun transit(request: Seen): Reply {
         val body = mapper.readTree(request.body)
         val associated =
-            body.path("associated_data").takeIf { it.isTextual }?.textValue()?.let {
-                Base64.getDecoder().decode(it)
-            } ?: ByteArray(0)
+            body
+                .path("associated_data")
+                .takeIf { it.isTextual }
+                ?.textValue()
+                ?.let {
+                    Base64.getDecoder().decode(it)
+                } ?: ByteArray(0)
         return try {
             if (request.path.contains("/encrypt/")) {
                 val clear = Base64.getDecoder().decode(body.path("plaintext").textValue())
                 val sealed = Base64.getEncoder().encodeToString(kek.encrypt(clear, associated))
-                Reply(200, """{"data":{"ciphertext":"vault:v1:$sealed","key_version":1},"warnings":["w"],"lease_id":""}""")
+                Reply(
+                    200,
+                    """{"data":{"ciphertext":"vault:v1:$sealed","key_version":1},"warnings":["w"],"lease_id":""}""",
+                )
             } else {
                 val ct = body.path("ciphertext").textValue().removePrefix("vault:v1:")
                 val clear = kek.decrypt(Base64.getDecoder().decode(ct), associated)
-                Reply(200, """{"data":{"plaintext":"${Base64.getEncoder().encodeToString(clear)}"}}""")
+                Reply(
+                    200,
+                    """{"data":{"plaintext":"${Base64.getEncoder().encodeToString(clear)}"}}""",
+                )
             }
         } catch (_: GeneralSecurityException) {
             Reply(400, """{"errors":["CANARY-body decryption failed"]}""")
@@ -148,21 +162,29 @@ class OpenBaoTransitAeadTest {
     @Test
     fun `stalled and trickling bodies cannot outlive the remaining deadline`() {
         for (trickle in listOf(false, true)) {
-            responder = { request, _ -> transit(request).copy(
-                bodyDelayMillis = if (trickle) 0 else 1000,
-                byteDelayMillis = if (trickle) 30 else 0,
-            ) }
+            responder = { request, _ ->
+                transit(request)
+                    .copy(
+                        bodyDelayMillis = if (trickle) 0 else 1000,
+                        byteDelayMillis = if (trickle) 30 else 0,
+                    )
+            }
             val ticks = listOf(0L, 9_750_000_000L).iterator()
             val before = headersSent.get()
             val started = System.nanoTime()
-            client { if (ticks.hasNext()) ticks.next() else 11_000_000_000L }.use { client ->
-                val error = assertThrows<OpenBaoException> {
-                    client.encrypt("transit_test", "test-key", byteArrayOf(1), aad)
+            client { if (ticks.hasNext()) ticks.next() else 11_000_000_000L }
+                .use { client ->
+                    val error =
+                        assertThrows<OpenBaoException> {
+                            client.encrypt("transit_test", "test-key", byteArrayOf(1), aad)
+                        }
+                    assertEquals("DEADLINE_EXCEEDED", error.code)
                 }
-                assertEquals("DEADLINE_EXCEEDED", error.code)
-            }
             assertTrue(headersSent.get() > before, "The response must reach its body phase")
-            assertTrue(System.nanoTime() - started < 900_000_000L, "The body must be cancelled before it completes")
+            assertTrue(
+                System.nanoTime() - started < 900_000_000L,
+                "The body must be cancelled before it completes",
+            )
         }
     }
 
@@ -211,9 +233,10 @@ class OpenBaoTransitAeadTest {
                 seen.clear()
                 sleeps.clear()
                 responder = { _, _ -> Reply(case.status, """{"errors":["CANARY-body"]}""") }
-                val error = assertThrows<OpenBaoException>("status ${case.status}") {
-                    aead().encrypt(byteArrayOf(1), aad)
-                }
+                val error =
+                    assertThrows<OpenBaoException>("status ${case.status}") {
+                        aead().encrypt(byteArrayOf(1), aad)
+                    }
                 assertEquals(case.code, error.code, "status ${case.status}")
                 assertEquals(case.requests, seen.size, "requests for ${case.status}")
                 assertEquals(case.requests - 1, sleeps.size)
@@ -328,8 +351,7 @@ class OpenBaoTransitAeadTest {
             version = 1,
             profiles =
                 mapOf(
-                    profile to
-                        StreamingProfile(provider, uri, EncryptedFileCodec.ALGORITHM, 1),
+                    profile to StreamingProfile(provider, uri, EncryptedFileCodec.ALGORITHM, 1),
                 ),
         )
 
@@ -365,7 +387,11 @@ class OpenBaoTransitAeadTest {
             (1..2).map { n ->
                 val id = UUID.randomUUID().toString()
                 val clear = ByteArray(1024 * n) { (it % 251).toByte() }
-                Triple(id, clear, session.encrypt(clear.inputStream(), clear.size.toLong(), dataset, id, dir))
+                Triple(
+                    id,
+                    clear,
+                    session.encrypt(clear.inputStream(), clear.size.toLong(), dataset, id, dir),
+                )
             }
         assertEquals(1, seen.size, "one encrypt request for the whole session")
         assertTrue(seen.single().path.contains("/encrypt/"))
@@ -410,7 +436,9 @@ class OpenBaoTransitAeadTest {
         val gcp = "gcp-kms://projects/p/locations/global/keyRings/r/cryptoKeys/k"
         registry(KmsProviders.GCP_KMS, gcp).validate()
         assertThrows<ConfigErrorException> { registry(KmsProviders.GCP_KMS, baoUri).validate() }
-        assertThrows<ConfigErrorException> { registry(KmsProviders.OPENBAO_TRANSIT, gcp).validate() }
+        assertThrows<ConfigErrorException> {
+            registry(KmsProviders.OPENBAO_TRANSIT, gcp).validate()
+        }
         assertThrows<ConfigErrorException> { registry("aws-kms", "aws-kms://arn").validate() }
         assertThrows<ConfigErrorException> { registry(provider = "", uri = baoUri).validate() }
         val mixed =
@@ -418,7 +446,13 @@ class OpenBaoTransitAeadTest {
                 version = 1,
                 profiles =
                     mapOf(
-                        "a" to StreamingProfile(KmsProviders.GCP_KMS, gcp, EncryptedFileCodec.ALGORITHM, 1),
+                        "a" to
+                            StreamingProfile(
+                                KmsProviders.GCP_KMS,
+                                gcp,
+                                EncryptedFileCodec.ALGORITHM,
+                                1,
+                            ),
                         "b" to
                             StreamingProfile(
                                 KmsProviders.OPENBAO_TRANSIT,
@@ -496,7 +530,8 @@ class OpenBaoTransitAeadTest {
                 env(),
             )
             .forEachIndexed { i, e ->
-                val error = assertThrows<ConfigErrorException>("case $i") { OpenBaoAddress.parse(e) }
+                val error =
+                    assertThrows<ConfigErrorException>("case $i") { OpenBaoAddress.parse(e) }
                 assertFalse(error.message!!.contains("192.0.2.10"))
                 assertFalse(error.message!!.contains("bao.example.com"))
             }
@@ -515,10 +550,16 @@ class OpenBaoTransitAeadTest {
         val clear = ByteArray(1024) { (it % 251).toByte() }
         val fileId = "7c1f2a3b-4d5e-4f60-8a71-92b3c4d5e6f7"
         val encrypted =
-            provider.encryptor(profile).encrypt(clear.inputStream(), clear.size.toLong(), dataset, fileId, dir)
+            provider
+                .encryptor(profile)
+                .encrypt(clear.inputStream(), clear.size.toLong(), dataset, fileId, dir)
         val out = Path.of("build/cross-language")
         Files.createDirectories(out)
-        Files.copy(encrypted, out.resolve("kotlin-openbao-1024.tink"), StandardCopyOption.REPLACE_EXISTING)
+        Files.copy(
+            encrypted,
+            out.resolve("kotlin-openbao-1024.tink"),
+            StandardCopyOption.REPLACE_EXISTING,
+        )
         val hex = HexFormat.of()
         mapper
             .writerWithDefaultPrettyPrinter()
@@ -533,7 +574,10 @@ class OpenBaoTransitAeadTest {
                     "dataset_id" to dataset,
                     "file_id" to fileId,
                     "plaintext_size" to clear.size,
-                    "plaintext_sha256" to hex.formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(clear)),
+                    "plaintext_sha256" to
+                        hex.formatHex(
+                            java.security.MessageDigest.getInstance("SHA-256").digest(clear),
+                        ),
                 ),
             )
     }
