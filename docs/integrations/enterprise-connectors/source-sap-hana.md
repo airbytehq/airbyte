@@ -145,19 +145,33 @@ SAP HANA data types are mapped to the following Airbyte data types when synchron
 ### Configuration
 
 | Input | Type | Description | Default Value |
-|-------|------|-------------|---------------|
-| `host` | string | Hostname of the database. | |
-| `port` | integer | Port of the database. | `443` |
+| ------- | ------ | ------------- | --------------- |
+| `host` | string | Hostname of the database. One hostname, IPv4 address, or IPv6 address. Without an SSH tunnel, it can also be a list of `host` or `host:port` entries separated by semicolons. | |
+| `port` | integer | Port of the database, from 1 to 65535. | `443` |
 | `username` | string | The username which is used to access the database. | |
 | `password` | string | The password associated with the username. | |
+| `database` | string | Optional. The name of the database. Letters, digits, underscores, and hyphens. Surrounding spaces are removed. | |
 | `schemas` | array | The list of schemas to sync from. Defaults to user. Case sensitive. | |
-| `jdbc_url_params` | string | Additional properties to pass to the JDBC URL string when connecting to the database formatted as 'key=value' pairs separated by the symbol '&'. | |
+| `jdbc_url_params` | string | Additional properties to pass to the JDBC URL string when connecting to the database formatted as 'key=value' pairs separated by the symbol '&'. See [JDBC URL Params](#jdbc-url-params). | |
 | `encryption` | object | The encryption method with is used when communicating with the database. | `{"encryption_method": "unencrypted"}` |
 | `tunnel_method` | object | Whether to initiate an SSH tunnel before connecting to the database, and if so, which kind of authentication to use. | `{"tunnel_method": "NO_TUNNEL"}` |
 | `cursor` | object | Configures how data is extracted from the database. | `{"cursor_method": "user_defined"}` |
 | `checkpoint_target_interval_seconds` | integer | How often (in seconds) a stream should checkpoint, when possible. | `300` |
 | `concurrency` | integer | Maximum number of concurrent queries to the database. | `1` |
 | `check_privileges` | boolean | When enabled, the connector will query each table individually to check access privileges during schema discovery. | `true` |
+
+The connector validates `host`, `port`, `database`, and `jdbc_url_params` before it connects. A value that doesn't meet the rules in this section returns a configuration error.
+
+#### JDBC URL Params
+
+Enter `jdbc_url_params` as `key=value` pairs separated by `&`. The connector passes them to the SAP HANA JDBC driver. For example, you can set timeouts, packet and fetch sizes, `currentSchema`, `locale`, session variables (`sessionVariable:<NAME>`), and the TLS options `encrypt`, `validateCertificate`, `hostNameInCertificate`, and `sslTrustStore`. The `sslTrustStore` property takes certificate content, not a file path.
+
+The connector manages the other connection settings itself. The following properties return a configuration error:
+
+- Properties that set a local file, a key store or trust store file, a class or library, a proxy or WebSocket URL, a different port or local network interface, tracing, or a different sign-in method.
+- A `user` or `password` property that differs from the configured field.
+
+The connector ignores names that the driver doesn't define and writes a warning to the log.
 
 #### Update Method Configuration
 
@@ -177,4 +191,13 @@ SAP HANA data types are mapped to the following Airbyte data types when synchron
 }
 ```
 
+## Changelog
 
+<details>
+  <summary>Expand to review</summary>
+
+| Version | Date       | Pull Request                                                    | Subject                                                             |
+|:--------|:-----------|:----------------------------------------------------------------|:--------------------------------------------------------------------|
+| 0.0.20  | 2026-12-09 | [524](https://github.com/airbytehq/airbyte-enterprise/pull/524) | Validate Host, Port, Database and JDBC URL Params before connecting |
+
+</details>
