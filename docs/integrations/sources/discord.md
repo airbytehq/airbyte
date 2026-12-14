@@ -78,7 +78,7 @@ Repeat this process for each guild you want to sync.
 
 ## Supported sync modes
 
-The Discord source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Discord source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                   | Supported? |
 | :------------------------ | :--------- |
@@ -126,6 +126,10 @@ The connector automatically handles rate limiting by reading the `Retry-After` h
 
 | Version | Date       | Pull Request | Subject                         |
 | :------ | :--------- | :----------- | :------------------------------ |
+| 0.1.22 | 2026-11-17 | [93147](https://github.com/airbytehq/airbyte/pull/93147) | Update dependencies |
+| 0.1.21 | 2026-11-10 | [91462](https://github.com/airbytehq/airbyte/pull/91462) | Update dependencies |
+| 0.1.20 | 2026-11-03 | [90519](https://github.com/airbytehq/airbyte/pull/90519) | Update dependencies |
+| 0.1.19 | 2026-10-27 | [89841](https://github.com/airbytehq/airbyte/pull/89841) | Update dependencies |
 | 0.1.18 | 2026-10-20 | [89174](https://github.com/airbytehq/airbyte/pull/89174) | Update dependencies |
 | 0.1.17 | 2026-10-13 | [88566](https://github.com/airbytehq/airbyte/pull/88566) | Update dependencies |
 | 0.1.16 | 2026-10-07 | [88179](https://github.com/airbytehq/airbyte/pull/88179) | Skip channels where the bot lacks `MANAGE_THREADS` for private archived threads instead of failing the whole `messages` stream |

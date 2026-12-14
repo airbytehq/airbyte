@@ -38,7 +38,7 @@ Just pass the generated API key for establishing the connection.
 
 ## Supported sync modes
 
-The MailGun source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The MailGun source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |
@@ -72,6 +72,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ |:-----------| :------------------------------------------------------- |:--------------------------------------------------------------------------------|
+| 0.3.69 | 2026-10-27 | [89971](https://github.com/airbytehq/airbyte/pull/89971) | Update dependencies |
 | 0.3.68 | 2026-10-20 | [89294](https://github.com/airbytehq/airbyte/pull/89294) | Update dependencies |
 | 0.3.67 | 2026-10-13 | [88685](https://github.com/airbytehq/airbyte/pull/88685) | Update dependencies |
 | 0.3.66 | 2026-10-06 | [87936](https://github.com/airbytehq/airbyte/pull/87936) | Update dependencies |
