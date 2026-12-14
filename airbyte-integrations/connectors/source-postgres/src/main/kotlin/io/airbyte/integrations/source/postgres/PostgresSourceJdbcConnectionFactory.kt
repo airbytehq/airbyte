@@ -5,8 +5,11 @@
 package io.airbyte.integrations.source.postgres
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.ConnectorErrorException
 import io.airbyte.cdk.jdbc.JdbcConnectionFactory
+import io.airbyte.cdk.output.ExceptionClassifier
 import io.airbyte.cdk.ssh.TunnelSession
+import io.airbyte.integrations.source.postgres.config.CloudSqlIamAuthenticationPlugin
 import io.airbyte.integrations.source.postgres.config.PostgresSourceConfiguration
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Primary
@@ -15,6 +18,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.Properties
 import org.postgresql.PGConnection
+import org.postgresql.PGProperty
 import org.postgresql.util.PSQLException
 
 @Singleton
@@ -26,6 +30,21 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
     companion object {
         private const val USER = "user"
         private const val PASSWORD = "password"
+        private val SSL_PROPERTIES =
+            listOf(
+                PGProperty.SSL,
+                PGProperty.SSL_MODE,
+                PGProperty.SSL_ROOT_CERT,
+                PGProperty.SSL_CERT,
+                PGProperty.SSL_KEY,
+                PGProperty.SSL_PASSWORD,
+                PGProperty.SSL_PASSWORD_CALLBACK,
+                PGProperty.SSL_FACTORY,
+                PGProperty.SSL_FACTORY_ARG,
+                PGProperty.SSL_HOSTNAME_VERIFIER,
+                PGProperty.SSL_NEGOTIATION,
+                PGProperty.SSL_RESPONSE_TIMEOUT,
+            )
     }
 
     val replicationProps: Map<String, String> = buildMap {
@@ -37,6 +56,15 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
         put(USER, config.jdbcProperties[USER]!!)
         // Password is optional
         config.jdbcProperties[PASSWORD]?.also { put(PASSWORD, it) }
+        config.jdbcProperties[CloudSqlIamAuthenticationPlugin.PROVIDER_ID]?.let { id ->
+            put(CloudSqlIamAuthenticationPlugin.PROVIDER_ID, id)
+            val pluginProperty = CloudSqlIamAuthenticationPlugin.pluginProperty
+            put(pluginProperty, config.jdbcProperties.getValue(pluginProperty))
+            for (property in SSL_PROPERTIES) {
+                val key = property.getName()
+                config.jdbcProperties[key]?.let { put(key, it) }
+            }
+        }
     }
 
     override fun get(): Connection {
@@ -61,6 +89,8 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
         try {
             connection = DriverManager.getConnection(jdbcUrl, props)!!
         } catch (exception: PSQLException) {
+            val authError = ExceptionClassifier.unwind(exception) { it is ConnectorErrorException }
+            if (authError is ConnectorErrorException) throw authError
             if ("42501" == exception.sqlState) { // insufficient_privilege
                 throw ConfigErrorException(
                     "User '${replicationProps[USER]}' does not have sufficient privileges for " +
