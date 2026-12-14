@@ -13,8 +13,37 @@ interface JdbcSourceConfiguration : SourceConfiguration {
      */
     val jdbcUrlFmt: String
 
-    /** Properties map (with username, password, etc.) passed along to the JDBC driver. */
+    /**
+     * Driver properties that the connector sets itself: username, password, TLS settings and any
+     * other connector-chosen values.
+     */
+    val connectorJdbcProperties: Map<String, String>
+
+    /** The raw `jdbc_url_params` value of the user's configuration, or `null` when it is unset. */
+    val jdbcUrlParams: String?
+
+    /**
+     * Names that [jdbcUrlParams] may set on Airbyte Cloud, in addition to
+     * [JdbcUrlParams.GLOBAL_ALLOWED]. A connector that accepts no other names returns an empty set.
+     * See [JdbcUrlParams.parse].
+     */
+    val allowedJdbcUrlParams: Set<String>
+
+    /** The active feature flags. [allowedJdbcUrlParams] is enforced only on Airbyte Cloud. */
+    val featureFlags: Set<FeatureFlag>
+
+    /**
+     * Properties map passed along to the JDBC driver, and to Debezium by the CDC connectors.
+     *
+     * The CDK builds it from [connectorJdbcProperties] and the pairs of [jdbcUrlParams], parsed by
+     * [JdbcUrlParams.parse]. A user pair replaces a connector property of the same name, as the
+     * connectors' own parsing did. On Airbyte Cloud a name outside [allowedJdbcUrlParams] fails
+     * with a [ConfigErrorException]. Connectors do not override this property.
+     */
     val jdbcProperties: Map<String, String>
+        get() =
+            connectorJdbcProperties +
+                JdbcUrlParams.parse(jdbcUrlParams, allowedJdbcUrlParams, featureFlags)
 
     /** Namespaces for the connector to consider. Empty means all namespaces. */
     val namespaces: Set<String>
