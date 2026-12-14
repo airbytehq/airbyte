@@ -82,7 +82,7 @@ Reduce the window if a Leads sync struggles with the volume of data in a single 
 
 ## Supported sync modes
 
-The Marketo source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Marketo source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh | Overwrite
 - Full Refresh | Append

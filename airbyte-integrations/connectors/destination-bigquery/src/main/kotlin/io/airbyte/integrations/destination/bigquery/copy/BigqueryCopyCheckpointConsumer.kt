@@ -20,7 +20,7 @@ import jakarta.inject.Singleton
     justification = "Kotlin coroutine resume stubs pass null placeholders for saved arguments",
 )
 class BigqueryCopyCheckpointConsumer(
-    private val archive: BigqueryS3Copy,
+    private val archive: BigqueryFusionCopy,
     private val delegate: FreeingAnnotatingCheckpointConsumer,
 ) : suspend (Reserved<CheckpointMessage>, Long, Long, Long) -> Unit {
     override suspend fun invoke(
