@@ -15,6 +15,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.Properties
 import org.postgresql.PGConnection
+import org.postgresql.PGProperty
 import org.postgresql.util.PSQLException
 
 @Singleton
@@ -26,6 +27,23 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
     companion object {
         private const val USER = "user"
         private const val PASSWORD = "password"
+
+        private val SSL_PROPERTIES: List<String> =
+            listOf(
+                    PGProperty.SSL,
+                    PGProperty.SSL_MODE,
+                    PGProperty.SSL_ROOT_CERT,
+                    PGProperty.SSL_CERT,
+                    PGProperty.SSL_KEY,
+                    PGProperty.SSL_PASSWORD,
+                    PGProperty.SSL_PASSWORD_CALLBACK,
+                    PGProperty.SSL_FACTORY,
+                    PGProperty.SSL_FACTORY_ARG,
+                    PGProperty.SSL_HOSTNAME_VERIFIER,
+                    PGProperty.SSL_NEGOTIATION,
+                    PGProperty.SSL_RESPONSE_TIMEOUT,
+                )
+                .map { it.getName() }
     }
 
     val replicationProps: Map<String, String> = buildMap {
@@ -39,7 +57,7 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
         config.jdbcProperties[PASSWORD]?.also { put(PASSWORD, it) }
         // Without these, pgjdbc falls back to sslmode=prefer: no server certificate verification
         // and no client certificate.
-        putAll(config.jdbcProperties.filterKeys { it.startsWith("ssl", ignoreCase = true) })
+        SSL_PROPERTIES.forEach { key -> config.jdbcProperties[key]?.also { put(key, it) } }
     }
 
     override fun get(): Connection {
