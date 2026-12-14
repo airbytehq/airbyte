@@ -80,9 +80,16 @@ class TinkCryptoTest(unittest.TestCase):
 
     def test_kms_failure_is_redacted_and_has_no_plaintext_fallback(self):
         vector = self.fixture["vectors"][0]
-        denied = TinkFieldReader(self.fixture["registry"], lambda _: FakeKek(False, False))
+        kek = FakeKek(False, False)
+        denied = TinkFieldReader(self.fixture["registry"], lambda _: kek)
+        self.addCleanup(denied.close)
         with self.assertRaises(FieldDecryptionError) as error:
-            denied.decrypt(base64.b64decode(vector["envelope_base64"]), EncryptionContext(**vector["context"]))
+            denied.decrypt(
+                base64.b64decode(vector["envelope_base64"]),
+                EncryptionContext(**vector["context"]),
+                encrypted_keyset=base64.b64decode(vector["encrypted_keyset_base64"]),
+            )
+        self.assertEqual(1, kek.decrypt_calls)
         self.assertEqual("Field decryption failed (CRYPTO_FAILURE)", str(error.exception))
         self.assertIsNone(error.exception.__cause__)
 
