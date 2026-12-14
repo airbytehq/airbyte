@@ -178,11 +178,15 @@ class PostgresAirbyteClient(
     ) {
         val metaColumnNames = columnManager.getMetaColumnNames()
         val targetColumnNames =
-            if (postgresConfiguration.legacyRawTablesOnly == true) {
-                metaColumnNames
-            } else {
-                metaColumnNames + columnNameMapping.values
-            }
+            metaColumnNames +
+                (if (postgresConfiguration.legacyRawTablesOnly) listOf("_airbyte_data")
+                else columnNameMapping.values) +
+                (if (postgresConfiguration.encryption?.enabled == true)
+                    listOf(
+                        io.airbyte.integrations.destination.postgres.encryption.TinkFieldEncryptor
+                            .KEYSET_COLUMN,
+                    )
+                else emptyList())
         execute(
             sqlGenerator.copyTable(targetColumnNames.toList(), sourceTableName, targetTableName),
         )
