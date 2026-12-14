@@ -55,7 +55,7 @@ class MySQLSqlOperations : JdbcSqlOperations() {
 
         verifyLocalFileEnabled(database)
         try {
-            val tmpFile = Files.createTempFile("$tableName-", ".tmp").toFile()
+            val tmpFile = MySQLLoadFiles.create(tableName)
 
             loadDataIntoTable(
                 database,

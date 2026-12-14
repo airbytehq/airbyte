@@ -46,6 +46,7 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
     fun setUp() {
         every { snowflakeConfiguration.cdcDeletionMode } returns CdcDeletionMode.HARD_DELETE
         every { snowflakeConfiguration.database } returns "test-database"
+        every { snowflakeConfiguration.internalTableSchema } returns "airbyte_internal"
         every { snowflakeConfiguration.legacyRawTablesOnly } returns false
         every { snowflakeConfiguration.trimSpace } returns true
 
@@ -399,6 +400,24 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
         """
                 .trimMargin()
         assertEquals(expectedSql, sql)
+    }
+
+    @Test
+    fun testFullyQualifiedStageNameUsesInternalSchema() {
+        val tableName = TableName(namespace = "FLEX", name = "FLEX_STG_LEVELS")
+
+        assertEquals(
+            "\"TEST-DATABASE\".\"airbyte_internal\".\"airbyte_stage_FLEX_STG_LEVELS\"",
+            snowflakeDirectLoadSqlGenerator.fullyQualifiedStageName(tableName),
+        )
+
+        val sql = snowflakeDirectLoadSqlGenerator.copyFromStage(tableName, "f.csv.gz", listOf("a"))
+        assertTrue(sql.startsWith("COPY INTO \"TEST-DATABASE\".\"FLEX\".\"FLEX_STG_LEVELS\""))
+        assertTrue(
+            sql.contains(
+                "FROM '@\"TEST-DATABASE\".\"airbyte_internal\".\"airbyte_stage_FLEX_STG_LEVELS\"'",
+            ),
+        )
     }
 
     @Test
@@ -961,6 +980,55 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
     }
 
     @Test
+    fun testGenerateUpsertTableWithRowNumberColumn() {
+        val sourceTableName = TableName(namespace = "namespace", name = "source")
+        val targetTableName = TableName(namespace = "namespace", name = "target")
+
+        // A user column named ROW_NUMBER must not collide with the dedup helper column
+        val tableSchema =
+            StreamTableSchema(
+                tableNames =
+                    TableNames(finalTableName = targetTableName, tempTableName = sourceTableName),
+                columnSchema =
+                    ColumnSchema(
+                        inputToFinalColumnNames =
+                            mapOf(
+                                "id" to "ID",
+                                "updated_at" to "UPDATED_AT",
+                                "row_number" to "ROW_NUMBER",
+                            ),
+                        finalSchema =
+                            mapOf(
+                                "ID" to ColumnType("VARCHAR", false),
+                                "UPDATED_AT" to ColumnType("TIMESTAMP_TZ", true),
+                                "ROW_NUMBER" to ColumnType("NUMBER", true),
+                            ),
+                        inputSchema =
+                            mapOf(
+                                "id" to FieldType(StringType, nullable = false),
+                                "updated_at" to FieldType(StringType, nullable = true),
+                                "row_number" to FieldType(StringType, nullable = true),
+                            ),
+                    ),
+                importType =
+                    Dedupe(primaryKey = listOf(listOf("id")), cursor = listOf("updated_at")),
+            )
+
+        val sql =
+            snowflakeDirectLoadSqlGenerator.upsertTable(
+                tableSchema,
+                sourceTableName,
+                targetTableName,
+            )
+
+        assertTrue(sql.contains(") AS _airbyte_row_number"))
+        assertTrue(sql.contains("WHERE _airbyte_row_number = 1"))
+        assertFalse(sql.contains("AS row_number"))
+        assertFalse(sql.contains("WHERE row_number = 1"))
+        assertTrue(sql.contains("\"ROW_NUMBER\" = new_record.\"ROW_NUMBER\""))
+    }
+
+    @Test
     fun testGenerateUpsertTableNoCursor() {
         val sourceTableName = TableName(namespace = "namespace", name = "source")
         val targetTableName = TableName(namespace = "namespace", name = "target")
@@ -1130,7 +1198,7 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
                 |  ), numbered_rows AS (
                 |    SELECT *, ROW_NUMBER() OVER (
                 |      PARTITION BY "ID" ORDER BY "UPDATED_AT" DESC NULLS LAST, "_AIRBYTE_EXTRACTED_AT" DESC
-                |    ) AS row_number
+                |    ) AS _airbyte_row_number
                 |    FROM records
                 |  )
                 |  SELECT "_AIRBYTE_RAW_ID",
@@ -1142,7 +1210,7 @@ internal class SnowflakeDirectLoadSqlGeneratorTest {
                 |      "VALUE",
                 |      "UPDATED_AT"
                 |  FROM numbered_rows
-                |  WHERE row_number = 1
+                |  WHERE _airbyte_row_number = 1
                 |) AS new_record
                 |ON (target_table."ID" = new_record."ID" OR (target_table."ID" IS NULL AND new_record."ID" IS NULL))
                 |WHEN MATCHED AND (
