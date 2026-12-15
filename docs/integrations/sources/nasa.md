@@ -63,7 +63,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                    |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------- |
 | 0.4.0 | 2026-12-15 | [94472](https://github.com/airbytehq/airbyte/pull/94472) | Read APOD from the `science.nasa.gov` endpoint (the old endpoint is offline); `url` is now the page of the picture (the image file is in `hdurl`), and `explanation`, `copyright` and `credit` contain HTML; upgrade to CDK 7.51.2 |
 | 0.3.32 | 2025-07-26 | [63834](https://github.com/airbytehq/airbyte/pull/63834) | Update dependencies |
