@@ -334,7 +334,7 @@ This applies only when Airbyte authenticates through a GitHub OAuth app that you
 
 If you use your own OAuth app, do one of the following:
 
-- If the app was registered before January 5, 2027, turn off **Expire user access tokens** for it on GitHub, then authenticate the source again to get a new token. An app registered on GitHub.com or GHE.com from that date doesn't have this setting. Before that date, you can also clear this checkbox when you [register a new OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app).
+- Turn off **Expire user access tokens** for the app on GitHub (or clear it when you [register the app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)), then authenticate the source again to get a new token. This works for an app registered before January 5, 2027, or on GitHub Enterprise Server. An app registered on GitHub.com or GHE.com from that date can't turn this setting off.
 - Authenticate with a personal access token instead.
 
 ### Troubleshooting
