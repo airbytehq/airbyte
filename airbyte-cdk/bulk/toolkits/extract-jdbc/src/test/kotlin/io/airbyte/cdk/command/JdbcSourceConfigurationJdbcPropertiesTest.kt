@@ -59,14 +59,14 @@ class JdbcSourceConfigurationJdbcPropertiesTest {
     }
 
     @Test
-    fun unlistedNameIsLeftOutOnCloudWithRemoveAndWarn() {
+    fun unlistedNameIsLeftOutOnCloudWithIgnoreAndWarn() {
         val config =
             Config(
                 mapOf("user" to "u"),
                 "socketTimeout=60",
                 setOf("loginTimeout"),
                 cloud,
-                JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
             )
         Assertions.assertEquals(
             mapOf("user" to "u"),
