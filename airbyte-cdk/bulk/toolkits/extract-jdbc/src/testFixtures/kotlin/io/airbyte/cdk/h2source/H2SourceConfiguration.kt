@@ -3,6 +3,7 @@ package io.airbyte.cdk.h2source
 
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.command.TableFilter
@@ -35,6 +36,7 @@ data class H2SourceConfiguration(
     override val global: Boolean = cursor is CdcCursor
     override val connectorJdbcProperties: Map<String, String> = mapOf()
     override val allowedJdbcUrlParams: Set<String> = emptySet()
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
     override val resourceAcquisitionHeartbeat: Duration
         get() = Duration.ofMillis(10)

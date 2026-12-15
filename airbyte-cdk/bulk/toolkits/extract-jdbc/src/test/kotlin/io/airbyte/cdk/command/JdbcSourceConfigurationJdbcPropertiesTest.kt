@@ -17,6 +17,8 @@ class JdbcSourceConfigurationJdbcPropertiesTest {
         override val jdbcUrlParams: String?,
         override val allowedJdbcUrlParams: Set<String>,
         override val featureFlags: Set<FeatureFlag>,
+        override val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement =
+            JdbcUrlParams.Enforcement.FAIL,
     ) : JdbcSourceConfiguration {
         override val jdbcUrlFmt: String = "jdbc:test://%s:%d"
         override val namespaces: Set<String> = setOf("PUBLIC")
@@ -52,6 +54,22 @@ class JdbcSourceConfigurationJdbcPropertiesTest {
             )
         Assertions.assertEquals(
             mapOf("user" to "u", "loginTimeout" to "30", "socketTimeout" to "60"),
+            config.jdbcProperties,
+        )
+    }
+
+    @Test
+    fun unlistedNameIsPassedOnCloudWithWarn() {
+        val config =
+            Config(
+                mapOf("user" to "u"),
+                "socketTimeout=60",
+                setOf("loginTimeout"),
+                cloud,
+                JdbcUrlParams.Enforcement.WARN,
+            )
+        Assertions.assertEquals(
+            mapOf("user" to "u", "socketTimeout" to "60"),
             config.jdbcProperties,
         )
     }
