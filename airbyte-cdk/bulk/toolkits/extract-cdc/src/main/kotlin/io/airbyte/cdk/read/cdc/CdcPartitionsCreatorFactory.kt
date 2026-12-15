@@ -38,7 +38,10 @@ class CdcPartitionsCreatorFactory<T : PartiallyOrdered<T>>(
      */
     private val upperBoundReference = AtomicReference<T>()
 
-    /** [AtomicReference] used to trigger resetting a sync when not null. */
+    /**
+     * [AtomicReference] set by the [CdcPartitionsCreator] which resets an invalid incumbent state;
+     * when not null, the sync was reset and continues in-process as a cold start.
+     */
     private val resetReason = AtomicReference<String?>(null)
 
     override fun make(feedBootstrap: FeedBootstrap<*>): PartitionsCreator? {

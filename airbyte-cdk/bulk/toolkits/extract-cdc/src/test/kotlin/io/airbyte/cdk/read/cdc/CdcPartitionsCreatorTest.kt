@@ -23,6 +23,7 @@ import io.mockk.every
 import io.mockk.impl.annotations.MockK
 import io.mockk.junit5.MockKExtension
 import io.mockk.just
+import io.mockk.verify
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertThrows
@@ -167,5 +168,35 @@ class CdcPartitionsCreatorTest {
             "Saved offset no longer present on the server, auto-resetting",
             reset.get(),
         )
+    }
+
+    // Verifies that the round following a reset neither throws nor starts Debezium again: the
+    // global feed completes, which lets the stream feeds snapshot in the same READ.
+    @Test
+    fun testCreateAfterResetState() {
+        // Round 1: the incumbent state is invalid and gets reset.
+        every { globalFeedBootstrap.currentState } returns Jsons.objectNode()
+        every { globalFeedBootstrap.currentState(stream) } returns Jsons.objectNode()
+        every { globalFeedBootstrap.resetAll() } returns Unit
+        every { creatorOps.deserializeState(Jsons.objectNode()) } returns
+            ResetDebeziumWarmStartState("Saved offset no longer present on the server")
+        upperBoundReference.set(null)
+        val readersInRound1: List<PartitionReader> = runBlocking { creator.run() }
+        Assertions.assertEquals(1, readersInRound1.size)
+        verify(exactly = 1) { globalFeedBootstrap.resetAll() }
+        Assertions.assertNotNull(reset.get())
+
+        // Round 2: the synthetic-offset reader of round 1 has checkpointed a valid state at the
+        // target position, and the stream states are null since the reset.
+        val postResetState = Jsons.objectNode().put("post", "reset")
+        every { globalFeedBootstrap.currentState } returns postResetState
+        every { globalFeedBootstrap.currentState(stream) } returns null
+        every { creatorOps.deserializeState(postResetState) } returns
+            ValidDebeziumWarmStartState(offset = incumbentOffset, schemaHistory = null)
+        every { creatorOps.generateWarmStartProperties(emptyList()) } returns emptyMap()
+        val readersInRound2: List<PartitionReader> = runBlocking { creator.run() }
+        Assertions.assertEquals(emptyList<PartitionReader>(), readersInRound2)
+        // The state is reset once, not once per round.
+        verify(exactly = 1) { globalFeedBootstrap.resetAll() }
     }
 }
