@@ -34,7 +34,7 @@ object JdbcUrlParams {
     private val log = KotlinLogging.logger {}
 
     enum class Enforcement {
-        WARN,
+        REMOVE_AND_WARN,
         FAIL,
     }
 
@@ -96,7 +96,7 @@ object JdbcUrlParams {
                 if (refusal != null) {
                     when (enforcement) {
                         Enforcement.FAIL -> throw ConfigErrorException(refusal)
-                        Enforcement.WARN -> {
+                        Enforcement.REMOVE_AND_WARN -> {
                             notAccepted++
                             ignored = true
                         }

@@ -1,12 +1,12 @@
 ## Version 1.1.0
 
-[#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `WARN` leaves those names out of the returned properties and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.
+[#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `REMOVE_AND_WARN` leaves those names out of the returned properties and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.
 
 #### Breaking changes
 
 ##### `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` → `parse(jdbcUrlParams, allowed, featureFlags, enforcement)`
 
-To migrate, pass `JdbcUrlParams.Enforcement.FAIL` to keep the 1.0.9 behavior. To roll an allow list out without failing existing configurations on Airbyte Cloud, pass `WARN`, which drops names outside the list, and switch to `FAIL` in the connector's next major version.
+To migrate, pass `JdbcUrlParams.Enforcement.FAIL` to keep the 1.0.9 behavior. To roll an allow list out without failing existing configurations on Airbyte Cloud, pass `REMOVE_AND_WARN`, which drops names outside the list, and switch to `FAIL` in the connector's next major version.
 
 ## Version 1.0.9
 

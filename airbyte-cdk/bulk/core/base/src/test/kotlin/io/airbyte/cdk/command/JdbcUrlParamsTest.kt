@@ -321,7 +321,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
                 setOf("loginTimeout", "Abc"),
                 CLOUD,
-                enforcement = JdbcUrlParams.Enforcement.WARN,
+                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -334,7 +334,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout=5",
                 emptySet(),
                 CLOUD,
-                enforcement = JdbcUrlParams.Enforcement.WARN,
+                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -347,7 +347,7 @@ class JdbcUrlParamsTest {
                     "loginTimeout",
                     emptySet(),
                     CLOUD,
-                    enforcement = JdbcUrlParams.Enforcement.WARN,
+                    enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
                 )
             }
         assertEquals(
@@ -364,7 +364,7 @@ class JdbcUrlParamsTest {
                 "$SECRET_NAME=x",
                 setOf("loginTimeout"),
                 CLOUD,
-                JdbcUrlParams.Enforcement.WARN,
+                JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
         assertThrows<ConfigErrorException> {
