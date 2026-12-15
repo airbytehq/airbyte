@@ -11,7 +11,7 @@ Use the Airbyte API to programmatically interact with Airbyte. For example, you 
 
 This article shows you how to get an access token and make your first request, and it provides strategies to manage token expiry.
 
-To provision a customer workspace and run a sync using only the API, follow the [Powered by Airbyte guide](./powered-by-airbyte.md).
+To provision a customer workspace and run a sync using only the API, follow the [Airbyte Embedded guide](./airbyte-embedded.md).
 
 ## Get an access token
 

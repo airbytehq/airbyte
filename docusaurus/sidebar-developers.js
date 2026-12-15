@@ -10,7 +10,7 @@ module.exports = {
       },
       items: [
         "api-documentation",
-        "powered-by-airbyte",
+        "airbyte-embedded",
         {
           type: "category",
           label: "Terraform Provider",

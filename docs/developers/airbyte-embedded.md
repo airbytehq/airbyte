@@ -2,9 +2,9 @@
 products: cloud
 ---
 
-# Powered by Airbyte
+# Airbyte Embedded
 
-Use the Airbyte API to add data replication to your product without embedding the Airbyte UI. Your backend can provision a workspace per customer, then create and run connections in that workspace. Keep Application credentials and access tokens on your backend, not in the browser.
+Airbyte Embedded lets you add data replication to your product using the Airbyte API, without embedding the Airbyte UI. Your backend can provision a workspace per customer, then create and run connections in that workspace. Keep Application credentials and access tokens on your backend, not in the browser.
 
 This walkthrough creates a Faker source and a Dev Null destination, then syncs ten synthetic user records. Dev Null discards the records; use an actual destination when you need to store customer data.
 
