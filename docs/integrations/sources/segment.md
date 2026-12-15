@@ -38,6 +38,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.0.71 | 2026-12-08 | [94285](https://github.com/airbytehq/airbyte/pull/94285) | Validate `region` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
 | 0.0.70 | 2026-11-17 | [93375](https://github.com/airbytehq/airbyte/pull/93375) | Update dependencies |
 | 0.0.69 | 2026-11-10 | [91695](https://github.com/airbytehq/airbyte/pull/91695) | Update dependencies |
 | 0.0.68 | 2026-11-03 | [90727](https://github.com/airbytehq/airbyte/pull/90727) | Update dependencies |

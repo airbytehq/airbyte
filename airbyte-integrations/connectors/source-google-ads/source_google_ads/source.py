@@ -5,7 +5,7 @@
 
 import logging
 import re
-from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional
+from typing import Any, Iterator, List, Mapping, Optional
 
 from airbyte_cdk import AirbyteTracedException, FailureType
 from airbyte_cdk.models import (
@@ -16,7 +16,6 @@ from airbyte_cdk.models import (
     ConfiguredAirbyteCatalog,
     Status,
     StreamDescriptor,
-    SyncMode,
     TraceType,
     Type,
 )
