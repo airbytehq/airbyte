@@ -2,8 +2,9 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
+import json
 from dataclasses import dataclass
-from typing import List, Union
+from typing import Any, List, Mapping, Optional, Union
 
 import requests
 from braintree.attribute_getter import AttributeGetter
@@ -16,10 +17,12 @@ from braintree.subscription import Subscription as BSubscription
 from braintree.transaction import Transaction as BTransaction
 from braintree.util.xml_util import XmlUtil
 
+from airbyte_cdk.models import AirbyteStateMessage, ConfiguredAirbyteCatalog
 from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.types import Record
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from source_braintree.schemas import Customer, Discount, Dispute, MerchantAccount, Plan, Subscription, Transaction
+from source_braintree.schemas.common import CatalogModel
 
 
 """
@@ -45,6 +48,12 @@ class BraintreeExtractor(RecordExtractor):
         if not isinstance(value, list):
             value = [value]
         return value
+
+    @staticmethod
+    def _to_record(model: CatalogModel) -> Record:
+        # The CDK serializes records with orjson, which rejects the `Decimal` values of the models. pydantic v1
+        # `.json()` encodes them the same way as the old CDK did, so the emitted records do not change.
+        return json.loads(model.json(exclude_unset=True))
 
     def _get_json_from_resource(self, resource_obj: Union[AttributeGetter, List[AttributeGetter]]):
         if isinstance(resource_obj, list):
@@ -75,7 +84,7 @@ class MerchantAccountExtractor(BraintreeExtractor):
         data = XmlUtil.dict_from_xml(response.text)["merchant_accounts"]
         merchant_accounts = self._extract_as_array(data, "merchant_account")
         return [
-            MerchantAccount(**self._get_json_from_resource(BMerchantAccount(None, merchant_account))).dict(exclude_unset=True)
+            self._to_record(MerchantAccount(**self._get_json_from_resource(BMerchantAccount(None, merchant_account))))
             for merchant_account in merchant_accounts
         ]
 
@@ -93,7 +102,7 @@ class CustomerExtractor(BraintreeExtractor):
     ) -> List[Record]:
         data = XmlUtil.dict_from_xml(response.text)["customers"]
         customers = self._extract_as_array(data, "customer")
-        return [Customer(**self._get_json_from_resource(BCustomer(None, customer))).dict(exclude_unset=True) for customer in customers]
+        return [self._to_record(Customer(**self._get_json_from_resource(BCustomer(None, customer)))) for customer in customers]
 
 
 @dataclass
@@ -109,7 +118,7 @@ class DiscountExtractor(BraintreeExtractor):
     ) -> List[Record]:
         data = XmlUtil.dict_from_xml(response.text)
         discounts = self._extract_as_array(data, "discounts")
-        return [Discount(**self._get_json_from_resource(BDiscount(None, discount))).dict(exclude_unset=True) for discount in discounts]
+        return [self._to_record(Discount(**self._get_json_from_resource(BDiscount(None, discount)))) for discount in discounts]
 
 
 @dataclass
@@ -126,8 +135,7 @@ class TransactionExtractor(BraintreeExtractor):
         data = XmlUtil.dict_from_xml(response.text)["credit_card_transactions"]
         transactions = self._extract_as_array(data, "transaction")
         return [
-            Transaction(**self._get_json_from_resource(BTransaction(None, transaction))).dict(exclude_unset=True)
-            for transaction in transactions
+            self._to_record(Transaction(**self._get_json_from_resource(BTransaction(None, transaction)))) for transaction in transactions
         ]
 
 
@@ -145,7 +153,7 @@ class SubscriptionExtractor(BraintreeExtractor):
         data = XmlUtil.dict_from_xml(response.text)["subscriptions"]
         subscriptions = self._extract_as_array(data, "subscription")
         return [
-            Subscription(**self._get_json_from_resource(BSubscription(None, subscription))).dict(exclude_unset=True)
+            self._to_record(Subscription(**self._get_json_from_resource(BSubscription(None, subscription))))
             for subscription in subscriptions
         ]
 
@@ -163,7 +171,7 @@ class PlanExtractor(BraintreeExtractor):
     ) -> List[Record]:
         data = XmlUtil.dict_from_xml(response.text)
         plans = self._extract_as_array(data, "plans")
-        return [Plan(**self._get_json_from_resource(BPlan(None, plan))).dict(exclude_unset=True) for plan in plans]
+        return [self._to_record(Plan(**self._get_json_from_resource(BPlan(None, plan)))) for plan in plans]
 
 
 @dataclass
@@ -179,10 +187,15 @@ class DisputeExtractor(BraintreeExtractor):
     ) -> List[Record]:
         data = XmlUtil.dict_from_xml(response.text)["disputes"]
         disputes = self._extract_as_array(data, "dispute")
-        return [Dispute(**self._get_json_from_resource(BDispute(dispute))).dict(exclude_unset=True) for dispute in disputes]
+        return [self._to_record(Dispute(**self._get_json_from_resource(BDispute(dispute)))) for dispute in disputes]
 
 
 # Declarative Source
 class SourceBraintree(YamlDeclarativeSource):
-    def __init__(self):
-        super().__init__(**{"path_to_yaml": "manifest.yaml"})
+    def __init__(
+        self,
+        catalog: Optional[ConfiguredAirbyteCatalog] = None,
+        config: Optional[Mapping[str, Any]] = None,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ):
+        super().__init__(path_to_yaml="manifest.yaml", catalog=catalog, config=config, state=state)

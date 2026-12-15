@@ -52,7 +52,7 @@ The two report streams also need `metrics:read`, because the connector lists you
 9. For **Lookback Window (Days)**, enter the number of days to look back when syncing data in incremental mode. This helps capture any late-arriving data. Defaults to 0 days if not provided. Only applies to the events_detailed stream; for Flow Series Reports, use **Reporting Lookback Window (Days)** instead.
 10. (Optional) For **Reporting Lookback Window (Days)**, enter the number of days of Flow Series Reports data to re-sync on every incremental run. Klaviyo revises conversion attribution after a send, so set this to at least your attribution window to pick up those revisions. Re-synced days replace the rows already written for them. Defaults to 0. See [Analytics streams](#analytics-streams) for details.
 11. (Optional) For **Report Stream Conversion Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to limit the Campaign Values Reports and Flow Series Reports streams to specific conversion metrics. If not provided, the connector fetches reports for all metrics, which can be slow due to rate limits. See [Analytics streams](#analytics-streams) for details.
-12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events are synced. See [Event stream filtering](#event-stream-filtering) below.
+12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events returned by Klaviyo are synced. See [Event stream filtering](#event-stream-filtering) below.
 13. Click **Set up source**.
 
 ### For Airbyte Open Source
@@ -68,7 +68,7 @@ The two report streams also need `metrics:read`, because the connector lists you
 9. For **Lookback Window (Days)**, enter the number of days to look back when syncing data in incremental mode. This helps capture any late-arriving data. Defaults to 0 days if not provided. Only applies to the events_detailed stream; for Flow Series Reports, use **Reporting Lookback Window (Days)** instead.
 10. (Optional) For **Reporting Lookback Window (Days)**, enter the number of days of Flow Series Reports data to re-sync on every incremental run. Klaviyo revises conversion attribution after a send, so set this to at least your attribution window to pick up those revisions. Re-synced days replace the rows already written for them. Defaults to 0. See [Analytics streams](#analytics-streams) for details.
 11. (Optional) For **Report Stream Conversion Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to limit the Campaign Values Reports and Flow Series Reports streams to specific conversion metrics. If not provided, the connector fetches reports for all metrics, which can be slow due to rate limits. See [Analytics streams](#analytics-streams) for details.
-12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events are synced. See [Event stream filtering](#event-stream-filtering) below.
+12. (Optional) For **Event Stream Metric IDs**, enter a comma-separated list of Klaviyo metric IDs to filter the Events and Events Detailed streams to specific metrics. If not provided, all events returned by Klaviyo are synced. See [Event stream filtering](#event-stream-filtering) below.
 13. Click **Set up source**.
 
 ## Supported sync modes
@@ -145,6 +145,10 @@ To find your conversion metric IDs:
 4. Copy the metric ID from the URL, or use the **Metrics** stream to list all available metrics and their IDs.
 
 ### Event stream filtering
+
+:::note
+Since October 26, 2026, [Klaviyo's Events API](https://developers.klaviyo.com/en/docs/changelog_#events-api) no longer returns aggregate-only events: anonymous activity Klaviyo records only for aggregate statistics and reporting, such as some signup form views. This applies to all API revisions. **Events** (`events`) and **Events Detailed** (`events_detailed`) can sync successfully while returning fewer rows, even when you filter by metric ID. Clearing a stream or increasing the lookback window won't recover these rows. Use Klaviyo reporting for aggregate counts, or contact Klaviyo Support if you need individual records for an existing workflow.
+:::
 
 The **Events** and **Events Detailed** streams can filter server-side by metric ID, using the **Event Stream Metric IDs** configuration field.
 
