@@ -86,7 +86,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       transformations:
         - type: AddFields
@@ -214,7 +214,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P14D
+        step: P13D
         cursor_granularity: P1D
       transformations:
         - type: AddFields
@@ -337,7 +337,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       transformations:
         - type: AddFields
@@ -382,7 +382,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       schema_loader:
         type: InlineSchemaLoader
@@ -421,7 +421,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       schema_loader:
         type: InlineSchemaLoader
@@ -460,7 +460,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       schema_loader:
         type: InlineSchemaLoader
@@ -543,7 +543,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       transformations:
         - type: AddFields
@@ -607,7 +607,7 @@ definitions:
             field_name: ending_at
             inject_into: request_parameter
           datetime_format: "%Y-%m-%d"
-          step: P100D
+          step: P99D
           cursor_granularity: P1D
         requester:
           $ref: "#/definitions/base_requester"
@@ -650,7 +650,7 @@ definitions:
           field_name: ending_at
           inject_into: request_parameter
         datetime_format: "%Y-%m-%d"
-        step: P100D
+        step: P99D
         cursor_granularity: P1D
       transformations:
         - type: AddFields
