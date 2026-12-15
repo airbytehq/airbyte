@@ -8,7 +8,18 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from source_commcare.source import CommcareStream, Form, SourceCommcare
 
-from airbyte_cdk.models import AirbyteStateBlob, SyncMode
+from airbyte_cdk.models import (
+    AirbyteMessage,
+    AirbyteRecordMessage,
+    AirbyteStateBlob,
+    AirbyteStateMessage,
+    AirbyteStateType,
+    AirbyteStreamState,
+    StreamDescriptor,
+    SyncMode,
+    Type,
+)
+from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams.http.requests_native_auth import TokenAuthenticator
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
@@ -164,3 +175,125 @@ def test_renamed_form_fails_sync_before_case_stream(requests_mock):
     assert output.records == []
     assert output.state_messages == []
     assert not [request for request in requests_mock.request_history if urlparse(request.url).path.endswith("/case")]
+
+
+def _state_message(stream_name):
+    stream_state = AirbyteStreamState(stream_descriptor=StreamDescriptor(name=stream_name), stream_state=AirbyteStateBlob({}))
+    return AirbyteMessage(type=Type.STATE, state=AirbyteStateMessage(type=AirbyteStateType.STREAM, stream=stream_state))
+
+
+def _record_message(stream_name):
+    return AirbyteMessage(type=Type.RECORD, record=AirbyteRecordMessage(stream=stream_name, data={}, emitted_at=0))
+
+
+def _read_order(mocker, cdk_messages, catalog_streams):
+    mocker.patch.object(AbstractSource, "read", return_value=iter(cdk_messages))
+    builder = CatalogBuilder()
+    for stream_name in catalog_streams:
+        builder = builder.with_stream(stream_name, SyncMode.incremental)
+    messages = SourceCommcare().read(None, CONFIG, builder.build(), None)
+    return [
+        (message.type, message.state.stream.stream_descriptor.name if message.state and message.state.stream else None)
+        for message in messages
+    ]
+
+
+def test_read_keeps_form_states_back_until_case_state(mocker):
+    cdk_messages = [
+        _state_message("Alpha"),
+        _record_message("Beta"),
+        _state_message("Beta"),
+        _record_message("zzz_case"),
+        _state_message("zzz_case"),
+        _state_message("Late"),
+        _record_message("Late"),
+    ]
+
+    assert _read_order(mocker, cdk_messages, ["Alpha", "Beta", "zzz_case"]) == [
+        (Type.RECORD, None),
+        (Type.RECORD, None),
+        (Type.STATE, "Alpha"),
+        (Type.STATE, "Beta"),
+        (Type.STATE, "zzz_case"),
+        (Type.STATE, "Late"),
+        (Type.RECORD, None),
+    ]
+
+
+def test_read_emits_form_states_when_case_emits_no_state(mocker):
+    cdk_messages = [_state_message("Alpha"), _record_message("zzz_case")]
+
+    assert _read_order(mocker, cdk_messages, ["Alpha", "zzz_case"]) == [(Type.RECORD, None), (Type.STATE, "Alpha")]
+
+
+def test_read_does_not_keep_states_back_without_case_stream(mocker):
+    cdk_messages = [_state_message("Alpha"), _record_message("Alpha")]
+
+    assert _read_order(mocker, cdk_messages, ["Alpha"]) == [(Type.STATE, "Alpha"), (Type.RECORD, None)]
+
+
+def test_read_does_not_keep_back_state_that_is_not_a_stream_state(mocker):
+    global_state = AirbyteMessage(type=Type.STATE, state=AirbyteStateMessage(type=AirbyteStateType.GLOBAL))
+    cdk_messages = [global_state, _record_message("Alpha")]
+
+    assert _read_order(mocker, cdk_messages, ["Alpha", "zzz_case"]) == [(Type.STATE, None), (Type.RECORD, None)]
+
+
+def _mock_two_form_app(requests_mock, beta_fails):
+    alpha_forms = [
+        {"id": "fA1", "indexed_on": "2022-02-01T00:00:00.100000", "form": {"q1": "a"}},
+        {"id": "fA2", "indexed_on": "2022-02-03T00:00:00.100000", "form": {"q1": "b"}},
+    ]
+    beta_forms = [{"id": "fB1", "indexed_on": "2022-02-02T00:00:00.100000", "form": {"q1": "c"}}]
+    cases = [
+        {"id": "c1", "indexed_on": "2022-02-01T00:00:00.200000", "xform_ids": ["fA1"]},
+        {"id": "c2", "indexed_on": "2022-02-02T00:00:00.200000", "xform_ids": ["fB1"]},
+    ]
+
+    def form_callback(request, context):
+        query = parse_qs(urlparse(request.url).query)
+        if query["xmlns"] == ["http://x/beta"]:
+            if beta_fails:
+                context.status_code = 400
+                return {"error": "bad request"}
+            forms = beta_forms
+        else:
+            forms = alpha_forms
+        return {"meta": {"next": None}, "objects": [form for form in forms if form["indexed_on"] >= query["indexed_on_start"][0]]}
+
+    requests_mock.get(
+        f"{BASE_URL}application/app1/",
+        json={
+            "modules": [
+                {"forms": [{"xmlns": "http://x/alpha", "name": {"en": "Alpha"}}, {"xmlns": "http://x/beta", "name": {"en": "Beta"}}]}
+            ]
+        },
+    )
+    requests_mock.get(f"{BASE_URL}form", json=form_callback)
+    requests_mock.get(f"{BASE_URL}case", json={"meta": {"next": None}, "objects": cases})
+
+
+def test_retry_after_failed_form_stream_keeps_cases_of_finished_form_stream(requests_mock):
+    catalog = (
+        CatalogBuilder()
+        .with_stream("Alpha", SyncMode.incremental)
+        .with_stream("Beta", SyncMode.incremental)
+        .with_stream("zzz_case", SyncMode.incremental)
+        .build()
+    )
+
+    _mock_two_form_app(requests_mock, beta_fails=True)
+    failed_attempt = read(SourceCommcare(), CONFIG, catalog, expecting_exception=True)
+
+    assert [message.record.data["id"] for message in failed_attempt.records] == ["fA1", "fA2"]
+    assert failed_attempt.state_messages == []
+    assert not [request for request in requests_mock.request_history if urlparse(request.url).path.endswith("/case")]
+
+    CommcareStream.forms.clear()
+    _mock_two_form_app(requests_mock, beta_fails=False)
+    saved_state = [message.state for message in failed_attempt.state_messages]
+    retry = read(SourceCommcare(), CONFIG, catalog, saved_state)
+    retry.raise_if_errors()
+
+    assert [message.record.data["id"] for message in retry.records if message.record.stream == "zzz_case"] == ["c1", "c2"]
+    assert [message.state.stream.stream_descriptor.name for message in retry.state_messages] == ["Alpha", "Beta", "zzz_case"]
