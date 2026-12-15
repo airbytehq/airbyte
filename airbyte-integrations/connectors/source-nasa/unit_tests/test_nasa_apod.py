@@ -46,7 +46,7 @@ def _record(day: date) -> Dict[str, Any]:
         "permalink": f"https://science.nasa.gov/image-article/apod-{iso}/",
         "media_type": "image",
         "explanation": "<strong>Explanation:</strong> A picture.",
-        "credit": "<a href=\"https://example.com\">Someone</a>",
+        "credit": '<a href="https://example.com">Someone</a>',
         "copyright": "Someone",
         "alt": "A picture.",
         "url": f"https://science.nasa.gov/image-article/apod-{iso}/",
