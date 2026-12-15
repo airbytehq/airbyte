@@ -1,4 +1,4 @@
-version: 6.4.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -286,7 +286,7 @@ definitions:
           fields:
             - path:
                 - ParentHash
-              value: "{{ stream_slice.form_identifier }}"
+              value: "{{ stream_slice.report_identifier }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -356,6 +356,15 @@ spec:
         order: 1
         title: Subdomain
     additionalProperties: true
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["subdomain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Enter only your Wufoo subdomain (the part before `.wufoo.com`), using letters, digits, and internal hyphens.
 
 metadata:
   autoImportSchema:

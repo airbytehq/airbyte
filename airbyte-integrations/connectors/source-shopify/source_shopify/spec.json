@@ -57,6 +57,21 @@
                 "description": "The Access Token for making authenticated requests.",
                 "airbyte_secret": true,
                 "order": 3
+              },
+              "refresh_token": {
+                "type": "string",
+                "title": "Refresh Token",
+                "description": "The Refresh Token for obtaining new access tokens when they expire.",
+                "airbyte_secret": true,
+                "order": 4
+              },
+              "token_expiry_date": {
+                "type": "string",
+                "title": "Token Expiry Date",
+                "description": "The date-time when the current access token expires.",
+                "format": "date-time",
+                "airbyte_hidden": true,
+                "order": 5
               }
             }
           },
@@ -101,6 +116,12 @@
         "type": "boolean",
         "title": "Add `user_id` to Transactions (slower)",
         "description": "Defines which API type (REST/BULK) to use to fetch `Transactions` data. If you are a `Shopify Plus` user, leave the default value to speed up the fetch.",
+        "default": false
+      },
+      "populate_top_level_orders_customer_fields": {
+        "type": "boolean",
+        "title": "Populate top-level customer fields in Orders",
+        "description": "Populate the top-level customer_* fields in Orders from the customer object. When disabled, these fields contain null. The original customer object is retained in both modes.",
         "default": false
       },
       "job_product_variants_include_pres_prices": {
@@ -157,6 +178,14 @@
           "access_token": {
             "type": "string",
             "path_in_connector_config": ["credentials", "access_token"]
+          },
+          "refresh_token": {
+            "type": "string",
+            "path_in_connector_config": ["credentials", "refresh_token"]
+          },
+          "token_expiry_date": {
+            "type": "string",
+            "path_in_connector_config": ["credentials", "token_expiry_date"]
           }
         }
       },

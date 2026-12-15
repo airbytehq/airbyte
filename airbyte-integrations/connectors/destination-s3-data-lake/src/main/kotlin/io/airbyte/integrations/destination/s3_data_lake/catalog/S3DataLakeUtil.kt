@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.s3_data_lake.catalog
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.command.aws.AwsAssumeRoleCredentials
 import io.airbyte.cdk.load.command.iceberg.parquet.GlueCatalogConfiguration
@@ -37,21 +39,33 @@ private val logger = KotlinLogging.logger {}
 
 /**
  * Collection of Iceberg related utilities.
+ *
  * @param assumeRoleCredentials is a temporary fix to allow us to run the integrations tests. This
- * will be removed when we change all of this to use Micronaut
+ *   will be removed when we change all of this to use Micronaut
  */
 @Singleton
 class S3DataLakeUtil(
     private val icebergUtil: IcebergUtil,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) {
     /** Filters out any entry from the map that has a null value */
     fun <K, V : Any> mapOfNotNull(vararg pairs: Pair<K, V?>): Map<K, V> =
         pairs.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
 
+    fun createCatalog(catalogName: String, properties: Map<String, String>): Catalog =
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                properties[CatalogUtil.ICEBERG_CATALOG_TYPE] == ICEBERG_CATALOG_TYPE_REST
+        ) {
+            PinnedS3RestCatalog().apply { initialize(catalogName, properties) }
+        } else {
+            icebergUtil.createCatalog(catalogName, properties)
+        }
+
     fun createNamespaceWithGlueHandling(
         streamDescriptor: DestinationStream.Descriptor,
-        catalog: Catalog
+        catalog: Catalog,
     ) {
         try {
             icebergUtil.createNamespace(streamDescriptor, catalog)
@@ -94,10 +108,6 @@ class S3DataLakeUtil(
             is PolarisCatalogConfiguration -> {
                 buildPolarisProperties(config, catalogConfig, s3Properties, region)
             }
-            else ->
-                throw IllegalArgumentException(
-                    "Unsupported catalog type: ${catalogConfig::class.java.name}"
-                )
         }
     }
 
@@ -106,7 +116,7 @@ class S3DataLakeUtil(
         config: S3DataLakeConfiguration,
         catalogConfig: RestCatalogConfiguration,
         s3Properties: Map<String, String>,
-        region: String?
+        region: String?,
     ): Map<String, String> {
         val awsAccessKeyId =
             requireNotNull(config.awsAccessKeyConfiguration.accessKeyId) {
@@ -133,7 +143,7 @@ class S3DataLakeUtil(
         config: S3DataLakeConfiguration,
         catalogConfig: PolarisCatalogConfiguration,
         s3Properties: Map<String, String>,
-        region: String?
+        region: String?,
     ): Map<String, String> {
         val awsAccessKeyId =
             requireNotNull(config.awsAccessKeyConfiguration.accessKeyId) {
@@ -182,7 +192,7 @@ class S3DataLakeUtil(
     private fun buildNessieProperties(
         config: S3DataLakeConfiguration,
         catalogConfig: NessieCatalogConfiguration,
-        s3Properties: Map<String, String>
+        s3Properties: Map<String, String>,
     ): Map<String, String> {
         val awsAccessKeyId =
             requireNotNull(config.awsAccessKeyConfiguration.accessKeyId) {
@@ -241,21 +251,20 @@ class S3DataLakeUtil(
 
     private fun buildRoleBasedClientProperties(
         roleArn: String,
-        config: S3DataLakeConfiguration
+        config: S3DataLakeConfiguration,
     ): Map<String, String> {
         val region = config.s3BucketConfiguration.s3BucketRegion
-        val (accessKeyId, secretAccessKey, externalId) =
-            if (assumeRoleCredentials != null) {
-                Triple(
-                    assumeRoleCredentials.accessKey,
-                    assumeRoleCredentials.secretKey,
-                    assumeRoleCredentials.externalId,
-                )
-            } else {
-                throw IllegalStateException(
-                    "Cannot assume role without system-provided credentials"
-                )
-            }
+        val accessKeyId = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
+        val secretAccessKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
+        val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
+        if (
+            FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
+                (accessKeyId == null || secretAccessKey == null || externalId == null)
+        ) {
+            throw ConfigErrorException(
+                "IAM Role authentication is unavailable on Airbyte Cloud. Use AWS access keys or contact Airbyte support.",
+            )
+        }
 
         return mapOfNotNull(
             // Note: no explicit credentials, whether on AwsProperties.REST_ACCESS_KEY_ID, or on
@@ -286,9 +295,18 @@ class S3DataLakeUtil(
     }
 
     private fun buildKeyBasedClientProperties(
-        config: S3DataLakeConfiguration
+        config: S3DataLakeConfiguration,
     ): Map<String, String> {
         val clientCredentialsProviderPrefix = "${AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER}."
+
+        // Without both keys, the AWS clients use the default credential chain of the environment,
+        // such as an instance profile of a self-managed deployment. The configuration factory
+        // rejects that case on Airbyte Cloud. A blank key counts as missing, as in the factory.
+        val awsAccessKeyId =
+            config.awsAccessKeyConfiguration.accessKeyId?.takeUnless(String::isBlank)
+        val awsSecretAccessKey =
+            config.awsAccessKeyConfiguration.secretAccessKey?.takeUnless(String::isBlank)
+        val hasKeys = awsAccessKeyId != null && awsSecretAccessKey != null
 
         val properties =
             mapOfNotNull(
@@ -296,15 +314,12 @@ class S3DataLakeUtil(
                 AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER to
                     GlueCredentialsProvider::class.java.name,
                 "${AwsClientProperties.CLIENT_CREDENTIALS_PROVIDER}.$AWS_CREDENTIALS_MODE" to
-                    AWS_CREDENTIALS_MODE_STATIC_CREDS,
+                    if (hasKeys) AWS_CREDENTIALS_MODE_STATIC_CREDS
+                    else AWS_CREDENTIALS_MODE_DEFAULT_CHAIN,
             )
 
-        // If we don't have explicit S3 creds, fall back to the default creds provider chain.
-        // For example, this should allow us to use AWS instance profiles.
-        val awsAccessKeyId = config.awsAccessKeyConfiguration.accessKeyId
-        val awsSecretAccessKey = config.awsAccessKeyConfiguration.secretAccessKey
         val credentialProperties =
-            if (awsAccessKeyId != null && awsSecretAccessKey != null) {
+            if (!awsAccessKeyId.isNullOrBlank() && !awsSecretAccessKey.isNullOrBlank()) {
                 mapOf(
                     S3FileIOProperties.ACCESS_KEY_ID to awsAccessKeyId,
                     S3FileIOProperties.SECRET_ACCESS_KEY to awsSecretAccessKey,

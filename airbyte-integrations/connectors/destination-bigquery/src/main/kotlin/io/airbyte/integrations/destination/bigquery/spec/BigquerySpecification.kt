@@ -64,9 +64,9 @@ class BigquerySpecification : ConfigurationSpecification() {
     // older versions of the connector represented this field as an actual JSON object,
     // so we need to use the RawJsonDeserializer.
     @get:JsonDeserialize(using = RawJsonDeserializer::class)
-    @get:JsonSchemaTitle("Service Account Key JSON (Required for cloud, optional for open-source)")
+    @get:JsonSchemaTitle("Service Account Key JSON")
     @get:JsonPropertyDescription(
-        """The contents of the JSON service account key. Check out the <a href="https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key">docs</a> if you need help generating this key. Default credentials will be used if this field is left empty.""",
+        """The contents of the JSON service account key. Check out the <a href="https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key">docs</a> if you need help generating this key. On a self-managed deployment, default credentials are used if this field is left empty.""",
     )
     @get:JsonProperty("credentials_json")
     @get:JsonSchemaInject(
@@ -74,6 +74,14 @@ class BigquerySpecification : ConfigurationSpecification() {
             """{"group": "connection", "order": 4, "airbyte_secret": true, "always_show": true}""",
     )
     val credentialsJson: String? = null
+
+    @get:JsonSchemaTitle("Job Execution Project ID")
+    @get:JsonPropertyDescription(
+        """Optional. The GCP project ID where BigQuery jobs will be executed. When set, query jobs run against this project's quota instead of the dataset project's quota. This is useful for isolating BigQuery concurrent query quota between different workloads (e.g. data ingestion vs. analytics). The service account must have BigQuery Job User role on this project. If not set, jobs run in the dataset project (Project ID above).""",
+    )
+    @get:JsonProperty("job_project_id")
+    @get:JsonSchemaInject(json = """{"group": "advanced", "order": 4}""")
+    val jobProjectId: String? = null
 
     @get:JsonSchemaTitle("CDC deletion mode")
     @get:JsonPropertyDescription(
@@ -113,8 +121,8 @@ class BigquerySpecification : ConfigurationSpecification() {
     property = "method",
 )
 @JsonSubTypes(
-    JsonSubTypes.Type(value = BatchedStandardInsertSpecification::class, name = "Standard"),
     JsonSubTypes.Type(value = GcsStagingSpecification::class, name = "GCS Staging"),
+    JsonSubTypes.Type(value = BatchedStandardInsertSpecification::class, name = "Standard"),
 )
 sealed class LoadingMethodSpecification(@JsonProperty("method") val method: LoadingMethod) {
     enum class LoadingMethod(@get:JsonValue val typeName: String) {
@@ -125,14 +133,14 @@ sealed class LoadingMethodSpecification(@JsonProperty("method") val method: Load
 
 @JsonSchemaTitle("Batched Standard Inserts")
 @JsonSchemaDescription(
-    "Direct loading using batched SQL INSERT statements. This method uses the BigQuery driver to convert large INSERT statements into file uploads automatically.",
+    "Simpler setup with no external staging required. Uses the BigQuery SDK to stream data directly. Suitable for smaller data volumes or quick testing.",
 )
 class BatchedStandardInsertSpecification :
     LoadingMethodSpecification(LoadingMethod.BATCHED_STANDARD_INSERT)
 
-@JsonSchemaTitle("GCS Staging")
+@JsonSchemaTitle("GCS Staging (Recommended)")
 @JsonSchemaDescription(
-    "Writes large batches of records to a file, uploads the file to GCS, then uses COPY INTO to load your data into BigQuery.",
+    "Recommended for production workloads. Uploads data to a GCS bucket, then loads it into BigQuery using a COPY job. Provides better performance for large data volumes.",
 )
 class GcsStagingSpecification :
     GcsCommonSpecification, LoadingMethodSpecification(LoadingMethod.GCS) {
@@ -206,7 +214,7 @@ enum class GcsFilePostProcessing(@get:JsonValue val postProcesing: String) {
 
 enum class TransformationPriority(@get:JsonValue val transformationPriority: String) {
     INTERACTIVE("interactive"),
-    BATCH("batch")
+    BATCH("batch"),
 }
 
 enum class CdcDeletionMode(@get:JsonValue val cdcDeletionMode: String) {
