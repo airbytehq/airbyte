@@ -1,46 +1,53 @@
-name: Community PR Welcome Message
-
-# This workflow automatically adds a welcome message to PRs from community contributors (forks)
-# It includes a link to the local connector development documentation and other helpful resources
-#
-# MANUAL TESTING INSTRUCTIONS:
-# To manually test this workflow without a real fork PR, temporarily comment-out the fork condition in the
-# `if:` clause and uncomment the "synchronize" event type as a workflow trigger.
-# Then the workflow will run for all new commits.
-#
-# Before merging, remember to again comment-out the "synchronize" clause and uncomment the `if:` condition.
+name: PR Welcome Message
 
 on:
-  pull_request_target:
-    types:
-      - opened
-      - reopened
-      # Toggle this line, uncommenting for testing:
-      # - synchronize
+  pull_request:
+    types: [opened, reopened]
+
+permissions: {}
 
 jobs:
   welcome-contributor:
     name: PR Welcome Message
+    # Fork PRs receive a read-only token and cannot be greeted by this workflow.
+    if: ${{ !github.event.pull_request.head.repo.fork }}
     permissions:
       contents: read
-      issues: write
       pull-requests: write
+    concurrency:
+      group: pr-welcome-message-${{ github.event.pull_request.number }}
     runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-      - name: Render template
-        id: template
-        uses: chuhlomin/render-template@f828bb5c72a3e3af89cb79808cea490166c6f1ce # v1.4
+      - name: Find existing welcome comment
+        id: welcome
+        uses: peter-evans/find-comment@b30e6a3c0ed37e7c023ccd3f1db5c6c0b0c23aad # v4.0.0
         with:
-          # Use a different template for internal vs forks (community)
-          template: ${{ github.event.pull_request.head.repo.fork == true && '.github/pr-welcome-community.md' || '.github/pr-welcome-internal.md' }}
-          vars: |
-            repo_name: ${{ github.event.pull_request.head.repo.full_name }}
+          issue-number: ${{ github.event.pull_request.number }}
+          comment-author: github-actions[bot]
+          # Also recognize greetings posted before the marker was added.
+          body-regex: "^(?:<!-- pr-welcome-message -->|## 👋 Greetings, Airbyte Team Member!)"
 
-      - name: Create comment
+      - name: Check out welcome template from the default branch
+        if: steps.welcome.outputs.comment-id == ''
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: refs/heads/${{ github.event.repository.default_branch }}
+          persist-credentials: false
+          sparse-checkout: /.github/pr-welcome-internal.md
+          sparse-checkout-cone-mode: false
+
+      - name: Prepare welcome comment
+        if: steps.welcome.outputs.comment-id == ''
+        shell: bash
+        run: |
+          {
+            printf '%s\n\n' '<!-- pr-welcome-message -->'
+            cat .github/pr-welcome-internal.md
+          } > "$RUNNER_TEMP/pr-welcome-message.md"
+
+      - name: Post welcome comment
+        if: steps.welcome.outputs.comment-id == ''
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           issue-number: ${{ github.event.pull_request.number }}
-          body: ${{ steps.template.outputs.result }}
+          body-path: ${{ runner.temp }}/pr-welcome-message.md
