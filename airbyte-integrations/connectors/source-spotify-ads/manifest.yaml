@@ -770,6 +770,10 @@ schemas:
     properties:
       id:
         type: string
+      ad_account_id:
+        type:
+          - string
+          - "null"
       name:
         type:
           - string
@@ -823,6 +827,10 @@ schemas:
       day:
         type: string
         format: date
+      ad_account_id:
+        type:
+          - string
+          - "null"
       campaign_id:
         type: string
       campaign_name:
