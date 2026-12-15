@@ -15,11 +15,6 @@ acceptance_tests:
     tests:
       - config_path: "secrets/config.json"
   basic_read:
-    tests:
-      - config_path: "secrets/config.json"
-        configured_catalog_path: "integration_tests/configured_catalog.json"
-        empty_streams: []
+    bypass_reason: "The test queue holds no messages, so a read returns no records. A message cannot stay in the queue: SQS deletes each message when the retention period ends (14 days at most)."
   full_refresh:
-    tests:
-      - config_path: "secrets/config.json"
-        configured_catalog_path: "integration_tests/configured_catalog.json"
+    bypass_reason: "The test queue holds no messages, so a read returns no records. A message cannot stay in the queue: SQS deletes each message when the retention period ends (14 days at most)."
