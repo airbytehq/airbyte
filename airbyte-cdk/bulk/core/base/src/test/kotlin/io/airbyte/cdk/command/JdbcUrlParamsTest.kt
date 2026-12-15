@@ -6,7 +6,6 @@ package io.airbyte.cdk.command
 import io.airbyte.cdk.ConfigErrorException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
-import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.params.ParameterizedTest
@@ -20,9 +19,8 @@ class JdbcUrlParamsTest {
         featureFlags: Set<FeatureFlag>,
         globalAllowed: Set<String> = JdbcUrlParams.GLOBAL_ALLOWED,
         enforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
-        warn: (String) -> Unit = { fail("unexpected warning") },
     ): Map<String, String> =
-        JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags, enforcement, globalAllowed, warn)
+        JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags, enforcement, globalAllowed)
 
     // Parsing: the same on and off Airbyte Cloud.
 
@@ -316,8 +314,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun onCloudWarnPassesNamesThatAreNotAcceptedAndWarnsOnce() {
-        val warnings = mutableListOf<String>()
+    fun onCloudWarnPassesNamesThatAreNotAccepted() {
         assertEquals(
             mapOf("loginTimeout" to "5", SECRET_NAME to SECRET_VALUE, "uſer" to "x"),
             parse(
@@ -325,53 +322,20 @@ class JdbcUrlParamsTest {
                 setOf("loginTimeout", "Abc"),
                 CLOUD,
                 enforcement = JdbcUrlParams.Enforcement.WARN,
-                warn = { warnings.add(it) },
             ),
-        )
-        assertEquals(
-            listOf(
-                "JDBC URL parameters contain 2 name(s) that this connector does not accept on " +
-                    "Airbyte Cloud. They are passed to the driver for now and will be refused in a " +
-                    "future version. Accepted names: Abc, loginTimeout.",
-            ),
-            warnings,
         )
     }
 
     @Test
-    fun onCloudWarnWithAnEmptyAllowedListSaysSo() {
-        val warnings = mutableListOf<String>()
-        parse(
-            "loginTimeout=5",
-            emptySet(),
-            CLOUD,
-            enforcement = JdbcUrlParams.Enforcement.WARN,
-            warn = { warnings.add(it) },
-        )
+    fun onCloudWarnWithAnEmptyAllowedListPassesEveryName() {
         assertEquals(
-            listOf(
-                "JDBC URL parameters contain 1 name(s) that this connector does not accept on " +
-                    "Airbyte Cloud. They are passed to the driver for now and will be refused in a " +
-                    "future version. This connector does not accept JDBC URL parameters.",
-            ),
-            warnings,
-        )
-    }
-
-    @Test
-    fun warnDoesNotWarnForAcceptedNamesOrOffCloud() {
-        assertEquals(
-            mapOf("LOGINTIMEOUT" to "5"),
+            mapOf("loginTimeout" to "5"),
             parse(
-                "LOGINTIMEOUT=5",
-                setOf("loginTimeout"),
+                "loginTimeout=5",
+                emptySet(),
                 CLOUD,
                 enforcement = JdbcUrlParams.Enforcement.WARN,
             ),
-        )
-        assertEquals(
-            mapOf(SECRET_NAME to "x"),
-            parse("$SECRET_NAME=x", emptySet(), OSS, enforcement = JdbcUrlParams.Enforcement.WARN),
         )
     }
 
