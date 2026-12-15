@@ -1,5 +1,13 @@
 name: PR Welcome Message
 
+# This workflow welcomes PRs from branches in this repository with links to
+# local connector development documentation and other helpful resources.
+# Fork PRs are skipped.
+#
+# MANUAL TESTING INSTRUCTIONS:
+# Close and reopen a same-repository PR. Use one without an existing welcome
+# comment to verify that the workflow posts a new comment.
+
 on:
   pull_request:
     types: [opened, reopened]
