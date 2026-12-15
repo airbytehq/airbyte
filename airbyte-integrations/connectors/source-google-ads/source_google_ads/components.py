@@ -549,8 +549,8 @@ class ReportRequestOutcomes:
     `SourceGoogleAds.read` resets this at the start of a read and asks `all_denied` when a stream completes.
 
     Only the status code is read, never the body, so large streamed 200 responses are not buffered (#78514). Outcomes are
-    recorded under the retriever's own stream name, so parent streams (`accessible_accounts`, `customer_client`) never
-    count towards a report stream. Partitions are read concurrently, hence the lock.
+    recorded only for report requesters, since a custom report can have the same name as a discovery stream.
+    Partitions are read concurrently, hence the lock.
     """
 
     def __init__(self) -> None:
@@ -576,6 +576,10 @@ class ReportRequestOutcomes:
                     self._denied_customers.setdefault(stream_name, set()).add(customer_id)
             elif response.ok:
                 self._succeeded[stream_name] = self._succeeded.get(stream_name, 0) + 1
+
+    def has_success(self, stream_name: str) -> bool:
+        with self._lock:
+            return stream_name in self._succeeded
 
     def all_denied(self, stream_name: str) -> Optional[Tuple[int, List[str]]]:
         """
@@ -739,7 +743,9 @@ class GoogleAdsRetriever(SimpleRetriever):
         page_size_override: Optional[int] = None,
     ) -> Optional[requests.Response]:
         response = super()._fetch_next_page(stream_slice, next_page_token, page_size_override)
-        REPORT_REQUEST_OUTCOMES.record(self.name, stream_slice, response)
+        # Account discovery uses a plain HttpRequester and can share a name with a custom report.
+        if isinstance(self.requester, (GoogleAdsHttpRequester, CustomGAQueryHttpRequester)):
+            REPORT_REQUEST_OUTCOMES.record(self.name, stream_slice, response)
         return response
 
     def _read_pages(

@@ -18,6 +18,7 @@ from unit_tests.mock_server.helpers import (
     build_stream_response,
     get_customer_client_query,
     mock_accessible_accounts,
+    mock_incremental_stream,
     mock_oauth,
     setup_full_refresh_parent_mocks,
 )
@@ -130,6 +131,7 @@ def test_incremental_first_sync(stream_name):
         output = read(source, config=config, catalog=catalog)
 
     assert len(output.records) == 1
+    assert output.most_recent_state.stream_descriptor.name == stream_name
     record = output.records[0].record.data
     key_field, expected_value = _KEY_FIELD_CHECKS[stream_name]
     assert record[key_field] == expected_value
@@ -210,10 +212,12 @@ def test_incremental_403_ignored(stream_name):
     assert output.get_stream_statuses(stream_name)[-1] == AirbyteStreamStatus.INCOMPLETE
 
 
-def test_incremental_all_report_requests_denied_fails_with_permission_error():
+@pytest.mark.parametrize("with_state", [False, True], ids=["first-sync", "resumed"])
+def test_incremental_all_report_requests_denied_fails_with_permission_error(with_state):
     """#94224 on the incremental path: every date window for the only customer is denied with HTTP 403."""
     stream_name = "ad_group"
     config = ConfigBuilder().with_start_date("2024-01-01").with_end_date("2024-01-14").build()
+    state = StateBuilder().with_stream_state(stream_name, {"state": {"segments.date": "2024-01-03"}}).build() if with_state else None
     with HttpMocker() as http_mocker:
         setup_full_refresh_parent_mocks(http_mocker)
         http_mocker.post(
@@ -225,10 +229,11 @@ def test_incremental_all_report_requests_denied_fails_with_permission_error():
         )
 
         catalog = CatalogBuilder().with_stream(stream_name, SyncMode.incremental).build()
-        source = create_source(config=config, catalog=catalog)
-        output = read(source, config=config, catalog=catalog)
+        source = create_source(config=config, catalog=catalog, state=state)
+        output = read(source, config=config, catalog=catalog, state=state)
 
     assert len(output.records) == 0
+    assert not output.state_messages, "A denied read must not checkpoint unread date windows"
     stream_errors = [error for error in output.errors if error.trace.error.stream_descriptor is not None]
     assert [error.trace.error.stream_descriptor.name for error in stream_errors] == [stream_name]
     assert stream_errors[0].trace.error.failure_type.value == "config_error"
@@ -236,6 +241,21 @@ def test_incremental_all_report_requests_denied_fails_with_permission_error():
     statuses = output.get_stream_statuses(stream_name)
     assert AirbyteStreamStatus.COMPLETE not in statuses
     assert statuses[-1] == AirbyteStreamStatus.INCOMPLETE
+
+
+def test_incremental_denial_preserves_other_stream_checkpoints():
+    config = ConfigBuilder().with_start_date("2024-01-01").with_end_date("2024-01-14").build()
+    catalog = CatalogBuilder().with_stream("ad_group", SyncMode.incremental).with_stream("customer", SyncMode.incremental).build()
+    with HttpMocker() as http_mocker:
+        setup_full_refresh_parent_mocks(http_mocker)
+        mock_incremental_stream(http_mocker, "ad_group", response=build_error_response(403))
+        mock_incremental_stream(http_mocker, "customer", response=build_stream_response([_STREAM_RECORDS["customer"]]))
+        source = create_source(config=config, catalog=catalog)
+        output = read(source, config=config, catalog=catalog)
+
+    assert output.get_stream_statuses("ad_group")[-1] == AirbyteStreamStatus.INCOMPLETE
+    assert output.get_stream_statuses("customer")[-1] == AirbyteStreamStatus.COMPLETE
+    assert {message.state.stream.stream_descriptor.name for message in output.state_messages} == {"customer"}
 
 
 def test_incremental_without_report_requests_is_not_an_access_failure():

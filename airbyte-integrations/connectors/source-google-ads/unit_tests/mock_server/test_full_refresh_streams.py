@@ -140,8 +140,8 @@ def mock_custom_query_schema_loader(mocker):
     )
 
 
-def _read_custom_query(response):
-    config = ConfigBuilder().with_custom_queries([{"query": _CUSTOM_QUERY, "table_name": _CUSTOM_QUERY_STREAM}]).build()
+def _read_custom_query(response, stream_name=_CUSTOM_QUERY_STREAM):
+    config = ConfigBuilder().with_custom_queries([{"query": _CUSTOM_QUERY, "table_name": stream_name}]).build()
     with HttpMocker() as http_mocker:
         setup_full_refresh_parent_mocks(http_mocker)
         http_mocker.post(
@@ -152,7 +152,7 @@ def _read_custom_query(response):
             response,
         )
 
-        catalog = CatalogBuilder().with_stream(_CUSTOM_QUERY_STREAM, SyncMode.full_refresh).build()
+        catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
         source = create_source(config=config, catalog=catalog)
         return read(source, config=config, catalog=catalog)
 
@@ -393,11 +393,12 @@ def test_full_refresh_denied_stream_does_not_fail_other_streams():
     assert output.get_stream_statuses(readable_stream)[-1] == AirbyteStreamStatus.COMPLETE
 
 
-def test_custom_query_all_requests_denied_fails_with_permission_error(mock_custom_query_schema_loader):
-    output = _read_custom_query(build_error_response(403, "The caller does not have permission"))
+@pytest.mark.parametrize("stream_name", [_CUSTOM_QUERY_STREAM, "customer_client", "accessible_accounts"])
+def test_custom_query_all_requests_denied_fails_with_permission_error(mock_custom_query_schema_loader, stream_name):
+    output = _read_custom_query(build_error_response(403, "The caller does not have permission"), stream_name)
 
     assert not output.records
-    _assert_stream_failed_with_permission_error(output, _CUSTOM_QUERY_STREAM)
+    _assert_stream_failed_with_permission_error(output, stream_name)
 
 
 @pytest.mark.parametrize("wrap_in_list", [True, False], ids=["list-wrapped", "object-wrapped"])

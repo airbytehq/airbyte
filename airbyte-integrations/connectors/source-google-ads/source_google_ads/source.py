@@ -175,12 +175,30 @@ class SourceGoogleAds(YamlDeclarativeSource):
         """
         REPORT_REQUEST_OUTCOMES.reset()
         denied_streams: List[str] = []
+        # The CDK closes ignored 403 partitions and emits STREAM checkpoints before COMPLETE.
+        # Keep only the latest checkpoint until a report succeeds or a request-free stream completes.
+        pending_states: dict[str, AirbyteMessage] = {}
         for message in super().read(logger, config, catalog, state):
+            if message.type == Type.STATE and message.state and message.state.stream:
+                name = message.state.stream.stream_descriptor.name
+                if not REPORT_REQUEST_OUTCOMES.has_success(name):
+                    pending_states[name] = message
+                    continue
+                pending_states.pop(name, None)  # This checkpoint supersedes any deferred one.
+
             stream_name = _completed_stream_name(message)
-            outcome = REPORT_REQUEST_OUTCOMES.all_denied(stream_name) if stream_name else None
-            if outcome is None:
+            if stream_name is None:
                 yield message
                 continue
+
+            pending = pending_states.pop(stream_name, None)
+            outcome = REPORT_REQUEST_OUTCOMES.all_denied(stream_name)
+            if outcome is None:
+                if pending is not None:
+                    yield pending
+                yield message
+                continue
+
             denied_streams.append(stream_name)
             yield _permission_denied_error(stream_name, *outcome).as_sanitized_airbyte_message()
             message.trace.stream_status.status = AirbyteStreamStatus.INCOMPLETE
