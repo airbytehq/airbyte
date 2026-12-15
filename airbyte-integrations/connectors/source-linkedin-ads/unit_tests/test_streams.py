@@ -36,7 +36,7 @@ def test_analytics_stream_slices(requests_mock):
         {
             "campaign_id": 123,
             "start_time": "2021-01-01",
-            "end_time": "2021-01-31",
+            "end_time": "2021-01-30",
             "parent_slice": {"account_id": 1, "parent_slice": {}},
         },
         {

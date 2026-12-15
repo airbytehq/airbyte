@@ -385,3 +385,38 @@ def test_non_data_volume_rate_limit_fallback(body: str) -> None:
         assert len(output.records) == 1
         assert [seconds for seconds in sleeps if seconds > 0] == [11.0]
         assert output.errors == []
+
+
+@freezegun.freeze_time("2024-06-15T00:00:00Z")
+def test_consecutive_slices_do_not_request_the_boundary_day_twice() -> None:
+    # LinkedIn treats both ends of `dateRange` as inclusive, so a slice that ends on the day the next one
+    # starts returns that day's rows twice.
+    config = ConfigBuilder().with_start_date("2024-04-01").build()
+
+    with HttpMocker() as http_mocker:
+        http_mocker.get(
+            LinkedInAdsRequestBuilder.accounts_endpoint().with_q("search").with_page_size(500).build(),
+            LinkedInAdsPaginatedResponseBuilder.single_page([_create_account_record(111111111, "Account 1")]),
+        )
+        http_mocker.get(
+            LinkedInAdsRequestBuilder.campaigns_endpoint(111111111).with_any_query_params().build(),
+            LinkedInAdsPaginatedResponseBuilder.single_page([_create_campaign_record(1001, 111111111, "Campaign 1")]),
+        )
+        http_mocker.get(
+            LinkedInAdsRequestBuilder.ad_analytics_endpoint().with_any_query_params().build(),
+            LinkedInAdsAnalyticsResponseBuilder().with_records([]).build(),
+        )
+        _read_campaign_analytics(config)
+        date_ranges = sorted(
+            {
+                request.qs["daterange"][0]
+                for request in http_mocker._mocker.request_history
+                if request.path.endswith("/adanalytics") and "daterange" in request.qs
+            }
+        )
+
+    assert date_ranges == [
+        "(start:(year:2024,month:4,day:1),end:(year:2024,month:4,day:30))",
+        "(start:(year:2024,month:5,day:1),end:(year:2024,month:5,day:30))",
+        "(start:(year:2024,month:5,day:31),end:(year:2024,month:6,day:15))",
+    ]

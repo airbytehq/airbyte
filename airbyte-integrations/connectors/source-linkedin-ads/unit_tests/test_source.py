@@ -334,7 +334,7 @@ class TestAllStreams:
         )
         requests_mock.get(
             "https://api.linkedin.com/rest/adAnalytics?q=analytics&pivot=(value:COMPANY)&timeGranularity=(value:MONTHLY)&campaigns=List("
-            "urn%3Ali%3AsponsoredCampaign%3A1111)&dateRange=(start:(year:2021,month:1,day:1),end:(year:2021,month:1,day:31))",
+            "urn%3Ali%3AsponsoredCampaign%3A1111)&dateRange=(start:(year:2021,month:1,day:1),end:(year:2021,month:1,day:30))",
             [
                 {"json": load_json_file("responses/ad_member_country_analytics/response_1.json")},
                 {"json": load_json_file("responses/ad_member_country_analytics/response_2.json")},
@@ -534,7 +534,7 @@ class TestLinkedinAdsStream:
             json={"elements": [{"id": 1111, "lastModified": "2021-01-15"}]},
         )
         requests_mock.get(
-            "https://api.linkedin.com/rest/adAnalytics?q=analytics&campaigns=List(urn%3Ali%3AsponsoredCampaign%3A1111)&dateRange=(start:(year:2021,month:1,day:1),end:(year:2021,month:1,day:31))&fields=dateRange,pivotValues,clicks,impressions",
+            "https://api.linkedin.com/rest/adAnalytics?q=analytics&campaigns=List(urn%3Ali%3AsponsoredCampaign%3A1111)&dateRange=(start:(year:2021,month:1,day:1),end:(year:2021,month:1,day:30))&fields=dateRange,pivotValues,clicks,impressions",
             [
                 {"json": load_json_file("responses/ad_campaign_analytics/response_1.json")},
                 {"json": load_json_file("responses/ad_campaign_analytics/response_2.json")},
@@ -651,7 +651,7 @@ class TestLinkedinAdsStream:
         requests_mock.get(
             "https://api.linkedin.com/rest/adAnalytics?"
             f"{query}&timeGranularity=(value:DAILY)&{facet}=List({encoded_urns})&"
-            "dateRange=(start:(year:2021,month:1,day:1),end:(year:2021,month:1,day:31))",
+            "dateRange=(start:(year:2021,month:1,day:1),end:(year:2021,month:1,day:30))",
             complete_qs=False,
             json={
                 "elements": [
