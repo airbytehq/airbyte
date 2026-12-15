@@ -64,20 +64,31 @@ jobs:
           echo "support-bot-assigned=$SUPPORT_BOT_ASSIGNED" | tee -a $GITHUB_OUTPUT
           echo "do-not-merge=$DO_NOT_MERGE" | tee -a $GITHUB_OUTPUT
 
+      - name: Skip review -- title says "do not merge"
+        if: steps.pr-details.outputs.do-not-merge == 'true'
+        run: echo "PR title contains 'do not merge'; skipping AI review."
+
+      - name: Post skip comment
+        if: steps.pr-details.outputs.do-not-merge == 'true' && inputs.comment-id
+        uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          comment-id: ${{ inputs.comment-id }}
+          issue-number: ${{ inputs.pr }}
+          body: |
+            > **PR AI Review Skipped**
+            >
+            > The PR title contains "do not merge". Remove it from the title and run `/ai-review` again.
+            > [View workflow run](${{ steps.job-vars.outputs.run-url }})
+
       - name: Keep PR in draft -- 'airbyte-support-bot' not assigned
-        if: steps.pr-details.outputs.is-draft == 'true' && steps.pr-details.outputs.support-bot-assigned != 'true'
+        if: steps.pr-details.outputs.do-not-merge != 'true' && steps.pr-details.outputs.is-draft == 'true' && steps.pr-details.outputs.support-bot-assigned != 'true'
         run: |
           echo "PR is a draft and 'airbyte-support-bot' is not assigned; leaving draft status to the author."
           echo "Reviewing the PR as-is. Assign 'airbyte-support-bot' to let the hands-free pipeline advance it."
 
-      # Marking ready with GITHUB_TOKEN doesn't re-run the title check, so its "do not merge" guard would never fire.
-      - name: Keep PR in draft -- title says "do not merge"
-        if: steps.pr-details.outputs.is-draft == 'true' && steps.pr-details.outputs.support-bot-assigned == 'true' && steps.pr-details.outputs.do-not-merge == 'true'
-        run: |
-          echo "PR title contains 'do not merge'; reviewing the PR but leaving it in draft."
-
       - name: Mark PR as ready for review
-        if: steps.pr-details.outputs.is-draft == 'true' && steps.pr-details.outputs.support-bot-assigned == 'true' && steps.pr-details.outputs.do-not-merge != 'true'
+        if: steps.pr-details.outputs.do-not-merge != 'true' && steps.pr-details.outputs.is-draft == 'true' && steps.pr-details.outputs.support-bot-assigned == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NODE_ID: ${{ steps.pr-details.outputs.node-id }}
@@ -93,7 +104,7 @@ jobs:
           echo "PR marked as ready for review."
 
       - name: Post start comment
-        if: ${{ inputs.comment-id }}
+        if: steps.pr-details.outputs.do-not-merge != 'true' && inputs.comment-id
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
@@ -106,6 +117,7 @@ jobs:
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
       - name: Run PR AI Review
+        if: steps.pr-details.outputs.do-not-merge != 'true'
         uses: airbytehq/devin-action@38af11455158cd5699cc4defdeb3bbbda7cb8b3c # v1.1.3
         with:
           comment-id: ${{ inputs.comment-id }}
