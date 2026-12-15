@@ -7,6 +7,7 @@ import io.airbyte.commons.exceptions.ConfigErrorException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullSource
@@ -14,11 +15,28 @@ import org.junit.jupiter.params.provider.ValueSource
 
 class JdbcUrlParamsTest {
 
+    private fun parse(
+        jdbcUrlParams: String?,
+        allowedNames: Set<String>,
+        checkAllowedNames: Boolean,
+        globalAllowedNames: Set<String> = JdbcUrlParams.GLOBAL_ALLOWED,
+        enforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
+        warn: (String) -> Unit = { fail("unexpected warning") },
+    ): Map<String, String> =
+        JdbcUrlParams.parse(
+            jdbcUrlParams,
+            allowedNames,
+            checkAllowedNames,
+            enforcement,
+            globalAllowedNames,
+            warn,
+        )
+
     @Test
     fun allowedNamesMatchInAnyCaseAndAreReturnedAsSpelled() {
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationname" to "x"),
-            JdbcUrlParams.parse(
+            parse(
                 "LOGINTIMEOUT=5&applicationname=x&",
                 setOf("loginTimeout", "ApplicationName"),
                 ENFORCED,
@@ -30,7 +48,7 @@ class JdbcUrlParamsTest {
     fun spacesAroundANameAreRemovedAndTheValueIsKept() {
         assertEquals(
             mapOf("loginTimeout" to "5", "ApplicationName" to "a b "),
-            JdbcUrlParams.parse(
+            parse(
                 "loginTimeout=5& ApplicationName =a b ",
                 setOf("loginTimeout", "ApplicationName"),
                 ENFORCED,
@@ -46,7 +64,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout" to "5=",
                 "a" to "b=c;d=e",
             ),
-            JdbcUrlParams.parse(
+            parse(
                 "options=-c search_path=myschema&loginTimeout=5=&a=b=c;d=e",
                 setOf("options", "loginTimeout", "a"),
                 ENFORCED,
@@ -61,7 +79,7 @@ class JdbcUrlParamsTest {
         for (enforced in listOf(ENFORCED, NOT_ENFORCED)) {
             assertEquals(
                 emptyMap<String, String>(),
-                JdbcUrlParams.parse(jdbcUrlParams, emptySet(), enforced),
+                parse(jdbcUrlParams, emptySet(), enforced),
             )
         }
     }
@@ -71,7 +89,7 @@ class JdbcUrlParamsTest {
     fun onlyAnAmpersandSeparatesPairs(enforced: Boolean) {
         assertEquals(
             mapOf("a" to "1;b=2", "b" to "1.c=2|d=3*"),
-            JdbcUrlParams.parse("a=1;b=2&b=1.c=2|d=3*", setOf("a", "b"), enforced),
+            parse("a=1;b=2&b=1.c=2|d=3*", setOf("a", "b"), enforced),
         )
     }
 
@@ -80,7 +98,7 @@ class JdbcUrlParamsTest {
     fun oneLeadingQuestionMarkIsIgnored(enforced: Boolean) {
         assertEquals(
             mapOf("query_tag" to "nightly-sync", "TIMEZONE" to "UTC"),
-            JdbcUrlParams.parse(
+            parse(
                 " ?query_tag=nightly-sync&TIMEZONE=UTC",
                 setOf("query_tag", "TIMEZONE"),
                 enforced,
@@ -92,7 +110,7 @@ class JdbcUrlParamsTest {
     fun aRepeatedNameKeepsTheLastValue() {
         assertEquals(
             mapOf("loginTimeout" to "100"),
-            JdbcUrlParams.parse("loginTimeout=5&loginTimeout=100", setOf("loginTimeout"), ENFORCED),
+            parse("loginTimeout=5&loginTimeout=100", setOf("loginTimeout"), ENFORCED),
         )
     }
 
@@ -110,7 +128,7 @@ class JdbcUrlParamsTest {
         for (enforced in listOf(ENFORCED, NOT_ENFORCED)) {
             val error =
                 assertThrows(ConfigErrorException::class.java) {
-                    JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), enforced)
+                    parse(jdbcUrlParams, setOf("loginTimeout"), enforced)
                 }
             assertEquals(
                 "JDBC URL parameters contain the same name more than once with different capitalization.",
@@ -136,7 +154,7 @@ class JdbcUrlParamsTest {
         for (enforced in listOf(ENFORCED, NOT_ENFORCED)) {
             val error =
                 assertThrows(ConfigErrorException::class.java) {
-                    JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), enforced)
+                    parse(jdbcUrlParams, setOf("loginTimeout"), enforced)
                 }
             assertEquals(
                 "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
@@ -149,7 +167,7 @@ class JdbcUrlParamsTest {
     fun anEmptyAllowedListRefusesEveryName() {
         val error =
             assertThrows(ConfigErrorException::class.java) {
-                JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE", emptySet(), ENFORCED)
+                parse("$SECRET_NAME=$SECRET_VALUE", emptySet(), ENFORCED)
             }
         assertEquals("This connector does not accept JDBC URL parameters.", error.message)
     }
@@ -167,7 +185,7 @@ class JdbcUrlParamsTest {
     fun aNameOutsideTheAllowedNamesIsRefused(jdbcUrlParams: String) {
         val error =
             assertThrows(ConfigErrorException::class.java) {
-                JdbcUrlParams.parse(
+                parse(
                     jdbcUrlParams,
                     setOf("loginTimeout", "ApplicationName"),
                     ENFORCED,
@@ -196,7 +214,7 @@ class JdbcUrlParamsTest {
     fun aNameWithOtherCharactersIsRefused(jdbcUrlParams: String) {
         val error =
             assertThrows(ConfigErrorException::class.java) {
-                JdbcUrlParams.parse(
+                parse(
                     jdbcUrlParams,
                     setOf("user", "key", "loginTimeout", "a", "query_tag", "TIMEZONE"),
                     ENFORCED,
@@ -212,7 +230,7 @@ class JdbcUrlParamsTest {
     fun aNameMayContainDollarSigns() {
         assertEquals(
             mapOf("oracle.jdbc.\$x" to "1", "A\$B" to "2"),
-            JdbcUrlParams.parse(
+            parse(
                 "oracle.jdbc.\$x=1&A\$B=2",
                 setOf("oracle.jdbc.\$x", "a\$b"),
                 ENFORCED,
@@ -224,7 +242,7 @@ class JdbcUrlParamsTest {
     fun withoutEnforcementEveryNameIsAccepted() {
         assertEquals(
             mapOf("loginTimeout" to "5", SECRET_NAME to "x", "user" to "y", "a:b" to "1"),
-            JdbcUrlParams.parse(
+            parse(
                 "loginTimeout=5&$SECRET_NAME=x&user=y&a:b=1",
                 setOf("loginTimeout"),
                 NOT_ENFORCED,
@@ -232,7 +250,7 @@ class JdbcUrlParamsTest {
         )
         assertEquals(
             mapOf(SECRET_NAME to "x"),
-            JdbcUrlParams.parse("$SECRET_NAME=x", emptySet(), NOT_ENFORCED),
+            parse("$SECRET_NAME=x", emptySet(), NOT_ENFORCED),
         )
     }
 
@@ -245,7 +263,7 @@ class JdbcUrlParamsTest {
     fun globalNamesAreAcceptedWithTheConnectorNames() {
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
-            JdbcUrlParams.parse(
+            parse(
                 "LOGINTIMEOUT=5&applicationName=x",
                 setOf("applicationName"),
                 ENFORCED,
@@ -254,7 +272,7 @@ class JdbcUrlParamsTest {
         )
         assertEquals(
             mapOf("loginTimeout" to "5"),
-            JdbcUrlParams.parse(
+            parse(
                 "loginTimeout=5",
                 emptySet(),
                 ENFORCED,
@@ -267,7 +285,7 @@ class JdbcUrlParamsTest {
     fun theRefusalListsGlobalAndConnectorNames() {
         val error =
             assertThrows(ConfigErrorException::class.java) {
-                JdbcUrlParams.parse(
+                parse(
                     "socketTimeout=5",
                     setOf("b"),
                     ENFORCED,
@@ -279,6 +297,105 @@ class JdbcUrlParamsTest {
                 "Accepted names: a, b.",
             error.message,
         )
+    }
+
+    @Test
+    fun withCheckingWarnPassesNamesThatAreNotAcceptedAndWarnsOnce() {
+        val warnings = mutableListOf<String>()
+        assertEquals(
+            mapOf("loginTimeout" to "5", SECRET_NAME to SECRET_VALUE, "uſer" to "x"),
+            parse(
+                "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
+                setOf("loginTimeout", "ApplicationName"),
+                ENFORCED,
+                enforcement = JdbcUrlParams.Enforcement.WARN,
+                warn = { warnings.add(it) },
+            ),
+        )
+        assertEquals(
+            listOf(
+                "JDBC URL parameters contain 2 name(s) that this connector does not accept on " +
+                    "Airbyte Cloud. They are passed to the driver for now and will be refused in a " +
+                    "future version. Accepted names: ApplicationName, loginTimeout.",
+            ),
+            warnings,
+        )
+    }
+
+    @Test
+    fun withCheckingWarnAndAnEmptyAllowedListSaysSo() {
+        val warnings = mutableListOf<String>()
+        parse(
+            "loginTimeout=5",
+            emptySet(),
+            ENFORCED,
+            enforcement = JdbcUrlParams.Enforcement.WARN,
+            warn = { warnings.add(it) },
+        )
+        assertEquals(
+            listOf(
+                "JDBC URL parameters contain 1 name(s) that this connector does not accept on " +
+                    "Airbyte Cloud. They are passed to the driver for now and will be refused in a " +
+                    "future version. This connector does not accept JDBC URL parameters.",
+            ),
+            warnings,
+        )
+    }
+
+    @Test
+    fun warnDoesNotWarnForAcceptedNamesOrWithoutChecking() {
+        assertEquals(
+            mapOf("LOGINTIMEOUT" to "5"),
+            parse(
+                "LOGINTIMEOUT=5",
+                setOf("loginTimeout"),
+                ENFORCED,
+                enforcement = JdbcUrlParams.Enforcement.WARN,
+            ),
+        )
+        assertEquals(
+            mapOf(SECRET_NAME to "x"),
+            parse(
+                "$SECRET_NAME=x",
+                emptySet(),
+                NOT_ENFORCED,
+                enforcement = JdbcUrlParams.Enforcement.WARN,
+            ),
+        )
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["loginTimeout", "loginTimeout=5&LOGINTIMEOUT=6"])
+    fun warnStillRefusesMalformedPairsAndCaseRepeats(jdbcUrlParams: String) {
+        assertThrows(ConfigErrorException::class.java) {
+            parse(
+                jdbcUrlParams,
+                setOf("loginTimeout"),
+                ENFORCED,
+                enforcement = JdbcUrlParams.Enforcement.WARN,
+            )
+        }
+    }
+
+    @Test
+    fun thePublicParseTakesAnEnforcement() {
+        assertEquals(
+            mapOf(SECRET_NAME to "x"),
+            JdbcUrlParams.parse(
+                "$SECRET_NAME=x",
+                setOf("loginTimeout"),
+                ENFORCED,
+                JdbcUrlParams.Enforcement.WARN,
+            ),
+        )
+        assertThrows(ConfigErrorException::class.java) {
+            JdbcUrlParams.parse(
+                "$SECRET_NAME=x",
+                setOf("loginTimeout"),
+                ENFORCED,
+                JdbcUrlParams.Enforcement.FAIL,
+            )
+        }
     }
 
     @ParameterizedTest
@@ -294,7 +411,7 @@ class JdbcUrlParamsTest {
     fun noMessageContainsTheValue(jdbcUrlParams: String) {
         val error =
             assertThrows(ConfigErrorException::class.java) {
-                JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), ENFORCED)
+                parse(jdbcUrlParams, setOf("loginTimeout"), ENFORCED)
             }
         assertFalse(error.message!!.contains(SECRET_VALUE))
         assertFalse(error.message!!.contains(SECRET_NAME))

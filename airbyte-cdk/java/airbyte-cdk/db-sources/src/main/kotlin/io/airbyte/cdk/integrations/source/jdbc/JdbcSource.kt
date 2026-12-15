@@ -5,6 +5,7 @@ package io.airbyte.cdk.integrations.source.jdbc
 
 import com.fasterxml.jackson.databind.JsonNode
 import io.airbyte.cdk.db.factory.DatabaseDriver
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
 import io.airbyte.cdk.integrations.base.IntegrationRunner
@@ -31,6 +32,7 @@ class JdbcSource :
         get() = setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
 
     override val allowedJdbcUrlParams: Set<String> = emptySet()
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
     companion object {
 

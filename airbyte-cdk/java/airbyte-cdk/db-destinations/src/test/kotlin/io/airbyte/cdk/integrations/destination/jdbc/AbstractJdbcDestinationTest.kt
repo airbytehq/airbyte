@@ -6,6 +6,7 @@ package io.airbyte.cdk.integrations.destination.jdbc
 import com.fasterxml.jackson.databind.JsonNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.jdbc.JdbcDatabase
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.integrations.destination.StandardNameTransformer
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcDestinationHandler
@@ -181,6 +182,23 @@ class AbstractJdbcDestinationTest {
     }
 
     @Test
+    fun onCloudWarnPassesANameOutsideTheAllowedNames() {
+        val connectionProperties =
+            TestJdbcDestination(
+                    allowedJdbcUrlParams = setOf("key1"),
+                    jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.WARN,
+                    cloud = true,
+                )
+                .getConnectionProperties(
+                    buildConfigWithExtraJdbcParameters("key1=value1&key2=value2"),
+                )
+        Assertions.assertEquals(
+            ImmutableMap.of("key1", "value1", "key2", "value2"),
+            connectionProperties,
+        )
+    }
+
+    @Test
     fun aRefusedNameFailsBeforeToJdbcConfig() {
         val destination = TestJdbcDestination(cloud = true)
         val error =
@@ -199,6 +217,8 @@ class AbstractJdbcDestinationTest {
     constructor(
         private val defaultProperties: Map<String, String> = HashMap(),
         override val allowedJdbcUrlParams: Set<String> = emptySet(),
+        override val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement =
+            JdbcUrlParams.Enforcement.FAIL,
         cloud: Boolean = false,
     ) : AbstractJdbcDestination<MinimumDestinationState.Impl>("", StandardNameTransformer()) {
         var toJdbcConfigCalls = 0

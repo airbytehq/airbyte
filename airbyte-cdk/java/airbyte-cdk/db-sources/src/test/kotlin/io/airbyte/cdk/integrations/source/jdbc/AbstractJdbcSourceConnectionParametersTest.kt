@@ -6,6 +6,7 @@ package io.airbyte.cdk.integrations.source.jdbc
 import com.fasterxml.jackson.databind.JsonNode
 import com.zaxxer.hikari.HikariDataSource
 import io.airbyte.cdk.db.factory.DatabaseDriver
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.JDBC_URL_PARAMS_KEY
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
@@ -97,6 +98,16 @@ class AbstractJdbcSourceConnectionParametersTest {
     }
 
     @Test
+    fun onCloudWarnPassesANameOutsideTheAllowedNamesToTheDataSource() {
+        val source = TestSource(setOf("loginTimeout"), JdbcUrlParams.Enforcement.WARN)
+        source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&socketTimeout=6"))
+        assertEquals(
+            mapOf("loginTimeout" to "5", "socketTimeout" to "6"),
+            source.dataSourceProperties(),
+        )
+    }
+
+    @Test
     fun aRefusedNameFailsBeforeToDatabaseConfig() {
         val source = TestSource(setOf("loginTimeout"))
         val error =
@@ -124,6 +135,8 @@ class AbstractJdbcSourceConnectionParametersTest {
 
     private class TestSource(
         override val allowedJdbcUrlParams: Set<String> = emptySet(),
+        override val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement =
+            JdbcUrlParams.Enforcement.FAIL,
         cloud: Boolean = true,
     ) :
         AbstractJdbcSource<JDBCType>(

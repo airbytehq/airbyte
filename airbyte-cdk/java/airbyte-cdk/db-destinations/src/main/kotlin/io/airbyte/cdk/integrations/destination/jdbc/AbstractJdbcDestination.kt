@@ -76,6 +76,14 @@ abstract class AbstractJdbcDestination<DestinationState : MinimumDestinationStat
     protected abstract val allowedJdbcUrlParams: Set<String>
 
     /**
+     * What happens on Airbyte Cloud when `jdbc_url_params` has a name outside
+     * [allowedJdbcUrlParams]: [JdbcUrlParams.Enforcement.FAIL] refuses the configuration, and
+     * [JdbcUrlParams.Enforcement.WARN] logs a warning and passes the parameters to the driver. A
+     * connector adopting an allow list passes `WARN` until its next major version.
+     */
+    protected abstract val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement
+
+    /**
      * If the destination should always disable type dedupe, override this method to return true. We
      * only type and dedupe if we create final tables.
      *
@@ -179,7 +187,8 @@ abstract class AbstractJdbcDestination<DestinationState : MinimumDestinationStat
             JdbcUrlParams.parse(
                 config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(""),
                 allowedJdbcUrlParams,
-                enforceAllowedNames = isCloudDeployment,
+                checkAllowedNames = isCloudDeployment,
+                jdbcUrlParamsEnforcement,
             )
         val defaultProperties = getDefaultConnectionProperties(config)
         assertCustomParametersDontOverwriteDefaultParameters(customProperties, defaultProperties)
