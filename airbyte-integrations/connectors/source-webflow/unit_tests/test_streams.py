@@ -115,3 +115,40 @@ def test_default_backoff_strategy(patch_base_class):
     stream = WebflowStream()
     strategy = stream._http_client._backoff_strategies[0]
     assert strategy.backoff_time(None, attempt_count=1) is None
+
+
+def _collection_items_stream():
+    return CollectionContents(
+        authenticator=WebflowTokenAuthenticator(token="test-token", accept_version="1.0.0"),
+        site_id="s",
+        collection_id="c1",
+        collection_name="Blog Posts",
+    )
+
+
+@pytest.mark.parametrize(
+    ("first_answer", "expected_wait"),
+    [
+        pytest.param({"status_code": 429, "headers": {"Retry-After": "42"}}, 42, id="429_with_retry_after"),
+        pytest.param({"status_code": 429}, 60, id="429_without_retry_after"),
+        pytest.param({"status_code": 500}, None, id="server_error_uses_default_backoff"),
+        pytest.param({"exc": requests.ReadTimeout}, None, id="timeout_uses_default_backoff"),
+    ],
+)
+def test_read_retries_after_failed_request(requests_mock, mocker, first_answer, expected_wait):
+    sleep = mocker.patch("time.sleep")
+    requests_mock.get("https://api.webflow.com/collections/c1", json={"fields": []})
+    items = requests_mock.get(
+        "https://api.webflow.com/collections/c1/items",
+        [first_answer, {"json": {"items": [{"_id": "1"}], "count": 1, "offset": 0, "total": 1}}, {"json": {"items": [], "count": 0}}],
+    )
+
+    records = list(_collection_items_stream().read_only_records())
+
+    waited = sum(call.args[0] for call in sleep.call_args_list)
+    assert [record["_id"] for record in records] == ["1"]
+    assert items.call_count >= 2
+    if expected_wait is None:
+        assert waited < 10
+    else:
+        assert expected_wait <= waited <= expected_wait + 1

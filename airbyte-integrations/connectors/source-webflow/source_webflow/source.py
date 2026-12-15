@@ -5,7 +5,7 @@
 
 import logging
 from abc import ABC
-from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple
+from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
 
 import requests
 
@@ -33,6 +33,9 @@ that are contained in each of the desired collections.
 # Webflow expects a 'accept-version' header with a value of '1.0.0' (as of May 2022)
 WEBFLOW_ACCEPT_VERSION = "1.0.0"
 
+# The request quota resets each minute: https://developers.webflow.com/data/reference/rate-limits
+RATE_LIMIT_RESET_SECONDS = 60.0
+
 
 # Basic full refresh stream
 class WebflowStream(HttpStream, ABC):
@@ -51,6 +54,15 @@ class WebflowStream(HttpStream, ABC):
     @property
     def authenticator(self) -> WebflowTokenAuthenticator:
         return self._http_client._session.auth
+
+    def backoff_time(self, response: Optional[Union[requests.Response, requests.RequestException]]) -> Optional[float]:
+        """
+        Wait until the request quota resets. The default CDK backoff waits 31 seconds in total, which is less than the quota window.
+        For other responses and for transport errors, None selects the default CDK backoff.
+        """
+        if isinstance(response, requests.Response) and response.status_code == requests.codes.too_many_requests:
+            return float(response.headers.get("Retry-After") or RATE_LIMIT_RESET_SECONDS)
+        return None
 
     def request_params(
         self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, any] = None, next_page_token: Mapping[str, Any] = None
