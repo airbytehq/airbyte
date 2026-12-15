@@ -43,7 +43,7 @@ data class SnowflakeSourceConfiguration(
 ) : JdbcSourceConfiguration {
     override val global = false
     override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
-    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN
     override val maxSnapshotReadDuration: Duration? =
         when (incremental) {
             UserDefinedCursorIncrementalConfiguration -> null
