@@ -180,8 +180,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                                                                                                   |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| 1.0.5 | 2026-12-08 | [94234](https://github.com/airbytehq/airbyte/pull/94234) | Restrict service account key token endpoints and universe domains. |
 | 1.0.4 | 2026-12-07 | [90978](https://github.com/airbytehq/airbyte/pull/90978) | Upgrade the BigQuery JDBC driver to 1.7.0, which bounds the memory used to download query results through the Storage Read API and fixes out-of-memory failures on large incremental syncs; turn off the driver's diagnostic telemetry. |
 | 1.0.3 | 2026-11-20 | [94006](https://github.com/airbytehq/airbyte/pull/94006) | Update base image to java-connector-base 2.0.6 |
 | 1.0.2 | 2026-10-22 | [89641](https://github.com/airbytehq/airbyte/pull/89641) | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; pin httpcore5 5.4.4. |

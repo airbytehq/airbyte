@@ -98,8 +98,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                                         |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 0.4.30 | 2026-12-08 | [94256](https://github.com/airbytehq/airbyte/pull/94256) | Validate the Zendesk subdomain before building request URLs. |
 | 0.4.29 | 2026-11-10 | [91770](https://github.com/airbytehq/airbyte/pull/91770) | Update dependencies |
 | 0.4.28 | 2026-11-03 | [90826](https://github.com/airbytehq/airbyte/pull/90826) | Update dependencies |
 | 0.4.27 | 2026-10-27 | [90080](https://github.com/airbytehq/airbyte/pull/90080) | Update dependencies |

@@ -61,7 +61,7 @@ To fill out the required information:
 </FieldAnchor>
 3. Enter the username you created in [Step 1](#step-1-create-a-dedicated-read-only-postgres-user). If your Postgres user authenticates with a password, enter it in the **Password** field. The password is optional — some PostgreSQL authentication methods (such as `trust`, `peer`, or certificate-based auth) do not require one.
 4. Select an SSL mode. You will most frequently choose `require` or `verify-ca`. Both of these always require encryption. `verify-ca` also requires certificates from your Postgres database. Airbyte Cloud never connects unencrypted: the unencrypted modes `disable`, `allow` and `prefer` are accepted on Airbyte Cloud only together with an SSH tunnel (see [Connecting with SSL or SSH Tunneling](#connecting-with-ssl-or-ssh-tunneling)).
-5. Select `Standard (xmin)` from available replication methods. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
+5. For **Update Method**, select **Detect Changes with Xmin System Column**. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
    1. If your database is particularly large (> 500 GB), you will benefit from [configuring your Postgres source using logical replication (CDC)](#cdc).
 
 <!-- env:cloud -->
@@ -369,6 +369,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.8.16 | 2026-12-14 | [94459](https://github.com/airbytehq/airbyte/pull/94459) | Give the CDC replication connection the same driver properties as regular connections, including the SSL settings. It previously did not verify the server certificate or present a client certificate. |
+| 3.8.15 | 2026-12-09 | [94340](https://github.com/airbytehq/airbyte/pull/94340) | Classify connection timeouts (connect timeout and loginTimeout) as transient errors to allow sync retries. Fix an error-matching pattern to correctly classify backend I/O errors as transient. |
 | 3.8.14 | 2026-12-02 | [94009](https://github.com/airbytehq/airbyte/pull/94009) | Update base image to java-connector-base 2.0.6. |
 | 3.8.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.8.12 | 2026-11-13 | [92647](https://github.com/airbytehq/airbyte/pull/92647) | Upgrade to Bulk CDK 1.2.4: exit when the output channel fails (e.g. Broken pipe after a destination failure) instead of hanging. |
