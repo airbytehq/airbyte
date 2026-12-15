@@ -369,9 +369,20 @@ class SnowflakeSourceConfigurationTest {
     fun testJdbcUrlParamNotInAllowListIsRefusedOnCloud() {
         assertThrows(ConfigErrorException::class.java) {
             cloudFactory.makeWithoutExceptionHandling(
-                specWithJdbcUrlParams("application=airbyte"),
+                specWithJdbcUrlParams("validateDefaultParameters=false"),
             )
         }
+    }
+
+    @Test
+    fun testAllowedJdbcUrlParamsAreAcceptedOnCloudInAnyCase() {
+        val config =
+            cloudFactory.makeWithoutExceptionHandling(
+                specWithJdbcUrlParams("query_tag=nightly&CLIENT_SESSION_KEEP_ALIVE=true"),
+            )
+
+        assertEquals("nightly", config.jdbcProperties["query_tag"])
+        assertEquals("true", config.jdbcProperties["CLIENT_SESSION_KEEP_ALIVE"])
     }
 
     @Test

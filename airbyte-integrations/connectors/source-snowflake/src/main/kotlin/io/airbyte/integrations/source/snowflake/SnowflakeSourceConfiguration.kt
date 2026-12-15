@@ -41,13 +41,51 @@ data class SnowflakeSourceConfiguration(
     override val checkPrivileges: Boolean,
 ) : JdbcSourceConfiguration {
     override val global = false
-    // No names are accepted on Airbyte Cloud yet.
-    override val allowedJdbcUrlParams: Set<String> = emptySet()
+    override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
     override val maxSnapshotReadDuration: Duration? =
         when (incremental) {
             UserDefinedCursorIncrementalConfiguration -> null
         }
 }
+
+/**
+ * `jdbc_url_params` names accepted on Airbyte Cloud: timeouts, retries, session keep-alive, result
+ * fetching and memory, and session labels. Names that change how values are read, what the
+ * connector validates, where the driver connects or how it authenticates are not accepted.
+ */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        // Timeouts and retries
+        "loginTimeout",
+        "networkTimeout",
+        "queryTimeout",
+        "IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT",
+        "HTTP_CLIENT_CONNECTION_TIMEOUT",
+        "HTTP_CLIENT_SOCKET_TIMEOUT",
+        "maxHttpRetries",
+        "retryTimeout",
+        "putGetMaxRetries",
+        "STATEMENT_TIMEOUT_IN_SECONDS",
+        "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS",
+        "LOCK_TIMEOUT",
+        "HYBRID_TABLE_LOCK_TIMEOUT",
+        // Session keep-alive
+        "CLIENT_SESSION_KEEP_ALIVE",
+        "CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY",
+        // Result fetching and memory
+        "CLIENT_MEMORY_LIMIT",
+        "CLIENT_PREFETCH_THREADS",
+        "CLIENT_RESULT_CHUNK_SIZE",
+        "CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE",
+        "CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP",
+        "JDBC_EFFICIENT_CHUNK_STORAGE",
+        "gzipDisabled",
+        "disableQueryContextCache",
+        // Session labels
+        "QUERY_TAG",
+        "application",
+        "snowflakeClientInfo",
+    )
 
 sealed interface IncrementalConfiguration
 

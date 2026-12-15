@@ -138,6 +138,21 @@ Additionally, create a dedicated read-only Airbyte service user and role with ac
 
 Additional information about Snowflake connection parameters can be found in the [Snowflake documentation](https://docs.snowflake.com/en/user-guide/jdbc-configure.html#connection-parameters).
 
+#### JDBC URL Params
+
+**JDBC URL Params** takes `name=value` pairs separated by `&`, for example `QUERY_TAG=airbyte&CLIENT_SESSION_KEEP_ALIVE=true`. Each pair must have a name and a value. A name can't appear twice with different capitalization.
+
+Starting with version 2.0.10, Airbyte Cloud accepts only the following parameter names, in any capitalization. The connection check fails if **JDBC URL Params** contains any other name. Self-managed Airbyte accepts any name.
+
+| Purpose | Parameters |
+| :--- | :--- |
+| Timeouts and retries | `loginTimeout`, `networkTimeout`, `queryTimeout`, `IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT`, `HTTP_CLIENT_CONNECTION_TIMEOUT`, `HTTP_CLIENT_SOCKET_TIMEOUT`, `maxHttpRetries`, `retryTimeout`, `putGetMaxRetries`, `STATEMENT_TIMEOUT_IN_SECONDS`, `STATEMENT_QUEUED_TIMEOUT_IN_SECONDS`, `LOCK_TIMEOUT`, `HYBRID_TABLE_LOCK_TIMEOUT` |
+| Session keep-alive | `CLIENT_SESSION_KEEP_ALIVE`, `CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY` |
+| Result fetching and memory | `CLIENT_MEMORY_LIMIT`, `CLIENT_PREFETCH_THREADS`, `CLIENT_RESULT_CHUNK_SIZE`, `CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE`, `CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP`, `JDBC_EFFICIENT_CHUNK_STORAGE`, `gzipDisabled`, `disableQueryContextCache` |
+| Session labels | `QUERY_TAG`, `application`, `snowflakeClientInfo` |
+
+Set the warehouse, database, schema, role and credentials in their own fields, not in **JDBC URL Params**. To use AWS PrivateLink for internal stages, set `ENABLE_STAGE_S3_PRIVATELINK_FOR_US_EAST_1` or `S3_STAGE_VPCE_DNS_NAME` on your Snowflake account or user instead.
+
 #### Create a dedicated read-only user (Recommended but optional)
 
 This step is optional but highly recommended for better permission control and auditing. Alternatively, you can use Airbyte with an existing user in your database.
@@ -332,7 +347,7 @@ When **Check Table and Column Access Privileges** is disabled, the connector doe
 
 Before version 2.0.4, the Snowflake JDBC driver treated `_` and `%` in the **Schema** field as `LIKE` wildcards. A schema name such as `SCHEMA_A` also matched `SCHEMAXA`, and the driver scanned every schema in the database, which could take minutes on large accounts and returned tables, columns, and primary keys from other schemas. Upgrade to 2.0.4 or later. On versions 1.0.10 through 2.0.3, you can add `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=false` to **JDBC URL Params** instead. Versions before 1.0.10 use a JDBC driver that doesn't have this parameter.
 
-If you relied on `_` or `%` to select several schemas at once, the simplest replacement in 2.0.4 and later is to leave **Schema** empty and select the streams you need. To keep the pattern matching, add both `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=true` and `validateDefaultParameters=false` to **JDBC URL Params**. Without the second parameter, the connection check fails because the pattern isn't the name of an existing schema. Setting it also turns off the warehouse, database, and schema validation described in [Check fails because of the warehouse, database, or schema](#check-fails-because-of-the-warehouse-database-or-schema).
+If you relied on `_` or `%` to select several schemas at once, the simplest replacement in 2.0.4 and later is to leave **Schema** empty and select the streams you need. On self-managed Airbyte, you can keep the pattern matching by adding both `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=true` and `validateDefaultParameters=false` to **JDBC URL Params**. Airbyte Cloud doesn't accept these parameters starting with version 2.0.10. Without the second parameter, the connection check fails because the pattern isn't the name of an existing schema. Setting it also turns off the warehouse, database, and schema validation described in [Check fails because of the warehouse, database, or schema](#check-fails-because-of-the-warehouse-database-or-schema).
 
 ### Incremental sync on a `TIMESTAMP_NTZ` cursor misses rows (before 2.0.4)
 
@@ -349,7 +364,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                                                                                        | Subject                                                                                                                                                                       |
 |:--------|:-----------|:--------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 2.0.10  | 2026-12-11 | [XXXXX](https://github.com/airbytehq/airbyte/pull/XXXXX) | Parse JDBC URL parameters with the CDK and validate their names on Airbyte Cloud. Malformed parameters are now refused instead of ignored. |
+| 2.0.10  | 2026-12-14 | [XXXXX](https://github.com/airbytehq/airbyte/pull/XXXXX) | Accept only the JDBC URL parameters listed in [JDBC URL Params](#jdbc-url-params) on Airbyte Cloud. Malformed parameters are now refused instead of ignored. |
 | 2.0.9   | 2026-11-20 | [94007](https://github.com/airbytehq/airbyte/pull/94007) | Update base image to java-connector-base 2.0.6 |
 | 2.0.8   | 2026-10-30 | [90171](https://github.com/airbytehq/airbyte/pull/90171) | Test-only: share one seeded schema across live tests, trim the cursor timezone matrix and run live tests concurrently. No connector runtime change. |
 | 2.0.7   | 2026-10-30 | [89647](https://github.com/airbytehq/airbyte/pull/89647)                                                             | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86.                                                      |
