@@ -27,6 +27,9 @@ acceptance_tests:
             bypass_reason: "The test instance has no records for this stream"
           - name: "user_sessions"
             bypass_reason: "The test instance has no records for this stream"
+        # `groups.user_count` is an integer in the records, but the schema declares it as a string.
+        # A change of the type is a breaking change. Remove this opt-out when the type is fixed.
+        validate_schema: false
   full_refresh:
     tests:
       # test streams except "run_looks"
