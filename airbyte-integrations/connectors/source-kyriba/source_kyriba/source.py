@@ -8,7 +8,7 @@ from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple
 
 import requests
 
-from airbyte_cdk.models import FailureType, SyncMode
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.http import HttpStream, HttpSubStream
@@ -149,9 +149,12 @@ class AccountSubStream(HttpSubStream, KyribaStream):
     def __init__(self, **kwargs):
         super().__init__(parent=Accounts, **kwargs)
         self.parent = Accounts(**kwargs)
+        # These streams have a slice for each account and date. A resumable full refresh cursor would emit a state message
+        # after each slice, with all earlier slices in it.
+        self.cursor = None
 
     def get_account_uuids(self) -> Iterable[Optional[Mapping[str, str]]]:
-        return [{"account_uuid": a["uuid"]} for a in self.parent.read_records(sync_mode=SyncMode.full_refresh)]
+        return [{"account_uuid": a["uuid"]} for a in self.parent.read_only_records()]
 
     def next_page_token(self, response: requests.Response):
         pass
