@@ -9,7 +9,7 @@ The Load CDK provides functionality for destination connectors including stream-
 
 ### 1.2.6 — 2026-12-15
 
-[#94481](https://github.com/airbytehq/airbyte/pull/94481) - Pick up `bulk-cdk-core-base` 1.1.0. `JdbcUrlParams.parse` now takes a `JdbcUrlParams.Enforcement` (`REMOVE_AND_WARN` or `FAIL`) and refuses a name that repeats with different capitalization. No destination calls it yet.
+[#94481](https://github.com/airbytehq/airbyte/pull/94481) - Pick up `bulk-cdk-core-base` 1.1.0. `JdbcUrlParams.parse` now takes a `JdbcUrlParams.Enforcement` (`IGNORE_AND_WARN` or `FAIL`) and refuses a name that repeats with different capitalization. No destination calls it yet.
 
 ### 1.2.5 — 2026-12-10
 
