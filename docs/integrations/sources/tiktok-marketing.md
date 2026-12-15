@@ -203,7 +203,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 5.6.0 | 2026-12-15 | [94470](https://github.com/airbytehq/airbyte/pull/94470) | Add the `total_landing_page_view` metric to the ads, ad groups and campaigns daily report streams. |
+| 5.6.0 | 2026-12-15 | [94466](https://github.com/airbytehq/airbyte/pull/94466) | Add the `total_landing_page_view` metric to the ads, ad groups and campaigns daily report streams. |
 | 5.5.0 | 2026-11-13 | [92576](https://github.com/airbytehq/airbyte/pull/92576) | Remove Sandbox Access Token authentication following TikTok's sandbox retirement. Use a production advertiser; existing production sources require no changes. |
 | 5.4.1 | 2026-11-17 | [93058](https://github.com/airbytehq/airbyte/pull/93058) | Promoted release candidate to GA |
 | 5.4.1-rc.1 | 2026-11-16 | [84320](https://github.com/airbytehq/airbyte/pull/84320) | Clarify retry error messages and classify transient API errors as transient errors. |
