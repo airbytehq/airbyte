@@ -29,6 +29,7 @@ import io.airbyte.integrations.destination.snowflake.sql.escapeJsonIdentifier
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Singleton
+import java.sql.Connection
 import java.sql.ResultSet
 import java.util.concurrent.ConcurrentHashMap
 import javax.sql.DataSource
@@ -60,6 +61,7 @@ class SnowflakeAirbyteClient(
     private data class PendingTempTable(
         val schema: StreamTableSchema,
         val replace: Boolean,
+        val dropIfUnwritten: Boolean,
     )
 
     /**
@@ -109,12 +111,35 @@ class SnowflakeAirbyteClient(
                     """
                         .trimIndent(),
                 )
-            statement.setString(1, table.name)
+            // SHOW returns stored names, not SQL-escaped identifiers. LIKE is case-insensitive
+            // and treats '_' and '%' as wildcards, so it only narrows the candidates.
+            val name = table.name.replace("\"\"", "\"")
             statement.use {
-                val resultSet = it.executeQuery()
-                if (resultSet.next()) resultSet.getLong("rows") else null
+                it.setString(1, name)
+                it.executeQuery().use { tables ->
+                    if (!tables.next()) return null
+                    val upper = name.uppercase()
+                    val expected =
+                        if (name != upper && connection.ignoresQuotedIdentifierCase()) upper else name
+                    do {
+                        if (tables.getString("name") == expected) return tables.getLong("rows")
+                    } while (tables.next())
+                    null
+                }
             }
         }
+
+    private fun Connection.ignoresQuotedIdentifierCase(): Boolean {
+        val key = "QUOTED_IDENTIFIERS_IGNORE_CASE"
+        createStatement().use { statement ->
+            statement.executeQuery("SHOW PARAMETERS LIKE '$key' IN SESSION").use { parameters ->
+                while (parameters.next()) {
+                    if (parameters.getString("key") == key) return parameters.getBoolean("value")
+                }
+            }
+        }
+        error("Snowflake did not return the session parameter $key")
+    }
 
     override suspend fun namespaceExists(namespace: String): Boolean {
         return dataSource.connection.use { connection ->
@@ -175,7 +200,14 @@ class SnowflakeAirbyteClient(
         columnNameMapping: ColumnNameMapping,
         replace: Boolean
     ) {
-        pendingTempTables[tableName] = PendingTempTable(stream.tableSchema, replace)
+        // Incremental loaders only defer missing tables. Truncate loaders also defer replacing
+        // old generations, so an empty refresh must still DROP IF EXISTS during cleanup.
+        pendingTempTables[tableName] =
+            PendingTempTable(
+                stream.tableSchema,
+                replace,
+                dropIfUnwritten = stream.minimumGenerationId != 0L,
+            )
     }
 
     override suspend fun overwriteTable(sourceTableName: TableName, targetTableName: TableName) {
@@ -253,7 +285,8 @@ class SnowflakeAirbyteClient(
     }
 
     override suspend fun dropTable(tableName: TableName) {
-        if (discardPendingTempTable(tableName)) {
+        val pending = discardPendingTempTable(tableName)
+        if (pending != null && !pending.dropIfUnwritten) {
             log.info {
                 "Skipping drop of unmaterialized empty temp table ${tableName.toPrettyString()}"
             }
@@ -459,10 +492,10 @@ class SnowflakeAirbyteClient(
         }
     }
 
-    private fun discardPendingTempTable(tableName: TableName): Boolean {
-        val pending = pendingTempTables[tableName] ?: return false
+    private fun discardPendingTempTable(tableName: TableName): PendingTempTable? {
+        val pending = pendingTempTables[tableName] ?: return null
         synchronized(pending) {
-            return pendingTempTables.remove(tableName, pending)
+            return if (pendingTempTables.remove(tableName, pending)) pending else null
         }
     }
 

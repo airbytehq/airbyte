@@ -14,6 +14,9 @@ import io.airbyte.cdk.load.message.Meta.Companion.COLUMN_NAME_AB_META
 import io.airbyte.cdk.load.message.Meta.Companion.COLUMN_NAME_AB_RAW_ID
 import io.airbyte.cdk.load.schema.model.TableName
 import io.airbyte.cdk.load.table.ColumnNameMapping
+import io.airbyte.cdk.load.table.directload.DirectLoadInitialStatus
+import io.airbyte.cdk.load.table.directload.DirectLoadTableDedupTruncateStreamLoader
+import io.airbyte.cdk.load.table.directload.DirectLoadTableStatus
 import io.airbyte.integrations.destination.snowflake.schema.SnowflakeColumnManager
 import io.airbyte.integrations.destination.snowflake.schema.toSnowflakeCompatibleName
 import io.airbyte.integrations.destination.snowflake.spec.SnowflakeConfiguration
@@ -71,12 +74,72 @@ internal class SnowflakeAirbyteClientTest {
             )
     }
 
+    private fun mockTableMetadata(
+        vararg tables: Pair<String, Long>,
+        ignoreCase: Boolean = false,
+    ): PreparedStatement {
+        var index = -1
+        val metadata =
+            mockk<ResultSet>(relaxed = true) {
+                every { next() } answers { ++index < tables.size }
+                every { getString("name") } answers { tables[index].first }
+                every { getLong("rows") } answers { tables[index].second }
+            }
+        val query =
+            mockk<PreparedStatement>(relaxed = true) { every { executeQuery() } returns metadata }
+        val parameter =
+            mockk<ResultSet>(relaxed = true) {
+                every { next() } returns true andThen false
+                every { getString("key") } returns "QUOTED_IDENTIFIERS_IGNORE_CASE"
+                every { getBoolean("value") } returns ignoreCase
+            }
+        val statement =
+            mockk<Statement>(relaxed = true) {
+                every { executeQuery(match { it.contains("QUOTED_IDENTIFIERS_IGNORE_CASE") }) } returns
+                    parameter
+            }
+        val connection =
+            mockk<Connection>(relaxed = true) {
+                every { prepareStatement(any()) } returns query
+                every { createStatement() } returns statement
+            }
+        every { dataSource.connection } returns connection
+        return query
+    }
+
+    @Test
+    fun `wildcard matches must not hide a populated destination`() = runBlocking {
+        mockTableMetadata("A-B" to 0L, "A_B" to 42L)
+        assertEquals(42L, client.countTable(TableName("NS", "A_B")))
+    }
+
+    @Test
+    fun `wildcard matches alone do not imply existence`() = runBlocking {
+        mockTableMetadata("ABC" to 1L, "AXYC" to 2L)
+        assertFalse(client.tableExists(TableName("NS", "A%C")))
+    }
+
+    @Test
+    fun `quoted identifiers use the literal name and preserve case by default`() = runBlocking {
+        val query = mockTableMetadata("A\"B" to 0L, "a\"b" to 7L)
+        assertEquals(7L, client.countTable(TableName("NS", "a\"\"b")))
+        verify { query.setString(1, "a\"b") }
+    }
+
+    @Test
+    fun `case insensitive quoted identifiers resolve to the uppercase table`() = runBlocking {
+        mockTableMetadata("MiXeD" to 0L, "MIXED" to 9L, ignoreCase = true)
+        assertEquals(9L, client.countTable(TableName("NS", "MiXeD")))
+    }
+
     @Test
     fun testCountTable() {
-        val tableName = TableName(namespace = "namespace", name = "name")
+        val tableName = TableName(namespace = "namespace", name = "NAME")
         val resultSet =
             mockk<ResultSet> {
-                every { next() } returns true
+                every { next() } returns true andThen false
+                every { getString("name") } returns tableName.name
+                every { close() } just Runs
                 every { getLong("rows") } returns 1L
             }
         val preparedStatement =
@@ -102,8 +165,12 @@ internal class SnowflakeAirbyteClientTest {
 
     @Test
     fun testCountMissingTable() {
-        val tableName = TableName(namespace = "namespace", name = "name")
-        val resultSet = mockk<ResultSet> { every { next() } returns false }
+        val tableName = TableName(namespace = "namespace", name = "NAME")
+        val resultSet =
+            mockk<ResultSet> {
+                every { next() } returns false
+                every { close() } just Runs
+            }
         val preparedStatement =
             mockk<PreparedStatement> {
                 every { setString(any(), any()) } just runs
@@ -127,10 +194,12 @@ internal class SnowflakeAirbyteClientTest {
 
     @Test
     fun testCountEmptyTable() {
-        val tableName = TableName(namespace = "namespace", name = "name")
+        val tableName = TableName(namespace = "namespace", name = "NAME")
         val resultSet =
             mockk<ResultSet> {
-                every { next() } returns true
+                every { next() } returns true andThen false
+                every { getString("name") } returns tableName.name
+                every { close() } just Runs
                 every { getLong("rows") } returns 0L
             }
         val preparedStatement =
@@ -269,7 +338,8 @@ internal class SnowflakeAirbyteClientTest {
     @Test
     fun `zero-record incremental dedup skips temp DDL merge and drop`() {
         val columnNameMapping = mockk<ColumnNameMapping>(relaxed = true)
-        val stream = mockk<DestinationStream>(relaxed = true)
+        val stream =
+            mockk<DestinationStream>(relaxed = true) { every { minimumGenerationId } returns 0L }
         val tempTableName = TableName(namespace = "namespace", name = "temp")
         val realTableName = TableName(namespace = "namespace", name = "real")
 
@@ -287,14 +357,64 @@ internal class SnowflakeAirbyteClientTest {
     }
 
     @Test
+    fun `empty dedup refresh drops the obsolete recovery table after overwrite`() {
+        val stream =
+            mockk<DestinationStream>(relaxed = true) {
+                every { minimumGenerationId } returns 2L
+                every { generationId } returns 2L
+            }
+        val real = TableName("NS", "REAL")
+        val temp = TableName("NS", "TEMP")
+        val replacement = TableName("NS", "REPLACEMENT")
+        val existing = DirectLoadTableStatus(isEmpty = false)
+        val generation =
+            mockk<ResultSet>(relaxed = true) {
+                every { next() } returns true
+                every { getLong(any<String>()) } returns 1L
+            }
+        mockTableMetadata("REAL" to 5L)
+        every { sqlGenerator.getGenerationId(any()) } returns "generation"
+        val statement = dataSource.connection.createStatement()
+        every { statement.executeQuery("generation") } returns generation
+        every { sqlGenerator.dropTable(temp) } returns "drop obsolete temp"
+        val loader =
+            DirectLoadTableDedupTruncateStreamLoader(
+                stream,
+                DirectLoadInitialStatus(realTable = existing, tempTable = existing),
+                real,
+                temp,
+                mockk<ColumnNameMapping>(relaxed = true),
+                client,
+                client,
+                mockk(relaxed = true),
+                { replacement },
+            )
+
+        runBlocking {
+            loader.start()
+            loader.teardown(completedSuccessfully = true)
+        }
+
+        verifyOrder {
+            sqlGenerator.getGenerationId(temp)
+            sqlGenerator.cloneTableWith(replacement, real)
+            sqlGenerator.dropTable(replacement)
+            sqlGenerator.dropTable(temp)
+            statement.executeQuery("drop obsolete temp")
+        }
+        verify(exactly = 0) { sqlGenerator.upsertTable(any(), any(), any()) }
+    }
+
+    @Test
     fun `empty overwrite materializes source and replaces target`() {
         val columnNameMapping = mockk<ColumnNameMapping>(relaxed = true)
         val stream = mockk<DestinationStream>(relaxed = true)
         val tempTableName = TableName(namespace = "namespace", name = "temp")
-        val realTableName = TableName(namespace = "namespace", name = "real")
+        val realTableName = TableName(namespace = "namespace", name = "REAL")
         val resultSet =
             mockk<ResultSet>(relaxed = true) {
-                every { next() } returns true
+                every { next() } returns true andThen false
+                every { getString("name") } returns realTableName.name
                 every { getLong("rows") } returns 1L
             }
         val preparedStatement =
