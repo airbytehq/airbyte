@@ -59,7 +59,7 @@ class JdbcSourceConfigurationJdbcPropertiesTest {
     }
 
     @Test
-    fun unlistedNameIsLeftOutOnCloudWithIgnoreAndWarn() {
+    fun unlistedNameIsIgnoredOnCloudWithIgnoreAndWarn() {
         val config =
             Config(
                 mapOf("user" to "u"),
