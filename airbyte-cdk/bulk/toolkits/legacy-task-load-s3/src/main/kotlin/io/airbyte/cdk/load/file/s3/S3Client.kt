@@ -210,12 +210,8 @@ class S3ClientFactory(
             } else if (arnRole.awsArnRoleConfiguration.roleArn != null) {
                 val accessKey = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
                 val secretKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
-                if (
-                    isCloud() &&
-                        (accessKey == null ||
-                            secretKey == null ||
-                            assumeRoleCredentials?.externalId.isNullOrBlank())
-                ) {
+                val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
+                if (isCloud() && (accessKey == null || secretKey == null || externalId == null)) {
                     throw ConfigErrorException(
                         "S3 IAM role authentication is unavailable for this destination because " +
                             "role-assumption credentials are missing. Set both access_key_id and secret_access_key instead.",
