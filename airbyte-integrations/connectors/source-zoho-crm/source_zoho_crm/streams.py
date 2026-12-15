@@ -123,6 +123,14 @@ class IncrementalZohoCrmStream(ZohoCrmStream):
             self.state = {cursor_field: new_cursor_value.isoformat("T", "seconds")}
             yield record
 
+    def request_params(
+        self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None
+    ) -> MutableMapping[str, Any]:
+        params = dict(super().request_params(stream_state, stream_slice, next_page_token))
+        if self.module.api_name == "Leads" and self._config.get("converted_leads"):
+            params["converted"] = self._config["converted_leads"]
+        return params
+
     def request_headers(
         self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None
     ) -> Mapping[str, Any]:
