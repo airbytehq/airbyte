@@ -34,13 +34,13 @@ The metadata querier recognizes object-level errors `2003`, `2043`, `2037`, and 
 
 ## 6. CHECK validates the default warehouse, database, and schema
 
-`SnowflakeSourceConfiguration` sets JDBC `validateDefaultParameters=true` by default, making the driver reject a missing or unauthorized warehouse, database, or schema at login; otherwise `SHOW` and `LIMIT 0` probes can pass CHECK without a usable warehouse. User-supplied `jdbcUrlParams` are applied afterwards and can override this setting outside Airbyte Cloud; `validateDefaultParameters` is not in `ALLOWED_JDBC_URL_PARAMS`, so Airbyte Cloud refuses it. The resulting Snowflake JDBC errors match the connector's `application.yml` `error: config` rules, which the `JdbcExceptionClassifier` maps to `ConfigError` and CHECK surfaces as `CONFIG_ERROR`.
+`SnowflakeSourceConfiguration` sets JDBC `validateDefaultParameters=true` by default, making the driver reject a missing or unauthorized warehouse, database, or schema at login; otherwise `SHOW` and `LIMIT 0` probes can pass CHECK without a usable warehouse. User-supplied `jdbcUrlParams` are applied afterwards and can override this setting outside Airbyte Cloud; `validateDefaultParameters` is not in `ALLOWED_JDBC_URL_PARAMS`, so on Airbyte Cloud the connector logs a warning for it (`jdbcUrlParamsEnforcement = WARN`) and will refuse it once that becomes `FAIL`. The resulting Snowflake JDBC errors match the connector's `application.yml` `error: config` rules, which the `JdbcExceptionClassifier` maps to `ConfigError` and CHECK surfaces as `CONFIG_ERROR`.
 
 **Why this matters:** Without validation, CHECK can pass even though the first real query will fail. Preserve login-time validation and configuration-error classification for invalid or inaccessible defaults.
 
 ## 7. Metadata schema filters disable JDBC wildcard matching
 
-`SnowflakeSourceConfiguration` sets `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=false` before applying user-supplied `jdbcUrlParams`; outside Airbyte Cloud a user can override it, and Airbyte Cloud refuses it because it is not in `ALLOWED_JDBC_URL_PARAMS`. By default, this makes `_` and `%` in a schema filter literal; otherwise the JDBC driver treats them as `LIKE` wildcards, scans schemas across the database, and can match similarly named schemas such as `SCHEMA_A` and `SCHEMAXA`.
+`SnowflakeSourceConfiguration` sets `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=false` before applying user-supplied `jdbcUrlParams`; it is not in `ALLOWED_JDBC_URL_PARAMS`, so on Airbyte Cloud an override logs a warning now and will be refused once `jdbcUrlParamsEnforcement` becomes `FAIL`. By default, this makes `_` and `%` in a schema filter literal; otherwise the JDBC driver treats them as `LIKE` wildcards, scans schemas across the database, and can match similarly named schemas such as `SCHEMA_A` and `SCHEMAXA`.
 
 **Why this matters:** Re-enabling wildcard matching can turn a schema-scoped metadata query into a full-database scan and return duplicate or unrelated metadata. Keep schema filters exact.
 

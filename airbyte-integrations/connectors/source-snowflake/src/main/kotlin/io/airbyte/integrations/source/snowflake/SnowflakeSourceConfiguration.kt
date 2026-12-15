@@ -4,6 +4,7 @@ package io.airbyte.integrations.source.snowflake
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.ssh.SshConnectionOptions
@@ -42,6 +43,7 @@ data class SnowflakeSourceConfiguration(
 ) : JdbcSourceConfiguration {
     override val global = false
     override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.WARN
     override val maxSnapshotReadDuration: Duration? =
         when (incremental) {
             UserDefinedCursorIncrementalConfiguration -> null

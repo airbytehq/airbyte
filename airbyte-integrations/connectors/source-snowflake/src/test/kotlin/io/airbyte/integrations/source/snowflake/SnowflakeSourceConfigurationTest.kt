@@ -366,12 +366,13 @@ class SnowflakeSourceConfigurationTest {
         SnowflakeSourceConfigurationFactory(setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
 
     @Test
-    fun testJdbcUrlParamNotInAllowListIsRefusedOnCloud() {
-        assertThrows(ConfigErrorException::class.java) {
+    fun testJdbcUrlParamNotInAllowListIsPassedWithAWarningOnCloud() {
+        val config =
             cloudFactory.makeWithoutExceptionHandling(
                 specWithJdbcUrlParams("validateDefaultParameters=false"),
             )
-        }
+
+        assertEquals("false", config.jdbcProperties["validateDefaultParameters"])
     }
 
     @Test
