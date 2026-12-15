@@ -20,7 +20,7 @@ import java.util.Locale
  *   or in the connector's `allowed` list, and may contain only ASCII letters, digits, `.`, `_`, `-`
  *   and `$`, so that Unicode case rules cannot match a name to a listed one. Names match without
  *   regard to case. The connector's [Enforcement] decides whether a name that breaks these rules
- *   fails the configuration or is left out with a warning. Outside Airbyte Cloud every name is
+ *   fails the configuration or is ignored with a warning. Outside Airbyte Cloud every name is
  *   accepted.
  * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
  *   last value replaces the earlier one. A name that repeats with different capitalization is

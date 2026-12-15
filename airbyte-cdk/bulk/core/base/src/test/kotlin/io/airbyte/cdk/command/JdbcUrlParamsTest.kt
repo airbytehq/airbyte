@@ -314,7 +314,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun onCloudWarnLeavesOutNamesThatAreNotAccepted() {
+    fun onCloudIgnoreAndWarnIgnoresNamesThatAreNotAccepted() {
         assertEquals(
             mapOf("loginTimeout" to "5"),
             parse(
@@ -327,7 +327,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun onCloudWarnWithAnEmptyAllowedListLeavesOutEveryName() {
+    fun onCloudIgnoreAndWarnWithAnEmptyAllowedListIgnoresEveryName() {
         assertEquals(
             emptyMap<String, String>(),
             parse(
@@ -340,7 +340,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun warnStillRefusesMalformedPairs() {
+    fun ignoreAndWarnStillRefusesMalformedPairs() {
         val error =
             assertThrows<ConfigErrorException> {
                 parse(
