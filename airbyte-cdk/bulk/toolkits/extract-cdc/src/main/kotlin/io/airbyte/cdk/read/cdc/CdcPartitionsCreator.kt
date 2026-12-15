@@ -5,7 +5,6 @@
 package io.airbyte.cdk.read.cdc
 
 import io.airbyte.cdk.ConfigErrorException
-import io.airbyte.cdk.TransientErrorException
 import io.airbyte.cdk.read.ConcurrencyResource
 import io.airbyte.cdk.read.GlobalFeedBootstrap
 import io.airbyte.cdk.read.PartitionReader
@@ -43,9 +42,16 @@ class CdcPartitionsCreator<T : PartiallyOrdered<T>>(
 
     override suspend fun run(): List<PartitionReader> {
         resetReason.get()?.let { reason: String ->
-            throw TransientErrorException(
-                "Triggering reset. Incumbent CDC state is invalid, reason: ${reason}.",
-            )
+            // The incumbent CDC state was reset by an earlier round of this same READ, see the
+            // ResetDebeziumWarmStartState case below. There is nothing to throw here: by now the
+            // state is a valid cold-start state and this round proceeds as any round following a
+            // cold start does.
+            log.warn {
+                "Incumbent CDC state was invalid and has been reset in this sync, reason: $reason. " +
+                    "Continuing as a cold start: all streams of the global feed are snapshotted " +
+                    "again in this sync. Changes made between the invalid saved position and " +
+                    "the current position are lost."
+            }
         }
         var allStreams: List<Stream> = feedBootstrap.feed.streams
         val activeStreams: List<Stream> by lazy {
@@ -91,15 +97,26 @@ class CdcPartitionsCreator<T : PartiallyOrdered<T>>(
             }
             is ResetDebeziumWarmStartState -> {
                 // The incumbent CDC state value is invalid and the sync needs to be reset.
-                // Doing so is not so straightforward as throwing a TransientErrorException because
-                // a STATE message with a post-reset state needs to be emitted first.
-                // This new state is obtained by zeroing all corresponding feeds in the StateManager
-                // and returning a CdcPartitionReader for a cold start with a synthetic offset.
-                // This CdcPartitionReader will run, after which the desired STATE message will be
-                // emitted, and finally the next CdcPartitionsCreator will throw a
-                // TransientErrorException. The next sync will then snapshot the tables.
+                // The reset is an in-process cold start: all corresponding feeds are zeroed in the
+                // StateManager and a CdcPartitionReader is returned for a cold start with a
+                // synthetic offset. This CdcPartitionReader will run, after which a STATE message
+                // with the post-reset state is emitted. The next CdcPartitionsCreator then finds a
+                // valid state at the target position and returns no partitions, the global feed
+                // completes, and the stream feeds, whose states are now null, snapshot the tables
+                // in this same READ.
+                //
+                // This deliberately does not fail the sync with a TransientErrorException to have
+                // the next attempt do the snapshot: that relies on the platform committing a STATE
+                // message emitted right before a failure, which does not happen in SOCKET mode,
+                // where that message never leaves the process and the next attempt starts over
+                // from the same invalid state.
                 resetReason.set(warmStartState.reason)
-                log.info { "Resetting invalid incumbent CDC state with synthetic state." }
+                log.warn {
+                    "Incumbent CDC state is invalid, reason: ${warmStartState.reason}. " +
+                        "Resetting it with a synthetic state at the current position; all " +
+                        "streams of the global feed are snapshotted again in this sync. Changes " +
+                        "made between the saved position and the current position are lost."
+                }
                 feedBootstrap.resetAll()
                 debeziumProperties = creatorOps.generateColdStartProperties(allStreams)
                 startingOffset = syntheticOffset
