@@ -297,27 +297,27 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun withCheckingWarnPassesNamesThatAreNotAccepted() {
+    fun withCheckingWarnLeavesOutNamesThatAreNotAccepted() {
         assertEquals(
-            mapOf("loginTimeout" to "5", SECRET_NAME to SECRET_VALUE, "uſer" to "x"),
+            mapOf("loginTimeout" to "5"),
             parse(
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
                 setOf("loginTimeout", "ApplicationName"),
                 ENFORCED,
-                enforcement = JdbcUrlParams.Enforcement.WARN,
+                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
 
     @Test
-    fun withCheckingWarnAndAnEmptyAllowedListPassesEveryName() {
+    fun withCheckingWarnAndAnEmptyAllowedListLeavesOutEveryName() {
         assertEquals(
-            mapOf("loginTimeout" to "5"),
+            emptyMap<String, String>(),
             parse(
                 "loginTimeout=5",
                 emptySet(),
                 ENFORCED,
-                enforcement = JdbcUrlParams.Enforcement.WARN,
+                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -330,7 +330,7 @@ class JdbcUrlParamsTest {
                 jdbcUrlParams,
                 setOf("loginTimeout"),
                 ENFORCED,
-                enforcement = JdbcUrlParams.Enforcement.WARN,
+                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             )
         }
     }
@@ -338,12 +338,12 @@ class JdbcUrlParamsTest {
     @Test
     fun thePublicParseTakesAnEnforcement() {
         assertEquals(
-            mapOf(SECRET_NAME to "x"),
+            emptyMap<String, String>(),
             JdbcUrlParams.parse(
                 "$SECRET_NAME=x",
                 setOf("loginTimeout"),
                 ENFORCED,
-                JdbcUrlParams.Enforcement.WARN,
+                JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
         assertThrows(ConfigErrorException::class.java) {

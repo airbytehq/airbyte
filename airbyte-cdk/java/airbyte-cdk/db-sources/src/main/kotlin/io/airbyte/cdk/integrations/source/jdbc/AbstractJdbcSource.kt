@@ -122,8 +122,8 @@ abstract class AbstractJdbcSource<Datatype>(
     /**
      * What happens on Airbyte Cloud when `jdbc_url_params` has a name outside
      * [allowedJdbcUrlParams]: [JdbcUrlParams.Enforcement.FAIL] refuses the configuration, and
-     * [JdbcUrlParams.Enforcement.WARN] logs a warning and passes the parameters to the driver. A
-     * connector adopting an allow list passes `WARN` until its next major version.
+     * [JdbcUrlParams.Enforcement.REMOVE_AND_WARN] leaves those names out and logs a warning. A
+     * connector adopting an allow list passes `REMOVE_AND_WARN` until its next major version.
      */
     protected abstract val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement
 

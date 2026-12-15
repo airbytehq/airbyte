@@ -182,18 +182,18 @@ class AbstractJdbcDestinationTest {
     }
 
     @Test
-    fun onCloudWarnPassesANameOutsideTheAllowedNames() {
+    fun onCloudRemoveAndWarnLeavesOutANameOutsideTheAllowedNames() {
         val connectionProperties =
             TestJdbcDestination(
                     allowedJdbcUrlParams = setOf("key1"),
-                    jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.WARN,
+                    jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
                     cloud = true,
                 )
                 .getConnectionProperties(
                     buildConfigWithExtraJdbcParameters("key1=value1&key2=value2"),
                 )
         Assertions.assertEquals(
-            ImmutableMap.of("key1", "value1", "key2", "value2"),
+            ImmutableMap.of("key1", "value1"),
             connectionProperties,
         )
     }

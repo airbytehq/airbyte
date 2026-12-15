@@ -15,7 +15,7 @@ object JdbcUrlParams {
     private val PARAMETER_NAME = "^[A-Za-z0-9._\$-]+\$".toRegex()
 
     enum class Enforcement {
-        WARN,
+        REMOVE_AND_WARN,
         FAIL,
     }
 
@@ -37,7 +37,8 @@ object JdbcUrlParams {
      *   [GLOBAL_ALLOWED] or in [allowedNames], and may contain only ASCII letters, digits, `.`,
      *   `_`, `-` and `$` (so that Unicode case rules cannot match a name to a listed one). Names
      *   match without regard to case. [enforcement] decides whether a name that breaks these rules
-     *   is refused or only logged. Without [checkAllowedNames], every name is accepted.
+     *   fails the configuration or is left out with a warning. Without [checkAllowedNames], every
+     *   name is accepted.
      * - Returns each name as the value spells it. When a name repeats with the same spelling, the
      *   last value replaces the earlier one. Refuses a name that repeats with different
      *   capitalization, with or without [checkAllowedNames].
@@ -80,12 +81,16 @@ object JdbcUrlParams {
                     "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
                 )
             }
+            var ignored = false
             if (checkAllowedNames) {
                 val refusal = refusal(name, acceptedNames, allowedLowercase)
                 if (refusal != null) {
                     when (enforcement) {
                         Enforcement.FAIL -> throw ConfigErrorException(refusal)
-                        Enforcement.WARN -> notAccepted++
+                        Enforcement.REMOVE_AND_WARN -> {
+                            notAccepted++
+                            ignored = true
+                        }
                     }
                 }
             }
@@ -95,13 +100,15 @@ object JdbcUrlParams {
                     "JDBC URL parameters contain the same name more than once with different capitalization.",
                 )
             }
-            parameters[name] = nameAndValue[1]
+            if (!ignored) {
+                parameters[name] = nameAndValue[1]
+            }
         }
         if (notAccepted > 0) {
             log.warn {
                 "JDBC URL parameters contain $notAccepted name(s) that this connector does not " +
-                    "accept on Airbyte Cloud. They are passed to the driver for now and will be " +
-                    "refused in a future version. ${acceptedNamesText(acceptedNames)}"
+                    "accept on Airbyte Cloud. They are ignored, and a future version will " +
+                    "refuse them. ${acceptedNamesText(acceptedNames)}"
             }
         }
         return parameters
