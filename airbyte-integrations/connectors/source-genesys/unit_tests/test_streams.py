@@ -3,7 +3,6 @@
 #
 
 from http import HTTPStatus
-from unittest.mock import MagicMock
 
 import pytest
 import requests
@@ -44,6 +43,8 @@ def test_http_method(patch_base_class):
     [
         (HTTPStatus.OK, ResponseAction.SUCCESS),
         (HTTPStatus.BAD_REQUEST, ResponseAction.FAIL),
+        (HTTPStatus.UNAUTHORIZED, ResponseAction.FAIL),
+        (HTTPStatus.FORBIDDEN, ResponseAction.IGNORE),
         (HTTPStatus.TOO_MANY_REQUESTS, ResponseAction.RATE_LIMITED),
         (HTTPStatus.INTERNAL_SERVER_ERROR, ResponseAction.RETRY),
     ],
@@ -53,13 +54,6 @@ def test_error_handler_response_action(patch_base_class, http_status, response_a
     response.status_code = http_status
     stream = GenesysStream(api_base_url="https://dummy.url")
     assert stream._http_client._error_handler.interpret_response(response).response_action == response_action
-
-
-def test_backoff_time(patch_base_class):
-    response_mock = MagicMock()
-    stream = GenesysStream(api_base_url="https://dummy.url")
-    expected_backoff_time = 1
-    assert stream.backoff_time(response_mock) == expected_backoff_time
 
 
 def test_backoff_time_uses_retry_after_header(patch_base_class):
