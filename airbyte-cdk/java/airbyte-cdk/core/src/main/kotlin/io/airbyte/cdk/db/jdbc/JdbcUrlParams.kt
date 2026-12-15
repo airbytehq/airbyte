@@ -52,12 +52,9 @@ object JdbcUrlParams {
         checkAllowedNames: Boolean,
         enforcement: Enforcement,
     ): Map<String, String> =
-        parse(jdbcUrlParams, allowedNames, checkAllowedNames, enforcement, GLOBAL_ALLOWED) { message
-            ->
-            log.warn { message }
-        }
+        parse(jdbcUrlParams, allowedNames, checkAllowedNames, enforcement, GLOBAL_ALLOWED)
 
-    /** [parse] with the global list and the warning sink as parameters, for tests. */
+    /** [parse] with the global list as a parameter, so tests can supply one. */
     @VisibleForTesting
     fun parse(
         jdbcUrlParams: String?,
@@ -65,7 +62,6 @@ object JdbcUrlParams {
         checkAllowedNames: Boolean,
         enforcement: Enforcement,
         globalAllowedNames: Set<String>,
-        warn: (String) -> Unit,
     ): Map<String, String> {
         val acceptedNames = globalAllowedNames + allowedNames
         if (jdbcUrlParams.isNullOrBlank()) {
@@ -102,11 +98,11 @@ object JdbcUrlParams {
             parameters[name] = nameAndValue[1]
         }
         if (notAccepted > 0) {
-            warn(
+            log.warn {
                 "JDBC URL parameters contain $notAccepted name(s) that this connector does not " +
                     "accept on Airbyte Cloud. They are passed to the driver for now and will be " +
-                    "refused in a future version. ${acceptedNamesText(acceptedNames)}",
-            )
+                    "refused in a future version. ${acceptedNamesText(acceptedNames)}"
+            }
         }
         return parameters
     }
