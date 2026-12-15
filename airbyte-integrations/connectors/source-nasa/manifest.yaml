@@ -20,22 +20,18 @@ definitions:
           extractor:
             type: DpathExtractor
             field_path: []
-        # The endpoint ignores every date filter and returns the newest pictures first, 25 for each page.
-        # A page number past the last page returns 200 with an empty list.
+        # The endpoint ignores every date filter and `per_page`, and returns the newest pictures first.
+        # The server sets the page size, so the paginator has none. It stops at the first empty page:
+        # a page number past the last page returns 200 with an empty list.
         paginator:
           type: DefaultPaginator
           page_token_option:
             type: RequestOption
             inject_into: request_parameter
             field_name: page
-          page_size_option:
-            type: RequestOption
-            inject_into: request_parameter
-            field_name: per_page
           pagination_strategy:
             type: PageIncrement
             start_from_page: 1
-            page_size: 25
             inject_on_first_request: true
       # `is_data_feed` stops the pagination at the first page whose last record is older than
       # the previous cursor value minus the lookback window (never before `start_date`), and

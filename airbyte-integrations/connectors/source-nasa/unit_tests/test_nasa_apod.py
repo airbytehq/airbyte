@@ -2,8 +2,8 @@
 
 """Mock tests for the `nasa_apod` stream on the science.nasa.gov `apod-basic` endpoint.
 
-The endpoint ignores date filters. It returns the newest pictures first, 25 for each page,
-and answers a page number past the last page with 200 and an empty list.
+The endpoint ignores date filters and `per_page`. It returns the newest pictures first,
+25 for each page, and answers a page number past the last page with 200 and an empty list.
 """
 
 from datetime import date, timedelta
@@ -62,15 +62,16 @@ def _feed(newest: str, days: int) -> List[Dict[str, Any]]:
     return [_record(start - timedelta(days=offset)) for offset in range(days)]
 
 
-def _mock_feed(mocker: requests_mock.Mocker, records: List[Dict[str, Any]]) -> None:
+def _mock_feed(mocker: requests_mock.Mocker, records: List[Dict[str, Any]], served_per_page: int = _PAGE_SIZE) -> None:
+    """Serve `records` as the endpoint does: the server sets the page size and ignores `per_page`."""
+
     def _page(request, context):
         if mocker.call_count > _MAX_REQUESTS:
             raise AssertionError("the connector did not stop paginating")
         page = int(request.qs.get("page", ["1"])[0])
-        per_page = int(request.qs.get("per_page", ["10"])[0])
         context.status_code = 200
         context.headers["X-WP-Total"] = str(len(records))
-        return records[(page - 1) * per_page : page * per_page]
+        return records[(page - 1) * served_per_page : page * served_per_page]
 
     mocker.get(_URL, json=_page)
 
@@ -93,14 +94,15 @@ def _final_cursor(output: EntrypointOutput) -> Optional[str]:
 
 
 @freeze_time(_TODAY)
-def test_full_refresh_without_start_date_reads_every_page_until_a_short_page():
+def test_full_refresh_without_start_date_reads_every_page_until_the_empty_page():
     feed = _feed(_TODAY, 60)
     with requests_mock.Mocker() as mocker:
         _mock_feed(mocker, feed)
         output = _read({}, SyncMode.full_refresh)
 
-    assert _pages(mocker) == [1, 2, 3]
-    assert all(request.qs["per_page"] == ["25"] for request in mocker.request_history)
+    # Page 3 has 10 records. The connector does not know the page size, so it reads page 4, which is empty.
+    assert _pages(mocker) == [1, 2, 3, 4]
+    assert all(set(request.qs) == {"page"} for request in mocker.request_history)
     assert _dates(output) == [record["date"] for record in feed]
     assert output.records[0].record.data == feed[0]
 
@@ -114,6 +116,18 @@ def test_full_refresh_stops_on_the_empty_page_after_the_last_full_page():
 
     assert _pages(mocker) == [1, 2, 3]
     assert len(output.records) == 2 * _PAGE_SIZE
+    assert not output.errors
+
+
+@freeze_time(_TODAY)
+@pytest.mark.parametrize("served_per_page", [10, 20, 50])
+def test_full_refresh_reads_every_record_when_the_server_changes_its_page_size(served_per_page):
+    feed = _feed(_TODAY, 60)
+    with requests_mock.Mocker() as mocker:
+        _mock_feed(mocker, feed, served_per_page)
+        output = _read({}, SyncMode.full_refresh)
+
+    assert _dates(output) == [record["date"] for record in feed]
     assert not output.errors
 
 
@@ -153,15 +167,23 @@ def test_incremental_resumes_from_0_3_x_state_with_the_lookback_window():
 
 @freeze_time(_TODAY)
 def test_incremental_reads_a_late_picture_inside_the_lookback_window():
-    # The picture of 2026-12-01 was published after the previous sync saved 2026-12-10.
+    # NASA publishes the picture of 2026-12-01 after the first sync saved a later cursor value.
+    late = "2026-12-01"
     feed = _feed(_TODAY, 100)
-    state = StateBuilder().with_stream_state("nasa_apod", {"date": "2026-12-10"}).build()
+    first_feed = [record for record in feed if record["date"] != late]
+    with requests_mock.Mocker() as mocker:
+        _mock_feed(mocker, first_feed)
+        first = _read({}, SyncMode.incremental)
+    assert late not in _dates(first)
+    assert _final_cursor(first) == _TODAY
+
+    state = StateBuilder().with_stream_state("nasa_apod", first.most_recent_state.stream_state.__dict__).build()
     with requests_mock.Mocker() as mocker:
         _mock_feed(mocker, feed)
-        output = _read({}, SyncMode.incremental, state)
+        second = _read({}, SyncMode.incremental, state)
 
-    assert "2026-12-01" in _dates(output)
-    assert min(_dates(output)) == "2026-11-09"
+    assert late in _dates(second)
+    assert min(_dates(second)) == "2026-11-14"
 
 
 @freeze_time(_TODAY)
@@ -206,6 +228,7 @@ def test_a_picture_published_during_the_read_repeats_one_record_and_loses_none()
                 {"json": feed[0:25]},
                 {"json": feed_after_publication[25:50]},
                 {"json": feed_after_publication[50:75]},
+                {"json": []},
             ],
         )
         output = _read({}, SyncMode.full_refresh)
@@ -228,7 +251,7 @@ def test_configuration_saved_by_0_3_x_still_works_and_its_api_key_is_not_sent():
     assert _dates(output)[0] == _TODAY
     assert min(_dates(output)) == "2026-11-01"
     for request in mocker.request_history:
-        assert set(request.qs) == {"page", "per_page"}
+        assert set(request.qs) == {"page"}
         assert "a-saved-api-key" not in request.url
 
 
@@ -268,7 +291,9 @@ _LIVE_SHAPES = [
 
 
 @pytest.mark.parametrize("record", _LIVE_SHAPES, ids=["image", "video", "iframe", "null_media_type", "empty_hdurl"])
-def test_schema_accepts_the_value_shapes_of_the_live_archive(record):
+def test_schema_types_accept_the_value_shapes_of_the_live_archive(record):
+    # This checks the types only. The validator ignores `format: uri` and an empty `hdurl` is not a URI,
+    # so a format check would reject records of the live archive.
     output = discover(get_source({}), {})
     (stream,) = output.catalog.catalog.streams
     Draft7Validator(stream.json_schema).validate(record)

@@ -36,6 +36,8 @@ The endpoint has no date filter. It returns the newest pictures first, 25 pictur
 
 If NASA publishes a picture while a sync reads the pages, the sync can read one picture two times.
 
+The connector saves the cursor value only at the end of a sync, because the newest pictures come first. If a sync fails before the end, the next attempt reads all pages of that sync again. In the Append sync modes, the destination then gets the records of these pages two times.
+
 ### Performance considerations
 
 A sync with no start date reads the full archive, which is approximately 460 pages. The endpoint does not need an API key and does not send rate limit headers.
@@ -63,7 +65,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                    |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------- |
-| 0.4.0 | 2026-12-15 | [94472](https://github.com/airbytehq/airbyte/pull/94472) | Read APOD from the `science.nasa.gov` endpoint (the old endpoint is offline); upgrade to CDK 7.51.2 |
+| 0.4.0 | 2026-12-15 | [94472](https://github.com/airbytehq/airbyte/pull/94472) | Read APOD from the `science.nasa.gov` endpoint (the old endpoint is offline); `url` is now the page of the picture (the image file is in `hdurl`), and `explanation`, `copyright` and `credit` contain HTML; upgrade to CDK 7.51.2 |
 | 0.3.32 | 2025-07-26 | [63834](https://github.com/airbytehq/airbyte/pull/63834) | Update dependencies |
 | 0.3.31 | 2025-07-19 | [63410](https://github.com/airbytehq/airbyte/pull/63410) | Update dependencies |
 | 0.3.30 | 2025-07-12 | [63258](https://github.com/airbytehq/airbyte/pull/63258) | Update dependencies |
