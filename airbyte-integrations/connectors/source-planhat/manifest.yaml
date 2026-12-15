@@ -4,39 +4,47 @@ type: DeclarativeSource
 
 description: >-
   This source can sync data for the [general Planhat
-  API](https://docs.planhat.com/)
+  API](https://www.planhat.com/developers/api/introduction)
 
 
   This Source is capable of syncing the following core Streams:
 
 
-  - [companies](https://docs.planhat.com/#companies)
+  - [assets](https://www.planhat.com/developers/api/asset)
 
-  - [conversations](https://docs.planhat.com/#conversations)
+  - [churn](https://www.planhat.com/developers/api/churn)
 
-  - [custom_fields](https://docs.planhat.com/#custom_fields)
+  - [companies](https://www.planhat.com/developers/api/company)
 
-  - [endusers](https://docs.planhat.com/#endusers)
+  - [conversations](https://www.planhat.com/developers/api/conversation)
 
-  - [invoices](https://docs.planhat.com/#invoices)
+  - [custom_fields](https://www.planhat.com/developers/api/custom-field)
 
-  - [issues](https://docs.planhat.com/#issues)
+  - [deals](https://www.planhat.com/developers/api/deal)
 
-  - [licenses](https://docs.planhat.com/#licenses)
+  - [endusers](https://www.planhat.com/developers/api/enduser)
 
-  - [nps](https://docs.planhat.com/#nps)
+  - [invoices](https://www.planhat.com/developers/api/invoice)
 
-  - [opportunities](https://docs.planhat.com/#opportunities)
+  - [issues](https://www.planhat.com/developers/api/issue)
 
-  - [objectives](https://docs.planhat.com/#objectives)
+  - [licenses](https://www.planhat.com/developers/api/license)
 
-  - [sales](https://docs.planhat.com/#sales)
+  - [nps](https://www.planhat.com/developers/api/nps)
 
-  - [tasks](https://docs.planhat.com/#tasks)
+  - [objectives](https://www.planhat.com/developers/api/objective)
 
-  - [tickets](https://docs.planhat.com/#tickets)
+  - [opportunities](https://www.planhat.com/developers/api/opportunity)
 
-  - [users](https://docs.planhat.com/#users)
+  - [sales](https://www.planhat.com/developers/api/sale)
+
+  - [tasks](https://www.planhat.com/developers/api/task)
+
+  - [tickets](https://www.planhat.com/developers/api/ticket)
+
+  - [users](https://www.planhat.com/developers/api/user)
+
+  - [workflows](https://help.planhat.com/en/articles/9587102-workflows-overview)
 
 check:
   type: CheckStream
@@ -45,574 +53,304 @@ check:
     - endusers
 
 definitions:
+  base_error_handler:
+    type: DefaultErrorHandler
+    response_filters:
+      - type: HttpResponseFilter
+        http_codes:
+          - 429
+        action: RATE_LIMITED
+      - type: HttpResponseFilter
+        http_codes:
+          - 500
+          - 502
+          - 503
+          - 504
+        action: RETRY
+    backoff_strategies:
+      - type: ExponentialBackoffStrategy
+        factor: 5
+  base_requester:
+    type: HttpRequester
+    url_base: https://api.planhat.com
+    http_method: GET
+    authenticator:
+      type: BearerAuthenticator
+      api_token: '{{ config["api_token"] }}'
+    error_handler:
+      $ref: "#/definitions/base_error_handler"
+  base_paginator:
+    type: DefaultPaginator
+    page_size_option:
+      type: RequestOption
+      field_name: limit
+      inject_into: request_parameter
+    page_token_option:
+      type: RequestOption
+      field_name: offset
+      inject_into: request_parameter
+    pagination_strategy:
+      type: OffsetIncrement
+      page_size: 2000
+  base_retriever:
+    type: SimpleRetriever
+    requester:
+      $ref: "#/definitions/base_requester"
+    paginator:
+      $ref: "#/definitions/base_paginator"
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path: []
+  base_stream:
+    type: DeclarativeStream
+    primary_key:
+      - _id
+    retriever:
+      $ref: "#/definitions/base_retriever"
   streams:
     nps:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: nps
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 10000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /nps
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
+        paginator:
+          $ref: "#/definitions/base_paginator"
+          pagination_strategy:
+            type: OffsetIncrement
+            page_size: 10000
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/nps"
     churn:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: churn
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /churn
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/churn"
     sales:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: sales
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /sales
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/sales"
     tasks:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: tasks
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 10000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /tasks
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
+        paginator:
+          $ref: "#/definitions/base_paginator"
+          pagination_strategy:
+            type: OffsetIncrement
+            page_size: 10000
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/tasks"
     users:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: users
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 10000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /users
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
+        paginator:
+          $ref: "#/definitions/base_paginator"
+          pagination_strategy:
+            type: OffsetIncrement
+            page_size: 10000
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/users"
     assets:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: assets
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /assets
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/assets"
     issues:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: issues
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /issues
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/issues"
     tickets:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: tickets
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 10000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /tickets
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
+        paginator:
+          $ref: "#/definitions/base_paginator"
+          pagination_strategy:
+            type: OffsetIncrement
+            page_size: 10000
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/tickets"
     endusers:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: endusers
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /endusers
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/endusers"
     invoices:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: invoices
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /invoices
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/invoices"
     licenses:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: licenses
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /licenses
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/licenses"
     companies:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: companies
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 5000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /companies
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
+        paginator:
+          $ref: "#/definitions/base_paginator"
+          pagination_strategy:
+            type: OffsetIncrement
+            page_size: 5000
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/companies"
     workflows:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: workflows
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /workflows
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/workflows"
     objectives:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: objectives
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /objectives
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/objectives"
     conversations:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: conversations
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /conversations
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/conversations"
     custom_fields:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: custom_fields
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /customfields
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/custom_fields"
     opportunities:
-      type: DeclarativeStream
+      $ref: "#/definitions/base_stream"
       name: opportunities
       retriever:
-        type: SimpleRetriever
-        paginator:
-          type: DefaultPaginator
-          page_size_option:
-            type: RequestOption
-            field_name: limit
-            inject_into: request_parameter
-          page_token_option:
-            type: RequestOption
-            field_name: offset
-            inject_into: request_parameter
-          pagination_strategy:
-            type: OffsetIncrement
-            page_size: 2000
+        $ref: "#/definitions/base_retriever"
         requester:
           $ref: "#/definitions/base_requester"
           path: /opportunities
-          http_method: GET
-        record_selector:
-          type: RecordSelector
-          extractor:
-            type: DpathExtractor
-            field_path: []
-      primary_key:
-        - _id
       schema_loader:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/opportunities"
-  base_requester:
-    type: HttpRequester
-    url_base: https://api.planhat.com
-    authenticator:
-      type: BearerAuthenticator
-      api_token: '{{ config["api_token"] }}'
+    deals:
+      $ref: "#/definitions/base_stream"
+      name: deals
+      retriever:
+        $ref: "#/definitions/base_retriever"
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: /deals
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/deals"
 
 streams:
   - $ref: "#/definitions/streams/assets"
@@ -632,6 +370,12 @@ streams:
   - $ref: "#/definitions/streams/tasks"
   - $ref: "#/definitions/streams/tickets"
   - $ref: "#/definitions/streams/users"
+  - $ref: "#/definitions/streams/deals"
+
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 2
+  max_concurrency: 2
 
 spec:
   type: Spec
@@ -644,7 +388,7 @@ spec:
       api_token:
         type: string
         description: >-
-          Your Planhat <a href="https://docs.planhat.com/#authentication">API
+          Your Planhat <a href="https://www.planhat.com/developers/api/authentication-limits">API
           Access Token</a>
         order: 0
         title: API Token
@@ -672,6 +416,7 @@ metadata:
     conversations: false
     custom_fields: false
     opportunities: false
+    deals: false
 
 schemas:
   nps:
@@ -800,6 +545,22 @@ schemas:
       onlyDowngrade:
         type:
           - boolean
+          - "null"
+      isChurn:
+        type:
+          - boolean
+          - "null"
+      churnReason:
+        type:
+          - string
+          - "null"
+      externalId:
+        type:
+          - string
+          - "null"
+      createDate:
+        type:
+          - string
           - "null"
     additionalProperties: true
   sales:
@@ -966,6 +727,10 @@ schemas:
       overdueNotified:
         type:
           - boolean
+          - "null"
+      endTime:
+        type:
+          - string
           - "null"
     additionalProperties: true
   users:
@@ -1156,6 +921,22 @@ schemas:
         type:
           - number
           - "null"
+      notificationsEnabled:
+        type:
+          - boolean
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      tzOffset:
+        type:
+          - number
+          - "null"
+      isExposedAsSenderOption:
+        type:
+          - boolean
+          - "null"
     additionalProperties: true
   assets:
     type: object
@@ -1196,6 +977,38 @@ schemas:
           - string
           - "null"
       companyName:
+        type:
+          - string
+          - "null"
+      sourceId:
+        type:
+          - string
+          - "null"
+      serialNumber:
+        type:
+          - string
+          - "null"
+      value:
+        type:
+          - number
+          - "null"
+      _currency:
+        type:
+          - string
+          - "null"
+      installDate:
+        type:
+          - string
+          - "null"
+      status:
+        type:
+          - string
+          - "null"
+      ownerId:
+        type:
+          - string
+          - "null"
+      ownerName:
         type:
           - string
           - "null"
@@ -1276,6 +1089,24 @@ schemas:
       companyMatchingValue:
         type:
           - array
+        items:
+          type: string
+      source:
+        type:
+          - string
+          - "null"
+      sourceUrl:
+        type:
+          - string
+          - "null"
+      priority:
+        type:
+          - string
+          - "null"
+      followers:
+        type:
+          - array
+          - "null"
         items:
           type: string
     additionalProperties: true
@@ -1493,6 +1324,36 @@ schemas:
       lastTouchByType:
         type:
           - object
+          - "null"
+      archived:
+        type:
+          - boolean
+          - "null"
+      sharedNotificationsPrefs:
+        type:
+          - object
+          - "null"
+      npsUnsubscribed:
+        type:
+          - boolean
+          - "null"
+      beatsTotal:
+        type:
+          - number
+          - "null"
+      experience:
+        type:
+          - number
+          - "null"
+      relatedEndusers:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+      lastTouchType:
+        type:
+          - string
           - "null"
     additionalProperties: true
   invoices:
@@ -1967,6 +1828,78 @@ schemas:
         type:
           - number
           - "null"
+      coOwner:
+        type:
+          - string
+          - "null"
+      phonePrimary:
+        type:
+          - string
+          - "null"
+      alerts:
+        type:
+          - array
+          - "null"
+      products:
+        type:
+          - array
+          - "null"
+        items:
+          type: string
+      licenses:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+      sales:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+      followers:
+        type:
+          - array
+          - "null"
+        items:
+          type: string
+      features:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+      shareable:
+        type:
+          - object
+          - "null"
+      documents:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+      orgRootId:
+        type:
+          - string
+          - "null"
+      orgMrr:
+        type:
+          - number
+          - "null"
+      orgArr:
+        type:
+          - number
+          - "null"
+      orgMrrTotal:
+        type:
+          - number
+          - "null"
+      orgHealthTotal:
+        type:
+          - number
+          - "null"
     additionalProperties: true
   workflows:
     type: object
@@ -2271,6 +2204,14 @@ schemas:
         type:
           - integer
           - "null"
+      sentiment:
+        type:
+          - string
+          - "null"
+      category:
+        type:
+          - string
+          - "null"
     additionalProperties: true
   custom_fields:
     type: object
@@ -2428,5 +2369,127 @@ schemas:
       contractLength:
         type:
           - integer
+          - "null"
+    additionalProperties: true
+  deals:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    properties:
+      _id:
+        type:
+          - string
+          - "null"
+      name:
+        type:
+          - string
+          - "null"
+      companyId:
+        type:
+          - string
+          - "null"
+      companyName:
+        type:
+          - string
+          - "null"
+      externalId:
+        type:
+          - string
+          - "null"
+      sourceId:
+        type:
+          - string
+          - "null"
+      stage:
+        type:
+          - string
+          - "null"
+      ownerId:
+        type:
+          - string
+          - "null"
+      followers:
+        type:
+          - array
+          - "null"
+        items:
+          type: string
+      mrr:
+        type:
+          - number
+          - "null"
+      arr:
+        type:
+          - number
+          - "null"
+      total:
+        type:
+          - number
+          - "null"
+      fees:
+        type:
+          - number
+          - "null"
+      currency:
+        type:
+          - string
+          - "null"
+      closeDate:
+        type:
+          - string
+          - "null"
+      renewalDate:
+        type:
+          - string
+          - "null"
+      startDate:
+        type:
+          - string
+          - "null"
+      endDate:
+        type:
+          - string
+          - "null"
+      subscriptionsCount:
+        type:
+          - number
+          - "null"
+      feesCount:
+        type:
+          - number
+          - "null"
+      activeSubscriptionsCount:
+        type:
+          - number
+          - "null"
+      comment:
+        type:
+          - string
+          - "null"
+      custom:
+        type:
+          - object
+          - "null"
+      path:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+            model:
+              type:
+                - string
+                - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      updatedAt:
+        type:
+          - string
           - "null"
     additionalProperties: true
