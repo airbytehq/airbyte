@@ -2120,6 +2120,24 @@ dynamic_streams:
                     expand[]: '{{["refunds"]}}'
             hydrated_parent_stream:
               $ref: "#/definitions/streams/charges/incremental_stream"
+              retriever:
+                $ref: "#/definitions/events_objects_retriever"
+                $parameters:
+                  request_parameters:
+                    # Refund events reread their charge (AddFields below). refund.updated covers all payment methods, charge.refund.updated only some;
+                    # airbytehq/airbyte#94395 drops charge.refund.updated in events mode (it would emit a refund as a charge), hydrated mode keeps it.
+                    types[]: '{{["charge.captured", "charge.expired", "charge.failed", "charge.pending", "charge.refunded", "charge.refund.updated", "charge.succeeded", "charge.updated", "refund.failed", "refund.updated"]}}'
+              transformations:
+                - $ref: "#/definitions/events_based_stream/transformations/0"
+                - $ref: "#/definitions/events_based_stream/transformations/1"
+                - $ref: "#/definitions/events_based_stream/transformations/2"
+                # A refund event carries the refund: reread its charge so the expanded refunds refresh.
+                - type: AddFields
+                  fields:
+                    - path:
+                        - id
+                      value: "{{ record.get('charge') }}"
+                  condition: "{{ record.get('object') == 'refund' }}"
             hydrated_path: 'charges/{{ stream_partition.object_id[0] }}'
           - name: coupons
             stream:
@@ -2518,6 +2536,21 @@ dynamic_streams:
           # recursively (ConcurrentReadProcessor._collect_all_parent_stream_names), so a self-named parent never
           # terminates. Empty in events mode, so nothing is created there.
           value: "{{ components_values['name'] ~ '_hydration_events' if config.get('event_based_incremental_sync_mode', 'events') == 'hydrated_events' else '' }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - partition_router
+            - underlying_partition_router
+            - parent_stream_configs
+            - "0"
+            - stream
+            - incremental_sync
+            - step
+          # One Events request range whatever slice_range is (min_datetime starts it at most 30 days back): Stripe lists
+          # events newest-first, so the first-seen event that deduplicate keeps per object is its newest one.
+          value: "{{ 'P365D' if config.get('event_based_incremental_sync_mode', 'events') == 'hydrated_events' else '' }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:

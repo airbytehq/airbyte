@@ -263,7 +263,7 @@ The important difference is the source of truth for the emitted record:
 
 Both modes still depend on the Stripe Events API to discover which records changed, so both are subject to the same 30-day event retention limit.
 
-Hydrated mode also changes the API-call pattern: `events` emits directly from the event payload, while `hydrated_events` performs additional object-endpoint requests after event detection. Duplicate events for the same object in one sync window are deduplicated before hydration, so only one hydration request is made per unique object.
+Hydrated mode also changes the API-call pattern: `events` emits directly from the event payload, while `hydrated_events` performs additional object-endpoint requests after event detection. Duplicate events for the same object in one sync window are deduplicated before hydration, so only one hydration request is made per unique object. Hydrated mode reads the Events window as one request range regardless of **Data request time increment in days**, so the newest event for each object sets the record's `updated` value. A refund update (`refund.updated`, `refund.failed`, or `charge.refund.updated`) rereads its parent charge, so the charge's expanded `refunds` refresh.
 
 Three further trade-offs are specific to `hydrated_events`:
 
