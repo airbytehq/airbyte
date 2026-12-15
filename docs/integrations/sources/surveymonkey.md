@@ -95,7 +95,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                          |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------- |
-| 0.3.49 | 2026-12-14 | [94449](https://github.com/airbytehq/airbyte/pull/94449) | Upgrade to `airbyte-cdk` 7.51.0 |
+| 0.3.49 | 2026-12-15 | [94449](https://github.com/airbytehq/airbyte/pull/94449) | Upgrade to `airbyte-cdk` 7.51.0. `survey_responses` reads a survey that is new to the connection from the point where the last sync stopped; refresh the stream to get its older responses. Top-level null fields are omitted from records. If no survey IDs are set, all streams except `surveys` now read every survey, not only the first 1,000. |
 | 0.3.48 | 2026-02-24 | [73720](https://github.com/airbytehq/airbyte/pull/73720) | fix(source-surveymonkey): use lowercase sort_order parameter to match SurveyMonkey API validation |
 | 0.3.47 | 2025-10-21 | [68542](https://github.com/airbytehq/airbyte/pull/68542) | Update dependencies |
 | 0.3.46 | 2025-10-14 | [67916](https://github.com/airbytehq/airbyte/pull/67916) | Update dependencies |
