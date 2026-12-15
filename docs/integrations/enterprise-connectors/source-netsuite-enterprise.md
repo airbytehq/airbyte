@@ -22,11 +22,13 @@ Airbyte discovers streams from the tables and views available to your NetSuite r
 - A NetSuite account with **SuiteAnalytics Connect** enabled and access to the **NetSuite2.com** data source.
 - A dedicated NetSuite user with a role that has read access to the data you want to sync. Give the role the [**SuiteAnalytics Connect** permission](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4102771016.html) and the permissions required by your authentication method.
 
+Roles with IP address restrictions can't access NetSuite2.com through SuiteAnalytics Connect. The **Administrator** role can connect only with OAuth 2.0. Oracle recommends a custom role or the **Data Integrator** role for data warehouse transfers. See [NetSuite2.com role and permission considerations](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162885566786.html).
+
 ## Set up the connector
 
 ### Connection settings
 
-To find the host, port, account ID, and role ID, open **Set Up SuiteAnalytics Connect** under **Settings** on the NetSuite home page. Use the values shown under **Data Source Configuration Values**.
+In NetSuite, select **Set Up Analytics Connect** under **Settings** on the home page to open the **SuiteAnalytics Connect Driver Download** page. Under **Your Configuration**, find **Service Host**, **Service Port**, **Account ID**, and **Role ID**.
 
 - **Host**: the service hostname or a single IPv4 or IPv6 address, without a scheme, port, or path.
 - **Port**: the service port, `1708` for SuiteAnalytics Connect. Enter the port here, not in **Host**. Airbyte accepts port numbers from `1` to `65535`.
@@ -63,7 +65,7 @@ See [Oracle's token-based authentication requirements for SuiteAnalytics Connect
 1. In NetSuite, verify that **OAuth 2.0** is enabled. NetSuite enables it automatically when you enable **SuiteAnalytics Connect**.
 2. Go to **Setup > Integration > Manage Integrations > New**. Create an integration record and select **Client Credentials (Machine to Machine) Grant** and the **SuiteAnalytics Connect** scope. You don't need the authorization code grant. Save the **Consumer Key**.
 3. Assign the NetSuite user a role with **Log in Using OAuth 2.0 Access Tokens** and **SuiteAnalytics Connect** permissions. Use a custom role with read access to the data you want to sync. NetSuite's **Data Integrator** role requires TBA.
-4. Prepare an X.509 certificate and its matching private key. Airbyte accepts RSA and EC private keys. Follow [Oracle's certificate requirements](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162755332391.html), or use this example to generate an EC key and certificate:
+4. Prepare an X.509 certificate and its matching private key. NetSuite requires an RSA key of 3072 or 4096 bits or an elliptic curve (EC) key on P-256, P-384, or P-521. NetSuite limits certificate validity to two years. For RSA keys, Airbyte signs OAuth 2.0 client assertions using RSA-PSS (`PS256`, `PS384`, or `PS512`). See [Oracle's certificate requirements](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162755332391.html) or use this example to generate an EC key and certificate:
 
    ```bash
    openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 365 -out public.pem -keyout private.pem
@@ -77,7 +79,7 @@ See [Oracle's OAuth 2.0 requirements for SuiteAnalytics Connect](https://docs.or
 ### Optional settings
 
 - **SSH Tunnel Method**: choose a direct connection or configure an SSH tunnel to reach the NetSuite host.
-- **Concurrency**: the maximum number of concurrent queries, `1` by default. NetSuite doesn't specify a fixed limit on simultaneous sessions. If connections fail after you increase concurrency, reduce it. See [SuiteAnalytics Connect connection limits](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4153627846.html).
+- **Concurrency**: the maximum number of concurrent queries, `1` by default. Each SuiteAnalytics Connect session can run one query at a time. The connection limit varies, and more than 50 open connections can cause errors. If connections fail after you increase concurrency, reduce it. See [SuiteAnalytics Connect connection limits](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4153627846.html).
 - **Checkpoint Target Time Interval**: the target number of seconds between sync checkpoints, when possible. The default is `300`.
 
 ### JDBC URL parameters
