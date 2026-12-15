@@ -89,7 +89,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                  |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------- |
-| 1.0.35 | 2026-12-14 | [94448](https://github.com/airbytehq/airbyte/pull/94448) | Upgrade to Python CDK 7.51.0, which requires Python 3.11. `content_metadata` uses one partition router on `dashboards`, so it sends one request per dashboard, as before. Records omit top-level fields whose value is null; destinations still load them as null. |
+| 1.0.35 | 2026-12-15 | [94448](https://github.com/airbytehq/airbyte/pull/94448) | Upgrade to Python CDK 7.51.0, which requires Python 3.11. `content_metadata` now also reads the metadata of folders, boards and looks, not only of dashboards. `content_metadata_access` now sends the required `content_metadata_id` parameter and no longer fails with a 404 error. Records omit top-level fields whose value is null; destinations still load them as null. |
 | 1.0.34 | 2025-05-24 | [60694](https://github.com/airbytehq/airbyte/pull/60694) | Update dependencies |
 | 1.0.33 | 2025-05-10 | [59851](https://github.com/airbytehq/airbyte/pull/59851) | Update dependencies |
 | 1.0.32 | 2025-05-03 | [59280](https://github.com/airbytehq/airbyte/pull/59280) | Update dependencies |
