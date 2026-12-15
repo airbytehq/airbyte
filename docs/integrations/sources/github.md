@@ -328,13 +328,13 @@ Your token should have at least the `repo` scope. Depending on which streams you
 
 #### OAuth apps with expiring user access tokens
 
-The connector keeps the OAuth access token it receives when you authenticate and does not refresh it. GitHub turns on **Expire user access tokens** by default for newly registered OAuth apps, and [from January 5, 2027](https://github.blog/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/) a newly registered OAuth app can no longer turn it off. A token from such an app [expires after eight hours](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens), and from then on every sync fails with `GitHub authentication failed (HTTP 401)` until you authenticate the source again.
+The connector keeps the OAuth access token it receives when you authenticate and does not refresh it. GitHub turns on **Expire user access tokens** by default for newly registered OAuth apps, and on GitHub.com and GHE.com an OAuth app registered [from January 5, 2027](https://github.blog/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/) can't turn it off. A token from such an app [expires after eight hours](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens), and from then on every sync fails with `GitHub authentication failed (HTTP 401)` until you authenticate the source again.
 
 This applies only when Airbyte authenticates through a GitHub OAuth app that you registered yourself: OAuth override credentials for a [workspace](https://reference.airbyte.com/reference/workspaceoauthcredentials) or an [organization](https://reference.airbyte.com/reference/createorupdateorganizationoauthcredentials) in Airbyte Cloud, or your own OAuth app on a self-managed deployment. The default **Authenticate your GitHub account** flow in Airbyte Cloud and personal access tokens are not affected.
 
 If you use your own OAuth app, do one of the following:
 
-- Turn off **Expire user access tokens** for the app on GitHub, then authenticate the source again to get a new token. When you [register a new OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app), clear this checkbox before you save the app. An OAuth app registered on or after January 5, 2027 doesn't have this checkbox, so this option works only for an app registered before that date.
+- If the app was registered before January 5, 2027, turn off **Expire user access tokens** for it on GitHub, then authenticate the source again to get a new token. An app registered on GitHub.com or GHE.com from that date doesn't have this setting. Before that date, you can also clear this checkbox when you [register a new OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app).
 - Authenticate with a personal access token instead.
 
 ### Troubleshooting
