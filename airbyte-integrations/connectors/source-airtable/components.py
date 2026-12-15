@@ -12,6 +12,9 @@ from airbyte_cdk.sources.streams.http.error_handlers.response_models import Erro
 class AirtableErrorHandler(DefaultErrorHandler):
     def interpret_response(self, response_or_exception: Response | Exception | None) -> ErrorResolution:
         resolution = super().interpret_response(response_or_exception)
-        if resolution.response_action == ResponseAction.REFRESH_TOKEN_THEN_RETRY and self.config["credentials"]["auth_method"] == "api_key":
+        if (
+            resolution.response_action == ResponseAction.REFRESH_TOKEN_THEN_RETRY
+            and self.config.get("credentials", {}).get("auth_method") == "api_key"
+        ):
             return replace(resolution, response_action=ResponseAction.FAIL, failure_type=FailureType.config_error)
         return resolution
