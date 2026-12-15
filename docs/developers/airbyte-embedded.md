@@ -14,8 +14,6 @@ This walkthrough creates a Faker source and a Dev Null destination, then syncs t
 - In the Airbyte UI, go to **User settings** > **Applications** to [create an Application](/platform/using-airbyte/configuring-api-access). Save its client ID and secret securely.
 - Use Bash, cURL, and `jq`. Export `CLIENT_ID` and `CLIENT_SECRET` from your secret store so `jq` can read them, and set `ORGANIZATION_ID` to your organization's ID.
 
-The examples use the Cloud API base URL. The provisioning and sync requests were verified against a local build of the Cloud platform, not hosted Cloud. If you're using the same local development stack, set `API_URL=https://api.airbyte.dev/v1` instead.
-
 ```bash
 API_URL=https://api.airbyte.com/v1
 ```
@@ -124,7 +122,7 @@ for ((i=0; i<48; ++i)); do
 done
 ```
 
-Treat only `succeeded` as success. The local test ended with `{"status":"succeeded","rowsSynced":10}`. If the job is still running when the polling window ends, check the same job ID again rather than starting another sync.
+When the sync succeeds, expect `status` to be `succeeded` and `rowsSynced` to be `10`. If the job is still running when the polling window ends, check the same job ID again rather than starting another sync.
 
 ## Optional: Check API-mode OAuth
 
@@ -142,7 +140,7 @@ curl --silent --show-error --write-out '\nHTTP %{http_code}\n' \
   }' "$API_URL/sources/initiateOAuth"
 ```
 
-The local probe returned HTTP `403` with a JSON error containing `type`, `title`, `status`, `detail`, and `message`. It did not return a consent URL. If you receive a `403`, confirm API-mode availability and workspace permissions before building an OAuth flow. See [Create OAuth sources](https://reference.airbyte.com/reference/creating-oauth-sources) for next steps.
+If API-mode OAuth isn't enabled for your organization, the request returns HTTP `403` instead of a consent URL. If you receive a `403`, check whether API-mode OAuth is enabled and whether your Application has access to the workspace. See [Create OAuth sources](https://reference.airbyte.com/reference/creating-oauth-sources) for next steps.
 
 ## Clean up
 
