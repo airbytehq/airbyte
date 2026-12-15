@@ -33,17 +33,30 @@ interface JdbcSourceConfiguration : SourceConfiguration {
     val featureFlags: Set<FeatureFlag>
 
     /**
+     * What happens on Airbyte Cloud when [jdbcUrlParams] has a name outside [allowedJdbcUrlParams]:
+     * [JdbcUrlParams.Enforcement.FAIL] refuses the configuration, and
+     * [JdbcUrlParams.Enforcement.REMOVE_AND_WARN] leaves those names out of [jdbcProperties] and
+     * logs a warning.
+     */
+    val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement
+
+    /**
      * Properties map passed along to the JDBC driver, and to Debezium by the CDC connectors.
      *
      * The CDK builds it from [connectorJdbcProperties] and the pairs of [jdbcUrlParams], parsed by
      * [JdbcUrlParams.parse]. A user pair replaces a connector property of the same name, as the
-     * connectors' own parsing did. On Airbyte Cloud a name outside [allowedJdbcUrlParams] fails
-     * with a [ConfigErrorException]. Connectors do not override this property.
+     * connectors' own parsing did. On Airbyte Cloud a name outside [allowedJdbcUrlParams] is
+     * handled as [jdbcUrlParamsEnforcement] says. Connectors do not override this property.
      */
     val jdbcProperties: Map<String, String>
         get() =
             connectorJdbcProperties +
-                JdbcUrlParams.parse(jdbcUrlParams, allowedJdbcUrlParams, featureFlags)
+                JdbcUrlParams.parse(
+                    jdbcUrlParams,
+                    allowedJdbcUrlParams,
+                    featureFlags,
+                    jdbcUrlParamsEnforcement,
+                )
 
     /** Namespaces for the connector to consider. Empty means all namespaces. */
     val namespaces: Set<String>
