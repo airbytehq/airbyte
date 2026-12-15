@@ -111,8 +111,8 @@ Create a local External Client App (ECA) in your Salesforce org to connect witho
 7. In Setup, search for **My Domain** and open it to copy your org's URL. A production URL looks like
    `https://acme.my.salesforce.com`; a sandbox URL looks like `https://acme--uat.sandbox.my.salesforce.com`.
    Salesforce explains where to find the URL in its [client credentials flow guide](https://help.salesforce.com/s/articleView?id=xcloud.remoteaccess_oauth_client_credentials_flow.htm&language=en_US&type=5).
-8. In Airbyte, set **Authentication Method** to **ClientCredentials** (Use your own External Client App; selected by
-   default), then enter the My Domain URL, consumer key (Client ID), and consumer secret (Client Secret).
+8. In Airbyte, set **Authentication Method** to **ClientCredentials** (Use your own External Client App), then enter the
+   My Domain URL, consumer key (Client ID), and consumer secret (Client Secret).
 
 Salesforce classifies this flow as high-risk because the key and secret alone grant access. Use a least-privilege integration user. Stream discovery reflects only the objects and fields the Run As user can read. `is_sandbox` does not select the org for ClientCredentials; the My Domain URL does. A sandbox refresh does not copy locally created External Client Apps, so recreate the app in the refreshed sandbox.
 
@@ -129,8 +129,8 @@ This method does not use a refresh token, so Salesforce's 30-day idle refresh-to
 3. On the Set up the source page, select Salesforce from the Source type dropdown.
 4. Enter a name for the Salesforce connector.
 5. Set **Authentication Method** to:
-   - **ClientCredentials** (Use your own External Client App; selected by default): Enter your My Domain URL, Client ID (consumer key), and Client Secret (consumer secret) from your External Client App.
-   - **Client** (Airbyte Connected App): Click **Authenticate your account** to authorize your Salesforce account. Airbyte will authenticate the Salesforce account you are already logged in to; make sure it is the right account.
+   - **Client** (Airbyte Connected App; selected by default): Click **Authenticate your account** to authorize your Salesforce account. Airbyte will authenticate the Salesforce account you are already logged in to; make sure it is the right account.
+   - **ClientCredentials** (Use your own External Client App): Enter your My Domain URL, Client ID (consumer key), and Client Secret (consumer secret) from your External Client App.
 6. The **Sandbox** toggle applies only to **Client** (Airbyte Connected App). For **ClientCredentials**, your My Domain URL selects the org.
 7. (Optional) For **Start Date**, use the provided datepicker or enter the date programmatically in either `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` format. The data added on and after this date will be replicated. If this field is left blank, Airbyte will replicate the data for the last two years by default. Please note that timestamps are in [UTC](https://www.utctime.net/).
 8. (Optional) For **End Date**, use the provided datepicker or enter the date programmatically in either `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` format. For streams synced incrementally, data updated before this date will be replicated; the bound is exclusive, so a date-only value means midnight UTC and the named day itself is not included. Streams synced in full refresh mode ignore this field and replicate all data. If this field is left blank, Airbyte will replicate data up to the current time. Please note that timestamps are in [UTC](https://www.utctime.net/).
@@ -151,8 +151,8 @@ This method does not use a refresh token, so Salesforce's 30-day idle refresh-to
 3. Find and select **Salesforce** from the list of available sources.
 4. Enter a **Source name** of your choosing to help you identify this source.
 5. Set **Authentication Method** to:
-   - **ClientCredentials** (Use your own External Client App; selected by default): Enter your My Domain URL, Client ID (consumer key), and Client Secret (consumer secret) from your External Client App.
-   - **Client** (Airbyte Connected App): Enter your Client ID, Client Secret, and Refresh Token.
+   - **Client** (Airbyte Connected App; selected by default): Enter your Client ID, Client Secret, and Refresh Token.
+   - **ClientCredentials** (Use your own External Client App): Enter your My Domain URL, Client ID (consumer key), and Client Secret (consumer secret) from your External Client App.
 6. The **Sandbox** toggle applies only to **Client** (Airbyte Connected App). For **ClientCredentials**, your My Domain URL selects the org.
 7. (Optional) For **Start Date**, use the provided datepicker or enter the date programmatically in either `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` format. The data added on and after this date will be replicated. If this field is left blank, Airbyte will replicate the data for the last two years by default. Please note that timestamps are in [UTC](https://www.utctime.net/).
 8. (Optional) For **End Date**, use the provided datepicker or enter the date programmatically in either `YYYY-MM-DD` or `YYYY-MM-DDTHH:MM:SSZ` format. For streams synced incrementally, data updated before this date will be replicated; the bound is exclusive, so a date-only value means midnight UTC and the named day itself is not included. Streams synced in full refresh mode ignore this field and replicate all data. If this field is left blank, Airbyte will replicate data up to the current time. Please note that timestamps are in [UTC](https://www.utctime.net/).
@@ -187,7 +187,7 @@ Retrying with the expired refresh token won't restore access. Salesforce can als
 
 ## Supported sync modes
 
-The Salesforce source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Salesforce source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - **[Incremental Sync - Append + Deduped](https://docs.airbyte.com/understanding-airbyte/connections/incremental-append-deduped) (recommended to handle Salesforce's [daily rate limits](https://developer.salesforce.com/docs/atlas.en-us.salesforce_app_limits_cheatsheet.meta/salesforce_app_limits_cheatsheet/salesforce_app_limits_platform_api.htm))**
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
@@ -418,6 +418,7 @@ When extracting data through the Bulk API, the connector downloads results as CS
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 2.11.3 | 2026-12-01 | [94138](https://github.com/airbytehq/airbyte/pull/94138) | Make Client (Airbyte Connected App) the default authentication method. ClientCredentials remains available. |
 | 2.11.2 | 2026-11-17 | [90713](https://github.com/airbytehq/airbyte/pull/90713) | Update dependencies |
 | 2.11.1 | 2026-11-09 | [91215](https://github.com/airbytehq/airbyte/pull/91215) | Add request timeouts and TCP keepalive so a stalled connection no longer hangs the sync |
 | 2.11.0 | 2026-10-23 | [89735](https://github.com/airbytehq/airbyte/pull/89735) | Add the ClientCredentials authentication method (Use your own External Client App) as the default, alongside Client (Airbyte Connected App) |

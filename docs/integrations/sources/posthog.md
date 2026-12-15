@@ -72,10 +72,37 @@ The `events` stream uses the event `timestamp` field as its cursor. The connecto
 
 PostHog has [deprecated the events API](https://posthog.com/docs/api/events) that the `events` stream uses and plans to remove it at a future date. PostHog currently applies these restrictions to that API:
 
-- Pagination offsets larger than 50,000 are disabled. There is also a lower, connector-specific limit: the connector requests 10,000 events per page, but PostHog returns at most 1,000. Its current paginator stops when a page contains fewer than the requested 10,000 records, so it can silently omit events after the first 1,000 in each project's time window. Lowering **Events stream slice step size** reduces this risk, but cannot prevent truncation if even a one-day window contains more than 1,000 events.
+- PostHog disables pagination offsets above 50,000 and returns at most 1,000 events per page. Starting in connector version 1.1.33, the connector uses PostHog's `next` link to tell when more pages are available, without using offsets. It rereads events at each page boundary to keep events that share a timestamp. If an entire page shares one timestamp and PostHog reports more pages, the sync stops with an error. Use PostHog batch exports to retrieve those events.
 - The range between the `after` and `before` parameters must be less than one year. Normal windows are at most 91 days, but if a saved cursor is earlier than a newly configured **Start Date**, the first request can span from that cursor to the end of the new window and exceed this limit. Changing Start Date alone doesn't reset saved state. Keep it at or before saved cursors unless you deliberately restart the stream with cleared state.
 
 For large or recurring event exports, PostHog recommends [batch exports](https://posthog.com/docs/data-pipelines/batch-exports) instead of the events API.
+
+### PostHog event storage changes
+
+PostHog is changing how it stores events. The change starts on November 30, 2026. PostHog moves each organization separately and sends an email before it moves your organization. For details, see PostHog's [event storage changes](https://posthog.com/blog/changing-event-storage).
+
+After PostHog moves your organization, the `events` stream changes as follows:
+
+- **Feature flag calls:** PostHog moves `$feature_flag_called` events to separate storage and keeps them for 90 days. The connector requests all events and does not filter by event name. PostHog does not guarantee that this type of request includes flag calls, so do not expect `$feature_flag_called` records in the `events` stream.
+- **Temporary properties:** PostHog keeps `$set`, `$set_once`, `$unset`, `$group_set`, most `$sdk_debug_*` properties and some other diagnostic properties for 60 days. The 60 days start when PostHog receives the event, not at the event `timestamp`. Events that PostHog received more than 60 days ago do not contain these properties. The person properties in the `persons` stream do not change.
+- **Removed properties:** PostHog stops storing the feature flag payload properties, such as `$feature_flag_payloads`, and some other deprecated properties. Use the `$feature/<flag>` properties instead of `$active_feature_flags`.
+- **Changed values:** PostHog leaves out top-level `null` values and empty objects. Numbers in some built-in text properties, such as `$browser_version`, become text.
+
+These changes do not change the records that the connector already wrote to your destination. A refresh or a backfill after the move returns the data that PostHog still keeps. If you need this data, sync the `events` stream before PostHog moves your organization, and do not refresh the stream after the move. To export feature flag calls, use a PostHog [batch export](https://posthog.com/docs/data-pipelines/batch-exports) of `posthog.flag_evaluations`. This export uses the SQL query model, which is in closed beta. Ask PostHog support to turn it on for your organization.
+
+### PostHog event retention
+
+PostHog Cloud deletes events that are older than the retention period of your plan. The connector cannot read deleted events, so a backfill or a refresh returns only the events that PostHog keeps. From November 5, 2026, PostHog uses these retention periods:
+
+| Plan | Default retention | Maximum retention |
+| :--- | :---------------- | :---------------- |
+| Free | 1 year | 1 year |
+| Pay-as-you-go | 2 years | 2 years |
+| Boost | 2 years | 3 years |
+| Scale | 2 years | 5 years |
+| Enterprise | 2 years | 7 years |
+
+Organizations that had a paid plan before November 5, 2026 keep 7 years of events. They keep this retention when they move to a higher platform package. They lose it when they move to the Free plan or to a lower platform package. PostHog deletes expired events in batches, so an expired event can stay available for some time. Self-hosted instances do not have this retention. For details, see PostHog's [events retention](https://posthog.com/docs/data/events-retention) documentation.
 
 ### Rate limiting
 
@@ -97,6 +124,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------- |
+| 1.1.33 | 2026-12-10 | [94364](https://github.com/airbytehq/airbyte/pull/94364) | Fix `events` pagination: follow PostHog's `next` link instead of offsets to avoid the 1,000-event page cap and 50,000 offset limit |
 | 1.1.32 | 2026-11-17 | [93287](https://github.com/airbytehq/airbyte/pull/93287) | Update dependencies |
 | 1.1.31 | 2026-11-10 | [91639](https://github.com/airbytehq/airbyte/pull/91639) | Update dependencies |
 | 1.1.30 | 2026-11-03 | [90903](https://github.com/airbytehq/airbyte/pull/90903) | Require Python 3.11 or newer, retaining support through Python 3.13. |

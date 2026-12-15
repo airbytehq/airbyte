@@ -27,7 +27,7 @@ import io.airbyte.cdk.load.write.StreamStateStore
 import io.airbyte.cdk.load.write.WriteOperation
 import io.airbyte.integrations.destination.bigquery.check.BigqueryCheckCleaner
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryCopyWriter
-import io.airbyte.integrations.destination.bigquery.copy.BigqueryS3Copy
+import io.airbyte.integrations.destination.bigquery.copy.BigqueryFusionCopy
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryConfiguration
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigQueryBulkOneShotUploader
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigQueryBulkOneShotUploaderStep
@@ -46,10 +46,8 @@ import io.micronaut.context.annotation.Primary
 import io.micronaut.context.annotation.Requires
 import jakarta.inject.Named
 import jakarta.inject.Singleton
-import java.io.ByteArrayInputStream
 import java.io.InputStream
 import java.io.OutputStream
-import java.nio.charset.StandardCharsets
 
 private val logger = KotlinLogging.logger {}
 
@@ -118,7 +116,7 @@ class BigqueryBeansFactory {
         // direct-load tables mode.
         streamStateStore: StreamStateStore<*>,
         catalog: DestinationCatalog,
-        archive: BigqueryS3Copy,
+        archive: BigqueryFusionCopy,
         syncManager: SyncManager,
     ): DestinationWriter {
         val destinationHandler =
@@ -212,11 +210,7 @@ class BigqueryBeansFactory {
                 GoogleCredentials.getApplicationDefault()
             } else {
                 // The JSON credential can either be a raw JSON object, or a serialized JSON object.
-                GoogleCredentials.fromStream(
-                    ByteArrayInputStream(
-                        config.credentialsJson.toByteArray(StandardCharsets.UTF_8),
-                    ),
-                )
+                serviceAccountCredentials(config.credentialsJson)
             }
         return bigqueryOptionsBuilder(config.projectId, credentials).build().service
     }
