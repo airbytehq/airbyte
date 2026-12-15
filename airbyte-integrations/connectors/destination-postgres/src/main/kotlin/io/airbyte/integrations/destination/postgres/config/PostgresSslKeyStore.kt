@@ -66,7 +66,7 @@ internal object PostgresSslKeyStore {
      *   [clientKey] are not blank.
      *
      * [clientKeyPassword] protects the key store, and decrypts [clientKey] when that key is
-     * encrypted. A random password is generated when it is blank.
+     * encrypted. A random password is generated when it is null or empty.
      */
     fun verifyingSslParams(
         mode: String,
@@ -82,7 +82,7 @@ internal object PostgresSslKeyStore {
             return params
         }
         val password: String =
-            clientKeyPassword.takeUnless { it.isNullOrBlank() } ?: UUID.randomUUID().toString()
+            clientKeyPassword.takeUnless { it.isNullOrEmpty() } ?: UUID.randomUUID().toString()
         params[SSL_PASSWORD] = password
         params[SSL_ROOT_CERT] = saveCaCertificate(caCertificate).toString()
 

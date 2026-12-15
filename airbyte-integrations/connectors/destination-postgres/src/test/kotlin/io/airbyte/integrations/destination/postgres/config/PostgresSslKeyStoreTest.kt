@@ -153,6 +153,7 @@ internal class PostgresSslKeyStoreTest {
                 SPECIAL_PASSWORD,
                 "two words",
                 " leading and trailing ",
+                "    ",
                 "p@ss-word=1&2",
                 "a",
             ],
@@ -382,6 +383,18 @@ internal class PostgresSslKeyStoreTest {
                     RSA,
                     RSA.encryptedPkcs8Pem("key pass word"),
                     "key pass word",
+                ),
+                Arguments.of(
+                    "RSA PKCS#1 encrypted, password of spaces",
+                    RSA,
+                    RSA.encryptedPkcs1Pem("    "),
+                    "    ",
+                ),
+                Arguments.of(
+                    "RSA PKCS#8 encrypted, password of spaces",
+                    RSA,
+                    RSA.encryptedPkcs8Pem("    "),
+                    "    ",
                 ),
                 Arguments.of(
                     "EC PKCS#8 encrypted",
