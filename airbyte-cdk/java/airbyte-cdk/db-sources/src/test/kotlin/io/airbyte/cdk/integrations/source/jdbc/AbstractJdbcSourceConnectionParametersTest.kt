@@ -98,8 +98,8 @@ class AbstractJdbcSourceConnectionParametersTest {
     }
 
     @Test
-    fun onCloudRemoveAndWarnLeavesANameOutsideTheAllowedNamesOutOfTheDataSource() {
-        val source = TestSource(setOf("loginTimeout"), JdbcUrlParams.Enforcement.REMOVE_AND_WARN)
+    fun onCloudIgnoreAndWarnLeavesANameOutsideTheAllowedNamesOutOfTheDataSource() {
+        val source = TestSource(setOf("loginTimeout"), JdbcUrlParams.Enforcement.IGNORE_AND_WARN)
         source.createDatabase(config(JDBC_URL_PARAMS_KEY to "loginTimeout=5&socketTimeout=6"))
         assertEquals(
             mapOf("loginTimeout" to "5"),

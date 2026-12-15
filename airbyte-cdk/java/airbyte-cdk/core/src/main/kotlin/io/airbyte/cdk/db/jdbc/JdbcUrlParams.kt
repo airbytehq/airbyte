@@ -15,7 +15,7 @@ object JdbcUrlParams {
     private val PARAMETER_NAME = "^[A-Za-z0-9._\$-]+\$".toRegex()
 
     enum class Enforcement {
-        REMOVE_AND_WARN,
+        IGNORE_AND_WARN,
         FAIL,
     }
 
@@ -87,7 +87,7 @@ object JdbcUrlParams {
                 if (refusalMessage != null) {
                     when (cloudEnforcement) {
                         Enforcement.FAIL -> throw ConfigErrorException(refusalMessage)
-                        Enforcement.REMOVE_AND_WARN -> {
+                        Enforcement.IGNORE_AND_WARN -> {
                             notAccepted++
                             ignored = true
                         }

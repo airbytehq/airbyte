@@ -182,11 +182,11 @@ class AbstractJdbcDestinationTest {
     }
 
     @Test
-    fun onCloudRemoveAndWarnLeavesOutANameOutsideTheAllowedNames() {
+    fun onCloudIgnoreAndWarnLeavesOutANameOutsideTheAllowedNames() {
         val connectionProperties =
             TestJdbcDestination(
                     allowedJdbcUrlParams = setOf("key1"),
-                    jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                    jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
                     cloud = true,
                 )
                 .getConnectionProperties(
