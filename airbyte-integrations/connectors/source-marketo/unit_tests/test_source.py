@@ -6,17 +6,39 @@ import logging
 import os
 import tracemalloc
 from functools import partial
-from unittest.mock import ANY, MagicMock, Mock, patch
+from unittest.mock import ANY, Mock, patch
 
 import pendulum
 import pytest
 import requests
-from source_marketo.source import Activities, IncrementalMarketoStream, Leads, MarketoExportCreate, MarketoStream, SourceMarketo
+from source_marketo.source import (
+    Activities,
+    IncrementalMarketoStream,
+    Leads,
+    MarketoExportCreate,
+    MarketoExportStatus,
+    MarketoStream,
+    SourceMarketo,
+)
 
-from airbyte_cdk.models.airbyte_protocol import SyncMode
-from airbyte_cdk.sources.declarative.declarative_stream import DeclarativeStream
+from airbyte_cdk.models import (
+    AirbyteStateBlob,
+    AirbyteStateMessage,
+    AirbyteStateType,
+    AirbyteStream,
+    AirbyteStreamState,
+    ConfiguredAirbyteCatalog,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    FailureType,
+    StreamDescriptor,
+    SyncMode,
+    Type,
+)
+from airbyte_cdk.sources.streams.call_rate import MovingWindowCallRatePolicy
+from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
+from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils import AirbyteTracedException
-from airbyte_protocol.models import FailureType
 
 from .conftest import START_DATE, get_stream_by_name
 
@@ -66,19 +88,49 @@ def test_create_export_job(mocker, send_email_stream, caplog):
 
 
 def test_should_retry_quota_exceeded(config, requests_mock):
-    create_job_url = "https://602-euo-598.mktorest.com/rest/v1/leads/export/create.json?batchSize=300"
+    create_job_url = "https://602-euo-598.mktorest.com/bulk/v1/leads/export/create.json?batchSize=300"
     response_json = {
         "requestId": "d2ca#18c0b9833bf",
         "success": False,
         "errors": [{"code": "1029", "message": "Export daily quota 500MB exceeded."}],
     }
-    requests_mock.register_uri("GET", create_job_url, status_code=200, json=response_json)
+    request = requests_mock.post(create_job_url, status_code=200, json=response_json)
 
-    response = requests.get(create_job_url)
     with pytest.raises(AirbyteTracedException) as e:
-        MarketoExportCreate(config).should_retry(response)
+        list(MarketoExportCreate(config, stream_name="leads").read_records(sync_mode=SyncMode.full_refresh))
 
     assert e.value.message == "Daily limit for job extractions has been reached (resets daily at 12:00AM CST)."
+    assert e.value.failure_type == FailureType.config_error
+    assert request.call_count == 1
+
+
+def test_export_create_retries_rate_limit_body_and_server_error(config, requests_mock, mocker):
+    mocker.patch("time.sleep")
+    create = requests_mock.post(
+        "/bulk/v1/leads/export/create.json",
+        [
+            {"json": {"success": False, "errors": [{"code": "606", "message": "Max rate limit '100' exceeded with in '20' secs"}]}},
+            {"status_code": 502, "text": "Bad Gateway"},
+            {"json": {"result": [{"exportId": "lead-export-id", "status": "Created"}]}},
+        ],
+    )
+
+    records = list(MarketoExportCreate(config, stream_name="leads").read_records(sync_mode=SyncMode.full_refresh))
+
+    assert records == [{"exportId": "lead-export-id", "status": "Created"}]
+    assert create.call_count == 3
+
+
+def test_bulk_export_status_preserves_retry_backoff(config, requests_mock, mocker):
+    sleep = mocker.patch("time.sleep")
+    status = requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", status_code=503)
+    export = MarketoExportStatus(config, stream_name="leads", export_id="lead-export-id")
+
+    with pytest.raises(AirbyteTracedException, match="503"):
+        list(export.read_records(sync_mode=SyncMode.full_refresh))
+
+    assert status.call_count == 6
+    assert [call.args[0] for call in sleep.call_args_list if call.args[0] > 0] == [6, 11, 21, 41, 81]
 
 
 @pytest.mark.parametrize(
@@ -270,23 +322,265 @@ def test_next_page_token(config, next_page_token):
 
 
 def test_parse_response_incremental(config, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
     created_at_record_1 = START_DATE.add(days=1).strftime("%Y-%m-%dT%H:%M:%SZ")
     created_at_record_2 = START_DATE.add(days=3).strftime("%Y-%m-%dT%H:%M:%SZ")
     current_state = START_DATE.add(days=2).strftime("%Y-%m-%dT%H:%M:%SZ")
+    config["end_date"] = created_at_record_2
     response = {"result": [{"id": "1", "createdAt": created_at_record_1}, {"id": "2", "createdAt": created_at_record_2}]}
     requests_mock.get("/rest/v1/campaigns.json", json=response)
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": []})
+    requests_mock.get("/rest/v1/leads/describe.json", json={"result": []})
+    export = requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text=f"id,updatedAt\n3,{created_at_record_2}\n")
 
-    stream = get_stream_by_name("campaigns", config)
-    stream.state = {"createdAt": current_state}
-    records = []
-    for stream_slice in stream.stream_slices(sync_mode=SyncMode.incremental):
-        for record in stream.read_records(sync_mode=SyncMode.incremental, stream_slice=stream_slice):
-            records.append(dict(record))
-    assert records == [{"id": "2", "createdAt": created_at_record_2}]
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in [("campaigns", "createdAt"), ("leads", "updatedAt")]
+        ]
+    )
+    state = [
+        AirbyteStateMessage(
+            type=AirbyteStateType.STREAM,
+            stream=AirbyteStreamState(
+                stream_descriptor=StreamDescriptor(name=name), stream_state=AirbyteStateBlob(**{cursor: current_state})
+            ),
+        )
+        for name, cursor in [("campaigns", "createdAt"), ("leads", "updatedAt")]
+    ]
+    output = read(SourceMarketo(catalog, config, state), config, catalog, state)
+    assert {message.record.stream: message.record.data for message in output.records} == {
+        "campaigns": {"id": "2", "createdAt": created_at_record_2},
+        "leads": {"id": 3, "updatedAt": created_at_record_2},
+    }
+    assert len(output.records) == 2
+    states = {message.state.stream.stream_descriptor.name: message.state.stream.stream_state for message in output.state_messages}
+    assert states["campaigns"].createdAt == created_at_record_2
+    assert states["leads"].updatedAt == created_at_record_2
+    assert [call.json()["filter"] for call in export.request_history] == [
+        {"updatedAt": {"startAt": current_state, "endAt": created_at_record_2}}
+    ]
+
+
+@pytest.mark.parametrize("activity_status", ["Completed", "Failed"])
+def test_mixed_catalog_continues_bulk_reads_after_declarative_failure(config, activity, requests_mock, activity_status):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-02T00:00:00Z")
+    requests_mock.get("/rest/v1/campaigns.json", status_code=400)
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
+    requests_mock.get("/rest/v1/leads/describe.json", json={"result": []})
+    requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text="id,updatedAt\n3,2024-01-02T00:00:00Z\n")
+    requests_mock.post("/bulk/v1/activities/export/create.json", json={"result": [{"exportId": "activity-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/activities/export/activity-export-id/status.json", json={"result": [{"status": activity_status}]})
+    requests_mock.get("/bulk/v1/activities/export/activity-export-id/file.json", text="marketoGUID,activityDate\n4,2024-01-02T00:00:00Z\n")
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in [("campaigns", "createdAt"), ("activities_send_email", "activityDate"), ("leads", "updatedAt")]
+        ]
+    )
+
+    messages = []
+    with pytest.raises(AirbyteTracedException) as failure:
+        messages.extend(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+    expected_healthy = {"leads", "activities_send_email"} if activity_status == "Completed" else {"leads"}
+    assert {message.record.stream for message in messages if message.type == Type.RECORD} == expected_healthy
+    assert expected_healthy <= {message.state.stream.stream_descriptor.name for message in messages if message.type == Type.STATE}
+    assert "campaigns" in str(failure.value)
+    assert ("activities_send_email" in str(failure.value)) == (activity_status == "Failed")
+
+
+def test_activity_types_failure_fails_discover_and_activity_reads(config, requests_mock):
+    requests_mock.get(
+        "/rest/v1/activities/types.json", status_code=400, json={"errors": [{"code": "601", "message": "Access token invalid"}]}
+    )
+    with pytest.raises(AirbyteTracedException, match="Unable to connect to Marketo API"):
+        SourceMarketo(config=config).streams(config)
+
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="activities_send_email", json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["activityDate"],
+            )
+        ]
+    )
+    with pytest.raises(AirbyteTracedException, match="Unable to connect to Marketo API"):
+        list(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+
+def test_missing_activity_stream_fails_sync_and_keeps_other_bulk_streams(config, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-02T00:00:00Z")
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": []})
+    requests_mock.get("/rest/v1/leads/describe.json", json={"result": []})
+    requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text="id,updatedAt\n3,2024-01-02T00:00:00Z\n")
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in [("activities_renamed_type", "activityDate"), ("leads", "updatedAt")]
+        ]
+    )
+
+    messages = []
+    with pytest.raises(AirbyteTracedException) as failure:
+        messages.extend(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+    assert failure.value.failure_type == FailureType.config_error
+    assert "activities_renamed_type" in str(failure.value)
+    assert {message.record.stream for message in messages if message.type == Type.RECORD} == {"leads"}
+
+
+@pytest.mark.parametrize("stream", ["programs", "emails"])
+def test_asset_record_cannot_advance_checkpoint_past_failed_slice(stream, config, requests_mock, mocker):
+    mocker.patch("time.sleep")
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-10T00:00:00Z", window_in_days=2)
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=stream, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["updatedAt"],
+            )
+        ]
+    )
+    future_record = {"id": 1, "createdAt": "2024-01-01T00:00:00Z", "updatedAt": "2024-01-09T00:00:00Z"}
+    in_slice_record = {**future_record, "id": 2, "updatedAt": "2024-01-02T00:00:00Z"}
+
+    def asset_page(request, context):
+        start = request.qs["earliestupdatedat"][0].upper()
+        if start == config["start_date"]:
+            return {"result": [future_record, in_slice_record]}
+        if start == "2024-01-03T00:00:00Z":
+            context.status_code = 500
+        return {"result": []}
+
+    requests_mock.get(f"/rest/asset/v1/{stream}.json", json=asset_page)
+    output = read(SourceMarketo(catalog, config, None), config, catalog, [])
+
+    assert output.errors
+    assert output.state_messages[-1].state.stream.stream_state.updatedAt < "2024-01-03T00:00:00Z"
+    assert [message.record.data for message in output.records] == [in_slice_record]
+
+
+def test_mixed_catalog_resumes_legacy_state_and_restarts(config, activity, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-06T00:00:00Z", window_in_days=1)
+    cursors = {"programs": "updatedAt", "emails": "updatedAt", "activities_send_email": "activityDate"}
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in cursors.items()
+        ]
+    )
+    state = [
+        AirbyteStateMessage(
+            type=AirbyteStateType.STREAM,
+            stream=AirbyteStreamState(
+                stream_descriptor=StreamDescriptor(name=name),
+                stream_state=AirbyteStateBlob(**{cursor: f"2024-01-{day:02}T00:00:00Z"}),
+            ),
+        )
+        for (name, cursor), day in zip(cursors.items(), (3, 4, 5))
+    ]
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
+
+    def asset_page(request, _context):
+        upper = request.qs["latestupdatedat"][0].upper()
+        return {"result": [{"id": request.qs["earliestupdatedat"][0], "createdAt": config["start_date"], "updatedAt": upper}]}
+
+    assets = {name: requests_mock.get(f"/rest/asset/v1/{name}.json", json=asset_page) for name in ("programs", "emails")}
+    export = requests_mock.post(
+        "/bulk/v1/activities/export/create.json",
+        json={"result": [{"exportId": "activity-export-id", "status": "Created"}]},
+    )
+    requests_mock.get("/bulk/v1/activities/export/activity-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    requests_mock.get(
+        "/bulk/v1/activities/export/activity-export-id/file.json",
+        [
+            {"text": "marketoGUID,activityDate\nfirst,2024-01-06T00:00:00Z\n"},
+            {"text": "marketoGUID,activityDate\nsecond,2024-01-07T00:00:00Z\n"},
+        ],
+    )
+
+    def asset_bounds(mocked_asset):
+        return sorted(
+            (req.qs["earliestupdatedat"][0].upper(), req.qs["latestupdatedat"][0].upper()) for req in mocked_asset.request_history
+        )
+
+    def final_states(output):
+        return {message.state.stream.stream_descriptor.name: message.state for message in output.state_messages}
+
+    output = read(SourceMarketo(catalog, config, state), config, catalog, state)
+    assert sorted(message.record.stream for message in output.records) == [
+        "activities_send_email",
+        "emails",
+        "emails",
+        "programs",
+        "programs",
+        "programs",
+    ]
+    assert asset_bounds(assets["programs"]) == [
+        ("2024-01-03T00:00:00Z", "2024-01-03T23:59:59Z"),
+        ("2024-01-04T00:00:00Z", "2024-01-04T23:59:59Z"),
+        ("2024-01-05T00:00:00Z", "2024-01-06T00:00:00Z"),
+    ]
+    assert asset_bounds(assets["emails"]) == asset_bounds(assets["programs"])[1:]
+    checkpoints = final_states(output)
+    for name, cursor in cursors.items():
+        assert getattr(checkpoints[name].stream.stream_state, cursor) == config["end_date"]
+    for asset in assets.values():
+        asset.reset()
+
+    config["end_date"] = "2024-01-07T00:00:00Z"
+    state = list(checkpoints.values())
+    output = read(SourceMarketo(catalog, config, state), config, catalog, state)
+    assert sorted(message.record.stream for message in output.records) == ["activities_send_email", "emails", "programs"]
+    for asset in assets.values():
+        assert asset_bounds(asset) == [("2024-01-06T00:00:00Z", "2024-01-07T00:00:00Z")]
+    assert [request.json()["filter"] for request in export.request_history] == [
+        {"activityTypeIds": [activity["id"]], "createdAt": {"startAt": "2024-01-05T00:00:00Z", "endAt": "2024-01-06T00:00:00Z"}},
+        {"activityTypeIds": [activity["id"]], "createdAt": {"startAt": "2024-01-06T00:00:00Z", "endAt": "2024-01-07T00:00:00Z"}},
+    ]
+    checkpoints = final_states(output)
+    for name, cursor in cursors.items():
+        assert getattr(checkpoints[name].stream.stream_state, cursor) == config["end_date"]
 
 
 def test_source_streams(config, activity, requests_mock):
-    source = SourceMarketo()
+    source = SourceMarketo(config=config)
     requests_mock.get("/rest/v1/activities/types.json", json={"result": [activity]})
     streams = source.streams(config)
 
@@ -294,7 +588,38 @@ def test_source_streams(config, activity, requests_mock):
     # 1 python stream (leads)
     # 1 dynamically created (activities_send_email)
     assert len(streams) == 9
-    assert all(isinstance(stream, (MarketoStream, DeclarativeStream)) for stream in streams)
+    assert all(isinstance(stream, (MarketoStream, AbstractStream)) for stream in streams)
+
+
+def test_declarative_requests_share_a_rate_limit(config, requests_mock, mocker):
+    requests_mock.get("/rest/v1/campaigns.json", json={"result": []})
+    requests_mock.get("/rest/v1/lists.json", json={"result": []})
+    acquire = mocker.spy(MovingWindowCallRatePolicy, "try_acquire")
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["createdAt"],
+            )
+            for name in ("campaigns", "lists")
+        ]
+    )
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+
+    output = read(SourceMarketo(catalog, config, None), config, catalog, [])
+
+    assert not output.errors, output.get_formatted_error_message()
+    policies = {
+        name: policy
+        for call in acquire.call_args_list
+        for policy, request in [call.args[:2]]
+        for name in ("campaigns", "lists")
+        if f"/rest/v1/{name}.json" in request.url
+    }
+    assert policies.keys() == {"campaigns", "lists"}
+    assert policies["campaigns"] is policies["lists"]
 
 
 def test_programs_normalize_datetime(config, requests_mock):
@@ -306,30 +631,22 @@ def test_programs_normalize_datetime(config, requests_mock):
     )
 
     stream = get_stream_by_name("programs", config)
-    stream_slice = stream.stream_slices(sync_mode=SyncMode.full_refresh)[0]
-    record = next(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice))
+    record = next(next(stream.generate_partitions()).read())
 
-    assert dict(record) == {"createdAt": created_at, "updatedAt": updated_at}
+    assert record.data == {"createdAt": created_at, "updatedAt": updated_at}
 
 
-def test_programs_next_page_token(config):
+@pytest.mark.parametrize("stream_name, path", [("programs", "programs"), ("segmentations", "segmentation")])
+def test_next_offset(config, requests_mock, stream_name, path):
     page_size = 200
     records = [{"id": i} for i in range(page_size)]
-    last_record = {"id": page_size - 1}
-    mocked_response = MagicMock()
-    mocked_response.json.return_value = {"result": records}
-    stream = get_stream_by_name("programs", config)
-    assert stream.retriever.paginator.pagination_strategy.next_page_token(mocked_response, len(records), last_record) == page_size
-
-
-def test_segmentations_next_page_token(config):
-    page_size = 200
-    records = [{"id": i} for i in range(page_size)]
-    last_record = {"id": page_size - 1}
-    mocked_response = MagicMock()
-    mocked_response.json.return_value = {"result": records}
-    stream = get_stream_by_name("segmentations", config)
-    assert stream.retriever.paginator.pagination_strategy.next_page_token(mocked_response, len(records), last_record) == page_size
+    if stream_name == "programs":
+        for record in records:
+            record.update(createdAt=config["start_date"], updatedAt=config["start_date"])
+    request = requests_mock.get(f"/rest/asset/v1/{path}.json", [{"json": {"result": records}}, {"json": {"result": []}}])
+    stream = get_stream_by_name(stream_name, config)
+    assert [record.data for record in next(stream.generate_partitions()).read()] == records
+    assert [call.qs.get("offset") for call in request.request_history] == [None, [str(page_size)]]
 
 
 today = pendulum.now()
@@ -567,6 +884,7 @@ def test_leads_stream_fields_returns_describe_fields(config, requests_mock):
     requests_mock.get(
         f"{config['domain_url'].rstrip('/')}/rest/v1/leads/describe.json",
         json=describe_json,
+        request_headers={"Authorization": "Bearer token"},
     )
 
     leads_stream = Leads(config)
@@ -617,6 +935,39 @@ def test_leads_stream_fields_uses_configured_json_schema(config, requests_mock):
     assert fields == ["email"]
     assert "firstName" not in fields
     assert "customScore__c" not in fields
+
+
+def test_incremental_leads_export_keeps_selected_custom_field_when_describe_fails(config, requests_mock):
+    config = {key: value for key, value in config.items() if key != "authenticator"}
+    config.update(start_date="2024-01-01T00:00:00Z", end_date="2024-01-02T00:00:00Z")
+    requests_mock.get("/rest/v1/activities/types.json", json={"result": []})
+    requests_mock.get("/rest/v1/leads/describe.json", status_code=500)
+    export = requests_mock.post("/bulk/v1/leads/export/create.json", json={"result": [{"exportId": "lead-export-id", "status": "Created"}]})
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/status.json", json={"result": [{"status": "Completed"}]})
+    fields = {"id": {"type": "integer"}, "updatedAt": {"type": "string"}, "customScore__c": {"type": "string"}}
+
+    def export_csv(request, context):
+        if "customScore__c" in export.last_request.json()["fields"]:
+            return "id,updatedAt,customScore__c\n3,2024-01-02T00:00:00Z,high\n"
+        return "id,updatedAt\n3,2024-01-02T00:00:00Z\n"
+
+    requests_mock.get("/bulk/v1/leads/export/lead-export-id/file.json", text=export_csv)
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name="leads", json_schema={"properties": fields}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=["updatedAt"],
+            )
+        ]
+    )
+
+    messages = list(SourceMarketo(catalog, config, None).read(logger, config, catalog))
+
+    assert set(export.last_request.json()["fields"]) == set(fields)
+    assert [message.record.data["customScore__c"] for message in messages if message.type == Type.RECORD] == ["high"]
+    assert [message.state.stream.stream_state.updatedAt for message in messages if message.type == Type.STATE][-1] == config["end_date"]
 
 
 def test_leads_describe_http_error_falls_back_to_static_schema(config, requests_mock, caplog):
