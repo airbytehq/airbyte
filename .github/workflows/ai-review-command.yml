@@ -33,6 +33,7 @@ permissions:
 jobs:
   pr-ai-review:
     runs-on: ubuntu-latest
+    environment: hydra-workflows
     steps:
       - name: Get job variables
         id: job-vars
@@ -42,19 +43,10 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
 
-      - name: Authenticate as GitHub App
-        uses: actions/create-github-app-token@v3.0.0
-        id: get-app-token
-        with:
-          owner: "airbytehq"
-          repositories: "airbyte,oncall"
-          app-id: ${{ secrets.OCTAVIA_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
-
       - name: Get PR details
         id: pr-details
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IN_PR: ${{ inputs.pr }}
         run: |
           PR_URL="https://api.github.com/repos/${{ github.repository }}/pulls/${IN_PR}"
@@ -79,7 +71,7 @@ jobs:
       - name: Mark PR as ready for review
         if: steps.pr-details.outputs.is-draft == 'true' && steps.pr-details.outputs.support-bot-assigned == 'true'
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           NODE_ID: ${{ steps.pr-details.outputs.node-id }}
         run: |
           echo "PR is draft — marking as ready for review..."
@@ -94,9 +86,9 @@ jobs:
 
       - name: Post start comment
         if: ${{ inputs.comment-id }}
-        uses: peter-evans/create-or-update-comment@v4.0.0
+        uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
-          token: ${{ steps.get-app-token.outputs.token }}
+          token: ${{ secrets.GITHUB_TOKEN }}
           comment-id: ${{ inputs.comment-id }}
           issue-number: ${{ inputs.pr }}
           body: |
@@ -106,13 +98,13 @@ jobs:
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
       - name: Run PR AI Review
-        uses: airbytehq/devin-action@v1.1.3
+        uses: airbytehq/devin-action@38af11455158cd5699cc4defdeb3bbbda7cb8b3c # v1.1.3
         with:
           comment-id: ${{ inputs.comment-id }}
           issue-number: ${{ inputs.pr }}
           playbook-macro: "!pr_ai_review"
-          devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
-          github-token: ${{ steps.get-app-token.outputs.token }}
+          devin-token: ${{ secrets.HYDRA_DEVIN_API_KEY }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
           api-version: v3
           org-id: ${{ vars.DEVIN_AI_ORG_ID }}
           start-message: |
