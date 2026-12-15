@@ -32,11 +32,8 @@ object JdbcUrlParams {
 
     private val log = KotlinLogging.logger {}
 
-    /** What [parse] does on Airbyte Cloud with a name the connector does not accept. */
     enum class Enforcement {
-        /** Log a warning and pass the parameter to the driver. */
         WARN,
-        /** Refuse the configuration. */
         FAIL,
     }
 
@@ -122,7 +119,6 @@ object JdbcUrlParams {
         return properties
     }
 
-    /** Why [name] is not accepted on Airbyte Cloud, or `null` if it is. */
     private fun refusal(
         name: String,
         allowed: Set<String>,
