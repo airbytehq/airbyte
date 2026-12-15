@@ -314,9 +314,9 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun onCloudWarnPassesNamesThatAreNotAccepted() {
+    fun onCloudWarnLeavesOutNamesThatAreNotAccepted() {
         assertEquals(
-            mapOf("loginTimeout" to "5", SECRET_NAME to SECRET_VALUE, "uſer" to "x"),
+            mapOf("loginTimeout" to "5"),
             parse(
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
                 setOf("loginTimeout", "Abc"),
@@ -327,9 +327,9 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun onCloudWarnWithAnEmptyAllowedListPassesEveryName() {
+    fun onCloudWarnWithAnEmptyAllowedListLeavesOutEveryName() {
         assertEquals(
-            mapOf("loginTimeout" to "5"),
+            emptyMap<String, String>(),
             parse(
                 "loginTimeout=5",
                 emptySet(),
@@ -359,7 +359,7 @@ class JdbcUrlParamsTest {
     @Test
     fun thePublicParseTakesAnEnforcement() {
         assertEquals(
-            mapOf(SECRET_NAME to "x"),
+            emptyMap<String, String>(),
             JdbcUrlParams.parse(
                 "$SECRET_NAME=x",
                 setOf("loginTimeout"),

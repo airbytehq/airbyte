@@ -19,8 +19,9 @@ import java.util.Locale
  * - On Airbyte Cloud ([FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT]), a name must be in [GLOBAL_ALLOWED]
  *   or in the connector's `allowed` list, and may contain only ASCII letters, digits, `.`, `_`, `-`
  *   and `$`, so that Unicode case rules cannot match a name to a listed one. Names match without
- *   regard to case. The connector's [Enforcement] decides whether a name that breaks these rules is
- *   refused or only logged. Outside Airbyte Cloud every name is accepted.
+ *   regard to case. The connector's [Enforcement] decides whether a name that breaks these rules
+ *   fails the configuration or is left out with a warning. Outside Airbyte Cloud every name is
+ *   accepted.
  * - Each name is returned as the value spells it. When a name repeats with the same spelling, the
  *   last value replaces the earlier one. A name that repeats with different capitalization is
  *   refused, on and off Airbyte Cloud.
@@ -89,12 +90,16 @@ object JdbcUrlParams {
                     "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
                 )
             }
+            var ignored = false
             if (onCloud) {
                 val refusal = refusal(name, accepted, allowedLowercase)
                 if (refusal != null) {
                     when (enforcement) {
                         Enforcement.FAIL -> throw ConfigErrorException(refusal)
-                        Enforcement.WARN -> notAccepted++
+                        Enforcement.WARN -> {
+                            notAccepted++
+                            ignored = true
+                        }
                     }
                 }
             }
@@ -104,13 +109,15 @@ object JdbcUrlParams {
                     "JDBC URL parameters contain the same name more than once with different capitalization.",
                 )
             }
-            properties[name] = decode(nameAndValue[1].trim())
+            if (!ignored) {
+                properties[name] = decode(nameAndValue[1].trim())
+            }
         }
         if (notAccepted > 0) {
             log.warn {
                 "JDBC URL parameters contain $notAccepted name(s) that this connector does not " +
-                    "accept on Airbyte Cloud. They are passed to the driver for now and will be " +
-                    "refused in a future version. ${acceptedNames(accepted)}"
+                    "accept on Airbyte Cloud. They are ignored, and a future version will " +
+                    "refuse them. ${acceptedNames(accepted)}"
             }
         }
         return properties
