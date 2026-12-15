@@ -5,7 +5,7 @@
 import json
 import os
 from abc import ABC, abstractmethod
-from typing import Any, Iterable, Mapping, MutableMapping, Optional
+from typing import Any, Iterable, Mapping, MutableMapping, Optional, Union
 from urllib.parse import parse_qsl, urlparse
 
 import pendulum
@@ -49,7 +49,10 @@ class LinnworksStream(HttpStream, ABC):
         for record in json:
             yield record
 
-    def backoff_time(self, response: requests.Response) -> Optional[float]:
+    def backoff_time(self, response: Optional[Union[requests.Response, requests.RequestException]]) -> Optional[float]:
+        # The CDK also passes timeouts and connection errors, which have no headers. None selects its default backoff.
+        if not isinstance(response, requests.Response):
+            return None
         delay_time = response.headers.get("Retry-After")
         if delay_time:
             return int(delay_time)

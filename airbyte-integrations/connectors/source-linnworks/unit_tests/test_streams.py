@@ -195,3 +195,17 @@ def test_stock_items_read_records_stops_on_bad_request(authenticator, requests_m
 
     assert len(records) == StockItems.page_size
     assert [r.qs["pagenumber"] for r in requests_mock.request_history if r.url.startswith(items_url)] == [["1"], ["2"]]
+
+
+@pytest.mark.parametrize("error", [requests.ReadTimeout, requests.ConnectionError])
+def test_read_retries_after_transport_error(authenticator, requests_mock, mocker, error):
+    mocker.patch("time.sleep")
+    locations = requests_mock.post(
+        f"{SERVER}/api/Inventory/GetStockLocations",
+        [{"exc": error}, {"json": [{"StockLocationIntId": 1}]}],
+    )
+
+    records = list(StockLocations(authenticator=authenticator).read_only_records())
+
+    assert [record["StockLocationIntId"] for record in records] == [1]
+    assert locations.call_count == 2
