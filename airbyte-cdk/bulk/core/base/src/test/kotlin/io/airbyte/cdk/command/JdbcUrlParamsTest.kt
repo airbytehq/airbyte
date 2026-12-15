@@ -18,9 +18,9 @@ class JdbcUrlParamsTest {
         allowed: Set<String>,
         featureFlags: Set<FeatureFlag>,
         globalAllowed: Set<String> = JdbcUrlParams.GLOBAL_ALLOWED,
-        enforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
+        cloudEnforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
     ): Map<String, String> =
-        JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags, enforcement, globalAllowed)
+        JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags, cloudEnforcement, globalAllowed)
 
     // Parsing: the same on and off Airbyte Cloud.
 
@@ -181,7 +181,7 @@ class JdbcUrlParamsTest {
                             jdbcUrlParams,
                             setOf("loginTimeout"),
                             flags(cloud),
-                            enforcement = enforcement,
+                            cloudEnforcement = enforcement,
                         )
                     }
                 assertEquals(
@@ -321,7 +321,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
                 setOf("loginTimeout", "Abc"),
                 CLOUD,
-                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                cloudEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -334,7 +334,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout=5",
                 emptySet(),
                 CLOUD,
-                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                cloudEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -347,7 +347,7 @@ class JdbcUrlParamsTest {
                     "loginTimeout",
                     emptySet(),
                     CLOUD,
-                    enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                    cloudEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
                 )
             }
         assertEquals(

@@ -53,23 +53,23 @@ object JdbcUrlParams {
      *   [GLOBAL_ALLOWED]; a connector that accepts no other names passes an empty set.
      * @param featureFlags the active feature flags; [allowed] is enforced only with
      *   [FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT].
-     * @param enforcement what to do on Airbyte Cloud with a name outside the accepted names.
+     * @param cloudEnforcement what to do on Airbyte Cloud with a name outside the accepted names.
      */
     @JvmStatic
     fun parse(
         jdbcUrlParams: String?,
         allowed: Set<String>,
         featureFlags: Set<FeatureFlag>,
-        enforcement: Enforcement,
+        cloudEnforcement: Enforcement,
     ): Map<String, String> =
-        parse(jdbcUrlParams, allowed, featureFlags, enforcement, GLOBAL_ALLOWED)
+        parse(jdbcUrlParams, allowed, featureFlags, cloudEnforcement, GLOBAL_ALLOWED)
 
     /** [parse] with the global list as a parameter, so tests can supply a non-empty one. */
     internal fun parse(
         jdbcUrlParams: String?,
         allowed: Set<String>,
         featureFlags: Set<FeatureFlag>,
-        enforcement: Enforcement,
+        cloudEnforcement: Enforcement,
         globalAllowed: Set<String>,
     ): Map<String, String> {
         val accepted = globalAllowed + allowed
@@ -92,10 +92,10 @@ object JdbcUrlParams {
             }
             var ignored = false
             if (onCloud) {
-                val refusal = refusal(name, accepted, allowedLowercase)
-                if (refusal != null) {
-                    when (enforcement) {
-                        Enforcement.FAIL -> throw ConfigErrorException(refusal)
+                val refusalMessage = refusal(name, accepted, allowedLowercase)
+                if (refusalMessage != null) {
+                    when (cloudEnforcement) {
+                        Enforcement.FAIL -> throw ConfigErrorException(refusalMessage)
                         Enforcement.REMOVE_AND_WARN -> {
                             notAccepted++
                             ignored = true

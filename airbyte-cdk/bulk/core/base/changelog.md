@@ -4,7 +4,7 @@
 
 #### Breaking changes
 
-##### `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` → `parse(jdbcUrlParams, allowed, featureFlags, enforcement)`
+##### `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` → `parse(jdbcUrlParams, allowed, featureFlags, cloudEnforcement)`
 
 To migrate, pass `JdbcUrlParams.Enforcement.FAIL` to keep the 1.0.9 behavior. To roll an allow list out without failing existing configurations on Airbyte Cloud, pass `REMOVE_AND_WARN`, which drops names outside the list, and switch to `FAIL` in the connector's next major version.
 
