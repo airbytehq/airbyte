@@ -36,9 +36,9 @@ object JdbcUrlParams {
      * - With [checkAllowedNames], which callers set on Airbyte Cloud: a name must be in
      *   [GLOBAL_ALLOWED] or in [allowedNames], and may contain only ASCII letters, digits, `.`,
      *   `_`, `-` and `$` (so that Unicode case rules cannot match a name to a listed one). Names
-     *   match without regard to case. [enforcement] decides whether a name that breaks these rules
-     *   fails the configuration or is left out with a warning. Without [checkAllowedNames], every
-     *   name is accepted.
+     *   match without regard to case. [cloudEnforcement] decides whether a name that breaks these
+     *   rules fails the configuration or is left out with a warning. Without [checkAllowedNames],
+     *   every name is accepted.
      * - Returns each name as the value spells it. When a name repeats with the same spelling, the
      *   last value replaces the earlier one. Refuses a name that repeats with different
      *   capitalization, with or without [checkAllowedNames].
@@ -51,9 +51,9 @@ object JdbcUrlParams {
         jdbcUrlParams: String?,
         allowedNames: Set<String>,
         checkAllowedNames: Boolean,
-        enforcement: Enforcement,
+        cloudEnforcement: Enforcement,
     ): Map<String, String> =
-        parse(jdbcUrlParams, allowedNames, checkAllowedNames, enforcement, GLOBAL_ALLOWED)
+        parse(jdbcUrlParams, allowedNames, checkAllowedNames, cloudEnforcement, GLOBAL_ALLOWED)
 
     /** [parse] with the global list as a parameter, so tests can supply one. */
     @VisibleForTesting
@@ -61,7 +61,7 @@ object JdbcUrlParams {
         jdbcUrlParams: String?,
         allowedNames: Set<String>,
         checkAllowedNames: Boolean,
-        enforcement: Enforcement,
+        cloudEnforcement: Enforcement,
         globalAllowedNames: Set<String>,
     ): Map<String, String> {
         val acceptedNames = globalAllowedNames + allowedNames
@@ -83,10 +83,10 @@ object JdbcUrlParams {
             }
             var ignored = false
             if (checkAllowedNames) {
-                val refusal = refusal(name, acceptedNames, allowedLowercase)
-                if (refusal != null) {
-                    when (enforcement) {
-                        Enforcement.FAIL -> throw ConfigErrorException(refusal)
+                val refusalMessage = refusal(name, acceptedNames, allowedLowercase)
+                if (refusalMessage != null) {
+                    when (cloudEnforcement) {
+                        Enforcement.FAIL -> throw ConfigErrorException(refusalMessage)
                         Enforcement.REMOVE_AND_WARN -> {
                             notAccepted++
                             ignored = true

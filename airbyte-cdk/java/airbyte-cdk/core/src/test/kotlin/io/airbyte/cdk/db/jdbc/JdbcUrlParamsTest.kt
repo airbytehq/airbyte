@@ -19,13 +19,13 @@ class JdbcUrlParamsTest {
         allowedNames: Set<String>,
         checkAllowedNames: Boolean,
         globalAllowedNames: Set<String> = JdbcUrlParams.GLOBAL_ALLOWED,
-        enforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
+        cloudEnforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
     ): Map<String, String> =
         JdbcUrlParams.parse(
             jdbcUrlParams,
             allowedNames,
             checkAllowedNames,
-            enforcement,
+            cloudEnforcement,
             globalAllowedNames,
         )
 
@@ -304,7 +304,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
                 setOf("loginTimeout", "ApplicationName"),
                 ENFORCED,
-                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                cloudEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -317,7 +317,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout=5",
                 emptySet(),
                 ENFORCED,
-                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                cloudEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             ),
         )
     }
@@ -330,7 +330,7 @@ class JdbcUrlParamsTest {
                 jdbcUrlParams,
                 setOf("loginTimeout"),
                 ENFORCED,
-                enforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
+                cloudEnforcement = JdbcUrlParams.Enforcement.REMOVE_AND_WARN,
             )
         }
     }
