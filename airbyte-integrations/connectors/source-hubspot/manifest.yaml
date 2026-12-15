@@ -3356,7 +3356,8 @@ spec:
           window it was in. If many records were modified within a short
           period, lower this value (for example to 1 or 7) so that progress is
           saved more often. Smaller windows make more API requests, including
-          one request for each empty window since the start date.
+          one request for each empty window since the start date. Custom
+          object and association streams don't use this setting.
         examples:
           - 7
         maximum: 30

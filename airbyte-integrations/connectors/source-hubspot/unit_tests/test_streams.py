@@ -17,6 +17,7 @@ from airbyte_cdk.models import (
     ConfiguredAirbyteCatalogSerializer,
     StreamDescriptor,
     SyncMode,
+    Type,
 )
 from airbyte_cdk.sources.types import Record
 from airbyte_cdk.test.entrypoint_wrapper import discover, read
@@ -311,9 +312,10 @@ def test_crm_incremental_with_state_uses_search_endpoint(requests_mock, config, 
     )
 
 
-def _mock_companies_search(requests_mock, records_by_updated_at):
+def _mock_companies_search(requests_mock, records_by_updated_at, failing_updated_at=None):
     """Mock the companies CRM Search endpoint. Returns the records whose updatedAt falls inside the request's
-    hs_lastmodifieddate bounds and records each request's (GTE, LTE) bounds."""
+    hs_lastmodifieddate bounds and records each request's (GTE, LTE) bounds. A request whose bounds contain
+    `failing_updated_at` gets a 400 response, which fails the stream."""
     mock_dynamic_schema_requests_with_skip(requests_mock, ["company"])
     mock_v3_properties(requests_mock, "company", [{"name": "hs_lastmodifieddate", "type": "datetime"}])
     requests_mock.get(
@@ -332,6 +334,9 @@ def _mock_companies_search(requests_mock, records_by_updated_at):
         upper = int(next(f["value"] for f in filters if f["propertyName"] == "hs_lastmodifieddate" and f["operator"] == "LTE"))
         min_id = int(next(f["value"] for f in filters if f["propertyName"] == "hs_object_id"))
         bounds.append((lower, upper))
+        if failing_updated_at is not None and lower <= to_ms(failing_updated_at) <= upper:
+            context.status_code = 400
+            return {"status": "error", "message": "simulated failure inside this window"}
         results = [
             {
                 "id": str(index),
@@ -399,6 +404,56 @@ def test_crm_search_smaller_window_saves_progress_before_last_window(requests_mo
     saved_cursors = [parse(message.state.stream.stream_state.__dict__["updatedAt"]) for message in output.state_messages]
     assert saved_cursors[-1] == parse(last_window_record)
     assert (parse(first_window_record) in saved_cursors) is expect_checkpoint_inside_range, f"Saved cursors: {saved_cursors}"
+
+
+@pytest.mark.parametrize(
+    "window_days, expect_first_window_saved",
+    [
+        pytest.param(None, False, id="default_30_days_saves_nothing"),
+        pytest.param(7, True, id="7_days_keeps_first_window"),
+    ],
+)
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_crm_search_failure_in_last_window_keeps_earlier_windows(requests_mock, config, window_days, expect_first_window_saved):
+    first_window_record = "2022-03-05T00:00:00.000Z"
+    failing_time = "2022-03-09T00:00:00.000Z"
+    _mock_companies_search(requests_mock, [first_window_record], failing_updated_at=failing_time)
+    config["num_worker"] = 1
+    if window_days is not None:
+        config["crm_search_window_days"] = window_days
+
+    state = StateBuilder().with_stream_state("companies", {"updatedAt": "2022-03-01T00:00:00.000Z"}).build()
+    output = read_from_stream(config, "companies", SyncMode.incremental, state, expecting_exception=True)
+
+    def parse(value):
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    # Saved cursors emitted before the stream's first error, in output order.
+    saved_before_error = []
+    for message in output.get_message_iterator():
+        if message.type == Type.TRACE and message.trace.error is not None:
+            break
+        if message.type == Type.STATE:
+            saved_before_error.append(parse(message.state.stream.stream_state.__dict__["updatedAt"]))
+
+    assert output.errors, "the read should fail in the window that contains the failing time"
+    assert (parse(first_window_record) in saved_before_error) is expect_first_window_saved, f"Saved cursors: {saved_before_error}"
+
+
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_custom_object_search_ignores_crm_search_window_days(requests_mock, config, custom_object_schema):
+    """Custom object streams have no `step`: each incremental sync is a single CRM Search window, whatever
+    `crm_search_window_days` is. The docs say the setting does not apply to them; update them if this changes."""
+    mock_dynamic_schema_requests_with_skip(requests_mock, [])
+    requests_mock.get("https://api.hubapi.com/crm/v3/schemas", json={"results": [custom_object_schema]})
+    search = requests_mock.post("https://api.hubapi.com/crm/v3/objects/p19936848_Animal/search", json={"results": []})
+    config["num_worker"] = 1
+    config["crm_search_window_days"] = 1
+
+    state = StateBuilder().with_stream_state("animals", {"updatedAt": "2022-03-01T00:00:00.000Z"}).build()
+    read_from_stream(config, "animals", SyncMode.incremental, state)
+
+    assert search.call_count == 1
 
 
 @freezegun.freeze_time("2022-03-10T14:42:00Z", as_kwarg="clock")
