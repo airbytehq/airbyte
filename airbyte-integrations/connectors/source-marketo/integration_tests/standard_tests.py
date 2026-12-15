@@ -1,0 +1,29 @@
+# Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+
+import logging
+from collections.abc import Iterator, Mapping
+from typing import Any
+
+from source_marketo import SourceMarketo
+
+from airbyte_cdk.models import AirbyteMessage, AirbyteStateMessage, ConfiguredAirbyteCatalog
+from airbyte_cdk.test.models import ConnectorTestScenario
+from airbyte_cdk.test.standard_tests import SourceTestSuiteBase
+
+
+class TestAirbyteStandardTests(SourceTestSuiteBase):
+    @classmethod
+    def create_connector(cls, scenario: ConnectorTestScenario | None) -> SourceMarketo:
+        config = scenario.get_config_dict(connector_root=cls.get_connector_root_dir(), empty_if_missing=True) if scenario else None
+        source = SourceMarketo(catalog=None, config=config, state=None)
+
+        def read(
+            logger: logging.Logger,
+            config: Mapping[str, Any],
+            catalog: ConfiguredAirbyteCatalog,
+            state: list[AirbyteStateMessage] | None = None,
+        ) -> Iterator[AirbyteMessage]:
+            return SourceMarketo(catalog=catalog, config=config, state=state).read(logger, config, catalog, state)
+
+        source.read = read
+        return source
