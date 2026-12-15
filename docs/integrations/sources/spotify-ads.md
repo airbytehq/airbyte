@@ -51,6 +51,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.0.52 | 2026-12-15 | TBD | Update the Airbyte CDK to 7.51.2 |
 | 0.0.51 | 2026-12-15 | [94343](https://github.com/airbytehq/airbyte/pull/94343) | Declare record schemas for all streams, including the primary key and cursor fields, so typed destinations can create columns and deduplicate |
 | 0.0.50 | 2026-12-09 | [94348](https://github.com/airbytehq/airbyte/pull/94348) | Stop emitting `0` for `campaign_performance` metrics that the report row doesn't return.  |
 | 0.0.49 | 2026-11-10 | [91740](https://github.com/airbytehq/airbyte/pull/91740) | Update dependencies |
