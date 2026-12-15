@@ -705,6 +705,22 @@ schemas:
         type:
           - string
           - "null"
+      tax_ids:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+            type:
+              type:
+                - string
+                - "null"
       currency_code:
         type:
           - string
@@ -749,6 +765,18 @@ schemas:
           - string
           - "null"
       delivery_goal_group:
+        type:
+          - string
+          - "null"
+      delivery:
+        type:
+          - string
+          - "null"
+      derived_status:
+        type:
+          - string
+          - "null"
+      salesforce_sales_order:
         type:
           - string
           - "null"
