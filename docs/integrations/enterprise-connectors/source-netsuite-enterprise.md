@@ -82,11 +82,9 @@ See [Oracle's OAuth 2.0 requirements for SuiteAnalytics Connect](https://docs.or
 - **Concurrency**: the maximum number of concurrent queries, `1` by default. Each SuiteAnalytics Connect session can run one query at a time. The connection limit varies, and more than 50 open connections can cause errors. If connections fail after you increase concurrency, reduce it. See [SuiteAnalytics Connect connection limits](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4153627846.html).
 - **Checkpoint Target Time Interval**: the target number of seconds between sync checkpoints, when possible. The default is `300`.
 
-<span id="jdbc-url-params" />
+### JDBC URL Params
 
-### Additional driver properties
-
-In **JDBC URL Params**, enter optional NetSuite driver properties as `key=value` pairs separated by `&`, for example `queryTimeout=60&loginTimeout=30`.
+Enter optional NetSuite driver properties as `key=value` pairs separated by `&`, for example `queryTimeout=60&loginTimeout=30`.
 
 The connector encrypts the connection and doesn't support custom certificate authorities. The following properties return a configuration error:
 
