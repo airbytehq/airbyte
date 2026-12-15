@@ -14,23 +14,23 @@ APIs.
 - `manifest.yaml` -- Declarative stream definitions, authentication, pagination, error handling, and
   schemas (~7600 lines).
 - `components.py` -- Custom Python components for behaviors that cannot be expressed in YAML alone.
-- `CONTRIBUTING.md` -- **Read this first.** Documents all non-obvious connector-specific behaviors
-  including hidden API calls during extraction, dual-endpoint selection, pagination workarounds, and
-  property chunking. Understanding these behaviors is critical before making changes.
+- `CONTRIBUTING.md` -- High-level, human-facing summary of the behaviors documented in this file, one
+  entry per section below.
 
 
 ## Important Patterns
 
-- CRM search streams make additional association API calls inside the record extractor. See
-  `CONTRIBUTING.md` section 1.
-- The engagements stream dynamically selects between two different API endpoints. See `CONTRIBUTING.md`
-  section 2.
-- CRM search pagination uses `hs_object_id` keyset paging with `after` always set to 0. See
-  `CONTRIBUTING.md` section 3.
+- CRM search streams make additional association API calls inside the record extractor. See section 1.
+- The engagements stream dynamically selects between two different API endpoints. See section 2.
+- CRM search pagination uses `hs_object_id` keyset paging with `after` always set to 0. See section 3.
 - Contacts, deals, and custom objects use `StateDelegatingStream` to select full-refresh or incremental
-  implementations. See `CONTRIBUTING.md` section 4.
-- Many streams use character-based property chunking (15,000 char limit). See `CONTRIBUTING.md` section 5.
-- Authentication retries on 401 to handle mid-sync token expiration. See `CONTRIBUTING.md` section 8.
+  implementations. See section 4.
+- Many streams use character-based property chunking (8,000 char limit). See section 5.
+- Authentication retries on 401 to handle mid-sync token expiration. See section 8.
+- Values that the dynamic stream resolvers write into stream definitions are typed as text, and association
+  stream settings that contain `{` or `\` are rejected. See section 10.
+- CRM Search streams save progress only after a whole date window (`crm_search_window_days`, default 30)
+  has been read. See section 11.
 
 
 This document describes the biggest non-obvious gotchas in `source-hubspot` that deviate from standard
@@ -137,23 +137,29 @@ endpoint avoids. Until the saved cursor is capped at the sync start, users shoul
 to at least the duration of a no-state sync. `test_crm_first_sync_state_overshoot_is_covered_by_lookback_window`
 covers both the loss and the mitigation.
 
+When `prefix_colliding_custom_objects` is enabled, custom objects whose name matches a built-in stream are exposed as `custom_object_<name>`. It is opt-in because, with the flag off, a colliding custom object replaces the built-in stream at read time (the CDK resolves streams by name and dynamic streams come last), and some existing connections depend on that. When adding a built-in stream, update the built-in name list in `definitions.custom_object_stream_name` in `manifest.yaml`; `test_custom_objects_never_collide_with_any_builtin_stream` guards it.
+
 ---
 
 ## 5. Property Chunking with Character-Based Limits
 
-Many streams use `PropertyChunking` to split property requests into chunks with a **15,000 character
-limit** (not a count limit). This affects property history streams (companies, contacts, deals),
-archived streams, forms, custom objects, and base CRM object streams (goals, products, line_items).
+Many streams use `PropertyChunking` to split property requests into chunks with an **8,000 character
+limit** (not a count limit). This affects `contacts` and `deals` read without state, `deals_archived`,
+property history streams (companies, contacts, deals), forms, custom objects, and base CRM object
+streams (goals, products, line_items).
 
 HubSpot's CRM v3 list endpoints accept property names as query parameters (e.g.,
 `?properties=name,email,phone,...`). Because HubSpot accounts can have hundreds of custom properties
 with long names, the resulting URL can exceed HTTP URL length limits imposed by HubSpot's
-infrastructure and intermediary proxies. HubSpot does not document a specific URL length limit, but
-the connector uses a 15,000 character threshold as a conservative safe maximum based on observed
-failures. Properties are fetched dynamically from `/properties/v2/{entity}/properties` and then split
-into character-bounded chunks.
+infrastructure and intermediary proxies. HubSpot does not document a specific URL length limit. Since
+December 2026, list requests whose URL is longer than roughly 10,700 characters fail with
+`431 Request Header Fields Too Large`, so the connector uses an 8,000 character threshold. The limit
+applies only to the `properties` value, counting each name plus 3 characters for its encoded comma
+(`%2C`), so the rest of the URL fits in the remaining room. Properties are fetched dynamically (for
+example from `/properties/v2/{entity}/properties`, or `/crm/v3/properties/{entity}` for `contacts` and
+`deals`) and then split into character-bounded chunks.
 
-**Why this matters:** This means what looks like a single page of 100 records may actually require N parallel HTTP requests behind the scenes (one per property chunk), all stitched together before being emitted. If a user adds many custom properties to their HubSpot objects, the number of HTTP calls per page silently multiplies. CRM search streams (POST) send properties in the request body and don't need chunking -- only GET-based list endpoints are affected.
+**Why this matters:** This means what looks like a single page of 100 records may actually require N HTTP requests, sent one after another, behind the scenes (one per property chunk), all stitched together before being emitted. If a user adds many custom properties to their HubSpot objects, the number of HTTP calls per page silently multiplies. CRM search streams (POST) send properties in the request body and don't need chunking -- only GET-based list endpoints are affected.
 
 ---
 
@@ -252,6 +258,110 @@ two separate rate limit policies:
 The error handler uses dual backoff on 429 responses: first the `Retry-After` header, then exponential
 backoff as fallback. This dual approach is necessary because HubSpot does not always include the
 `Retry-After` header on 429 responses.
+
+---
+
+## 10. Dynamic Stream Mappings: Config and API Values Stay Text
+
+The three `dynamic_streams` resolvers write values into stream templates. `HttpComponentsResolver`
+builds one stream per custom object returned by `GET /crm/v3/schemas`, and two
+`ConfigComponentsResolver`s build one stream per entry of `association_streams` and
+`custom_object_association_streams`. Each `components_mapping` value is a Jinja template, and the CDK
+does more than render it:
+
+- The rendered text goes through `ast.literal_eval`, and for `ConfigComponentsResolver` then through
+  `yaml.safe_load`. Without `value_type`, text such as `None`, `2024`, `[a]` or `a: b` becomes a
+  non-string object. With `value_type: string` the result stays a string and the YAML step is skipped.
+- Values under the stream's `$parameters` are copied onto every component of the stream whose field of
+  the same name is empty, custom components included (`HubspotErrorHandler`,
+  `HubspotCRMSearchPaginationStrategy`).
+- Some resolved strings are rendered again at runtime: the stream name once per record (and read as a
+  literal again), and every string in `request_body_json` once per request.
+
+The mappings follow these rules, and `unit_tests/test_dynamic_stream_values.py` pins them:
+
+- **`from_object` and `to_object`** in both association resolvers use `| trim(' \\t\\r\\n')` and
+  `value_type: string`, so they always resolve to text. Keep the doubled backslashes: YAML turns each
+  pair into one and Jinja decodes the escape. The association template's `$parameters` placeholders for
+  these keys are empty, so the values do reach component fields. There is no `'%r' | format(...)`: an
+  identifier typed with quotes (`'p_my_custom_object'`) resolves without them, as it always has.
+- **Association stream names** (the `name` mappings of both association resolvers) are deliberately left
+  as they are. The literal and YAML steps normalize names (`Report #1` resolves to `Report`,
+  ` Padded name ` to `Padded name`, `"Quoted name"` to `Quoted name`), so any serializer or `value_type`
+  there would rename existing streams. Instead, `AssociationStreamsValidationStrategy`, wired as two
+  `DpathValidator`s under `spec.config_normalization_rules`, refuses these settings with a config error
+  that names the position, before any stream is built and before any request is sent:
+  - `from_object` or `to_object` containing `{` or `\`, because the default stream name is built from
+    them, or `#`: with `value_type: string` a ` #` is no longer dropped as a YAML comment, and in a request
+    path it would start the URL fragment.
+  - A `stream_name` containing `{` or `\` that does not resolve to exactly the text typed: it contains
+    `{{`, `{%` or `{#`, `ast.literal_eval` reads it, or `yaml.safe_load` returns anything other than the
+    same string. Every Jinja delimiter starts with `{`, so only a name that already holds a delimiter, or
+    that one of the parse steps changes, can resolve to a template. Names such as `Budget {FY26}` or
+    `C:\data\q1` keep resolving to themselves; quoted, padded, multi-line or ` #`-suffixed names with
+    `{` or `\` are refused.
+
+  When a config has neither array, `DpathValidator` logs `Validation skipped. Key not found` at INFO;
+  that is expected.
+- **Custom object stream names** come from HubSpot. `definitions.custom_object_stream_name` replaces the
+  `{` that opens `{{`, `{%` or `{#` with `_` (an object named `pets{{}}` becomes the stream `pets{_}}`),
+  and the three name mappings use `value_type: string` without `'%r'`. The name is read as a literal
+  again for every record, so an object named `"cars"` must keep resolving to `cars`. Objects named
+  `None`, `True` or `False` resolve to streams of that name.
+- **Custom object properties** reach the CRM search body through
+  `{{ parameters['schema_properties'] | map(attribute='name') | select('string') | list }}`. The result
+  of an expression is not rendered again, so property names are sent as they are. `$parameters.entity`
+  uses `'%r' | format(...)` with `value_type: string`; the two only work together, because the literal
+  step strips the quotes that `'%r'` adds.
+- **The custom object template's `$parameters` placeholders** (`custom_entity`,
+  `schema_properties_placeholder`) must stay non-empty. Propagation never overwrites a component field
+  that already has a value, so these placeholders keep the resolved values off component fields.
+
+**Why this matters:** An untyped mapping can turn a config value or a name from HubSpot into a list, a mapping or a number, which changes the stream definition or fails `discover` for the whole source, and a value that ends up as the text of a string the CDK renders again is evaluated as a template. Do not change the association stream name mappings, do not add `'%r'` or `tojson` to any stream name mapping (both rename streams), and do not write config or API values into request body strings: read them from `$parameters` through an expression.
+
+## 11. CRM Search Windows: Progress Is Saved Only Per Window
+
+`base_crm_search_incremental_stream` slices each sync into date windows on the cursor property
+(`step`, 30 days by default). Within a window, records are sorted by `hs_object_id`, not by date, so the
+cursor cannot be saved part-way through a window. State is saved only when a window has been read
+completely, and the concurrent cursor only moves past the first unbroken run of finished windows. With
+`num_worker` > 1, several windows are read at the same time and share the 5-per-second search budget, so
+each one finishes later than it would alone.
+
+On accounts where most records were modified within a few weeks, a window can hold hundreds of thousands
+of records and take many hours. A sync that fails before the window finishes saves nothing for that
+stream, and the next attempt reads the window again (and an Append destination writes the records
+again). The optional `crm_search_window_days` setting (1 to 30, default 30) sets `step`; smaller windows
+save progress more often at the cost of about one extra search request per window, including empty
+ones. Each stream pays that cost separately against the shared search budget: with 1-day windows from
+the default 2006 start date, about 7,500 requests per stream, or about 75,000 (about 4 hours) for a new
+connection that syncs the ten search streams that have no list-endpoint first sync.
+
+The smallest window is 1 day. If more records were modified on one day than an attempt can read (an
+import, or a workflow that touched every record), that window still restarts on every attempt.
+
+The setting reaches only streams built on `base_crm_search_incremental_stream`: `companies`, `contacts`,
+`deals`, `deal_splits`, the five `engagements_*` search streams, `leads`, `listings` and `tickets`. It
+does not reach:
+
+- **Custom objects.** The `incremental_stream` in the custom object `DynamicDeclarativeStream` template
+  references `#/definitions/incremental_sync` with no `step`, so the CDK uses `timedelta.max` and each
+  incremental sync is a single window from the saved cursor to now. Adding a `step` there would change
+  the request pattern of every custom object connection, so it is not done here.
+  `test_custom_object_search_ignores_crm_search_window_days` pins this; update the docs if it changes.
+- **Association streams.** `base_crm_search_incremental_parent_stream` keeps its own `step: P30D`.
+
+The CDK reports the saved cursor as the most recent record in the first unbroken run of finished
+windows, or the run's start if it has no records (`_get_latest_complete_time`). Empty windows before the
+first window with records therefore leave the saved cursor at the start date.
+
+**Why this matters:** A small, rare failure (for example a destination error once every few hundred
+batches) can stop a large first sync from ever finishing, because every attempt restarts the same
+window. Do not raise the default without considering this. Saving a record ID inside a window would
+remove the limit but needs a custom cursor. `contacts` and `deals` without state read from the list
+endpoint, which has no windows (section 4), so the setting applies only to their later syncs.
+
+---
 
 ## Incremental Stream Considerations
 

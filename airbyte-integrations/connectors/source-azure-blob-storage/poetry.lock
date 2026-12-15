@@ -2,14 +2,14 @@
 
 [[package]]
 name = "airbyte-cdk"
-version = "7.49.0"
+version = "7.50.5"
 description = "A framework for writing Airbyte Connectors."
 optional = false
 python-versions = "<3.15,>=3.11"
 groups = ["main"]
 files = [
-    {file = "airbyte_cdk-7.49.0-py3-none-any.whl", hash = "sha256:63c04bf3f9f0090d338701089a0c46e68bb79b42593417884e090db78d76b5ad"},
-    {file = "airbyte_cdk-7.49.0.tar.gz", hash = "sha256:4cec5dc160de7e8d67f4e0d67a4f9064bd347f2791fab75313dda9e4e14f3a54"},
+    {file = "airbyte_cdk-7.50.5-py3-none-any.whl", hash = "sha256:e378b0be80ceaeae1ce4deda23a1c9a4736bfe62cd39812096faef0e36fb314b"},
+    {file = "airbyte_cdk-7.50.5.tar.gz", hash = "sha256:428d4ff45426a8472e4afb9577db0a8589448aff96def9fa8b40137146aa0bfe"},
 ]
 
 [package.dependencies]
@@ -23,6 +23,7 @@ certifi = ">=2026.10.23"
 click = ">=8.1.8,<9.0.0"
 cryptography = ">=44.0.0,<45.0.0 || >45.0.0,<45.0.1 || >45.0.1"
 dateparser = ">=1.2.2,<2.0.0"
+dnspython = ">=2.7.0,<3.0.0"
 dpath = ">=2.1.6,<3.0.0"
 dunamai = ">=1.22.0,<2.0.0"
 fastavro = {version = ">=1.11.0,<2.0.0", optional = true, markers = "extra == \"file-based\""}
@@ -32,7 +33,7 @@ ijson = ">=3.3.0,<4.0.0"
 isodate = ">=0.6.1,<0.7.0"
 Jinja2 = ">=3.1.2,<3.2.0"
 jsonref = ">=1,<2"
-jsonschema = ">=4.17.3,<5.0"
+jsonschema = ">=4.18.0,<5.0"
 markdown = {version = "*", optional = true, markers = "extra == \"file-based\""}
 nltk = "3.9.4"
 openpyxl = {version = ">=3.1.0,<4.0.0", optional = true, markers = "extra == \"file-based\""}
@@ -73,7 +74,7 @@ xmltodict = ">=0.13,<0.15"
 [package.extras]
 dev = ["pytest (>=7,<8)"]
 file-based = ["avro (>=1.11.2,<1.13.0)", "fastavro (>=1.11.0,<2.0.0)", "markdown", "openpyxl (>=3.1.0,<4.0.0)", "pdf2image (==1.16.3)", "pdfminer.six (==20221105)", "pillow (>=13.0.0)", "pyarrow (>=19.0.0,<24.0.0)", "pytesseract (==0.3.10)", "python-calamine (>=0.2.3,<0.9.0)", "python-snappy (==0.7.3)", "unstructured.pytesseract (>=0.3.12)", "unstructured[docx,pptx] (==0.10.27)"]
-manifest-server = ["ddtrace (>=3,<4)", "fastapi (>=0.116.1)", "uvicorn (>=0.35.0)"]
+manifest-server = ["datadog (>=0.52,<0.53)", "ddtrace (>=3,<4)", "fastapi (>=0.116.1)", "uvicorn (>=0.35.0)"]
 sql = ["sqlalchemy (>=2.0,!=2.0.36,<3.0)"]
 vector-db-based = ["cohere (>=4.21,<6.0.0)", "langchain_community (>=0.4,<0.5)", "langchain_core (>=1.2.5,<2.0.0)", "langchain_text_splitters (>=1.0.0,<2.0.0)", "openai[embeddings] (==0.27.9)", "pillow (>=13.0.0)", "tiktoken (>=0.8.0,<0.15.0)"]
 
@@ -959,6 +960,27 @@ tzlocal = ">=0.2"
 [package.extras]
 calendars = ["convertdate (>=2.2.1)", "hijridate"]
 langdetect = ["langdetect (>=1.0.0)"]
+
+[[package]]
+name = "dnspython"
+version = "2.9.2"
+description = "DNS toolkit"
+optional = false
+python-versions = ">=3.11"
+groups = ["main"]
+files = [
+    {file = "dnspython-2.9.2-py3-none-any.whl", hash = "sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8"},
+    {file = "dnspython-2.9.2.tar.gz", hash = "sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9"},
+]
+
+[package.extras]
+dev = ["black (>=26.5)", "coverage (>=7.15)", "hypercorn (>=0.18.0)", "pyright (>=1.1.411)", "pytest (>=9.1)", "pytest-cov (>=7.1)", "quart-trio (>=0.12.0)", "ruff (>=0.16.0)", "sphinx (>=9.1.0) ; python_full_version >= \"3.12.0\"", "sphinx-rtd-theme (>=3.1.0) ; python_full_version >= \"3.12.0\"", "trustme (>=1.2.1)", "ty (>=0.0.85)"]
+dnssec = ["cryptography (>=50)"]
+doh = ["h2 (>=4.4)", "httpcore2 (>=2.13)", "httpx2 (>=2.13)"]
+doq = ["aioquic (>=1.3.0)"]
+idna = ["idna (>=3.20)"]
+trio = ["trio (>=0.34)"]
+wmi = ["wmi (>=1.5.1) ; sys_platform == \"win32\""]
 
 [[package]]
 name = "docker"
@@ -4382,4 +4404,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.11,<3.14"
-content-hash = "c0ae8e4cbcddac4e7bdc99b7de5cb7583a65c5579da29befdda1aaba6ab9ee6e"
+content-hash = "665d1f1e16a8d022832f026c12e70a6886f43ee574a743a60048368ba306b780"

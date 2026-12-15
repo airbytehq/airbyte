@@ -152,12 +152,13 @@ The legacy `tickets` and `e-commerce` scopes are deprecated and might not be ava
 </FieldAnchor>
 
 7. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams. For `contacts`, `deals`, and custom objects, set it to at least the duration of the first incremental sync. See [Missing records](#limitations--troubleshooting) in Troubleshooting.
-8. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
-9. (Optional) To sync history for only some properties, list their internal names in **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties**. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
-10. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
-11. (Optional) Enable **Prefix custom objects that share a name with a built-in stream** if connection setup fails with a duplicate stream name error. See [Custom objects that share a name with a built-in stream](#custom-objects-that-share-a-name-with-a-built-in-stream).
-12. (Optional) Set the **Number of concurrent threads** between 1 and 40. The default is 10. See [Sync concurrency](#sync-concurrency).
-13. Click **Set up source** and wait for the tests to complete.
+8. (Optional) Set the **CRM Search Window Size** in days (1 to 30, default 30). CRM Search streams read records in date windows of this size and save progress only after a whole window has been read. If a large share of your records was modified within a few weeks, lower this value (for example to `7` or `1`) so that a failed sync keeps more of its progress. Custom object and association streams don't use this setting. See [Syncs that never save progress](#limitations--troubleshooting).
+9. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
+10. (Optional) To sync history for only some properties, list their internal names in **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties**. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
+11. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
+12. (Optional) Enable **Prefix custom objects that share a name with a built-in stream** if connection setup fails with a duplicate stream name error. See [Custom objects that share a name with a built-in stream](#custom-objects-that-share-a-name-with-a-built-in-stream).
+13. (Optional) Set the **Number of concurrent threads** between 1 and 40. The default is 10. See [Sync concurrency](#sync-concurrency).
+14. Click **Set up source** and wait for the tests to complete.
 
 <!-- markdownlint-enable MD029 -->
 <!-- /env:cloud -->
@@ -174,12 +175,13 @@ The legacy `tickets` and `e-commerce` scopes are deprecated and might not be ava
    - (Not Recommended:) To authenticate using OAuth, select **OAuth** and enter your Client ID, Client Secret, and Refresh Token.
 5. (Optional) For **Start date**, use the provided datepicker or enter a UTC timestamp, such as `2026-01-01T00:00:00Z`. For incremental streams, this sets the earliest cursor timestamp to sync. For `contacts` and `deals`, the cursor tracks last-modified time, so records created before this date can still be synced if they were modified afterward. If this is not set, `2006-06-01T00:00:00Z` is used as the start date.
 6. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams. For `contacts`, `deals`, and custom objects, set it to at least the duration of the first incremental sync. See [Missing records](#limitations--troubleshooting) in Troubleshooting.
-7. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
-8. (Optional) To sync history for only some properties, list their internal names in **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties**. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
-9. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
-10. (Optional) Enable **Prefix custom objects that share a name with a built-in stream** if connection setup fails with a duplicate stream name error. See [Custom objects that share a name with a built-in stream](#custom-objects-that-share-a-name-with-a-built-in-stream).
-11. (Optional) Set the **Number of concurrent threads** between 1 and 40. The default is 10. See [Sync concurrency](#sync-concurrency).
-12. Click **Set up source** and wait for the tests to complete.
+7. (Optional) Set the **CRM Search Window Size** in days (1 to 30, default 30). CRM Search streams read records in date windows of this size and save progress only after a whole window has been read. If a large share of your records was modified within a few weeks, lower this value (for example to `7` or `1`) so that a failed sync keeps more of its progress. Custom object and association streams don't use this setting. See [Syncs that never save progress](#limitations--troubleshooting).
+8. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
+9. (Optional) To sync history for only some properties, list their internal names in **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties**. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
+10. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
+11. (Optional) Enable **Prefix custom objects that share a name with a built-in stream** if connection setup fails with a duplicate stream name error. See [Custom objects that share a name with a built-in stream](#custom-objects-that-share-a-name-with-a-built-in-stream).
+12. (Optional) Set the **Number of concurrent threads** between 1 and 40. The default is 10. See [Sync concurrency](#sync-concurrency).
+13. Click **Set up source** and wait for the tests to complete.
 
 <!-- /env:oss -->
 
@@ -259,7 +261,7 @@ Configure these fields for each association stream:
 
 - **From Object**: The source object type, such as `tickets`, `deals`, or `contacts`.
 - **To Object**: The target object type, such as `companies` or `contacts`.
-- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`.
+- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`. A stream name can't contain `{{`, `{%` or `{#`. A name that contains `{` or `\`, such as `Budget {FY26}`, also can't be wrapped in quotes, start or end with a space, span more than one line or contain ` #`.
 
 For example, set **From Object** to `tickets` and **To Object** to `companies` to create the `associations_tickets_companies` stream. After you add or edit association stream settings, refresh the source schema so the generated streams appear in the catalog.
 
@@ -287,7 +289,7 @@ Configure these fields for each custom object association stream:
 
 - **From Object**: The source object name or identifier.
 - **To Object**: The target object name or identifier.
-- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`.
+- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`. A stream name can't contain `{{`, `{%` or `{#`. A name that contains `{` or `\`, such as `Budget {FY26}`, also can't be wrapped in quotes, start or end with a space, span more than one line or contain ` #`.
 
 After you add or edit custom object association stream settings, refresh the source schema so the generated streams appear in the catalog.
 
@@ -300,6 +302,8 @@ Don't use the custom object's display name or the bare name without the `p_` pre
 
 You can use standard object names, such as `contacts`, `companies`, or `deals`, for the standard-object side of the relationship.
 
+Enter each object name or identifier as it is, without quotes. Object names and identifiers can't contain `{`, `\` or `#`.
+
 Custom object association streams emit the same fields as standard association streams: `from_id`, `to_id`, `association_type_id`, `category`, and `label`. Like standard association streams, they sync in Full Refresh mode.
 
 If you authenticate with a Private App or Service Key, grant `crm.objects.custom.read` and the read scope for any standard object in the relationship.
@@ -310,7 +314,7 @@ If you authenticate with a Private App or Service Key, grant `crm.objects.custom
 
 ## Supported sync modes
 
-The HubSpot source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The HubSpot source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
@@ -585,6 +589,14 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
   - To mitigate this, configure the **CRM Search Lookback Window** in the source settings. This re-fetches data for a specified number of minutes before the state from the previous sync, helping to capture missing records.
   - `contacts`, `deals`, and custom objects read their first incremental sync (and any sync after a reset or refresh) from the list endpoint instead of CRM Search. That sync can save a cursor later than the time it started. A record that was already read and was then edited before the sync finished is not picked up by the next sync. Set the **CRM Search Lookback Window** to at least the duration of that first sync, in minutes. With **Incremental | Append + Deduped**, the records fetched again are deduplicated.
 
+- **Syncs that never save progress** in CRM Search streams (`companies`, `contacts`, `deals`, `deal_splits`, `engagements_calls`, `engagements_emails`, `engagements_meetings`, `engagements_notes`, `engagements_tasks`, `leads`, `listings` and `tickets`):
+  - These streams read records in date windows (30 days by default) and save progress only after a whole window has been read. When many records were modified within the same few weeks, a single window can take many hours to read. If the sync fails before the window is finished, the next attempt reads that window again from the beginning, and with an Append sync mode the records it already wrote are written again.
+  - To make each attempt keep more of its progress, lower the **CRM Search Window Size** (for example to `7` or `1`). Smaller windows make more requests: about one per window, even when a window is empty. Each stream pays this separately, and all of them share HubSpot's limit of 5 search requests per second. A stream pays it once, while its saved cursor moves from the start date to recent data. For example, with 1-day windows and the default start date (2006), each stream makes about 7,500 requests. A new connection that syncs ten of these streams makes about 75,000, which takes about 4 hours. To avoid this, set a **Start date** close to your oldest records.
+  - The smallest window is 1 day. If more records were modified on a single day than one sync attempt can read (for example after an import or a workflow that updated every record), that day's window still starts over on every attempt, and lowering the setting doesn't help.
+  - Until the first window that contains records is finished, the saved cursor stays at the start date even when earlier, empty windows have been read.
+  - `contacts` and `deals` read a sync without saved state (the first sync, or one after a reset or refresh) from the list endpoint, which doesn't use windows. The setting applies to their later syncs.
+  - Custom object streams and association streams don't use this setting. A custom object stream reads each incremental sync as a single window, from its saved cursor to the time of the sync, so it saves progress only when the sync finishes. Association streams always read their parent objects in 30-day windows.
+
 - **Missing records** in property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`):
   - HubSpot calculated properties (formula fields, rollup summaries, analytics properties) can emit timestamps ahead of user-initiated changes, causing the sync cursor to advance past records that have not yet been synced.
   - To mitigate this, configure the **Property History Lookback Window** in the source settings. A value of `43200` (30 days) is recommended. Since these streams use Append + Deduped sync mode, duplicate records from the lookback period are handled automatically.
@@ -625,6 +637,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.16.0 | 2026-12-15 | [94407](https://github.com/airbytehq/airbyte/pull/94407) | Add the optional **CRM Search Window Size** setting (`crm_search_window_days`, 1 to 30 days, default 30). Smaller windows let CRM Search streams save progress more often, so a failed sync keeps more of what it read. |
+| 6.15.1 | 2026-12-12 | [94427](https://github.com/airbytehq/airbyte/pull/94427) | Fix `431 Request Header Fields Too Large` errors on accounts with many properties: property lists sent to list endpoints are now split into chunks of at most 8,000 characters instead of 15,000. |
+| 6.15.0 | 2026-12-01 | [94125](https://github.com/airbytehq/airbyte/pull/94125) | Resolve association stream settings, custom object names and custom object property names as plain text, so custom objects named `None`, `True` or `False` no longer fail discovery. Association object identifiers can no longer contain `{`, `\` or `#`. Association stream names can no longer contain `{{`, `{%` or `{#`, and a name that contains `{` or `\` can't be quoted, padded, multi-line or followed by ` #`. |
 | 6.14.3 | 2026-11-17 | [91554](https://github.com/airbytehq/airbyte/pull/91554) | Update dependencies |
 | 6.14.2 | 2026-11-16 | [91806](https://github.com/airbytehq/airbyte/pull/91806) | Fix `deals` silently missing records in Full Refresh: read `deals` from the list endpoint when there is no state. |
 | 6.14.1 | 2026-11-11 | [90854](https://github.com/airbytehq/airbyte/pull/90854) | Fix `contacts` silently missing records: CRM Search now pages by record ID, and Full Refresh reads `contacts` from the list endpoint. |

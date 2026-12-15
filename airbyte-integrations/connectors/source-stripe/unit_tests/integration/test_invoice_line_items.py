@@ -36,6 +36,22 @@ _INVOICE_ID = "in_1K9GK0EcXtiJtvvhSo2LvGqT"
 _NOW = datetime.now(timezone.utc)
 _START_DATE = _NOW - timedelta(days=75)
 _STATE_DATE = _NOW - timedelta(days=10)
+_INVOICE_EVENT_TYPES = [
+    "invoice.created",
+    "invoice.deleted",
+    "invoice.finalization_failed",
+    "invoice.finalized",
+    "invoice.marked_uncollectible",
+    "invoice.overdue",
+    "invoice.paid",
+    "invoice.payment_action_required",
+    "invoice.payment_failed",
+    "invoice.payment_succeeded",
+    "invoice.sent",
+    "invoice.updated",
+    "invoice.voided",
+    "invoice.will_be_due",
+]
 
 
 def _config() -> ConfigBuilder:
@@ -919,3 +935,59 @@ class InvoiceLineItemsLegacyApiVersionTest(TestCase):
         assert set(records_by_id) == {"il_U1", "il_U2"}
         assert records_by_id["il_U1"]["subscription"] == "su_U1"
         assert records_by_id["il_U2"].get("subscription") is None
+
+    @HttpMocker()
+    def test_given_hydrated_mode_when_legacy_event_then_emit_il_ids_from_invoice_lines_endpoint(self, http_mocker: HttpMocker) -> None:
+        # Hydrated mode rereads /lines at the pinned API version, so it emits the same il_ ids as full refresh and the events path.
+        # Same request as full refresh: no expand[] (line items have no `taxes` at 2022-11-15, and `discounts` stay ids per the schema).
+        legacy_lines = [{"id": "ii_H1", "unique_id": "il_H1", "object": "line_item", "type": "invoiceitem", "subscription": None}]
+        http_mocker.get(
+            _events_request().with_any_query_params().build(),
+            _raw_list_response([_legacy_invoice_event("invoice.updated", "2018-02-28", "in_H", 1, legacy_lines)]),
+        )
+        http_mocker.get(
+            _raw_invoice_lines_request("in_H").build(),
+            _raw_list_response([{**_line_item("il_H1"), "invoice": "in_H"}]),
+        )
+
+        config = _config().with_start_date(_START_DATE).with_event_based_incremental_sync_mode("hydrated_events").build()
+        state = StateBuilder().with_stream_state(_STREAM_NAME, {"invoice_updated": int(_STATE_DATE.timestamp())}).build()
+        output = read(get_source(config=config, state=state), config=config, catalog=_create_catalog(), state=state)
+
+        assert [record.record.data["id"] for record in output.records] == ["il_H1"]
+        assert output.records[0].record.data["invoice_id"] == "in_H"
+        assert isinstance(output.records[0].record.data["invoice_updated"], int)
+
+    @HttpMocker()
+    def test_given_hydrated_mode_and_small_slice_range_when_two_invoice_events_then_newest_event_stamps_invoice_updated(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        lines = [{"id": "il_N1", "object": "line_item", "type": "invoiceitem", "subscription": None}]
+        newer_event = _legacy_invoice_event("invoice.updated", "2022-11-15", "in_N", 200, lines)
+        older_event = _legacy_invoice_event("invoice.updated", "2022-11-15", "in_N", 100, lines)
+        lines_request = _raw_invoice_lines_request("in_N").build()
+        # The only events request mocked: per-day windows would be unmatched and fail the read.
+        http_mocker.get(
+            _events_request()
+            .with_created_gte(_STATE_DATE - timedelta(days=2))
+            .with_created_lte(_NOW)
+            .with_limit(100)
+            .with_types(_INVOICE_EVENT_TYPES)
+            .build(),
+            _raw_list_response([newer_event, older_event]),
+        )
+        http_mocker.get(lines_request, _raw_list_response([{**_line_item("il_N1"), "invoice": "in_N"}]))
+
+        config = (
+            _config()
+            .with_start_date(_START_DATE)
+            .with_slice_range_in_days(1)
+            .with_lookback_window_in_days(2)
+            .with_event_based_incremental_sync_mode("hydrated_events")
+            .build()
+        )
+        state = StateBuilder().with_stream_state(_STREAM_NAME, {"invoice_updated": int(_STATE_DATE.timestamp())}).build()
+        output = read(get_source(config=config, state=state), config=config, catalog=_create_catalog(), state=state)
+
+        http_mocker.assert_number_of_calls(lines_request, 1)
+        assert [record.record.data["invoice_updated"] for record in output.records] == [newer_event["created"]]
