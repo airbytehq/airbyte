@@ -57,7 +57,6 @@ data class SnowflakeSourceConfiguration(
  */
 internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
     setOf(
-        // Timeouts and retries
         "loginTimeout",
         "networkTimeout",
         "queryTimeout",
@@ -71,10 +70,8 @@ internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
         "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS",
         "LOCK_TIMEOUT",
         "HYBRID_TABLE_LOCK_TIMEOUT",
-        // Session keep-alive
         "CLIENT_SESSION_KEEP_ALIVE",
         "CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY",
-        // Result fetching and memory
         "CLIENT_MEMORY_LIMIT",
         "CLIENT_PREFETCH_THREADS",
         "CLIENT_RESULT_CHUNK_SIZE",
@@ -83,7 +80,6 @@ internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
         "JDBC_EFFICIENT_CHUNK_STORAGE",
         "gzipDisabled",
         "disableQueryContextCache",
-        // Session labels
         "QUERY_TAG",
         "application",
         "snowflakeClientInfo",
