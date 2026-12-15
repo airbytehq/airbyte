@@ -31,7 +31,7 @@ You can find your Company ID and find or create an API key within [Recruitee](ht
 
 ## Supported sync modes
 
-The Recruitee source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Recruitee source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |

@@ -32,7 +32,7 @@ export const faqs = [
   {
     question: 'Does my data leave my network?',
     answer:
-      'Records are extracted, processed, and loaded in your data plane. The control plane receives connector configuration and metadata, including table and column names and cursor and primary key values. Connector Builder test data passes through the control plane during development and testing.',
+      'Airbyte does not route the replication stream through the control plane. The control plane receives configuration and schema metadata, sync checkpoints, job history and statistics, failure details, Connector Builder test data, and sync logs if enabled. Checkpoints can include cursor or primary key values, and failure details can include record values.',
   },
   {
     question: 'Do data planes need inbound ports?',
@@ -70,25 +70,24 @@ With Enterprise Flex, Airbyte manages the control plane, including the user inte
 
 ## What data leaves your network
 
-The following information reaches the control plane:
+During a sync, the source and destination connectors run in your self-managed data plane. Airbyte doesn't route the replication stream through the Airbyte control plane.
 
-- **Credentials**: The control plane writes credentials you enter in the UI to your secrets manager and reads them back when syncs run. Configure the same secrets manager on the control plane and data plane so the data plane can read them.
-- **Connector configuration, table names, and column names**: Stored by the control plane.
-- **Cursor and primary key values**: Stored by the control plane, regardless of the data plane's location.
-- **Job status**: Reported by the data plane to the control plane.
-- **Connector Builder test data**: Processed through the control plane during development and testing. Published connectors use the workspace's region for syncs.
-- **Sync logs, if you turn this on**: Sync logs appear in the Airbyte UI only if you ask Airbyte to turn this on.
+The following information reaches the Airbyte control plane:
 
-The following information stays in your data plane:
+- **Configuration and schema metadata**: Airbyte stores non-secret connector and connection settings, secret references, and schema metadata such as stream, table, and column names. Workloads also report the results of connector checks, discoveries, and specification requests.
+- **Sync state (checkpoints)**: Airbyte stores checkpoints in the control plane so later syncs can resume. Depending on the connector and sync mode, checkpoints can include cursor or primary key values.
+- **Job history, status, and statistics**: Airbyte stores job and attempt history and receives workload status and per-stream statistics, such as record and byte counts.
+- **Errors and failure details**: Connector errors and failure summaries can include messages and stack traces. These details can contain values from your records, even if Airbyte-managed sync logging is off.
+- **Connector Builder test data**: Test reads in Connector Builder send test records through the control plane. Normal syncs using published connectors run in the workspace's configured data plane.
+- **Airbyte-managed sync logs, if enabled**: If you ask Airbyte to enable this option, your data plane can send sync logs to Airbyte-managed storage so you can view them in the Airbyte UI. Otherwise, collect logs in your own environment. Starting with Helm chart version 2.1.0, data plane components write structured JSON logs to standard output by default.
 
-- **Records**: Extracted, processed, and loaded in your data plane.
-- **Job logs and state**: Stored in your data plane's storage. Data plane components write structured JSON logs to stdout starting with Helm chart version 2.1.0; collect them with your own log collector.
+**Connector credentials**: During a sync, a container in your data plane reads connector secrets directly from your secrets manager. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. The control plane can also use it to read or write connector credentials for operations such as updating connector configuration. If you configure the store through the data plane environment, the data plane uses its local store credentials, and the control plane stores references without using those credentials to access that store.
 
 ## Network and security
 
 Data planes send outbound HTTPS requests to the control plane at `https://cloud.airbyte.com` and authenticate with a data plane client ID and secret. They do not require inbound requests.
 
-Configure the same external secrets manager on the control plane and data plane. Enterprise Flex data planes support AWS Secrets Manager, Google Secret Manager, Azure Key Vault, and HashiCorp Vault; data planes support access key authentication only. See [Secrets manager requirements](/platform/enterprise-flex/data-plane#secrets-manager-requirements).
+Enterprise Flex data planes use an external secrets manager for connector credentials. The data plane gets the store configuration from the control plane if you register it there, or uses the store credentials from its own environment. Enterprise Flex data planes support AWS Secrets Manager, Google Secret Manager, Azure Key Vault, and HashiCorp Vault. Data planes support access key authentication only. See [Secrets manager requirements](/platform/enterprise-flex/data-plane#secrets-manager-requirements).
 
 Data in transit uses TLS or other encrypted channels. For Airbyte's security practices, see [Security](/platform/operating-airbyte/security). For certifications, compliance, and data retention, see the [Airbyte Trust Center](https://trust.airbyte.com/).
 
@@ -142,7 +141,7 @@ In this example, Workspace 1 uses Airbyte's managed data plane in `eu-west-3`. W
 - The control plane stores cursor and primary key values, regardless of the data plane's location. If you can't store a field's data in the United States, don't use it as a cursor or primary key. See [Limitations and considerations](/platform/enterprise-flex/getting-started#limitations-and-considerations).
 - Connector Builder processes test data through the control plane during development and testing. Published connector syncs use the workspace's region. See [Connector Builder data residency](/platform/cloud/managing-airbyte-cloud/manage-data-residency#connector-builder-data-residency).
 - Each workspace uses one region. See [Set data residency](/platform/cloud/managing-airbyte-cloud/manage-data-residency).
-- The control plane and data plane must use the same secrets manager. Data planes support access key authentication only, and changing connector secret storage causes existing connectors to fail. See [Secrets manager requirements](/platform/enterprise-flex/data-plane#secrets-manager-requirements).
+- Data planes support access key authentication only. Changing connector secret storage causes existing connectors to fail. See [Secrets manager requirements](/platform/enterprise-flex/data-plane#secrets-manager-requirements).
 
 ## FAQ
 

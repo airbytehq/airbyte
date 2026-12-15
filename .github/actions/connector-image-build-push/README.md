@@ -8,7 +8,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 - **Smart Image Management**: Checks if images already exist before building/pushing
 - **Multi-architecture Builds**: Builds images for both `linux/amd64` and `linux/arm64`
 - **Security Scanning**: Includes vulnerability scanning with Anchore
-- **Flexible Tagging**: Supports custom tags and automatic latest tag pushing
+- **Flexible Tagging**: Supports stable, pre-release, and custom version tags
 - **Dry Run Mode**: Build without pushing for testing purposes
 - **Force Publishing**: Override existing images when needed
 
@@ -21,8 +21,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
   uses: ./.github/actions/connector-image-build-push
   with:
     connector-name: 'source-faker'
-    docker-hub-username: ${{ secrets.DOCKER_HUB_USERNAME }}
-    docker-hub-password: ${{ secrets.DOCKER_HUB_PASSWORD }}
     dry-run: 'false'
 ```
 
@@ -35,10 +33,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
     connector-name: 'source-postgres'
     registry: 'docker.io/airbyte'
     tag-override: 'v1.2.3'
-    push-latest: 'true'
     force-publish: 'true'
-    docker-hub-username: ${{ secrets.DOCKER_HUB_USERNAME }}
-    docker-hub-password: ${{ secrets.DOCKER_HUB_PASSWORD }}
     dry-run: 'false'
 ```
 
@@ -58,12 +53,10 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 |-------|-------------|----------|---------|
 | `connector-name` | Connector name (e.g., source-faker, destination-postgres) | **Yes** | - |
 | `registry` | Docker registry | No | `docker.io/airbyte` |
-| `tag-override` | Override the image tag. If not provided, uses tag from metadata.yaml | No | `""` |
-| `push-latest` | Also push image with 'latest' tag | No | `false` |
+| `with-semver-suffix` | Choose the metadata version (`none`), a preview, or an RC | No | `preview` |
+| `tag-override` | Specify a single Docker image tag such as `1.2.3`. The action rejects `latest`. | No | `""` |
 | `dry-run` | Build but don't push (for testing) | No | `true` |
 | `force-publish` | Force publish even if image exists (CAUTION!) | No | `false` |
-| `docker-hub-username` | Docker Hub username for authentication | Yes | - |
-| `docker-hub-password` | Docker Hub password for authentication | Yes | - |
 
 ## Outputs
 
@@ -75,7 +68,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 | `base-image` | The base image from metadata.yaml |
 | `connector-version-tag` | The version tag used for the image |
 | `connector-image-name` | The full image name with tag |
-| `docker-tags` | All Docker tags used for pushing |
+| `docker-tags` | Tags passed to the image builds |
 | `image-exists` | Whether the image already exists on the registry |
 | `build-executed` | Whether the build was executed |
 | `push-executed` | Whether the push was executed |
@@ -106,8 +99,7 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 
 ### 5. Push Phase (if enabled)
 - Authenticates with Docker Hub (if credentials provided)
-- Pushes the multi-architecture image with specified tags
-- Can include both versioned and latest tags
+- Pushes the multi-architecture image with its version tag
 
 ## Requirements
 
