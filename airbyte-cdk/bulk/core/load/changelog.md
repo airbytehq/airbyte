@@ -11,7 +11,7 @@ The Load CDK provides functionality for destination connectors including stream-
 
 [#94481](https://github.com/airbytehq/airbyte/pull/94481) - Pick up `bulk-cdk-core-base` 1.1.0. `JdbcUrlParams.parse` now takes a `JdbcUrlParams.Enforcement` (`IGNORE_AND_WARN` or `FAIL`) and refuses a name that repeats with different capitalization. No destination calls it yet.
 
-[#TBD](https://github.com/airbytehq/airbyte/pull/TBD) - Fix a compiler warning in the S3 client that failed the 1.2.5 publish. 1.2.6 is the first published version with the 1.2.5 changes.
+[#94488](https://github.com/airbytehq/airbyte/pull/94488) - Fix a compiler warning in the S3 client that failed the 1.2.5 publish. 1.2.6 is the first published version with the 1.2.5 changes.
 
 ### 1.2.5 — 2026-12-10
 
