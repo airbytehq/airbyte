@@ -124,9 +124,9 @@ done
 
 When the sync succeeds, expect `status` to be `succeeded` and `rowsSynced` to be `10`. If the job is still running when the polling window ends, check the same job ID again rather than starting another sync.
 
-## Optional: Check API-mode OAuth
+## Optional: Start an OAuth flow for a source
 
-Faker doesn't require OAuth. For an OAuth source, API-mode initiation requires the feature to be enabled for your organization. The following probe uses Google Ads and an example HTTPS callback. It doesn't create an OAuth source or complete provider consent.
+If a source uses OAuth, your backend can ask Airbyte for a consent URL. Airbyte must enable this capability for your organization; otherwise, it returns HTTP `403`. Google Ads is the example source below. Only the initial request is shown.
 
 ```bash
 curl --silent --show-error --write-out '\nHTTP %{http_code}\n' \
@@ -140,7 +140,7 @@ curl --silent --show-error --write-out '\nHTTP %{http_code}\n' \
   }' "$API_URL/sources/initiateOAuth"
 ```
 
-If API-mode OAuth isn't enabled for your organization, the request returns HTTP `403` instead of a consent URL. If you receive a `403`, check whether API-mode OAuth is enabled and whether your Application has access to the workspace. See [Create OAuth sources](https://reference.airbyte.com/reference/creating-oauth-sources) for next steps.
+Send your user to the consent URL to approve access with the provider. After approval, Airbyte redirects the user to your `redirectUrl` with a `secret_id` query parameter. Pass that value as `secretId` when creating the source. See [Create OAuth sources](https://reference.airbyte.com/reference/creating-oauth-sources) for details.
 
 ## Clean up
 
