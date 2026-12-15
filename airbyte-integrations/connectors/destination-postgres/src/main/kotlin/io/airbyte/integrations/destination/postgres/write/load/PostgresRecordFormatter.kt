@@ -22,11 +22,14 @@ internal val RAW_META_COLUMNS =
     )
 
 interface PostgresRecordFormatter {
-    fun format(record: Map<String, AirbyteValue>): List<Any>
+    fun format(record: Map<String, AirbyteValue>): List<Any?>
 }
 
-private fun AirbyteValue?.toPostgresCsvValue(): Any =
+// a null is returned as null, so that CSV_FORMAT can tell it apart from an empty string
+private fun AirbyteValue?.toPostgresCsvValue(): Any? =
     when (this) {
+        null,
+        is NullValue -> null
         is DateValue -> value.toString().removePrefix("+")
         is TimestampWithTimezoneValue -> value.toString().removePrefix("+")
         is TimestampWithoutTimezoneValue -> value.toString().removePrefix("+")
@@ -36,12 +39,8 @@ private fun AirbyteValue?.toPostgresCsvValue(): Any =
 class PostgresSchemaRecordFormatter(
     private val columns: List<String>,
 ) : PostgresRecordFormatter {
-    override fun format(record: Map<String, AirbyteValue>): List<Any> = columns.map { columnName ->
-        if (record.containsKey(columnName)) {
-            record[columnName].toPostgresCsvValue()
-        } else {
-            ""
-        }
+    override fun format(record: Map<String, AirbyteValue>): List<Any?> = columns.map { columnName ->
+        record[columnName].toPostgresCsvValue()
     }
 }
 
@@ -49,11 +48,11 @@ class PostgresRawRecordFormatter(
     private val columns: List<String>,
 ) : PostgresRecordFormatter {
 
-    override fun format(record: Map<String, AirbyteValue>): List<Any> =
+    override fun format(record: Map<String, AirbyteValue>): List<Any?> =
         toOutputRecord(record.toMutableMap())
 
-    private fun toOutputRecord(record: MutableMap<String, AirbyteValue>): List<Any> {
-        val outputRecord = mutableListOf<Any>()
+    private fun toOutputRecord(record: MutableMap<String, AirbyteValue>): List<Any?> {
+        val outputRecord = mutableListOf<Any?>()
 
         // Do not output null values in the JSON raw output
         val filteredRecord = record.filter { (k, v) ->
@@ -69,12 +68,11 @@ class PostgresRawRecordFormatter(
                 Meta.COLUMN_NAME_AB_META,
                 Meta.COLUMN_NAME_AB_GENERATION_ID -> {
                     // Extract metadata columns from the record
-                    val extractedValue = record[column]
-                    outputRecord.add(extractedValue?.toCsvValue() ?: "")
+                    outputRecord.add(record[column].toPostgresCsvValue())
                 }
                 Meta.COLUMN_NAME_AB_LOADED_AT -> {
                     // _airbyte_loaded_at is nullable and not set during initial insert
-                    outputRecord.add("")
+                    outputRecord.add(null)
                 }
                 Meta.COLUMN_NAME_DATA -> {
                     // _airbyte_data contains the JSON representation of the data
@@ -82,7 +80,7 @@ class PostgresRawRecordFormatter(
                 }
                 else -> {
                     // This shouldn't happen in raw mode, but handle it gracefully
-                    outputRecord.add("")
+                    outputRecord.add(null)
                 }
             }
         }

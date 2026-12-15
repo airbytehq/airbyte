@@ -15,10 +15,12 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.pathString
 import org.apache.commons.csv.CSVFormat
 import org.apache.commons.csv.CSVPrinter
+import org.apache.commons.csv.QuoteMode
 
 private val logger = KotlinLogging.logger {}
 
-internal val CSV_FORMAT = CSVFormat.DEFAULT
+// quote every value but null: COPY reads "" as an empty string and an empty field as NULL
+internal val CSV_FORMAT = CSVFormat.DEFAULT.builder().setQuoteMode(QuoteMode.ALL_NON_NULL).build()
 internal const val DEFAULT_FLUSH_LIMIT = 1000
 
 class PostgresInsertBuffer(

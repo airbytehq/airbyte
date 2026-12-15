@@ -4,20 +4,56 @@
 
 package io.airbyte.integrations.destination.postgres.write.load
 
+import io.airbyte.cdk.load.data.AirbyteValue
 import io.airbyte.cdk.load.data.ArrayValue
 import io.airbyte.cdk.load.data.DateValue
 import io.airbyte.cdk.load.data.EnrichedAirbyteValue
+import io.airbyte.cdk.load.data.NullValue
 import io.airbyte.cdk.load.data.ObjectTypeWithoutSchema
 import io.airbyte.cdk.load.data.ObjectValue
 import io.airbyte.cdk.load.data.StringValue
 import io.airbyte.cdk.load.data.TimestampWithTimezoneValue
 import io.airbyte.cdk.load.data.TimestampWithoutTimezoneValue
 import io.airbyte.integrations.destination.postgres.write.transform.PostgresValueCoercer
+import java.io.StringWriter
+import org.apache.commons.csv.CSVPrinter
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 
 internal class PostgresRecordFormatterTest {
+
+    // COPY reads a quoted empty field as '' and an unquoted empty field as NULL
+    private fun toCsvLine(formatter: PostgresRecordFormatter, record: Map<String, AirbyteValue>) =
+        StringWriter()
+            .also { CSVPrinter(it, CSV_FORMAT).printRecord(formatter.format(record)) }
+            .toString()
+            .trimEnd()
+
+    @Test
+    fun `schema formatter keeps empty strings apart from nulls`() {
+        val record =
+            mapOf("id" to StringValue("a"), "empty" to StringValue(""), "null" to NullValue)
+
+        val line =
+            toCsvLine(
+                PostgresSchemaRecordFormatter(listOf("id", "empty", "null", "missing")),
+                record,
+            )
+
+        assertEquals("\"a\",\"\",,", line)
+    }
+
+    @Test
+    fun `raw formatter leaves unset columns null`() {
+        val line =
+            toCsvLine(
+                PostgresRawRecordFormatter(listOf("_airbyte_loaded_at", "_airbyte_generation_id")),
+                emptyMap(),
+            )
+
+        assertEquals(",", line)
+    }
 
     @Test
     fun `schema formatter removes leading plus from extended-year temporal values`() {
