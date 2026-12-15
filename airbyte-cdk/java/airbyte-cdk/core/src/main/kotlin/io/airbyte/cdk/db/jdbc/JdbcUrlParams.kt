@@ -37,7 +37,7 @@ object JdbcUrlParams {
      *   [GLOBAL_ALLOWED] or in [allowedNames], and may contain only ASCII letters, digits, `.`,
      *   `_`, `-` and `$` (so that Unicode case rules cannot match a name to a listed one). Names
      *   match without regard to case. [cloudEnforcement] decides whether a name that breaks these
-     *   rules fails the configuration or is left out with a warning. Without [checkAllowedNames],
+     *   rules fails the configuration or is ignored with a warning. Without [checkAllowedNames],
      *   every name is accepted.
      * - Returns each name as the value spells it. When a name repeats with the same spelling, the
      *   last value replaces the earlier one. Refuses a name that repeats with different

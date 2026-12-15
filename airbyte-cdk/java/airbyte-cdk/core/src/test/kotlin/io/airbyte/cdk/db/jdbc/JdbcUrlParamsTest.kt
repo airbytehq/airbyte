@@ -297,7 +297,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun withCheckingWarnLeavesOutNamesThatAreNotAccepted() {
+    fun withCheckingIgnoreAndWarnIgnoresNamesThatAreNotAccepted() {
         assertEquals(
             mapOf("loginTimeout" to "5"),
             parse(
@@ -310,7 +310,7 @@ class JdbcUrlParamsTest {
     }
 
     @Test
-    fun withCheckingWarnAndAnEmptyAllowedListLeavesOutEveryName() {
+    fun withCheckingIgnoreAndWarnAndAnEmptyAllowedListIgnoresEveryName() {
         assertEquals(
             emptyMap<String, String>(),
             parse(
@@ -324,7 +324,7 @@ class JdbcUrlParamsTest {
 
     @ParameterizedTest
     @ValueSource(strings = ["loginTimeout", "loginTimeout=5&LOGINTIMEOUT=6"])
-    fun warnStillRefusesMalformedPairsAndCaseRepeats(jdbcUrlParams: String) {
+    fun ignoreAndWarnStillRefusesMalformedPairsAndCaseRepeats(jdbcUrlParams: String) {
         assertThrows(ConfigErrorException::class.java) {
             parse(
                 jdbcUrlParams,
