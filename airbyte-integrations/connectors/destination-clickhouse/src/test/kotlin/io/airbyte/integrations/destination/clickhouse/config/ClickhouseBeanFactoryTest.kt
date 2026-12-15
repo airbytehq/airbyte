@@ -12,6 +12,7 @@ import io.mockk.every
 import io.mockk.mockk
 import java.io.OutputStream
 import java.net.InetSocketAddress
+import java.net.URI
 import java.util.concurrent.LinkedBlockingQueue
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNotEquals
@@ -29,7 +30,7 @@ class ClickhouseBeanFactoryTest {
 
     @Test
     fun `client uses a two second HTTP keep-alive`() {
-        factory.clickhouseClient(config, "http://127.0.0.1:8123").use { client ->
+        factory.clickhouseClient(config, loopbackEndpoint(8123)).use { client ->
             assertEquals(
                 "2000",
                 client.configuration[ClientConfigProperties.HTTP_KEEP_ALIVE_TIMEOUT.key],
@@ -52,8 +53,7 @@ class ClickhouseBeanFactoryTest {
         }
         server.start()
         try {
-            factory.clickhouseClient(config, "http://127.0.0.1:${server.address.port}").use { client
-                ->
+            factory.clickhouseClient(config, loopbackEndpoint(server.address.port)).use { client ->
                 fun insertAndGetRemotePort(): Int {
                     client
                         .insert(
@@ -75,4 +75,7 @@ class ClickhouseBeanFactoryTest {
             server.stop(0)
         }
     }
+
+    private fun loopbackEndpoint(port: Int): String =
+        URI("http", null, "127.0.0.1", port, null, null, null).toString()
 }
