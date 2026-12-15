@@ -27,6 +27,9 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          # On PRs, read the connector list from the default branch: the matrix
+          # picks which connector secrets the test job fetches.
+          ref: ${{ github.event_name == 'pull_request' && github.event.repository.default_branch || '' }}
           submodules: true # Needed for when airbyte-enterprise calls this workflow
 
       - name: Check yq version
@@ -53,6 +56,31 @@ jobs:
       fail-fast: false
 
     steps:
+      - name: Install the latest version of uv
+        if: matrix.connector
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+
+      # Install the Ops CLI from PyPI and fetch secrets before any branch code is
+      # checked out, so no branch code runs while the GSM credential is present.
+      - name: Install Ops CLI
+        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
+        run: uv tool install "airbyte-internal-ops==0.149.2"
+
+      - name: Fetch connector secrets
+        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
+        env:
+          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
+          MATRIX_CONNECTOR: ${{ matrix.connector }}
+        run: |
+          airbyte-ops secrets fetch "${RUNNER_TEMP}/connector-secrets/${MATRIX_CONNECTOR}" \
+            --print-ci-secrets-masks
+
+      - name: Check GSM credential is not in env
+        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
+        run: |
+          test -z "${GCP_GSM_CREDENTIALS:-}"
+          test -z "${GOOGLE_APPLICATION_CREDENTIALS:-}"
+
       - name: Checkout Airbyte
         if: matrix.connector
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -71,10 +99,6 @@ jobs:
         with:
           gradle-version: wrapper
 
-      - name: Install the latest version of uv
-        if: matrix.connector
-        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
-
       - name: Install Poe
         if: matrix.connector
         run: uv tool install poethepoet
@@ -84,18 +108,13 @@ jobs:
         working-directory: airbyte-integrations/connectors/${{ matrix.connector }}
         run: poe install
 
-      - name: Install Ops CLI
-        if: matrix.connector && (vars.GCP_PROJECT_ID != '')
-        run: uv tool install --upgrade airbyte-internal-ops
-
-      - name: Fetch connector secrets
+      - name: Move connector secrets into the connector directory
         if: matrix.connector && (vars.GCP_PROJECT_ID != '')
         env:
-          GCP_GSM_CREDENTIALS: ${{ secrets.GCP_GSM_CREDENTIALS }}
           MATRIX_CONNECTOR: ${{ matrix.connector }}
         run: |
-          airbyte-ops secrets fetch "${MATRIX_CONNECTOR}" \
-            --print-ci-secrets-masks
+          mv "${RUNNER_TEMP}/connector-secrets/${MATRIX_CONNECTOR}/secrets" \
+            "airbyte-integrations/connectors/${MATRIX_CONNECTOR}/secrets"
 
       - name: Run CDK upgrade
         if: matrix.connector
