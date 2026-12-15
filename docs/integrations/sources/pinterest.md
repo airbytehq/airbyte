@@ -189,6 +189,8 @@ The Pinterest source connector supports the following
 - [Keyword Report](https://developers.pinterest.com/docs/api/v5/#operation/analytics/create_report)
   \(Incremental\)
 
+For campaign budgets, use `daily_spend_cap` and `lifetime_spend_cap` from the `campaigns` stream. Pinterest no longer returns spend-cap values in analytics or reports.
+
 ## Custom reports
 
 Custom reports in the Pinterest connector allow you to create personalized analytics reports for
@@ -271,7 +273,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 |:------------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 3.0.0 | 2026-12-07 | [94213](https://github.com/airbytehq/airbyte/pull/94213) | Breaking change: Pinterest no longer supplies campaign spend-cap fields in analytics and reports. The fields remain in the schema but are no longer populated. See the [migration guide](pinterest-migrations.md#upgrading-to-300). |
+| 2.5.0 | 2026-12-07 | [94213](https://github.com/airbytehq/airbyte/pull/94213) | Stop requesting `CAMPAIGN_DAILY_SPEND_CAP` and `CAMPAIGN_LIFETIME_SPEND_CAP`, which have returned no data since [Pinterest API v5.31.0](https://github.com/pinterest/api-description/releases/tag/v5.31.0). The reporting fields remain nullable. For campaign budgets, use `daily_spend_cap` and `lifetime_spend_cap` from the `campaigns` stream. Airbyte removes the retired columns from saved custom reports. Syncing a report with no columns left raises a configuration error; edit the source and select at least one supported column. |
 | 2.4.5 | 2026-11-17 | [93313](https://github.com/airbytehq/airbyte/pull/93313) | Update dependencies |
 | 2.4.4 | 2026-11-11 | [92017](https://github.com/airbytehq/airbyte/pull/92017) | Fixed OAuth re-authentication keeping a stale cached access token, which caused connection checks to fail after re-authenticating. |
 | 2.4.3 | 2026-11-10 | [91197](https://github.com/airbytehq/airbyte/pull/91197) | Declare the refreshed `access_token` and `token_expiry_date` in the spec so the access token is masked as a secret |

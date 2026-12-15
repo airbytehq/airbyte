@@ -152,7 +152,7 @@ class StatusChunkPartitionRouter(PartitionRouter):
         if self.columns == []:
             raise AirbyteTracedException(
                 message=(
-                    f"Custom report '{self.report_name}' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
+                    f"Custom report '{self.report_name}' has no columns. Pinterest no longer supports CAMPAIGN_DAILY_SPEND_CAP and "
                     "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
                 ),
                 failure_type=FailureType.config_error,

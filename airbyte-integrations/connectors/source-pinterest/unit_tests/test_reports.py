@@ -336,7 +336,7 @@ def test_custom_reports_reject_empty_columns(requests_mock, test_config, columns
     assert error.stream_descriptor.name == "custom_ad_performance_report"
     assert error.failure_type == FailureType.config_error
     assert error.message == (
-        "Custom report 'ad_performance_report' has no columns. Version 3.0.0 removed CAMPAIGN_DAILY_SPEND_CAP and "
+        "Custom report 'ad_performance_report' has no columns. Pinterest no longer supports CAMPAIGN_DAILY_SPEND_CAP and "
         "CAMPAIGN_LIFETIME_SPEND_CAP. Edit the source and select at least one supported column."
     )
     assert not requests_mock.request_history
