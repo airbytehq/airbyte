@@ -51,10 +51,12 @@ Password authentication doesn't work with a role that requires two-factor authen
 
 #### Token-based authentication (TBA)
 
-1. In NetSuite, go to **Setup > Company > Enable Features > SuiteCloud**. Enable **Client SuiteScript**, **Server SuiteScript**, and **Token-based Authentication**.
-2. Go to **Setup > Integration > Manage Integrations > New**. Create an integration record with **Token-based Authentication** selected. You don't need to enable **TBA Authorization Flow**. Save the **Consumer Key** and **Consumer Secret**.
-3. Go to **Setup > Users/Roles > Access Tokens > New**. Select the application you created, the NetSuite user, and a role with **Log in using Access Tokens** and **SuiteAnalytics Connect** permissions. Save the **Token ID** and **Token Secret**.
+1. In NetSuite, go to **Setup > Company > Enable Features > SuiteCloud**. Enable **Token-based Authentication**.
+2. Go to **Setup > Integration > Manage Integrations > New**. Create an integration record with only **Token-based Authentication** selected. Save the **Consumer Key** and **Consumer Secret**.
+3. Go to **Setup > Users/Roles > Access Tokens > New**. Select the integration record you created, the NetSuite user, and a role with **Log in using Access Tokens** and **SuiteAnalytics Connect** permissions. Save the **Token ID** and **Token Secret**.
 4. In Airbyte, enter the **Consumer Key**, **Consumer Secret**, **Token ID**, and **Token Secret**. Use the **Role ID** of the role you selected when creating the access token.
+
+See [Oracle's token-based authentication requirements for SuiteAnalytics Connect](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_163239880280.html) for more details.
 
 #### OAuth 2.0 authentication
 
