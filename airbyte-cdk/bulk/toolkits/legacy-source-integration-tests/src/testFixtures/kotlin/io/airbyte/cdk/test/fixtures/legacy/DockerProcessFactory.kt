@@ -24,7 +24,7 @@ class DockerProcessFactory(
     private val localMountSource: String?,
     private val fileTransferMountSource: Path?,
     private val networkName: String?,
-    private val envMap: Map<String, String>
+    private val envMap: Map<String, String>,
 ) : ProcessFactory {
     private val imageExistsScriptPath: Path
 
@@ -58,7 +58,7 @@ class DockerProcessFactory(
         jobMetadata: Map<String, String>,
         portMapping: Map<Int?, Int?>?,
         additionalEnvironmentVariables: Map<String, String>,
-        vararg args: String
+        vararg args: String,
     ): Process {
         try {
             if (!checkImageExists(imageName)) {
@@ -83,7 +83,7 @@ class DockerProcessFactory(
                     "-w",
                     rebasePath(jobPath).toString(), // rebases the job root on the job data mount
                     "--log-driver",
-                    "none"
+                    "none",
                 )
             val containerName: String =
                 ProcessFactory.Companion.createProcessName(
@@ -91,7 +91,7 @@ class DockerProcessFactory(
                     jobType,
                     jobId,
                     attempt,
-                    DOCKER_NAME_LEN_LIMIT
+                    DOCKER_NAME_LEN_LIMIT,
                 )
             LOGGER.info {
                 "Creating docker container = $containerName with resources $resourceRequirements and allowedHosts $allowedHosts"
@@ -118,21 +118,27 @@ class DockerProcessFactory(
             if (fileTransferMountSource != null) {
                 cmd.add("-v")
                 cmd.add(
-                    "$fileTransferMountSource:${EnvVariableFeatureFlags.DEFAULT_AIRBYTE_STAGING_DIRECTORY}"
+                    "$fileTransferMountSource:${EnvVariableFeatureFlags.DEFAULT_AIRBYTE_STAGING_DIRECTORY}",
                 )
                 cmd.add("-e")
                 cmd.add(
-                    "${EnvVariableFeatureFlags.AIRBYTE_STAGING_DIRECTORY_PROPERTY_NAME}=${EnvVariableFeatureFlags.DEFAULT_AIRBYTE_STAGING_DIRECTORY}"
+                    "${EnvVariableFeatureFlags.AIRBYTE_STAGING_DIRECTORY_PROPERTY_NAME}=${EnvVariableFeatureFlags.DEFAULT_AIRBYTE_STAGING_DIRECTORY}",
                 )
 
                 cmd.add("-e")
                 cmd.add("${EnvVariableFeatureFlags.USE_FILE_TRANSFER}=true")
             }
 
+            // Env vars can contain secrets. Pass them to docker by name only (`-e KEY`), and put
+            // the values in the docker CLI's own environment (see the ProcessBuilder below). This
+            // keeps the values out of the docker CLI's arguments and out of the
+            // logged command.
             val allEnvMap = MoreMaps.merge(jobMetadata, envMap, additionalEnvironmentVariables)
-            for ((key, value) in allEnvMap) {
+            val envNameIndexes = mutableSetOf<Int>()
+            for (key in allEnvMap.keys) {
                 cmd.add("-e")
-                cmd.add("$key=$value")
+                envNameIndexes.add(cmd.size)
+                cmd.add(key)
             }
 
             if (!entrypoint.isNullOrEmpty()) {
@@ -145,7 +151,10 @@ class DockerProcessFactory(
                 }
                 if (!Strings.isNullOrEmpty(resourceRequirements.memoryRequest)) {
                     cmd.add(
-                        String.format("--memory-reservation=%s", resourceRequirements.memoryRequest)
+                        String.format(
+                            "--memory-reservation=%s",
+                            resourceRequirements.memoryRequest,
+                        ),
                     )
                 }
                 if (!Strings.isNullOrEmpty(resourceRequirements.memoryLimit)) {
@@ -156,9 +165,24 @@ class DockerProcessFactory(
             cmd.add(imageName)
             cmd.addAll(args)
 
-            LOGGER.info { "Preparing command: ${Joiner.on(" ").join(cmd)}" }
+            // This command MUST NOT contain secret values: it is logged. Docker gets env var names
+            // only. The log shows each one as `KEY=***`, so a reader sees that a value is passed.
+            val loggedCmd = cmd.mapIndexed { index, arg ->
+                if (index in envNameIndexes) "$arg=***" else arg
+            }
+            LOGGER.info { "Preparing command: ${Joiner.on(" ").join(loggedCmd)}" }
 
-            return ProcessBuilder(cmd).start()
+            val processBuilder = ProcessBuilder(cmd)
+            val processEnv = processBuilder.environment()
+            for ((key, value) in allEnvMap) {
+                try {
+                    processEnv[key] = value
+                } catch (e: IllegalArgumentException) {
+                    // The JDK message includes the value: report the name only.
+                    throw TestHarnessException("Invalid value for env var $key")
+                }
+            }
+            return processBuilder.start()
         } catch (e: IOException) {
             throw TestHarnessException(e.message, e)
         }
@@ -204,7 +228,7 @@ class DockerProcessFactory(
                 val scriptPath = IOs.writeFile(basePath, IMAGE_EXISTS_SCRIPT, scriptContents)
                 if (!scriptPath.toFile().setExecutable(true)) {
                     throw RuntimeException(
-                        String.format("Could not set %s to executable", scriptPath)
+                        String.format("Could not set %s to executable", scriptPath),
                     )
                 }
                 return scriptPath
@@ -220,7 +244,9 @@ class DockerProcessFactory(
          * to enable this for `destination-bigquery` start the services locally with:
          * ```
          * ```
+         *
          * VERSION="dev"
+         *
          * ```
          * DEBUG_CONTAINER_IMAGE="destination-bigquery" docker compose -f docker-compose.yaml -f
          * docker-compose.debug.yaml up ``` Additionally you may have to update the image version of your
@@ -239,7 +265,7 @@ class DockerProcessFactory(
                         Function<String, Boolean> { imageName: String ->
                             ProcessFactory.Companion.extractShortImageName(containerName)
                                 .startsWith(imageName)
-                        }
+                        },
                     )
                     .orElse(false) &&
                     Optional.ofNullable<String>(System.getenv("DEBUG_CONTAINER_JAVA_OPTS"))
@@ -248,7 +274,7 @@ class DockerProcessFactory(
                 java.util.List.of(
                     "-e",
                     "JAVA_TOOL_OPTIONS=" + System.getenv("DEBUG_CONTAINER_JAVA_OPTS"),
-                    "-p5005:5005"
+                    "-p5005:5005",
                 )
             } else {
                 emptyList<String>()

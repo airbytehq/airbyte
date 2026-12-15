@@ -64,12 +64,15 @@ definitions:
           type: DefaultPaginator
           page_token_option:
             type: RequestOption
-            inject_into: request_parameter
+            inject_into: body_json
             field_name: offset
+          page_size_option:
+            type: RequestOption
+            inject_into: body_json
+            field_name: limit
           pagination_strategy:
-            type: CursorPagination
-            cursor_value: '{{ response.get("offset", {}) }}'
-            stop_condition: '{{ not response.get("offset", {}) }}'
+            type: OffsetIncrement
+            page_size: 25000
       transformations: [] # the dynamic stream will override this value
       schema_loader:
         type: DynamicSchemaLoader
@@ -252,6 +255,12 @@ definitions:
     client_id: '{{ config["credentials"]["client_id"] }}'
     client_secret: '{{ config["credentials"]["client_secret"] }}'
     refresh_token: '{{ config["credentials"]["refresh_token"] }}'
+    refresh_token_error_status_codes: [400, 401]
+    refresh_token_error_key: "error"
+    refresh_token_error_values:
+      - "invalid_grant"
+      - "invalid_client"
+      - "unauthorized_client"
   jwt_profile_assertion_oauth_authenticator:
     type: OAuthAuthenticator
     token_refresh_endpoint: https://oauth2.googleapis.com/token
@@ -980,23 +989,34 @@ dynamic_streams:
               dimensions: []
               metrics: []
               returnPropertyQuota: True
-              keepEmptyRows: {{ config.get("keep_empty_rows", False) }}
+              keepEmptyRows: {{ config.get("keep_empty_rows", False) | tojson }}
               {% if pivots %}
-              pivots: {{ pivots }}
-              {% else %}
-              limit: 100000
+              pivots: {{ pivots | tojson }}
               {% endif %}
               {% if not (cohort and cohort.get("enabled") == "true") %}
               dateRanges: []
               {% else %}
               cohortSpec: {
                 {% for key, value in cohort.items() if key != 'enabled' %}
-                "{{ key }}": {{ value }}{% if not loop.last %},{% endif %}
+                {{ key | tojson }}: {{ value | tojson }}{% if not loop.last %},{% endif %}
                 {% endfor %}
               }
               {% endif %}
               {% if dimensionFilter %}
-              dimensionFilter: {{ dimensionFilter }}
+              dimensionFilter: {{ dimensionFilter | tojson }}
+              {% endif %}
+              {# Offset pagination is only correct when the server returns a stable row order,
+                 and GA4 documents no default ordering for runReport (it may also sample or
+                 re-aggregate between requests). GA4 returns one row per unique dimension-value
+                 combination, so ordering by every dimension is a total order and makes page
+                 boundaries stable. Cohort requests also receive orderBys: they paginate like
+                 any other runReport, and GA4 accepts orderBys alongside cohortSpec (verified
+                 against the live API; GA4 returns 400 for genuinely invalid cohort request
+                 combinations such as supplying dateRanges). Omitted for pivot requests
+                 (RunPivotReportRequest has no top-level orderBys, and pivot streams use
+                 NoPagination) and for metric-only reports (no dimensions to order by). #}
+              {% if components_values.get("dimensions") and not pivots %}
+              orderBys: [{% for dimension in components_values.get("dimensions") %}{"dimension": {"dimensionName": {{ dimension | tojson }} } }{% if not loop.last %}, {% endif %}{% endfor %}]
               {% endif %}
         # This mapping update pagination conditionally as pivots are not support pagination
         - type: ComponentMappingDefinition
@@ -1009,12 +1029,15 @@ dynamic_streams:
               type: DefaultPaginator
               page_token_option:
                 type: RequestOption
-                inject_into: request_parameter
+                inject_into: body_json
                 field_name: offset
+              page_size_option:
+                type: RequestOption
+                inject_into: body_json
+                field_name: limit
               pagination_strategy:
-                type: CursorPagination
-                cursor_value: "{% raw %}{{ response.get('offset', {}) }}{% endraw %}"
-                stop_condition: "{% raw %}{{ not response.get('offset', {}) }}{% endraw %}"
+                type: OffsetIncrement
+                page_size: 25000
             {% endif %}
         # This mapping defines the configuration path for the stream.
         # Property sets are stored as a list under the `source_config_1` key,
@@ -1022,6 +1045,7 @@ dynamic_streams:
         # Access other entries with the pattern `source_config_<index>`.
         - type: ComponentMappingDefinition
           field_path: ["retriever", "requester", "path"]
+          value_type: string
           value: >
             {% if config.get('single_stream_per_report') %}
             {% if components_values.get("pivots") %}
@@ -1030,9 +1054,9 @@ dynamic_streams:
             "properties/{% raw %}{{ stream_partition.property_id }}{% endraw %}:runReport"
             {% endif %}
             {% elif components_values.get("pivots") %}
-            "properties/{{ components_values['source_config_1'][1] }}:runPivotReport"
+            {{ '%r' | format('properties/' ~ components_values['source_config_1'][1] ~ ':runPivotReport') }}
             {% else %}
-            "properties/{{ components_values['source_config_1'][1] }}:runReport"
+            {{ '%r' | format('properties/' ~ components_values['source_config_1'][1] ~ ':runReport') }}
             {% endif %}
         - type: ComponentMappingDefinition
           field_path: ["retriever", "partition_router"]
@@ -1040,7 +1064,7 @@ dynamic_streams:
           value: |
             {% if config.get('single_stream_per_report') %}
             type: ListPartitionRouter
-            values: "{{ config['property_ids'] }}"
+            values: {{ config['property_ids'] | tojson }}
             cursor_field: property_id
             {% endif %}
         # This mapping defines path for the schema loader and paste property_id for each stream.
@@ -1053,7 +1077,8 @@ dynamic_streams:
         - type: ComponentMappingDefinition
           field_path: ["schema_loader", "retriever", "requester", "path"]
           condition: "{{ not config.get('single_stream_per_report', False) }}"
-          value: "properties/{{ components_values['source_config_1'][1] }}/metadata"
+          value_type: string
+          value: "{{ '%r' | format('properties/' ~ components_values['source_config_1'][1] ~ '/metadata') }}"
         # NOTE: Yes, this is weird, but it exists solely for backward-compatibility.
         # When the config contains multiple property IDs, it keeps the
         # first stream as <report_name>, and names each additional stream
@@ -1089,7 +1114,7 @@ dynamic_streams:
               - type: AddFields
                 fields:
                   - path: [ "property_id" ]
-                    value: {{ components_values['source_config_1'][1] }}
+                    value: {{ components_values['source_config_1'][1] | tojson }}
                     value_type: string
             {% endif %}
 
@@ -1110,7 +1135,7 @@ dynamic_streams:
           field_path: ["retriever", "requester", "request_body_json", "metrics"]
           value: >
             [{% for metric in components_values["metrics"] %}
-                {"name": "{{ metric }}"}{% if not loop.last %},{% endif %}
+                {"name": {{ metric | tojson }} }{% if not loop.last %},{% endif %}
               {% endfor %}]
         # This mapping adds dimensions to the request parameters, but first transforms
         # them from a list of values into a list of dicts (e.g., {'name': <dimension_name>})
@@ -1119,7 +1144,7 @@ dynamic_streams:
             ["retriever", "requester", "request_body_json", "dimensions"]
           value: >
             [{% for dimension in components_values["dimensions"] %}
-                {"name": "{{ dimension }}"}{% if not loop.last %},{% endif %}
+                {"name": {{ dimension | tojson }} }{% if not loop.last %},{% endif %}
               {% endfor %}]
         # Since the Google Analytics API requires defining dateRanges for requests,
         # we need to set up a single slice of query parameters here for full-refresh streams only
@@ -1139,8 +1164,8 @@ dynamic_streams:
             {% endfor %}
 
             {% if not ns.cursor %}
-              - startDate: "{{ config.get('date_ranges_start_date', day_delta(-730, '%Y-%m-%d')) }}"
-                endDate: "{{ config.get('date_ranges_end_date', 'today') }}"
+              - startDate: {{ config.get('date_ranges_start_date', day_delta(-730, '%Y-%m-%d')) | tojson }}
+                endDate: {{ config.get('date_ranges_end_date', 'today') | tojson }}
             {% else %}
               - startDate: "{{ '{{ stream_slice.start_time }}' }}"
                 endDate: "{{ '{{ stream_slice.end_time }}' }}"
@@ -1172,8 +1197,8 @@ dynamic_streams:
             {% if ns.cursor and not (cohort and cohort.get("enabled") == "true") %}
               type: DatetimeBasedCursor
               cursor_field: {{ ns.cursor }}
-              lookback_window: "P{{ config.get('lookback_window', 2) }}D"
-              step: "P{{ config.get('window_in_days', 365) }}D"
+              lookback_window: "P{{ config.get('lookback_window', 2) | int(2) }}D"
+              step: "P{{ config.get('window_in_days', 365) | int(365) }}D"
               cursor_granularity: P1D
               cursor_datetime_formats:
                 - "%Y%m%d"
@@ -1211,7 +1236,7 @@ dynamic_streams:
             {% for dimension in components_values["dimensions"] %}
                 - type: AddFields
                   fields:
-                    - path: [ {{ dimension }} ]
+                    - path: [ {{ dimension | tojson }} ]
                       value: "{{ {'type': ['null', 'string']} }}"
             {% endfor %}
                 - type: AddFields
@@ -1266,7 +1291,7 @@ dynamic_streams:
             - type: DynamicSchemaLoader
               retriever:
                 type: SimpleRetriever
-                requester: {{ sl['retriever']['requester'] | tojson | replace('"PLACEHOLDER"', '"properties/' ~ property_id ~ '/metadata"') }}
+                requester: {{ sl['retriever']['requester'] | tojson | replace('"PLACEHOLDER"', ('properties/' ~ property_id ~ '/metadata') | tojson) }}
                 record_selector: {{ sl['retriever']['record_selector'] | tojson }}
               schema_filter:
                 type: RecordFilter
@@ -1275,7 +1300,7 @@ dynamic_streams:
             {% for dimension in components_values["dimensions"] %}
                 - type: AddFields
                   fields:
-                    - path: ["{{ dimension }}"]
+                    - path: [{{ dimension | tojson }}]
                       value: "{% raw %}{{ {'type': ['null', 'string']} }}{% endraw %}"
             {% endfor %}
                 - type: AddFields
@@ -1303,7 +1328,7 @@ dynamic_streams:
                 - property_id
 
             {% for dimension in dimensions %}
-                - {{ dimension }}
+                - {{ dimension | tojson }}
             {% endfor %}
 
             {% if "date" not in dimensions and not (cohort and cohort.get("enabled") == "true") %}
@@ -3274,15 +3299,50 @@ spec:
           - type: AddedFieldDefinition
             path: ["credentials", "auth_type"]
             value: "Client"
-        condition: "{{ config.get('credentials', {}).get('client_id') is not none and config.get('credentials', {}).get('auth_type') is none }}"
+        condition: "{{ ((config.get('credentials') or {}).get('client_id') or '') != '' and (config.get('credentials') or {}).get('auth_type') is none }}"
       - type: ConfigAddFields
         fields:
           - type: AddedFieldDefinition
             path: ["credentials", "auth_type"]
             value: "Service"
-        condition: "{{ config.get('credentials', {}).get('credentials_json') is not none and config.get('credentials', {}).get('auth_type') is none }}"
+        condition: "{{ ((config.get('credentials') or {}).get('credentials_json') or '') != '' and (config.get('credentials') or {}).get('auth_type') is none }}"
       - type: CustomConfigTransformation
         class_name: source_declarative_manifest.components.DimensionFilterConfigTransformation
+    validations:
+      - type: DpathValidator
+        field_path: ["custom_reports_array"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.CustomReportsValidationStrategy
+      - type: DpathValidator
+        field_path: ["property_ids"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.PropertyIdsValidationStrategy
+      - type: DpathValidator
+        field_path: ["single_stream_per_report"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.BooleanFieldValidationStrategy
+          field_name: single_stream_per_report
+      - type: DpathValidator
+        field_path: ["keep_empty_rows"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.BooleanFieldValidationStrategy
+          field_name: keep_empty_rows
+      - type: DpathValidator
+        field_path: ["date_ranges_start_date"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.DateFieldValidationStrategy
+          field_name: date_ranges_start_date
+      - type: DpathValidator
+        field_path: ["date_ranges_end_date"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.DateFieldValidationStrategy
+          field_name: date_ranges_end_date
 
 # GA4 Data API Core quotas (per property):
 #   Standard:       10 concurrent requests,  40,000 tokens/hour,  200,000 tokens/day

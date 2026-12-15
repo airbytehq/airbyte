@@ -52,7 +52,9 @@ class MsSqlServerSourceConfiguration(
         fun mssqlServerSourceConfig(
             factory:
                 SourceConfigurationFactory<
-                    MsSqlServerSourceConfigurationSpecification, MsSqlServerSourceConfiguration>,
+                    MsSqlServerSourceConfigurationSpecification,
+                    MsSqlServerSourceConfiguration,
+                >,
             supplier:
                 ConfigurationSpecificationSupplier<MsSqlServerSourceConfigurationSpecification>,
         ): MsSqlServerSourceConfiguration = factory.make(supplier.get())
@@ -145,7 +147,8 @@ data class CdcIncrementalConfiguration(
     val initialWaitingSeconds: Duration,
     val invalidCdcCursorPositionBehavior: InvalidCdcCursorPositionBehavior,
     val initialLoadTimeout: Duration,
-    val pollIntervalMs: Int
+    val pollIntervalMs: Int,
+    val maxIterationTransactions: Int,
 ) : IncrementalConfiguration
 
 enum class InvalidCdcCursorPositionBehavior {
@@ -164,19 +167,63 @@ constructor(
     val socketPaths: List<String> = emptyList(),
 ) :
     SourceConfigurationFactory<
-        MsSqlServerSourceConfigurationSpecification, MsSqlServerSourceConfiguration> {
+        MsSqlServerSourceConfigurationSpecification,
+        MsSqlServerSourceConfiguration,
+    > {
 
     constructor() : this(emptySet(), DataChannelMedium.STDIO.name, emptyList())
 
     override fun makeWithoutExceptionHandling(
         pojo: MsSqlServerSourceConfigurationSpecification,
     ): MsSqlServerSourceConfiguration {
+        val endpoint = MssqlConnectionValidation.endpoint(pojo.host)
+        val host = endpoint.host
+        MssqlConnectionValidation.database(pojo.database)
+        val jdbcProperties = mutableMapOf<String, String>()
+
+        // Parse URL parameters from jdbcUrlParams
+        val pattern = "^([^=]+)=(.*)$".toRegex()
+        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
+            if (pair.isBlank()) {
+                continue
+            }
+            val result: MatchResult? = pattern.matchEntire(pair)
+            if (result == null) {
+                log.warn { "Ignoring invalid JDBC URL parameter." }
+            } else {
+                val key = MssqlConnectionValidation.parameterName(result.groupValues[1])
+                if (key == null) {
+                    // The driver ignores names it does not define. Debezium reads the same map, so
+                    // they are dropped here instead of forwarded.
+                    val name =
+                        MssqlConnectionValidation.describeIgnoredParameter(result.groupValues[1])
+                    log.warn {
+                        "Ignoring JDBC URL parameter $name: " +
+                            "it is not a Microsoft JDBC driver property."
+                    }
+                    continue
+                }
+                val urlEncodedValue: String = result.groupValues[2].trim()
+                val value = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+                // Matching connection settings must retain the tunnel and configured database.
+                when (key) {
+                    "serverName" -> MssqlConnectionValidation.serverName(value, host)
+                    "portNumber" -> MssqlConnectionValidation.portNumber(value, pojo.port)
+                    "databaseName" -> MssqlConnectionValidation.databaseName(value, pojo.database)
+                    "keyStoreAuthentication" ->
+                        jdbcProperties[key] =
+                            MssqlConnectionValidation.keyStoreAuthentication(value)
+                    else -> jdbcProperties[key] = value
+                }
+            }
+        }
+
         val incrementalSpec = pojo.getIncrementalValue()
         val incrementalReplicationConfiguration =
             when (incrementalSpec) {
                 is UserDefinedCursor -> {
                     UserDefinedCursorIncrementalConfiguration(
-                        excludeTodaysData = incrementalSpec.excludeTodaysData ?: false
+                        excludeTodaysData = incrementalSpec.excludeTodaysData ?: false,
                     )
                 }
                 is Cdc -> {
@@ -192,13 +239,25 @@ constructor(
                         }
 
                     // Validate poll interval vs heartbeat interval
-                    val pollIntervalMs = incrementalSpec.pollIntervalMs ?: 500
+                    val pollIntervalMs =
+                        incrementalSpec.pollIntervalMs
+                            ?: MsSqlServerSourceConfigurationSpecification.DEFAULT_POLL_INTERVAL_MS
                     val heartbeatIntervalMs =
                         MsSqlServerSourceConfigurationSpecification.DEFAULT_HEARTBEAT_INTERVAL_MS
                     if (pollIntervalMs >= heartbeatIntervalMs) {
                         throw ConfigErrorException(
                             "Poll interval ($pollIntervalMs ms) must be smaller than heartbeat interval ($heartbeatIntervalMs ms). " +
-                                "Please reduce the poll interval to a value less than $heartbeatIntervalMs ms."
+                                "Please reduce the poll interval to a value less than $heartbeatIntervalMs ms.",
+                        )
+                    }
+
+                    val maxIterationTransactions =
+                        incrementalSpec.maxIterationTransactions
+                            ?: MsSqlServerSourceConfigurationSpecification
+                                .DEFAULT_MAX_ITERATION_TRANSACTIONS
+                    if (maxIterationTransactions < 0) {
+                        throw ConfigErrorException(
+                            "Max transactions per CDC iteration ($maxIterationTransactions) must be 0 (unbounded) or a positive number.",
                         )
                     }
 
@@ -207,6 +266,7 @@ constructor(
                         invalidCdcCursorPositionBehavior,
                         initialLoadTimeout,
                         pollIntervalMs,
+                        maxIterationTransactions,
                     )
                 }
             }
@@ -235,7 +295,7 @@ constructor(
                 if (username.isNullOrBlank() || password.isNullOrBlank()) {
                     throw ConfigErrorException(
                         "Authentication is not configured: provide username/password " +
-                            "or configure Entra ID authentication."
+                            "or configure Entra ID authentication.",
                     )
                 }
                 SqlPasswordAuthentication(username, password)
@@ -250,7 +310,7 @@ constructor(
             throw ConfigErrorException(
                 "Microsoft Entra ID authentication requires an encrypted connection. " +
                     "Please set ssl_mode to 'encrypted_verify_certificate' or " +
-                    "'encrypted_trust_server_certificate'."
+                    "'encrypted_trust_server_certificate'.",
             )
         }
 
@@ -282,7 +342,7 @@ constructor(
                         ) {
                             throw ConfigErrorException(
                                 "Connection from Airbyte Cloud requires " +
-                                    "SSL encryption or an SSH tunnel."
+                                    "SSL encryption or an SSH tunnel.",
                             )
                         } else {
                             mapOf("encrypt" to "false", "trustServerCertificate" to "true")
@@ -306,7 +366,7 @@ constructor(
                                 SSLCertificateUtils.keyStoreFromCertificate(certificate, password)
                             mapOf(
                                 "trustStore" to keyStoreUri.path,
-                                "trustStorePassword" to password
+                                "trustStorePassword" to password,
                             )
                         }
                     val hostNameInCertificate = encryptionSpec.hostNameInCertificate
@@ -322,29 +382,11 @@ constructor(
                 }
             }
 
-        // Parse JDBC URL parameters. Operator-supplied jdbc_url_params is treated as the base
-        // layer; trusted resolved auth and the explicit encryption settings are layered on top
-        // so a stray (or malicious) jdbc_url_params=user=...&password=...&authentication=... can
-        // never override the resolved auth identity/mode. Mirrors the CDC path's exclusion set.
-        val jdbcProperties = mutableMapOf<String, String>()
-
-        // Parse URL parameters from jdbcUrlParams
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
-            }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-            }
-        }
         jdbcProperties.putAll(resolvedAuth.toJdbcProperties())
         jdbcProperties.putAll(jdbcEncryption)
+        jdbcProperties["databaseName"] = pojo.database
+        // `host\instance` in Host: the driver reads the instance from its own property.
+        endpoint.instanceName?.let { jdbcProperties.putIfAbsent("instanceName", it) }
 
         // Validate and process configuration values
         val checkpointTargetInterval: Duration =
@@ -372,19 +414,19 @@ constructor(
         }
 
         return MsSqlServerSourceConfiguration(
-            realHost = pojo.host,
+            realHost = host,
             realPort = pojo.port,
             sshTunnel = sshTunnel,
             sshConnectionOptions = SshConnectionOptions.fromAdditionalProperties(emptyMap()),
             checkpointTargetInterval = checkpointTargetInterval,
-            jdbcUrlFmt = "jdbc:sqlserver://%s:%d;databaseName=${pojo.database}",
+            jdbcUrlFmt = "jdbc:sqlserver://;serverName=%s;portNumber=%d",
             namespaces = pojo.schemas?.takeIf { it.isNotEmpty() }?.toSet() ?: emptySet(),
             jdbcProperties = jdbcProperties,
             maxConcurrency = maxConcurrency,
             checkPrivileges = pojo.checkPrivileges ?: true,
             debeziumHeartbeatInterval =
                 Duration.ofMillis(
-                    MsSqlServerSourceConfigurationSpecification.DEFAULT_HEARTBEAT_INTERVAL_MS
+                    MsSqlServerSourceConfigurationSpecification.DEFAULT_HEARTBEAT_INTERVAL_MS,
                 ),
             incrementalReplicationConfiguration = incrementalReplicationConfiguration,
             databaseName = pojo.database,

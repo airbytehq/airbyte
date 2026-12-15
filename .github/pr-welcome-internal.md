@@ -21,11 +21,13 @@ Airbyte Maintainers (that's you!) can execute the following slash commands on yo
   - `/ai-prove-fix` - Runs prerelease readiness checks, including testing against customer connections.
   - `/ai-canary-prerelease` - Rolls out prerelease to 5-10 connections for canary testing.
   - `/ai-review` - AI-powered PR review for connector safety and quality gates.
+  - `/ai-breaking-change-review` - Step 1 for a connector breaking change. Reviews whether the change needs to be breaking, destination data-loss risk, and whether the migration guide, metadata message, and docs let users upgrade safely. Opens one conversation on the PR for each item the author needs to handle.
+  - `/breaking-change-ready` - Step 2, after you've replied to and resolved each of those conversations. Checks that every one has a reply and is resolved, then pings the breaking-change reviewers in Slack for human review.
 - 📝 AI Documentation:
   - `/ai-docs-review` - AI-powered documentation review for PRs with connector changes.
   - `/ai-create-docs-pr` - Creates a documentation PR for connector changes, stacked on the current PR.
 - 🚀 Connector Releases:
-  - `/publish-connectors-prerelease` - Publishes pre-release connector builds (tagged as `{version}-preview.{git-sha}`) for all modified connectors in the PR.
+  - `/publish-connectors-prerelease` - Publishes a pre-release build for one connector (tagged as `{version}-preview.{git-sha}`). Add `dry-run=true` to build without publishing.
   - `/enable-autopilot-rollouts` - Enables autopilot progressive rollouts for the modified connector(s) in the PR, remediating "autopilot rollouts not enabled for `{connector-name}`" auto-merge blockers. Sets `defaultRolloutMode: autopilot` and `enableProgressiveRollout: true`, preserving any existing `autopilotConfig`.
     - Optional args: `connector=<CONNECTOR_NAME>` (defaults to the modified connectors in the PR), `strategy=fast|slow|default` (defaults to `fast`).
     - Example: `/enable-autopilot-rollouts` or `/enable-autopilot-rollouts connector=source-faker strategy=slow`

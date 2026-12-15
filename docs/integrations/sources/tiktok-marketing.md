@@ -8,6 +8,8 @@ This page contains the setup guide and reference information for the [TikTok Mar
 
 ## Prerequisites
 
+Version 5.5.0 and later support production accounts only. Sandbox access tokens cannot authorize production advertisers. Use production **OAuth2.0** credentials as described in the setup guide below.
+
 <!-- env:cloud -->
 
 **For Airbyte Cloud:**
@@ -19,16 +21,12 @@ This page contains the setup guide and reference information for the [TikTok Mar
 
 **For Airbyte Open Source:**
 
-For the Production environment (OAuth2.0):
+For production authentication (OAuth2.0):
 
 - Access token
 - Secret
 - App ID
 
-To access the Sandbox environment:
-
-- Access token
-- Advertiser ID
 <!-- /env:oss -->
 
 ## Setup guide
@@ -37,7 +35,6 @@ To access the Sandbox environment:
 
 1. [Create a TikTok For Business account](https://business-api.tiktok.com/portal/docs?rid=fgvgaumno25&id=1738855099573250). <!-- env:oss -->
 2. [Create a developer application](https://business-api.tiktok.com/portal/docs?rid=fgvgaumno25&id=1738855242728450).
-3. For a sandbox environment, [create a Sandbox Ad Account](https://business-api.tiktok.com/portal/docs?rid=fgvgaumno25&id=1738855331457026).
 <!-- /env:oss -->
 
 ### Step 2: Set up the source connector in Airbyte
@@ -55,7 +52,7 @@ To access the Sandbox environment:
 7. Choose a **Start date**. Any data before this date is not replicated.
 8. Optionally, set an **End date** to limit how far forward the connector replicates data. If not set, the connector syncs data up to the current date.
 9. Optionally, adjust the **Attribution window** (default: 3 days, range: 0–364 days). This controls how far back the connector looks to update metrics for incremental report streams. A higher value helps capture delayed attribution data.
-10. Optionally, adjust the **Daily Reports Date Step** (default: 30 days, range: 1–30). This controls how many days of data each daily report API request covers. Use the default of 30 for most accounts. If syncs fail with TikTok API error 40067 ("query too large"), reduce this value to 7 or 1. Smaller values make more API requests but avoid query size limits for accounts with many ads.
+10. Optionally, adjust the **Daily Reports Date Step** (default: 30 days, range: 1–30). This controls how many days of data each daily report API request covers. Use the default of 30 for most accounts. If your account often hits TikTok error 40067 ("query too large"), a smaller value such as 7 can make syncs faster. See [Query size limits for daily reports](#query-size-limits-for-daily-reports).
 11. Optionally, enable **Include deleted data** to sync deleted ads, ad groups, and campaigns in report streams.
 12. Click **Set up source**.
 <!-- /env:cloud -->
@@ -67,11 +64,11 @@ To access the Sandbox environment:
 1. Navigate to the Airbyte Open Source dashboard.
 2. In the left navigation bar, click **Sources**. In the top-right corner, click **+ new source**.
 3. On the Set up the source page, enter the name for the connector and select **Tiktok Marketing** from the Source type dropdown.
-4. Select `OAuth2.0` or `Sandbox Access Token` as the authorization method, then enter the credentials from step 1.
+4. Select `OAuth2.0` as the authorization method, then enter the credentials from step 1. The **Advertiser ID** is optional. Leave it empty to sync every advertiser the access token can reach, or set it to sync a single advertiser.
 5. Choose a **Start date**. Any data before this date is not replicated.
 6. Optionally, set an **End date** to limit how far forward the connector replicates data. If not set, the connector syncs data up to the current date.
 7. Optionally, adjust the **Attribution window** (default: 3 days, range: 0–364 days). This controls how far back the connector looks to update metrics for incremental report streams. A higher value helps capture delayed attribution data.
-8. Optionally, adjust the **Daily Reports Date Step** (default: 30 days, range: 1–30). This controls how many days of data each daily report API request covers. Use the default of 30 for most accounts. If syncs fail with TikTok API error 40067 ("query too large"), reduce this value to 7 or 1. Smaller values make more API requests but avoid query size limits for accounts with many ads.
+8. Optionally, adjust the **Daily Reports Date Step** (default: 30 days, range: 1–30). This controls how many days of data each daily report API request covers. Use the default of 30 for most accounts. If your account often hits TikTok error 40067 ("query too large"), a smaller value such as 7 can make syncs faster. See [Query size limits for daily reports](#query-size-limits-for-daily-reports).
 9. Optionally, enable **Include deleted data** to sync deleted ads, ad groups, and campaigns in report streams.
 10. Click `Set up source`.
 <!-- /env:oss -->
@@ -87,42 +84,42 @@ The TikTok Marketing source connector supports the following [sync modes](https:
 
 | Stream                                    | Environment  | Key                                        | Incremental |
 |:------------------------------------------|:-------------|:-------------------------------------------|:------------|
-| Advertisers                               | Prod,Sandbox | advertiser_id                              | No          |
-| AdGroups                                  | Prod,Sandbox | adgroup_id                                 | Yes         |
-| Ads                                       | Prod,Sandbox | ad_id                                      | Yes         |
-| Campaigns                                 | Prod,Sandbox | campaign_id                                | Yes         |
-| AdsReportsHourly                          | Prod,Sandbox | ad_id, stat_time_hour                      | Yes         |
-| AdsReportsDaily                           | Prod,Sandbox | ad_id, stat_time_day                       | Yes         |
-| AdsReportsLifetime                        | Prod,Sandbox | ad_id                                      | No          |
+| Advertisers                               | Prod         | advertiser_id                              | No          |
+| AdGroups                                  | Prod         | adgroup_id                                 | Yes         |
+| Ads                                       | Prod         | ad_id                                      | Yes         |
+| Campaigns                                 | Prod         | campaign_id                                | Yes         |
+| AdsReportsHourly                          | Prod         | ad_id, stat_time_hour                      | Yes         |
+| AdsReportsDaily                           | Prod         | ad_id, stat_time_day                       | Yes         |
+| AdsReportsLifetime                        | Prod         | ad_id                                      | No          |
 | AdvertisersReportsHourly                  | Prod         | advertiser_id, stat_time_hour              | Yes         |
 | AdvertisersReportsDaily                   | Prod         | advertiser_id, stat_time_day               | Yes         |
 | AdvertisersReportsLifetime                | Prod         | advertiser_id                              | No          |
-| AdGroupsReportsHourly                     | Prod,Sandbox | adgroup_id, stat_time_hour                 | Yes         |
-| AdGroupsReportsDaily                      | Prod,Sandbox | adgroup_id, stat_time_day                  | Yes         |
-| AdGroupsReportsLifetime                   | Prod,Sandbox | adgroup_id                                 | No          |
-| Audiences                                 | Prod,Sandbox | audience_id                                | No          |
-| CampaignsReportsHourly                    | Prod,Sandbox | campaign_id, stat_time_hour                | Yes         |
-| CampaignsReportsDaily                     | Prod,Sandbox | campaign_id, stat_time_day                 | Yes         |
-| CampaignsReportsLifetime                  | Prod,Sandbox | campaign_id                                | No          |
-| CreativeAssetsImages                      | Prod,Sandbox | image_id                                   | Yes         |
-| CreativeAssetsMusic                       | Prod,Sandbox | music_id                                   | No          |
-| CreativeAssetsPortfolios                  | Prod,Sandbox | creative_portfolio_id                      | No          |
-| CreativeAssetsVideos                      | Prod,Sandbox | video_id                                   | Yes         |
+| AdGroupsReportsHourly                     | Prod         | adgroup_id, stat_time_hour                 | Yes         |
+| AdGroupsReportsDaily                      | Prod         | adgroup_id, stat_time_day                  | Yes         |
+| AdGroupsReportsLifetime                   | Prod         | adgroup_id                                 | No          |
+| Audiences                                 | Prod         | audience_id                                | No          |
+| CampaignsReportsHourly                    | Prod         | campaign_id, stat_time_hour                | Yes         |
+| CampaignsReportsDaily                     | Prod         | campaign_id, stat_time_day                 | Yes         |
+| CampaignsReportsLifetime                  | Prod         | campaign_id                                | No          |
+| CreativeAssetsImages                      | Prod         | image_id                                   | Yes         |
+| CreativeAssetsMusic                       | Prod         | music_id                                   | No          |
+| CreativeAssetsPortfolios                  | Prod         | creative_portfolio_id                      | No          |
+| CreativeAssetsVideos                      | Prod         | video_id                                   | Yes         |
 | AdvertiserIds                             | Prod         | advertiser_id                              | No          |
 | AdvertisersAudienceReportsDaily           | Prod         | advertiser_id, stat_time_day, gender, age  | Yes         |
 | AdvertisersAudienceReportsByCountryDaily  | Prod         | advertiser_id, stat_time_day, country_code | Yes         |
 | AdvertisersAudienceReportsByPlatformDaily | Prod         | advertiser_id, stat_time_day, platform     | Yes         |
 | AdvertisersAudienceReportsLifetime        | Prod         | advertiser_id, gender, age                 | No          |
-| AdGroupAudienceReportsDaily               | Prod,Sandbox | adgroup_id, stat_time_day, gender, age     | Yes         |
-| AdGroupAudienceReportsByCountryDaily      | Prod,Sandbox | adgroup_id, stat_time_day, country_code    | Yes         |
-| AdGroupAudienceReportsByPlatformDaily     | Prod,Sandbox | adgroup_id, stat_time_day, platform        | Yes         |
-| AdsAudienceReportsDaily                   | Prod,Sandbox | ad_id, stat_time_day, gender, age          | Yes         |
-| AdsAudienceReportsByCountryDaily          | Prod,Sandbox | ad_id, stat_time_day, country_code         | Yes         |
-| AdsAudienceReportsByPlatformDaily         | Prod,Sandbox | ad_id, stat_time_day, platform             | Yes         |
-| AdsAudienceReportsByProvinceDaily         | Prod,Sandbox | ad_id, stat_time_day, province_id          | Yes         |
-| CampaignsAudienceReportsDaily             | Prod,Sandbox | campaign_id, stat_time_day, gender, age    | Yes         |
-| CampaignsAudienceReportsByCountryDaily    | Prod,Sandbox | campaign_id, stat_time_day, country_code   | Yes         |
-| CampaignsAudienceReportsByPlatformDaily   | Prod,Sandbox | campaign_id, stat_time_day, platform       | Yes         |
+| AdGroupAudienceReportsDaily               | Prod         | adgroup_id, stat_time_day, gender, age     | Yes         |
+| AdGroupAudienceReportsByCountryDaily      | Prod         | adgroup_id, stat_time_day, country_code    | Yes         |
+| AdGroupAudienceReportsByPlatformDaily     | Prod         | adgroup_id, stat_time_day, platform        | Yes         |
+| AdsAudienceReportsDaily                   | Prod         | ad_id, stat_time_day, gender, age          | Yes         |
+| AdsAudienceReportsByCountryDaily          | Prod         | ad_id, stat_time_day, country_code         | Yes         |
+| AdsAudienceReportsByPlatformDaily         | Prod         | ad_id, stat_time_day, platform             | Yes         |
+| AdsAudienceReportsByProvinceDaily         | Prod         | ad_id, stat_time_day, province_id          | Yes         |
+| CampaignsAudienceReportsDaily             | Prod         | campaign_id, stat_time_day, gender, age    | Yes         |
+| CampaignsAudienceReportsByCountryDaily    | Prod         | campaign_id, stat_time_day, country_code   | Yes         |
+| CampaignsAudienceReportsByPlatformDaily   | Prod         | campaign_id, stat_time_day, platform       | Yes         |
 | SparkAds                                  | Prod         | spark_ads_post_id                          | No          |
 | Pixels                                    | Prod         | pixel_id                                   | No          |
 | PixelInstantPageEvents                    | Prod         | -                                          | No          |
@@ -138,23 +135,58 @@ The Campaigns stream retrieves campaigns of all buying types: Auction, TopView (
 
 The `ads` stream uses `modify_time` as its incremental cursor and skips records where TikTok doesn't return this field. TikTok can omit `modify_time` from Smart+ ad records, so those records don't appear in the stream.
 
+### Report aggregation
+
+Report streams aggregate performance data hourly, daily, or over the lifetime of the object. For example, a daily report contains one row per day for each object, with that day's metrics.
+
 :::info
 
 The TikTok Reporting API has [data latency](https://ads.tiktok.com/marketing_api/docs?id=1738864894606337) of approximately 11 hours. To ensure that the connector captures updated metrics in existing records, use an attribution window of at least 3 days for incremental syncs.
 
 :::
 
-### Report Aggregation
+### Conversion metrics in daily report streams
 
-Reports synced by this connector can use either hourly, daily, or lifetime granularities for aggregating performance data. For example, if you select the daily-aggregation flavor of a report, the report will contain a row for each day for the duration of the report. Each row will indicate the number of impressions recorded on that day.
+The `ads_reports_daily`, `ad_groups_reports_daily`, and `campaigns_reports_daily` streams include conversion metrics for three channels: your website (from the TikTok Pixel), your app, and TikTok Shop. TikTok reports each channel as a separate metric. To get a total across channels, add the metrics for each channel together.
+
+| Event        | Website                    | App                           | TikTok Shop            |
+|:-------------|:---------------------------|:------------------------------|:-----------------------|
+| Add to cart  | `web_event_add_to_cart`    | `total_app_event_add_to_cart` | `onsite_on_web_cart`   |
+| Content view | `page_content_view_events` | `total_view_content`          | `onsite_on_web_detail` |
+
+These streams also include website Place an Order metrics, reported by the TikTok Pixel. The **Ads Manager** column shows the name TikTok uses for each metric in Ads Manager.
+
+| Field                      | Ads Manager                        |
+|:---------------------------|:-----------------------------------|
+| `on_web_order`             | Orders placed (website)            |
+| `total_on_web_order_value` | Orders placed value (website)      |
+| `cost_per_on_web_order`    | Cost per order placed (website)    |
+| `value_per_on_web_order`   | Value per order placed (website)   |
+| `on_web_order_rate`        | Unique order placed rate (website) |
 
 ## Performance considerations
 
-The connector is restricted by the TikTok Marketing API [rate limits](https://business-api.tiktok.com/portal/docs?rid=fgvgaumno25&id=1740029171730433). This connector should not run into TikTok Marketing API limitations under normal usage. Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
+The connector is restricted by the TikTok Marketing API [rate limits](https://business-api.tiktok.com/portal/docs?rid=fgvgaumno25&id=1740029171730433). This connector should not run into TikTok Marketing API limitations under normal usage. TikTok enforces rate limits per developer application (errors 40016 and 40100) and per advertiser (error 40133). The connector backs off and retries when TikTok throttles a request. If throttling keeps failing a sync, check that only one Airbyte connection is running with the same TikTok credentials at a time. [Create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
 
-The connector automatically retries transient TikTok API errors, including service maintenance periods (error 60001). If a resource is inaccessible or no longer exists (error 40002), the connector skips that resource and continues syncing.
+TikTok returns most errors with an HTTP 200 status and an error code in the response body. The connector automatically retries the following transient TikTok API errors, retrying a failed request up to 9 times with a 60-second wait before each retry:
 
-For daily report streams, if the TikTok API returns error 40067 ("query too large"), the connector surfaces a configuration error directing you to reduce the **Daily Reports Date Step** setting. This typically affects accounts with many ads or ad groups. Reduce the value to 7 or 1 and retry the sync.
+- 60001: service maintenance. If the sync still fails after all retries, wait for the maintenance period to end and run the sync again.
+- 50000, 51002, 51004, 51041: transient server-side errors.
+- 51001, 51043: internal service timeouts.
+
+If a resource is inaccessible or no longer exists (error 40002), the connector skips that resource and continues syncing.
+
+If TikTok returns a permission error (error 40001), the connector fails the sync with a configuration error rather than retrying. This means the access token can't call an endpoint that a selected stream needs. Check that the developer application's permissions include the data you're syncing, re-authorize the connector, and run the sync again. The `PixelEventsStatistics` stream is the exception: if an advertiser has no permission to read a pixel, the connector skips that advertiser and continues.
+
+If TikTok returns any other error code, the connector fails the sync. The error message includes TikTok's error code and message, for example `TikTok Marketing API returned an error (code 40105): Access token is incorrect or has been revoked.` To find the cause of a code, see the **Return codes** appendix in the [TikTok API for Business documentation](https://business-api.tiktok.com/portal/docs).
+
+### Query size limits for daily reports
+
+TikTok rejects a daily report request that is too large with error 40067 ("query too large"). This typically affects accounts with many ads or ad groups. When this happens, the connector splits that advertiser's date range in half and requests each half separately, repeating down to a single day if needed. Other advertisers aren't affected, and you don't need to change any settings.
+
+Each new date range starts at the full **Daily Reports Date Step**, so a range that's too large is rejected at least once before the connector splits it. If your account often hits this error, lowering the date step (for example, to 7) avoids those rejected requests and makes syncs faster.
+
+If TikTok rejects even a single day as too large, the sync fails with a transient error and is retried automatically. If it keeps failing, find the affected advertiser and date in the sync logs, then deselect the affected stream or use a coarser report, for example ad group or campaign reports instead of ad reports. Turning off **Include deleted data** can also reduce the request size.
 
 ## Upgrading
 
@@ -169,8 +201,25 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version    | Date       | Pull Request                                              | Subject                                                                                                                                                                |
-|:-----------|:-----------|:----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :----------- | :----------- | :---------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 5.5.0 | 2026-11-13 | [92576](https://github.com/airbytehq/airbyte/pull/92576) | Remove Sandbox Access Token authentication following TikTok's sandbox retirement. Use a production advertiser; existing production sources require no changes. |
+| 5.4.1 | 2026-11-17 | [93058](https://github.com/airbytehq/airbyte/pull/93058) | Promoted release candidate to GA |
+| 5.4.1-rc.1 | 2026-11-16 | [84320](https://github.com/airbytehq/airbyte/pull/84320) | Clarify retry error messages and classify transient API errors as transient errors. |
+| 5.4.0 | 2026-11-10 | [90968](https://github.com/airbytehq/airbyte/pull/90968) | Add website Place an Order metrics (`on_web_order`, `total_on_web_order_value`, `cost_per_on_web_order`, `value_per_on_web_order`, `on_web_order_rate`) to the ad, ad group and campaign daily report streams |
+| 5.3.4 | 2026-10-21 | [89016](https://github.com/airbytehq/airbyte/pull/89016) | Include the TikTok Marketing API error code in the message of sync failures caused by unhandled TikTok API errors |
+| 5.3.3 | 2026-10-20 | [89410](https://github.com/airbytehq/airbyte/pull/89410) | Update dependencies |
+| 5.3.2 | 2026-10-19 | [89015](https://github.com/airbytehq/airbyte/pull/89015) | Retry TikTok `internal service timeout` errors (codes 51001 and 51043) instead of failing the sync |
+| 5.3.1 | 2026-10-13 | [88840](https://github.com/airbytehq/airbyte/pull/88840) | Update dependencies |
+| 5.3.0 | 2026-10-05 | [87641](https://github.com/airbytehq/airbyte/pull/87641) | Split a daily report date range in half and retry when TikTok rejects it as too large (error 40067), instead of failing and asking to lower the `Daily Reports Date Step`; back off on throttling errors 40016 and 40133 |
+| 5.2.0 | 2026-09-29 | [85820](https://github.com/airbytehq/airbyte/pull/85820) | Add Website, App and Shop conversion metrics to the daily report streams |
+| 5.1.19 | 2026-09-29 | [87372](https://github.com/airbytehq/airbyte/pull/87372) | Update dependencies |
+| 5.1.18 | 2026-09-22 | [86854](https://github.com/airbytehq/airbyte/pull/86854) | Update dependencies |
+| 5.1.17 | 2026-09-21 | [79183](https://github.com/airbytehq/airbyte/pull/79183) | Classify TikTok API error code 40001 (PERMISSION_ERROR) as config_error instead of system_error |
+| 5.1.16 | 2026-09-15 | [86277](https://github.com/airbytehq/airbyte/pull/86277) | Update dependencies |
+| 5.1.15 | 2026-09-11 | [85796](https://github.com/airbytehq/airbyte/pull/85796) | Stop enabling production-only streams for legacy configs with an empty `secret` |
+| 5.1.14 | 2026-09-09 | [85187](https://github.com/airbytehq/airbyte/pull/85187) | Retry transient TikTok API error 51002 |
+| 5.1.13 | 2026-09-08 | [85704](https://github.com/airbytehq/airbyte/pull/85704) | Update dependencies |
 | 5.1.12 | 2026-08-18 | [84765](https://github.com/airbytehq/airbyte/pull/84765) | Update dependencies |
 | 5.1.11 | 2026-08-12 | [84290](https://github.com/airbytehq/airbyte/pull/84290) | Widen retry budget and retry transient TikTok API errors 51041 and 51004 |
 | 5.1.10 | 2026-08-11 | [84199](https://github.com/airbytehq/airbyte/pull/84199) | Retry transient TikTok API error 50000 |

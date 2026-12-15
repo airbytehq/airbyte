@@ -122,7 +122,7 @@ To mitigate this, we recommend adjusting the **Data Request Interval (Days)** va
 
 ## Supported sync modes
 
-The Google Analytics 4 (GA4) source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Google Analytics 4 (GA4) source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -236,9 +236,11 @@ By specifying a cohort with a 7-day range and pivoting on the city dimension, th
     "dimensions": ["city"],
     "metrics": ["sessions", "bounceRate"],
     "cohortSpec": {
+      "enabled": "true",
       "cohorts": [
         {
           "name": "Last 7 Days",
+          "dimension": "firstSessionDate",
           "dateRange": {
             "startDate": "2023-07-27",
             "endDate": "2023-08-03"
@@ -332,6 +334,21 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version        | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:---------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.12.0 | 2026-12-03 | [94170](https://github.com/airbytehq/airbyte/pull/94170) | Refuse reserved keys in custom reports and validate property IDs, date ranges and boolean settings |
+| 2.11.12 | 2026-12-01 | [94121](https://github.com/airbytehq/airbyte/pull/94121) | Serialize custom report values in component mappings and validate custom report fields |
+| 2.11.11 | 2026-11-17 | [91560](https://github.com/airbytehq/airbyte/pull/91560) | Update dependencies |
+| 2.11.10 | 2026-11-03 | [90580](https://github.com/airbytehq/airbyte/pull/90580) | Update dependencies |
+| 2.11.9 | 2026-10-29 | [76413](https://github.com/airbytehq/airbyte/pull/76413) | Surface expired/revoked OAuth refresh tokens as a `config_error` with a re-authentication message instead of a generic "Something went wrong" error |
+| 2.11.8 | 2026-10-27 | [89937](https://github.com/airbytehq/airbyte/pull/89937) | Update dependencies |
+| 2.11.7 | 2026-10-20 | [89236](https://github.com/airbytehq/airbyte/pull/89236) | Update dependencies |
+| 2.11.6 | 2026-10-13 | [88637](https://github.com/airbytehq/airbyte/pull/88637) | Update dependencies |
+| 2.11.5 | 2026-10-06 | [87874](https://github.com/airbytehq/airbyte/pull/87874) | Update dependencies |
+| 2.11.4 | 2026-09-29 | [86645](https://github.com/airbytehq/airbyte/pull/86645) | Update dependencies |
+| 2.11.3 | 2026-09-22 | [86919](https://github.com/airbytehq/airbyte/pull/86919) | Promoted release candidate to GA |
+| 2.11.3-rc.1 | 2026-09-15 | [83188](https://github.com/airbytehq/airbyte/pull/83188) | Reports with more than 100,000 rows per slice are now fully paginated instead of being silently truncated. Report rows are now returned in a deterministic order (sorted by every configured dimension), so pages cannot overlap or skip rows while paginating. |
+| 2.11.2 | 2026-09-15 | [84599](https://github.com/airbytehq/airbyte/pull/84599) | Update dependencies |
+| 2.11.1 | 2026-09-09 | [85797](https://github.com/airbytehq/airbyte/pull/85797) | Stop inferring the credentials `auth_type` from empty `client_id` / `credentials_json` values |
+| 2.11.0 | 2026-09-09 | [85761](https://github.com/airbytehq/airbyte/pull/85761) | Promoted release candidate to GA |
 | 2.11.0-rc.1 | 2026-08-11 | [83783](https://github.com/airbytehq/airbyte/pull/83783) | Add an opt-in **One Stream per Report** mode that combines all configured property IDs into one stream per report named `<report_name>Consolidated`, with schemas merged across properties. Off by default; existing connections are unchanged |
 | 2.10.2 | 2026-08-11 | [83343](https://github.com/airbytehq/airbyte/pull/83343) | Preserve nested `name` fields when resolving dynamic streams |
 | 2.10.1 | 2026-08-11 | [83952](https://github.com/airbytehq/airbyte/pull/83952) | Update dependencies |

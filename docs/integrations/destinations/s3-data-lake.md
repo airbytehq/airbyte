@@ -25,15 +25,15 @@ Follow these steps to set up your S3 storage and Iceberg catalog permissions.
 
 ### S3 setup and permissions
 
-S3 setup consists of creating a bucket policy and authenticating.
+S3 setup consists of creating an IAM policy and authenticating.
 
 :::note
 If you use S3-compatible storage instead of Amazon S3, set the **S3 Endpoint** field to your storage endpoint, for example `http://localhost:9000`. Leave this field empty for Amazon S3.
 :::
 
-#### Create a bucket policy
+#### Create an IAM policy
 
-Create a bucket policy.
+Create an IAM policy that grants access to your bucket. Later, you attach this policy to the IAM user or role that the connector authenticates as.
 
 1. Open the [IAM console](https://console.aws.amazon.com/iam/home#home).
 2. In the IAM dashboard, select **Policies** > **Create Policy**.
@@ -46,7 +46,6 @@ Create a bucket policy.
         {
           "Effect": "Allow",
           "Action": [
-            "s3:ListAllMyBuckets",
             "s3:GetObject*",
             "s3:PutObject",
             "s3:PutObjectAcl",
@@ -72,7 +71,21 @@ Create a bucket policy.
 
 #### Authenticate {#authentication-s3}
 
-In most cases, you authenticate with an IAM user. If you're using Airbyte Cloud with the Glue catalog, you can authenticate with an IAM role.
+In the Airbyte destination form, enter the destination name, **S3 Bucket Name**, **S3 Bucket Region**, and **Warehouse Location**. If you use a custom S3 endpoint, also enter it in **S3 Endpoint**.
+
+Under **AWS Authentication**, choose one of these methods:
+
+| Method | What to enter | Supported catalogs |
+| :--- | :--- | :--- |
+| **Access Key** | **AWS Access Key ID** and **AWS Secret Access Key**, both required. Airbyte uses the pair for S3 and, if selected, AWS Glue. | Glue, Nessie, Polaris, REST |
+| **IAM Role** | **Role ARN**, required. Airbyte assumes the role and uses its temporary credentials for both S3 and AWS Glue. | Glue |
+| **Default AWS Credentials** | Nothing. Airbyte uses the AWS SDK's default credential chain, such as an instance profile, for both S3 and AWS Glue. This option is available only on self-managed open-source deployments. | Glue |
+
+Select **Access Key** or **IAM Role** on Airbyte Cloud. Don't enter both an access key pair and a role.
+
+After configuring AWS authentication, choose **Glue**, **Nessie**, **Polaris**, or **REST** under **Catalog Type** and complete its setup below. Nessie, Polaris, and REST use the AWS keys for S3; configure catalog authentication separately where applicable.
+
+Existing destinations continue to read their saved AWS credentials without a migration. A Cloud destination that lacks an access key pair or a role must add one. If you select a method in **AWS Authentication** when editing an existing destination, it replaces the legacy credential selection. A legacy Glue configuration with both a role and keys continues to use the role until you select a method.
 
 <details>
   <summary>Authenticate with an IAM user (Self-Managed or Cloud, with any catalog)</summary>
@@ -89,7 +102,7 @@ Use an existing or new [Access Key ID and Secret Access Key](https://docs.aws.am
 
 5. Click **Create access key**. Take note of your keys.
 
-6. In Airbyte, enter those keys into the Airbyte connector's **AWS Access Key ID** and **AWS Secret Access Key** fields.
+6. In Airbyte, select **Access Key** under **AWS Authentication** and enter both keys.
 
 </details>
 
@@ -103,9 +116,7 @@ To use S3 authentication with an IAM role, an Airbyte team member must enable it
 
 1. In the IAM dashboard, click **Roles**, then **Create role**.
 
-2. Choose the **AWS account** trusted entity type.
-
-3. Set up a trust relationship for the role. This allows the Airbyte instance's AWS account to assume this role. You also need to specify an external ID, which is a secret key that the trusting service (Airbyte) and the trusted role (the role you're creating) both know. This ID prevents the "confused deputy" problem. The External ID should be your Airbyte workspace ID, which you can find in the URL of your workspace page. Edit the trust relationship policy to include the external ID:
+2. Choose the **Custom trust policy** trusted entity type, and paste in the following trust policy. It allows Airbyte's AWS user to assume this role, but only when Airbyte sends your Airbyte workspace ID as the external ID. You can find your workspace ID in the URL of your workspace page. Airbyte always sends the ID of the workspace that runs the sync, which prevents the "confused deputy" problem: other Airbyte workspaces can't use your role, even if they know its ARN.
 
     ```json
     {
@@ -127,27 +138,29 @@ To use S3 authentication with an IAM role, an Airbyte team member must enable it
     }
     ```
 
-4. Complete the role creation and save the Role ARN for later.
+3. Click **Next**. On the **Add permissions** step, check the box for the policy you created earlier, then click **Next**.
 
-5. Select **Attach policies directly**, then find and check the box for your new policy. Click **Next**, then **Add permissions**.
+4. Enter a name for the role, then click **Create role**. Open the role and take note of its ARN.
 
-6. In Airbyte, select **Glue** as the catalog and enter the Role ARN into the **Role ARN** field.
+5. In Airbyte, select **IAM Role** under **AWS Authentication**, enter the **Role ARN**, and select **Glue** under **Catalog Type**.
 
 </details>
 
 <!-- /env:cloud -->
 
+<!-- env:oss -->
+On a self-managed deployment, **IAM Role** can use your connector pods' AWS identity to assume a role. The AWS SDK finds that identity through its [default credentials chain](https://docs.aws.amazon.com/sdk-for-java/latest/developer-guide/credentials-chain.html), for example through IRSA, EKS Pod Identity, or an EC2 instance profile. Give that identity permission to call `sts:AssumeRole` on the target role, and configure the target role's trust policy to trust that identity. Attach the S3 and Glue permissions to the target role. Select **IAM Role** under **AWS Authentication**, enter the target **Role ARN**, and select **Glue** under **Catalog Type**.
+
+If you instead provide the connector runtime with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_ASSUME_ROLE_EXTERNAL_ID`, the connector uses those credentials to assume the role. Configure the target role's trust policy to require the external ID only when you're supplying one.
+<!-- /env:oss -->
+
 ### Iceberg catalog setup and permissions
 
 The rest of the setup process differs depending on the catalog you're using.
 
-#### REST
-
-Enter the URI of your REST catalog. You may also need to enter the default namespace.
-
 #### AWS Glue
 
-1. Update your S3 policy, created previously, to add a second statement granting Glue permissions. Glue actions require Glue resource ARNs, not S3 ARNs, so they must be in a separate statement.
+1. Update the IAM policy you created previously to add a second statement granting Glue permissions. Glue actions require Glue resource ARNs, not S3 ARNs, so they must be in a separate statement.
 
     ```json
     {
@@ -156,7 +169,6 @@ Enter the URI of your REST catalog. You may also need to enter the default names
         {
           "Effect": "Allow",
           "Action": [
-            "s3:ListAllMyBuckets",
             "s3:GetObject*",
             "s3:PutObject",
             "s3:PutObjectAcl",
@@ -209,13 +221,11 @@ Enter the URI of your REST catalog. You may also need to enter the default names
 
 2. Set the **warehouse location** option to `s3://<bucket name>/path/within/bucket`.
 
-3. If you're using Airbyte Cloud and authenticating with an IAM role, set the **Role ARN** option to the value you noted earlier while [setting up authentication](#authentication-s3) on S3.
-
-4. If you have an existing Glue table, and you want to replace that table with an Airbyte-managed Iceberg table, drop the Glue table. If you don't, you'll encounter the error `Input Glue table is not an iceberg table: <your table name>`.
+3. If you have an existing Glue table, and you want to replace that table with an Airbyte-managed Iceberg table, drop the Glue table. If you don't, you'll encounter the error `Input Glue table is not an iceberg table: <your table name>`.
 
    Dropping Glue tables from the console [may not immediately delete them](https://boto3.amazonaws.com/v1/documentation/api/latest/reference/services/glue/client/batch_delete_table.html). Either wait for AWS to finish their background processing, or use the AWS API to drop all table versions.
 
-5. If you are using [AWS Lake Formation](https://docs.aws.amazon.com/lake-formation/), you must grant some permissions via Lake Formation:
+4. If you are using [AWS Lake Formation](https://docs.aws.amazon.com/lake-formation/), you must grant some permissions via Lake Formation:
     1. You must grant `Data location_access` on the S3 path.
     2. If you intend to have the connector create the database(s) on your behalf, you must also grant `Create database` on the catalog.
     3. (Advanced option) If you want to create the database(s) manually, and have the connector write into only those specific database(s), then you must grant `Create table, Describe` on the database(s).
@@ -265,6 +275,10 @@ To authenticate with Apache Polaris, follow these steps.
 5. Set the **Warehouse location** option to `s3://<bucket name>/path/within/bucket`.
 
 6. Ensure that your Polaris catalog has been configured with the appropriate storage credentials to access your S3 bucket.
+
+#### REST
+
+Enter the URI of your REST catalog and the default namespace.
 
 ## Supported sync modes
 
@@ -328,6 +342,23 @@ In particular, when using AWS Glue, the connector will:
 - Lowercase all stream [table names and namespaces](https://docs.aws.amazon.com/glue/latest/webapi/API_Table.html)
 - Change any non-alphanumeric character in a table name/namespace to an [underscore](https://docs.aws.amazon.com/glue/latest/dg/define-database.html) for compatibility with Athena
 
+### Column names
+
+By default, column names are written to Iceberg exactly as they appear in the source (for example `Foo.Bar` or `userId`). Some query engines cannot read tables with mixed-case or special-character column names through a Glue catalog.
+
+Enable the **Normalize Column Names** option to normalize every column name before it is written. The connector applies these rules, in order:
+
+1. Removes accents and other combining marks (`café` becomes `cafe`).
+2. Replaces whitespace and every character other than a letter, digit, or underscore with an underscore (`Foo.Bar` becomes `Foo_Bar`).
+3. Converts the name to lowercase (`Foo_Bar` becomes `foo_bar`).
+4. Prefixes the result with an underscore if it's one of these SQL reserved words, which common query engines reject as unquoted column names: `constraint`, `current_date`, `current_time`, `current_timestamp`, `current_user`, `localtime`, `localtimestamp`. For example, `CURRENT_DATE` becomes `_current_date`.
+
+Names that normalize to the same value are made unique with a numeric suffix (`ID` and `id` become `id` and `id_1`). Airbyte's own `_airbyte_*` columns already satisfy these rules and are never renamed. The option applies to every catalog type and only affects top-level column names, not the keys inside JSON-serialized object columns.
+
+:::caution Changing the option on an existing connection
+Enabling **Normalize Column Names** on a connection whose tables already exist changes the column names of those tables. The connector refuses to sync until you [clear the stream's data](../../platform/operator-guides/clear) and run a full refresh, which recreates the table with the new column names. Clear the affected streams before disabling the option as well.
+:::
+
 ## Deduplication
 
 This connector uses a merge-on-read strategy to support deduplication.
@@ -353,6 +384,8 @@ An unknown number of API sources have streams that don't meet these conditions. 
 ## Branching and data availability
 
 Iceberg supports [Git-like semantics](https://iceberg.apache.org/docs/latest/branching/) over your data. This connector leverages those semantics to provide resilient syncs.
+
+New destinations use the `main` branch. Existing destinations with a saved custom branch continue to use that branch.
 
 - In each sync, each microbatch creates a new snapshot.
 
@@ -414,8 +447,14 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                               | Subject                                                                                                                                                         |
-|:------------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.5.0 | 2026-12-10 | [94261](https://github.com/airbytehq/airbyte/pull/94261) | Add an AWS Authentication section with access keys, an IAM role for Glue, or default credentials for self-managed Glue. Allow the default chain to bootstrap Glue role assumption only on self-managed deployments. Pin REST and Polaris S3 credentials on Cloud. New destinations use the `main` branch; existing credentials and branch settings are still read. |
+| 0.4.4 | 2026-12-10 | [94377](https://github.com/airbytehq/airbyte/pull/94377) | Upgrade to Bulk CDK 1.2.3: stop logging environment variable values from the test harness and redact credentials in config `toString()`. |
+| 0.4.3 | 2026-11-20 | [94022](https://github.com/airbytehq/airbyte/pull/94022) | Update base image to java-connector-base 2.0.6 |
+| 0.4.2 | 2026-10-22 | [89644](https://github.com/airbytehq/airbyte/pull/89644) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139, Hadoop 3.4.3, Parquet 1.18.1; AWS SDK 2.57.2; drop Jetty from the Hadoop client. |
+| 0.4.1 | 2026-10-09 | [87621](https://github.com/airbytehq/airbyte/pull/87621) | Upgrade to Bulk CDK 1.1.1. |
+| 0.4.0 | 2026-09-15 | [85827](https://github.com/airbytehq/airbyte/pull/85827) | Add `normalize_column_names` option: lowercase column names, replace non-alphanumeric characters with underscores, and prefix SQL reserved keywords. |
 | 0.3.53 | 2026-08-24 | [84994](https://github.com/airbytehq/airbyte/pull/84994) | Upgrade to Bulk CDK 1.0.25. |
 | 0.3.52 | 2026-06-23 | [80349](https://github.com/airbytehq/airbyte/pull/80349) | Remove awssdk:bundle fat jar to fix OOMKilled during CHECK operations |
 | 0.3.51 | 2026-06-15 | [79123](https://github.com/airbytehq/airbyte/pull/79123) | Update Apache Iceberg dependencies. |
