@@ -14,11 +14,8 @@ private val log = KotlinLogging.logger {}
 object JdbcUrlParams {
     private val PARAMETER_NAME = "^[A-Za-z0-9._\$-]+\$".toRegex()
 
-    /** What [parse] does with a name outside the accepted names when it checks names. */
     enum class Enforcement {
-        /** Log a warning and pass the parameter to the driver. */
         WARN,
-        /** Refuse the configuration. */
         FAIL,
     }
 
@@ -114,7 +111,6 @@ object JdbcUrlParams {
         return parameters
     }
 
-    /** Why [name] is not accepted, or `null` if it is. */
     private fun refusal(
         name: String,
         allowedNames: Set<String>,
