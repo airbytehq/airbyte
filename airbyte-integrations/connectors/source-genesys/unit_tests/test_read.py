@@ -9,7 +9,7 @@ import requests
 import requests_mock
 from source_genesys.source import SourceGenesys
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import AirbyteStreamStatus, FailureType, SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
 
@@ -73,7 +73,8 @@ def test_read_retries_after_transport_error(mocker, error):
     assert users.call_count == 2
 
 
-def test_read_skips_stream_without_permission():
+def test_read_fails_only_the_stream_without_permission():
+    """A stream that is marked complete with no records would empty its table in Full Refresh Overwrite mode."""
     catalog = (
         CatalogBuilder()
         .with_stream("telephony_providers_edges_trunks", SyncMode.full_refresh)
@@ -89,5 +90,9 @@ def test_read_skips_stream_without_permission():
         output = read(SourceGenesys(), CONFIG, catalog)
 
     assert [(record.record.stream, record.record.data["id"]) for record in output.records] == [("user_users", "1")]
-    assert not output.errors
-    assert any("Skipped stream `telephony_providers_edges_trunks`" in log.log.message for log in output.logs)
+    assert output.get_stream_statuses("telephony_providers_edges_trunks")[-1] == AirbyteStreamStatus.INCOMPLETE
+    assert output.get_stream_statuses("user_users")[-1] == AirbyteStreamStatus.COMPLETE
+    stream_error = output.errors[0].trace.error
+    assert stream_error.stream_descriptor.name == "telephony_providers_edges_trunks"
+    assert stream_error.failure_type == FailureType.config_error
+    assert "403" in stream_error.message

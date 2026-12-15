@@ -8,13 +8,9 @@ from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional,
 
 import requests
 
-from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.http import HttpStream
-from airbyte_cdk.sources.streams.http.error_handlers import ErrorHandler, HttpStatusErrorHandler
-from airbyte_cdk.sources.streams.http.error_handlers.default_error_mapping import DEFAULT_ERROR_MAPPING
-from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from source_genesys.authenicator import GenesysOAuthAuthenticator
 
 
@@ -38,18 +34,6 @@ class GenesysStream(HttpStream, ABC):
         delay_time = response.headers.get("Retry-After")
         if delay_time:
             return int(delay_time)
-
-    def get_error_handler(self) -> Optional[ErrorHandler]:
-        # An OAuth client has only the permissions of its roles, so skip the streams that it cannot read.
-        error_mapping = {
-            **DEFAULT_ERROR_MAPPING,
-            403: ErrorResolution(
-                response_action=ResponseAction.IGNORE,
-                failure_type=FailureType.config_error,
-                error_message=f"Skipped stream `{self.name}`: the OAuth client has no permission to read it. Check the roles of the client.",
-            ),
-        }
-        return HttpStatusErrorHandler(logger=self.logger, error_mapping=error_mapping)
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         response_json = response.json()

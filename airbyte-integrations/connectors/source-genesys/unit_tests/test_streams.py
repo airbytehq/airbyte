@@ -44,7 +44,7 @@ def test_http_method(patch_base_class):
         (HTTPStatus.OK, ResponseAction.SUCCESS),
         (HTTPStatus.BAD_REQUEST, ResponseAction.FAIL),
         (HTTPStatus.UNAUTHORIZED, ResponseAction.FAIL),
-        (HTTPStatus.FORBIDDEN, ResponseAction.IGNORE),
+        (HTTPStatus.FORBIDDEN, ResponseAction.FAIL),
         (HTTPStatus.TOO_MANY_REQUESTS, ResponseAction.RATE_LIMITED),
         (HTTPStatus.INTERNAL_SERVER_ERROR, ResponseAction.RETRY),
     ],
