@@ -923,13 +923,14 @@ class InvoiceLineItemsLegacyApiVersionTest(TestCase):
     @HttpMocker()
     def test_given_hydrated_mode_when_legacy_event_then_emit_il_ids_from_invoice_lines_endpoint(self, http_mocker: HttpMocker) -> None:
         # Hydrated mode rereads /lines at the pinned API version, so it emits the same il_ ids as full refresh and the events path.
+        # Same request as full refresh: no expand[] (line items have no `taxes` at 2022-11-15, and `discounts` stay ids per the schema).
         legacy_lines = [{"id": "ii_H1", "unique_id": "il_H1", "object": "line_item", "type": "invoiceitem", "subscription": None}]
         http_mocker.get(
             _events_request().with_any_query_params().build(),
             _raw_list_response([_legacy_invoice_event("invoice.updated", "2018-02-28", "in_H", 1, legacy_lines)]),
         )
         http_mocker.get(
-            _raw_invoice_lines_request("in_H").with_expands(["data.discounts", "data.taxes"]).build(),
+            _raw_invoice_lines_request("in_H").build(),
             _raw_list_response([{**_line_item("il_H1"), "invoice": "in_H"}]),
         )
 

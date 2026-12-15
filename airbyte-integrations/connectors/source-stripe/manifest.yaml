@@ -2402,12 +2402,9 @@ dynamic_streams:
                         - is_deleted
                       value: "{{ True }}"
                   condition: "{{ stream_slice.extra_fields['is_deleted'][0] }}"
+              # No expand[]: same /lines request as full refresh (line items have no `taxes` at 2022-11-15).
               retriever:
                 $ref: "#/definitions/hydrated_events_based_collection_stream/retriever"
-                requester:
-                  $ref: "#/definitions/hydrated_events_based_collection_stream/retriever/requester"
-                  request_parameters:
-                    expand[]: '{{["data.discounts", "data.taxes"]}}'
             hydrated_parent_stream:
               $ref: "#/definitions/streams/invoices/incremental_stream"
             hydrated_path: 'invoices/{{ stream_partition.invoice_id[0] }}/lines'
