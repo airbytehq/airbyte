@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.3.2 — 2026-12-15
+
+[#94483](https://github.com/airbytehq/airbyte/pull/94483) — CDC: when a connector answers an invalid saved position with `ResetDebeziumWarmStartState`, the read now continues as a cold start and snapshots the streams in the same sync. Before, it failed the attempt with a `TransientErrorException` ("Triggering reset") and left the snapshot to the next attempt, which relied on the platform committing a STATE message emitted just before the failure. In SOCKET mode that message never left the process, so the sync failed with the same error on every attempt. The reset is now reported by two WARN log lines instead of a failed attempt.
+
 ### 1.3.1 — 2026-12-11
 
 [#94215](https://github.com/airbytehq/airbyte/pull/94215) — Fix full refresh streams in CDC connections restarting from scratch on retry. Their progress is checkpointed into the GLOBAL state, but it was read back only from STREAM states, so a retried attempt ignored it and re-read the whole table.
