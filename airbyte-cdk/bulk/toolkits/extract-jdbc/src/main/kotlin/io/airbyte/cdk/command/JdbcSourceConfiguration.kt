@@ -35,7 +35,8 @@ interface JdbcSourceConfiguration : SourceConfiguration {
     /**
      * What happens on Airbyte Cloud when [jdbcUrlParams] has a name outside [allowedJdbcUrlParams]:
      * [JdbcUrlParams.Enforcement.FAIL] refuses the configuration, and
-     * [JdbcUrlParams.Enforcement.WARN] logs a warning and passes the parameters to the driver.
+     * [JdbcUrlParams.Enforcement.REMOVE_AND_WARN] leaves those names out of [jdbcProperties] and
+     * logs a warning.
      */
     val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement
 
