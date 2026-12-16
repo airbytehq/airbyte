@@ -81,6 +81,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 0.1.51 | 2026-12-16 | [94507](https://github.com/airbytehq/airbyte/pull/94507) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 0.1.50 | 2026-12-15 | [94452](https://github.com/airbytehq/airbyte/pull/94452) | Upgrade to `airbyte-cdk` `7.51.0`. `answers` and `answers_survey_group` read a survey or survey group that is not in the saved state from the point where the last sync stopped; refresh the stream to get its older answers. Top-level null fields are omitted from records. `surveys` and `survey_groups` no longer resume a full refresh. |
 | 0.1.49 | 2026-11-10 | [91597](https://github.com/airbytehq/airbyte/pull/91597) | Promoted release candidate to GA |
 | 0.1.49-rc.1 | 2026-11-03 | [90879](https://github.com/airbytehq/airbyte/pull/90879) | Enable Python 3.11 support with base image 4.0.2 and CDK 1.3.0 while preserving incremental state compatibility. |
