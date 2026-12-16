@@ -30,6 +30,8 @@ Each stream will be output into its own collection in Typesense. If an id column
 
 To use the Typesense destination, you'll need an existing Typesense instance. You can learn about how to create one in the [Typesense docs](https://typesense.org/docs/guide/install-typesense.html).
 
+On Airbyte Cloud, the destination connects only over `https`, and the host must resolve to a public IP address. Set **Protocol** to `https` (the default). Hosts that resolve to private or internal addresses are refused.
+
 ### Setup guide
 
 The setup only requires two fields. First is the `host` which is the address at which Typesense can be reached. The second piece of information is the API key.
@@ -49,7 +51,7 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 
 | Version | Date       | Pull Request                                             | Subject                                                                                     |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------------------ |
-| 0.2.0 | 2026-12-11 | | Validate destination addresses on Cloud. |
+| 0.2.0 | 2026-12-11 | [94409](https://github.com/airbytehq/airbyte/pull/94409) | Require `https` and a public host on Airbyte Cloud. |
 | 0.1.53 | 2026-10-09 | [88404](https://github.com/airbytehq/airbyte/pull/88404) | Mark `api_key` as `airbyte_secret`; fix the image entrypoint |
 | 0.1.52 | 2025-05-17 | [60709](https://github.com/airbytehq/airbyte/pull/60709) | Update dependencies |
 | 0.1.51 | 2025-05-10 | [59776](https://github.com/airbytehq/airbyte/pull/59776) | Update dependencies |
