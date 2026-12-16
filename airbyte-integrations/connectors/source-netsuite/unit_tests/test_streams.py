@@ -150,7 +150,7 @@ def test_lookback_is_at_most_one_day_and_often_free(cursor, expected_first_start
     """
     Cost control. Re-reading is bounded to a single extra day, and is skipped entirely when the
     cursor is late enough in the UTC day that no account timezone can overshoot it. This matters
-    because `parse_response` issues one sub-request per listed record before state filtering.
+    because `fetch_records` issues one sub-request per listed record before state filtering.
     """
     stream = _make_stream()
 
@@ -255,6 +255,7 @@ def test_rejected_date_format_re_reads_the_same_slice():
     """
     stream = _make_stream()
     stream_slice = {"start": "2026-03-14", "end": "2026-03-15"}
+    listed_record = {"links": [{"href": _record_url(1)}]}
     record = {INCREMENTAL_CURSOR: "2026-03-15T04:15:00Z"}
     attempted_slices = []
     attempted_formats = []
@@ -266,12 +267,16 @@ def test_rejected_date_format_re_reads_the_same_slice():
             # what should_retry does before raising
             stream.index_datetime_format += 1
             raise DateFormatExeption
-        return iter([record])
+        return iter([listed_record])
 
-    with patch.object(HttpStream, "read_records", side_effect=fake_parent_read):
+    with (
+        patch.object(HttpStream, "read_records", side_effect=fake_parent_read),
+        patch.object(stream, "fetch_record", return_value=[record]) as fetch_record,
+    ):
         emitted = list(stream.read_records(stream_slice=stream_slice))
 
     assert emitted == [record], "the record in the rejected slice must still be emitted"
+    fetch_record.assert_called_once_with(listed_record, {})
     assert attempted_slices == [stream_slice, stream_slice], "the same slice must be retried"
     assert attempted_formats == [NETSUITE_INPUT_DATE_FORMATS[0], NETSUITE_INPUT_DATE_FORMATS[1]]
 
@@ -893,3 +898,76 @@ def test_unchanged_records_are_not_read_again_by_every_sync(requests_mock, windo
     assert first_records == [("1", "2026-03-10T18:00:00Z"), ("2", "2026-03-10T20:00:00Z")]
     assert first_states[-1] == {INCREMENTAL_CURSOR: "2026-03-10T20:00:00Z"}
     assert ("1", "2026-03-10T18:00:00Z") not in second_records
+
+
+def _paged_collection(deleted_after_first_page):
+    """Serve pages of two IDs. The given IDs leave the collection once a record of it is fetched."""
+    listed = ["1", "2", "3", "4"]
+    fetched = []
+
+    def collection(request, context):
+        offset = int(request.qs.get("offset", ["0"])[0])
+        remaining = [record_id for record_id in listed if not (fetched and record_id in deleted_after_first_page)]
+        page = remaining[offset : offset + 2]
+        return {
+            "items": [{"links": [{"href": _record_url(record_id)}]} for record_id in page],
+            "hasMore": offset + 2 < len(remaining),
+            "offset": offset,
+            "count": len(page),
+        }
+
+    def record(record_id):
+        def respond(request, context):
+            if fetched and record_id in deleted_after_first_page:
+                context.status_code = 404
+                return _NONEXISTENT_ID_JSON
+            fetched.append(record_id)
+            return {"id": record_id, INCREMENTAL_CURSOR: "2026-03-10T08:00:00Z"}
+
+        return respond
+
+    return collection, record
+
+
+_NONEXISTENT_ID_JSON = {
+    "title": "Not Found",
+    "status": 404,
+    "o:errorDetails": [{"detail": "The journalentry instance for ID '2' does not exist.", "o:errorCode": "NONEXISTENT_ID"}],
+}
+
+
+@pytest.mark.parametrize("stream_class", [NetsuiteStream, IncrementalNetsuiteStream])
+@pytest.mark.parametrize(
+    "deleted, expected",
+    [
+        pytest.param(["1"], ["1", "2", "3", "4"], id="record deleted after it was fetched"),
+        pytest.param(["2"], ["1", "3", "4"], id="record deleted before it is fetched"),
+    ],
+)
+def test_record_deleted_during_the_read_hides_no_other_record(requests_mock, stream_class, deleted, expected):
+    """
+    The deletion moves "3" back to the first page. If the second page is requested only now, "3" is
+    on no page that the stream reads.
+    """
+    stream = _make_real_stream(stream_class)
+    collection, record = _paged_collection(deleted)
+    requests_mock.get(f"{stream.url_base}{RECORD_PATH}journalentry", json=collection)
+    for record_id in ("1", "2", "3", "4"):
+        requests_mock.get(_record_url(record_id), json=record(record_id))
+
+    records = list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice={"start": "2026-03-01", "end": "2026-03-31"}))
+
+    assert [record["id"] for record in records] == expected
+
+
+def test_other_errors_still_fail_after_a_deleted_record(requests_mock):
+    stream = _make_real_stream()
+    requests_mock.get(
+        f"{stream.url_base}{RECORD_PATH}journalentry",
+        json={"items": [{"links": [{"href": _record_url(record_id)}]} for record_id in (1, 2)], "hasMore": False},
+    )
+    requests_mock.get(_record_url(1), status_code=404, json=_NONEXISTENT_ID_JSON)
+    requests_mock.get(_record_url(2), status_code=404, json={"title": "Not Found", "status": 404})
+
+    with pytest.raises(AirbyteTracedException):
+        list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))

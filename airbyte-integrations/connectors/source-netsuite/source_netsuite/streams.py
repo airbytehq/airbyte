@@ -161,6 +161,7 @@ class NetsuiteStream(HttpStream, ABC):
 
     def fetch_record(self, record: Mapping[str, Any], request_kwargs: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
         url = record["links"][0]["href"]
+        raise_on_http_errors = self.raise_on_http_errors
         _, response = self._http_client.send_request(
             http_method="GET",
             url=url,
@@ -172,6 +173,10 @@ class NetsuiteStream(HttpStream, ABC):
             yield response.json()
         elif response.status_code == 400:
             self._track_skipped_record(response)
+        elif response.status_code == requests.codes.not_found:
+            # `should_retry` accepted this response because the record no longer exists.
+            # The next 404 of another kind must still fail the sync.
+            self.raise_on_http_errors = raise_on_http_errors
 
     def parse_response(
         self,
@@ -181,12 +186,18 @@ class NetsuiteStream(HttpStream, ABC):
         next_page_token: Mapping[str, Any] = None,
         **kwargs,
     ) -> Iterable[Mapping]:
-        records = response.json().get("items")
-        request_kwargs = self.request_kwargs(stream_slice, next_page_token)
-        if records:
-            for record in records:
-                # make sub-requests for each record fetched
-                yield from self.fetch_record(record, request_kwargs)
+        yield from response.json().get("items") or []
+
+    def fetch_records(
+        self,
+        listed_records: Iterable[Mapping[str, Any]],
+        stream_state: Mapping[str, Any] = None,
+        stream_slice: Mapping[str, Any] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        request_kwargs = self.request_kwargs(stream_state=stream_state, stream_slice=stream_slice)
+        for record in listed_records:
+            # make sub-requests for each record listed
+            yield from self.fetch_record(record, request_kwargs)
 
     def should_retry(self, response: requests.Response) -> bool:
         if response.status_code in NETSUITE_ERRORS_MAPPING.keys():
@@ -268,7 +279,11 @@ class NetsuiteStream(HttpStream, ABC):
             # slice's window with nothing to ever re-read it.
             while True:
                 try:
-                    yield from super().read_records(stream_slice=stream_slice, stream_state=stream_state, **kwargs)
+                    # The pages are read by offset. A record that leaves the collection between two page
+                    # requests moves the following ones back, and one of them is then on no page. List all
+                    # pages before the first record is fetched: fetching takes far longer than listing.
+                    listed_records = list(super().read_records(stream_slice=stream_slice, stream_state=stream_state, **kwargs))
+                    yield from self.fetch_records(listed_records, stream_state, stream_slice)
                     return
                 except DateFormatExeption:
                     if self.index_datetime_format >= len(NETSUITE_INPUT_DATE_FORMATS):
@@ -314,15 +329,13 @@ class IncrementalNetsuiteStream(NetsuiteStream):
             return self.start_datetime
         return state
 
-    def parse_response(
+    def fetch_records(
         self,
-        response: requests.Response,
-        stream_state: Mapping[str, Any],
+        listed_records: Iterable[Mapping[str, Any]],
+        stream_state: Mapping[str, Any] = None,
         stream_slice: Mapping[str, Any] = None,
-        next_page_token: Mapping[str, Any] = None,
-        **kwargs,
-    ) -> Iterable[Mapping]:
-        records = super().parse_response(response, stream_state, stream_slice, next_page_token)
+    ) -> Iterable[Mapping[str, Any]]:
+        records = super().fetch_records(listed_records, stream_state, stream_slice)
         yield from self.filter_records_newer_than_state(stream_state, records)
 
     def get_updated_state(
