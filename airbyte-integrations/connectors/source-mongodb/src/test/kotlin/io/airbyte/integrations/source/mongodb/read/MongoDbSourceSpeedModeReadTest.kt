@@ -14,7 +14,7 @@ import io.airbyte.cdk.output.BufferingOutputConsumer
 import io.airbyte.cdk.output.DataChannelFormat
 import io.airbyte.cdk.output.sockets.DATA_CHANNEL_PROPERTY_PREFIX
 import io.airbyte.cdk.util.Jsons
-import io.airbyte.integrations.source.mongodb.MongoDbTestConfigs
+import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport
 import io.airbyte.integrations.source.mongodb.SpeedModeTestSupport
 import io.airbyte.integrations.source.mongodb.config.MongoDbSourceConfigurationSpecification
 import io.airbyte.integrations.source.mongodb.read.snapshot.MongoDbSnapshotStatus
@@ -35,6 +35,7 @@ import java.nio.file.Path
 import java.time.Duration
 import java.time.Instant
 import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 import org.bson.Document
 import org.bson.types.Decimal128
@@ -45,7 +46,6 @@ import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.parallel.Isolated
 import org.testcontainers.containers.MongoDBContainer
-import org.testcontainers.utility.DockerImageName
 
 /**
  * READ in speed mode: `DATA_CHANNEL_MEDIUM=SOCKET` with two Unix domain sockets, in `PROTOBUF` and
@@ -131,6 +131,72 @@ class MongoDbSourceSpeedModeReadTest {
         Assertions.assertEquals(3, sync1Records + sync2Records)
     }
 
+    @Test
+    fun testMidSnapshotCheckpointArrivesOverSocketsBeforeCompletion() {
+        val catalog: ConfiguredAirbyteCatalog = incrementalCatalog(setOf(PEOPLE))
+        val sawInProgressBeforeCompletion = AtomicBoolean(false)
+
+        val run: SpeedModeRun =
+            MongoDbReadTestSupport.withSnapshotBatchSize(1) {
+                MongoDbReadTestSupport.withProperty(
+                    MongoDbReadTestSupport.CHECKPOINT_INTERVAL_PROPERTY,
+                    MongoDbReadTestSupport.CUT_INTERVAL_MILLIS.toString(),
+                ) {
+                    MongoDbReadTestSupport.withFailPoint(
+                        replicaSet,
+                        MongoDbReadTestSupport.times(3),
+                        MongoDbReadTestSupport.blocking(
+                            "getMore",
+                            millis = MongoDbReadTestSupport.CUT_BLOCK_MILLIS,
+                        ),
+                    ) {
+                        readInSpeedMode(
+                            DataChannelFormat.JSONL,
+                            catalog,
+                            state = emptyList(),
+                            onPoll = { rawSockets ->
+                                if (sawInProgressBeforeCompletion.get()) return@readInSpeedMode
+                                val states: List<MongoDbStreamStateValue> =
+                                    rawSockets
+                                        .flatMap { String(it).lineSequence() }
+                                        .filter { it.isNotBlank() }
+                                        .mapNotNull { line ->
+                                            runCatching { Jsons.readTree(line) }.getOrNull()
+                                        }
+                                        .filter { it["type"]?.asText() == "STATE" }
+                                        .mapNotNull { msg ->
+                                            val streamNode: JsonNode =
+                                                msg["state"]
+                                                    ?.get("global")
+                                                    ?.get("stream_states")
+                                                    ?.firstOrNull {
+                                                        it["stream_descriptor"]
+                                                            ?.get("name")
+                                                            ?.asText() == PEOPLE
+                                                    } ?: return@mapNotNull null
+                                            MongoDbStreamStateValue.fromCurrentState(
+                                                streamNode["stream_state"],
+                                            )
+                                        }
+                                if (
+                                    states.any { it.status == MongoDbSnapshotStatus.IN_PROGRESS } &&
+                                        states.none { it.status == MongoDbSnapshotStatus.COMPLETE }
+                                ) {
+                                    sawInProgressBeforeCompletion.set(true)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+
+        Assertions.assertTrue(
+            sawInProgressBeforeCompletion.get(),
+            "expected IN_PROGRESS state to arrive over sockets while snapshot was still running",
+        )
+        Assertions.assertEquals(3, run.records[PEOPLE]?.size)
+    }
+
     private fun assertSpeedModeMatchesStdio(format: DataChannelFormat) {
         resetChangeCollection()
         val catalog: ConfiguredAirbyteCatalog = incrementalCatalog()
@@ -159,6 +225,7 @@ class MongoDbSourceSpeedModeReadTest {
         state: List<AirbyteStateMessage>,
         spec: MongoDbSourceConfigurationSpecification = config(),
         expectTransientTimeout: Boolean = false,
+        onPoll: ((List<ByteArray>) -> Unit)? = null,
     ): SpeedModeRun {
         // Unix domain socket paths are limited to about 100 bytes; /tmp keeps them short.
         val socketDir: Path =
@@ -201,6 +268,7 @@ class MongoDbSourceSpeedModeReadTest {
                         "read did not finish within $TIMEOUT",
                     )
                     readers.forEach { it.poll() }
+                    onPoll?.invoke(readers.map { it.bytes() })
                     Thread.sleep(20)
                 }
                 readers.forEach { it.poll() }
@@ -401,12 +469,12 @@ class MongoDbSourceSpeedModeReadTest {
         lateinit var replicaSet: MongoDBContainer
 
         fun config(): MongoDbSourceConfigurationSpecification =
-            MongoDbTestConfigs.config(replicaSet.connectionString, listOf(TEST_DB))
+            MongoDbReadTestSupport.config(replicaSet, listOf(TEST_DB))
 
         @JvmStatic
         @BeforeAll
         fun startContainer() {
-            replicaSet = MongoDBContainer(DockerImageName.parse("mongo:7.0")).also { it.start() }
+            replicaSet = MongoDbReadTestSupport.replicaSet().also { it.start() }
             MongoClients.create(replicaSet.connectionString).use { client: MongoClient ->
                 client
                     .getDatabase(TEST_DB)

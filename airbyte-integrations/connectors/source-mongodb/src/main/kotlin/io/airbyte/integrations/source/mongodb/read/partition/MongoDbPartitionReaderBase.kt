@@ -76,11 +76,18 @@ abstract class MongoDbPartitionReaderBase(
     protected fun recordAcceptorFor(streamId: StreamIdentifier): RecordAcceptor? =
         checkNotNull(outputMessageRouter) { "resources not acquired" }.recordAcceptors[streamId]
 
+    final override suspend fun run() {
+        flushPendingMessages()
+        read()
+    }
+
+    protected abstract suspend fun read()
+
     /**
      * Drains checkpoint state and stream-status messages queued by the CDK onto the socket channel
      * so the destination commits progress between rounds instead of only at feed completion.
      */
-    protected fun flushPendingMessages() {
+    private fun flushPendingMessages() {
         if (feedBootstrap.dataChannelMedium == DataChannelMedium.STDIO) return
         val router: OutputMessageRouter =
             checkNotNull(outputMessageRouter) { "resources not acquired" }

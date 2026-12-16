@@ -80,8 +80,7 @@ class MongoDbCdcPartitionReader(
     /** The state the read started from; its legacy variables are carried into the checkpoint. */
     @Volatile private var priorState: MongoDbCdcState? = null
 
-    override suspend fun run() {
-        flushPendingMessages()
+    override suspend fun read() {
         priorState = MongoDbCdcState.fromOpaqueStateValue(feedBootstrap.currentState)
         val priorToken: BsonDocument? = priorState?.resumeTokenBson()
         sharedState.logOplog(priorToken)

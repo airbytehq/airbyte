@@ -111,8 +111,7 @@ class MongoDbPartitionsCreatorFactory(
         sharedState: MongoDbSharedState,
         feedBootstrap: StreamFeedBootstrap,
     ) : MongoDbPartitionReaderBase(sharedState, feedBootstrap) {
-        override suspend fun run() {
-            flushPendingMessages()
+        override suspend fun read() {
             throw TransientErrorException(
                 "Initial load exceeded initial_load_timeout_hours before the snapshot of " +
                     "${sharedState.snapshotYielded.joinToString { it.toString() }} finished; " +
