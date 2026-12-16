@@ -16,6 +16,19 @@ def _format_error_excerpt(text: str) -> str:
     return excerpt[: max_length - len(truncation_indicator)].rstrip() + truncation_indicator
 
 
+class AstraDBRequestError(urllib3.exceptions.HTTPError):
+    """A Data API command error returned with HTTP status 200."""
+
+
+def _summarize_data_api_errors(errors: object) -> str:
+    if not isinstance(errors, list):
+        return str(errors)
+    return "; ".join(
+        f"{error['errorCode']}: {error.get('message', '')}" if isinstance(error, dict) and "errorCode" in error else str(error)
+        for error in errors
+    )
+
+
 class AstraClient:
     def __init__(
         self,
@@ -44,8 +57,8 @@ class AstraClient:
             if response.status_code == 200:
                 response_dict = json.loads(response.text)
                 if "errors" in response_dict:
-                    excerpt = _format_error_excerpt(str(response_dict["errors"]))
-                    raise Exception(f"Astra DB request error - {excerpt}")
+                    excerpt = _format_error_excerpt(_summarize_data_api_errors(response_dict["errors"]))
+                    raise AstraDBRequestError(f"Astra DB request error - {excerpt}")
                 else:
                     return response_dict
             else:
