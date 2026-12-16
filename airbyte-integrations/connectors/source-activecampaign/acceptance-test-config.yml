@@ -7,15 +7,9 @@ acceptance_tests:
       - spec_path: "manifest.yaml"
   connection:
     tests:
-      - config_path: "secrets/config.json"
-        status: "succeed"
       - config_path: "integration_tests/invalid_config.json"
         status: "failed"
   discovery:
-    tests:
-      - config_path: "secrets/config.json"
+    bypass_reason: "The GSM test secret SECRET_SOURCE-ACTIVECAMPAIGN__CREDS is disabled (API key dead)"
   basic_read:
-    tests:
-      - config_path: "secrets/config.json"
-        configured_catalog_path: "integration_tests/configured_catalog.json"
-        empty_streams: []
+    bypass_reason: "The GSM test secret SECRET_SOURCE-ACTIVECAMPAIGN__CREDS is disabled (API key dead)"

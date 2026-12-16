@@ -12,8 +12,7 @@ acceptance_tests:
       # Restore `config_path: "secrets/config.json"` with `status: "succeed"` once the GSM test config is rotated.
       - bypass_reason: "The GSM test config fails `check` and `read` with 401 Unauthorized ('You do not have access.')"
   discovery:
-    tests:
-      - config_path: "secrets/config.json"
+    bypass_reason: "The GSM test secret SECRET_SOURCE-CALLRAIL__CREDS is disabled (API key dead)"
   # Once the GSM test config is rotated, restore the `secrets/config.json` entries with
   # `configured_catalog_path: "integration_tests/configured_catalog.json"`, and in `basic_read`
   # `empty_streams` set to `- name: "calls"` and `- name: "conversations"`.
