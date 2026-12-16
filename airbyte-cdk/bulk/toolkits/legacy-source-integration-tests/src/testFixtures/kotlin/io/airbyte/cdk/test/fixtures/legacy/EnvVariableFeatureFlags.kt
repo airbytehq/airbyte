@@ -4,6 +4,7 @@
 
 package io.airbyte.cdk.test.fixtures.legacy
 
+import io.airbyte.cdk.command.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.nio.file.Path
 import java.util.function.Function
@@ -45,7 +46,7 @@ class EnvVariableFeatureFlags : FeatureFlags {
     }
 
     override fun deploymentMode(): String? {
-        return getEnvOrDefault(AIRBYTE_EDITION, "") { arg: String -> arg.trim() }
+        return AirbyteEdition.readEdition()?.trim().orEmpty()
     }
 
     override fun airbyteStagingDirectory(): Path? {

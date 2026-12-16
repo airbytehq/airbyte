@@ -4,6 +4,7 @@
 
 package io.airbyte.cdk.test.fixtures.legacy
 
+import io.airbyte.cdk.command.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.*
 import java.util.function.Function
@@ -16,7 +17,7 @@ private val LOGGER = KotlinLogging.logger {}
  * SourceAcceptanceTest.
  */
 // todo (cgardens) - this cloud_deployment implicit interface is going to bite us.
-class TestEnvConfigs private constructor(envMap: Map<String, String>) {
+class TestEnvConfigs private constructor(private val envMap: Map<String, String>) {
     enum class DeploymentMode {
         COMMUNITY,
         CLOUD,
@@ -41,12 +42,10 @@ class TestEnvConfigs private constructor(envMap: Map<String, String>) {
 
     val deploymentMode: DeploymentMode
         get() =
-            getEnvOrDefault(AIRBYTE_EDITION, DeploymentMode.COMMUNITY) { s: String ->
-                if (s.trim().equals("CLOUD", ignoreCase = true)) {
-                    DeploymentMode.CLOUD
-                } else {
-                    DeploymentMode.COMMUNITY
-                }
+            if (AirbyteEdition.isAirbyteCloud(envMap[AIRBYTE_EDITION] ?: "COMMUNITY")) {
+                DeploymentMode.CLOUD
+            } else {
+                DeploymentMode.COMMUNITY
             }
 
     val workerEnvironment: WorkerEnvironment

@@ -5,7 +5,7 @@
 package io.airbyte.cdk.load.command.dlq
 
 import io.airbyte.cdk.ConfigErrorException
-import io.airbyte.cdk.command.FeatureFlag
+import io.airbyte.cdk.command.AirbyteEdition
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfiguration
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfiguration
@@ -51,15 +51,7 @@ class S3ObjectStorageConfig<T : OutputStream>(
 }
 
 fun ObjectStorageSpec?.toObjectStorageConfig(): ObjectStorageConfig =
-    toObjectStorageConfig(
-        isCloud =
-            System.getenv(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT.envVar.name)
-                ?.trim()
-                ?.equals(
-                    FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT.requiredEnvVarValue,
-                    ignoreCase = true,
-                ) == true,
-    )
+    toObjectStorageConfig(isCloud = AirbyteEdition.isAirbyteCloud())
 
 internal fun ObjectStorageSpec?.toObjectStorageConfig(isCloud: Boolean): ObjectStorageConfig =
     when (this) {
