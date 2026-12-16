@@ -7,6 +7,28 @@ import requests
 import urllib3
 
 
+def _format_error_excerpt(text: str) -> str:
+    max_length = 500
+    excerpt = " ".join(text.split())
+    if len(excerpt) <= max_length:
+        return excerpt
+    truncation_indicator = " [truncated]"
+    return excerpt[: max_length - len(truncation_indicator)].rstrip() + truncation_indicator
+
+
+class AstraDBRequestError(urllib3.exceptions.HTTPError):
+    """A Data API command error returned with HTTP status 200."""
+
+
+def _summarize_data_api_errors(errors: object) -> str:
+    if not isinstance(errors, list):
+        return str(errors)
+    return "; ".join(
+        f"{error['errorCode']}: {error.get('message', '')}" if isinstance(error, dict) and "errorCode" in error else str(error)
+        for error in errors
+    )
+
+
 class AstraClient:
     def __init__(
         self,
@@ -35,11 +57,13 @@ class AstraClient:
             if response.status_code == 200:
                 response_dict = json.loads(response.text)
                 if "errors" in response_dict:
-                    raise Exception(f"Astra DB request error - {response_dict['errors']}")
+                    excerpt = _format_error_excerpt(_summarize_data_api_errors(response_dict["errors"]))
+                    raise AstraDBRequestError(f"Astra DB request error - {excerpt}")
                 else:
                     return response_dict
             else:
-                raise urllib3.exceptions.HTTPError(f"Astra DB not available. Status code: {response.status_code}, {response.text}")
+                excerpt = _format_error_excerpt(response.text)
+                raise urllib3.exceptions.HTTPError(f"Astra DB not available. Status code: {response.status_code}, {excerpt}")
         except Exception:
             raise
 
