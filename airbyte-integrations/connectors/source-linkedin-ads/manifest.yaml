@@ -802,7 +802,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -881,7 +881,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -962,7 +962,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1037,7 +1037,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1112,7 +1112,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1187,7 +1187,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1262,7 +1262,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1337,7 +1337,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1412,7 +1412,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1487,7 +1487,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1562,7 +1562,7 @@ definitions:
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
-        cursor_granularity: P0D
+        cursor_granularity: P1D
         step: P30D
         lookback_window: P{{ config.get('lookback_window', 0) }}D
         start_datetime:
@@ -1725,7 +1725,7 @@ definitions:
     cursor_datetime_formats:
       - "%Y-%m-%d"
     datetime_format: "%Y-%m-%d"
-    cursor_granularity: P0D
+    cursor_granularity: P1D
     step: P30D
     lookback_window: P{{ config.get('lookback_window', 0) }}D
     start_datetime:
