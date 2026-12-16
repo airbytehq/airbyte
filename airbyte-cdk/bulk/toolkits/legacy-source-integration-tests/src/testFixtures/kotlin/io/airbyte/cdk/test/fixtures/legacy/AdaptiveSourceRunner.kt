@@ -4,6 +4,7 @@
 
 package io.airbyte.cdk.test.fixtures.legacy
 
+import io.airbyte.cdk.command.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.function.Supplier
 
@@ -14,22 +15,22 @@ private val LOGGER = KotlinLogging.logger {}
  */
 object AdaptiveSourceRunner {
 
-    const val DEPLOYMENT_MODE_KEY: String = EnvVariableFeatureFlags.Companion.DEPLOYMENT_MODE
+    const val AIRBYTE_EDITION_KEY: String = EnvVariableFeatureFlags.AIRBYTE_EDITION
     const val CLOUD_MODE: String = "CLOUD"
 
     fun baseOnEnv(): OssSourceBuilder {
-        val mode = System.getenv(DEPLOYMENT_MODE_KEY)
+        val mode = AirbyteEdition.readEdition()
         return OssSourceBuilder(mode)
     }
 
-    class OssSourceBuilder(private val deploymentMode: String) {
+    class OssSourceBuilder(private val deploymentMode: String?) {
         fun <OT : Source> withOssSource(ossSourceSupplier: Supplier<OT>): CloudSourceBuilder<OT> {
             return CloudSourceBuilder(deploymentMode, ossSourceSupplier)
         }
     }
 
     class CloudSourceBuilder<OT : Source>(
-        private val deploymentMode: String,
+        private val deploymentMode: String?,
         private val ossSourceSupplier: Supplier<OT>,
     ) {
         fun <CT : Source> withCloudSource(cloudSourceSupplier: Supplier<CT>): Runner<OT, CT> {
@@ -45,11 +46,8 @@ object AdaptiveSourceRunner {
         private val source: Source
             get() {
                 LOGGER.info { "Running source under deployment mode: $deploymentMode" }
-                if (deploymentMode != null && deploymentMode == CLOUD_MODE) {
+                if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudSourceSupplier.get()
-                }
-                if (deploymentMode == null) {
-                    LOGGER.warn { "Deployment mode is null, default to OSS mode" }
                 }
                 return ossSourceSupplier.get()
             }

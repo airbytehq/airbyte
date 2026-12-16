@@ -16,8 +16,29 @@ import io.mockk.mockk
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class S3ClientFactoryTest {
+    @ParameterizedTest
+    @CsvSource(
+        "CLOUD, , true",
+        ", CLOUD, true",
+        "' cloud ', OSS, true",
+        "CORE, ' cloud ', true",
+        "CORE, OSS, false",
+        ", , false",
+    )
+    fun `either environment flag can enforce Cloud mode`(
+        edition: String?,
+        deploymentMode: String?,
+        expected: Boolean,
+    ) {
+        val factory = S3ClientFactory(mockk(), mockk(), mockk(), assumeRoleCredentials = null)
+
+        assertEquals(expected, factory.isCloud(edition, deploymentMode))
+    }
+
     @Test
     fun `passes the external ID to STS without bootstrap keys`() {
         ApplicationContext.run(

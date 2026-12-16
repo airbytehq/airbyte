@@ -1,3 +1,7 @@
+## Version 1.1.1
+
+[#94414](https://github.com/airbytehq/airbyte/pull/94414) — Use `AirbyteEdition.isAirbyteCloud()` to activate the Airbyte Cloud feature flag.
+
 ## Version 1.1.0
 
 [#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `IGNORE_AND_WARN` ignores those names, so they are not in the returned properties, and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.

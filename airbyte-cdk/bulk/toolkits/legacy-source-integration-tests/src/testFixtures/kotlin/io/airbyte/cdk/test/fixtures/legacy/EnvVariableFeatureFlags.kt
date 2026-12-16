@@ -4,6 +4,7 @@
 
 package io.airbyte.cdk.test.fixtures.legacy
 
+import io.airbyte.cdk.command.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.nio.file.Path
 import java.util.function.Function
@@ -45,7 +46,7 @@ class EnvVariableFeatureFlags : FeatureFlags {
     }
 
     override fun deploymentMode(): String? {
-        return getEnvOrDefault(DEPLOYMENT_MODE, "") { arg: String -> arg }
+        return AirbyteEdition.readEdition()?.trim().orEmpty()
     }
 
     override fun airbyteStagingDirectory(): Path? {
@@ -84,7 +85,7 @@ class EnvVariableFeatureFlags : FeatureFlags {
             "STRICT_COMPARISON_NORMALIZATION_WORKSPACES"
         const val STRICT_COMPARISON_NORMALIZATION_TAG: String =
             "STRICT_COMPARISON_NORMALIZATION_TAG"
-        const val DEPLOYMENT_MODE: String = "DEPLOYMENT_MODE"
+        const val AIRBYTE_EDITION: String = "AIRBYTE_EDITION"
         val DEFAULT_AIRBYTE_STAGING_DIRECTORY: Path = Path.of("/staging/files")
         const val AIRBYTE_STAGING_DIRECTORY_PROPERTY_NAME: String = "AIRBYTE_STAGING_DIRECTORY"
         const val USE_FILE_TRANSFER = "USE_FILE_TRANSFER"
