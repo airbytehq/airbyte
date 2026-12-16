@@ -3,7 +3,7 @@ data:
     hosts:
       - api.persistiq.com
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.51.1@sha256:4d33a7ca00879a573cd25ae4537da7d6d5cefb369c362e42240f1be1372bd3de
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.51.2@sha256:9bbd918900ef8c3534fe8dc20a3bf55595f8a8ce5a03496cff05fa2a5bf4c631
   remoteRegistries:
     pypi:
       enabled: false
