@@ -39,11 +39,11 @@ class OracleStressTest extends JdbcStressTest {
 
   @BeforeAll
   static void init() {
-    TABLE_NAME = "ID_AND_NAME";
-    COL_ID = "ID";
-    COL_NAME = "NAME";
-    COL_ID_TYPE = "NUMBER(38,0)";
-    INSERT_STATEMENT = "INTO id_and_name (id, name) VALUES (%s,'picard-%s')";
+    JdbcStressTest.Companion.setTABLE_NAME("ID_AND_NAME");
+    JdbcStressTest.Companion.setCOL_ID("ID");
+    JdbcStressTest.Companion.setCOL_NAME("NAME");
+    JdbcStressTest.Companion.setCOL_ID_TYPE("NUMBER(38,0)");
+    JdbcStressTest.Companion.setINSERT_STATEMENT("INTO id_and_name (id, name) VALUES (%s,'picard-%s')");
 
     ORACLE_DB = new OracleContainer("epiclabs/docker-oracle-xe-11g")
         .withEnv("RELAX_SECURITY", "1");
@@ -95,6 +95,11 @@ class OracleStressTest extends JdbcStressTest {
 
     public OracleTestSource() {
       super(DRIVER_CLASS, AdaptiveStreamingQueryConfig::new, JdbcUtils.getDefaultSourceOperations());
+    }
+
+    @Override
+    protected Set<String> getAllowedJdbcUrlParams() {
+      return Set.of();
     }
 
     @Override
