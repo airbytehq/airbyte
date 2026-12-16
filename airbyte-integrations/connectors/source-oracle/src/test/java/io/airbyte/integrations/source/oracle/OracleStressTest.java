@@ -7,6 +7,7 @@ package io.airbyte.integrations.source.oracle;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableMap;
 import io.airbyte.cdk.db.factory.DatabaseDriver;
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams;
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig;
 import io.airbyte.cdk.integrations.base.IntegrationRunner;
@@ -100,6 +101,11 @@ class OracleStressTest extends JdbcStressTest {
     @Override
     protected Set<String> getAllowedJdbcUrlParams() {
       return Set.of();
+    }
+
+    @Override
+    protected JdbcUrlParams.Enforcement getJdbcUrlParamsEnforcement() {
+      return JdbcUrlParams.Enforcement.FAIL;
     }
 
     @Override

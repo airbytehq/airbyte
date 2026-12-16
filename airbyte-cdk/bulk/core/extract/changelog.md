@@ -7,9 +7,28 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
-### 1.3.1 — 2026-12-10
+### 1.4.1 — 2026-12-16
 
-The legacy source integration test toolkit shares the Bulk CDK edition check. Only `AIRBYTE_EDITION=CLOUD` selects Cloud behavior.
+[#94414](https://github.com/airbytehq/airbyte/pull/94414) — The legacy source integration test toolkit shares the Bulk CDK edition check.
+
+### 1.4.0 — 2026-12-15
+
+[#94481](https://github.com/airbytehq/airbyte/pull/94481) — Pick up `bulk-cdk-core-base` 1.1.0. `JdbcSourceConfiguration` passes the connector's `jdbcUrlParamsEnforcement` to `JdbcUrlParams.parse`, so a connector can ignore names outside its allow list on Airbyte Cloud, with a warning, instead of failing. A name that repeats in `jdbc_url_params` with different capitalization is now refused. Depends on base 1.1.0.
+
+#### Breaking changes
+
+##### New `JdbcSourceConfiguration.jdbcUrlParamsEnforcement`
+
+Implementations must supply `jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement`:
+
+- `FAIL`: on Airbyte Cloud, a name outside `allowedJdbcUrlParams` fails the configuration, as in 1.3.x.
+- `IGNORE_AND_WARN`: on Airbyte Cloud, such names are ignored, so they are not in `jdbcProperties`, and one warning is logged, without names or values.
+
+To migrate, add `override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL` to keep the 1.3.x behavior. A connector adopting an allow list in a minor or patch version passes `IGNORE_AND_WARN`, and switches to `FAIL` in its next major version.
+
+### 1.3.1 — 2026-12-11
+
+[#94215](https://github.com/airbytehq/airbyte/pull/94215) — Fix full refresh streams in CDC connections restarting from scratch on retry. Their progress is checkpointed into the GLOBAL state, but it was read back only from STREAM states, so a retried attempt ignored it and re-read the whole table.
 
 ### 1.3.0 — 2026-12-10
 

@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableMap;
 import io.airbyte.cdk.db.factory.DatabaseDriver;
 import io.airbyte.cdk.db.jdbc.JdbcDatabase;
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams;
 import io.airbyte.cdk.db.jdbc.JdbcUtils;
 import io.airbyte.cdk.db.jdbc.streaming.NoOpStreamingQueryConfig;
 import io.airbyte.cdk.integrations.base.IntegrationRunner;
@@ -90,6 +91,11 @@ public class ClickHouseSource extends AbstractJdbcSource<JDBCType> implements So
   @Override
   protected Set<String> getAllowedJdbcUrlParams() {
     return Set.of();
+  }
+
+  @Override
+  protected JdbcUrlParams.Enforcement getJdbcUrlParamsEnforcement() {
+    return JdbcUrlParams.Enforcement.FAIL;
   }
 
   ClickHouseSource(final boolean airbyteCloud) {
