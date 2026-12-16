@@ -9,6 +9,7 @@ import io.airbyte.cdk.read.CreateNoPartitions
 import io.airbyte.cdk.read.FeedBootstrap
 import io.airbyte.cdk.read.Global
 import io.airbyte.cdk.read.GlobalFeedBootstrap
+import io.airbyte.cdk.read.PartitionReadCheckpoint
 import io.airbyte.cdk.read.PartitionsCreator
 import io.airbyte.cdk.read.PartitionsCreatorFactory
 import io.airbyte.cdk.read.PartitionsCreatorFactorySupplier
@@ -69,8 +70,11 @@ class MongoDbPartitionsCreatorFactory(
                 }
             is StreamFeedBootstrap -> {
                 validateSyncModeAgainstState(feedBootstrap)
-                failIfInitialLoadTimedOut(feedBootstrap)
-                if (snapshotIsDone(feedBootstrap)) {
+                if (initialLoadTimedOut(feedBootstrap)) {
+                    MongoDbPartitionsCreator(sharedState) {
+                        InitialLoadTimeoutPartitionReader(sharedState, feedBootstrap)
+                    }
+                } else if (snapshotIsDone(feedBootstrap)) {
                     log.info {
                         "No snapshot partition for ${feedBootstrap.feed.id} (complete, read, or " +
                             "yielded to CDC)."
@@ -87,28 +91,35 @@ class MongoDbPartitionsCreatorFactory(
 
     /**
      * WASS: once an incremental snapshot has yielded on `initial_load_timeout_hours` and no stream
-     * has anything left to read in this sync, the sync ends with a transient error (its state is
-     * already checkpointed), so the platform retries right away and the retry reads the change
-     * stream first — as the JDBC sources and the legacy connector do — instead of waiting for the
-     * next scheduled sync.
+     * has anything left to read in this sync, the sync ends with a transient error (after flushing
+     * any queued socket checkpoints), so the platform retries right away and the retry reads the
+     * change stream first — as the JDBC sources and the legacy connector do — instead of waiting
+     * for the next scheduled sync.
      */
-    private fun failIfInitialLoadTimedOut(feedBootstrap: StreamFeedBootstrap) {
-        if (sharedState.snapshotYielded.isEmpty()) return
-        val pending: List<Stream> =
-            feedBootstrap.feeds.filterIsInstance<Stream>().filter { stream ->
-                stream.configuredSyncMode == ConfiguredSyncMode.INCREMENTAL &&
-                    stream.id !in sharedState.completedSnapshots &&
-                    stream.id !in sharedState.snapshotYielded &&
-                    MongoDbStreamStateValue.fromCurrentState(feedBootstrap.currentState(stream))
-                        ?.status != MongoDbSnapshotStatus.COMPLETE
-            }
-        if (pending.isEmpty()) {
+    private fun initialLoadTimedOut(feedBootstrap: StreamFeedBootstrap): Boolean {
+        if (sharedState.snapshotYielded.isEmpty()) return false
+        return feedBootstrap.feeds.filterIsInstance<Stream>().none { stream ->
+            stream.configuredSyncMode == ConfiguredSyncMode.INCREMENTAL &&
+                stream.id !in sharedState.completedSnapshots &&
+                stream.id !in sharedState.snapshotYielded &&
+                MongoDbStreamStateValue.fromCurrentState(feedBootstrap.currentState(stream))
+                    ?.status != MongoDbSnapshotStatus.COMPLETE
+        }
+    }
+
+    private class InitialLoadTimeoutPartitionReader(
+        sharedState: MongoDbSharedState,
+        feedBootstrap: StreamFeedBootstrap,
+    ) : MongoDbPartitionReaderBase(sharedState, feedBootstrap) {
+        override suspend fun read() {
             throw TransientErrorException(
                 "Initial load exceeded initial_load_timeout_hours before the snapshot of " +
                     "${sharedState.snapshotYielded.joinToString { it.toString() }} finished; " +
                     "progress is saved and the sync will retry, reading the change stream first.",
             )
         }
+
+        override fun checkpoint(): PartitionReadCheckpoint = error("unreachable")
     }
 
     private fun snapshotIsDone(feedBootstrap: StreamFeedBootstrap): Boolean {

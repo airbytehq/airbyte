@@ -178,9 +178,7 @@ class S3ClientFactory(
     private val keyConfig: AWSAccessKeyConfigurationProvider,
     private val bucketConfig: S3BucketConfigurationProvider,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
-    private val featureFlags: Set<FeatureFlag> =
-        if (AirbyteEdition.isAirbyteCloud()) setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
-        else emptySet(),
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
     @Value("\${$EXTERNAL_ID_PROPERTY:}")
     private val assumeRoleExternalId: String? =
         System.getenv(AwsEnvVarConstants.ASSUME_ROLE_EXTERNAL_ID.environmentVariable),
@@ -213,12 +211,8 @@ class S3ClientFactory(
             } else if (arnRole.awsArnRoleConfiguration.roleArn != null) {
                 val accessKey = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
                 val secretKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
-                if (
-                    FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
-                        (accessKey == null ||
-                            secretKey == null ||
-                            assumeRoleCredentials?.externalId.isNullOrBlank())
-                ) {
+                val externalId = assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
+                if (isCloud() && (accessKey == null || secretKey == null || externalId == null)) {
                     throw ConfigErrorException(
                         "S3 IAM role authentication is unavailable for this destination because " +
                             "role-assumption credentials are missing. Set both access_key_id and secret_access_key instead.",
@@ -288,4 +282,12 @@ class S3ClientFactory(
                 assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
                     ?: assumeRoleExternalId?.takeIf { it.isNotBlank() },
         )
+
+    internal fun isCloud(
+        edition: String? = AirbyteEdition.readEdition(),
+        deploymentMode: String? = System.getenv("DEPLOYMENT_MODE"),
+    ): Boolean =
+        FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags ||
+            AirbyteEdition.isAirbyteCloud(edition) ||
+            "CLOUD".equals(deploymentMode?.trim(), ignoreCase = true)
 }

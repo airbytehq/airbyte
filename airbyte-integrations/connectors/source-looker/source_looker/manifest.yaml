@@ -275,34 +275,7 @@ definitions:
             type: DpathExtractor
             field_path: []
         partition_router:
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/dashboards"
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/folders"
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/boards"
-          - type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: content_metadata_id
-                partition_field: content_metadata_id
-                stream:
-                  $ref: "#/definitions/streams/looks"
+          $ref: "#/definitions/content_metadata_id_partition_router"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -318,11 +291,15 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: content_metadata_access
           http_method: GET
+          request_parameters:
+            content_metadata_id: "{{ stream_partition['content_metadata_id'] }}"
         record_selector:
           type: RecordSelector
           extractor:
             type: DpathExtractor
             field_path: []
+        partition_router:
+          $ref: "#/definitions/content_metadata_id_partition_router"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -981,6 +958,31 @@ definitions:
     authenticator:
       type: CustomAuthenticator
       class_name: source_looker.components.LookerAuthenticator
+  # One router with four parents reads the parents one after another. A list of four routers makes one partition for each
+  # combination of their records.
+  content_metadata_id_partition_router:
+    type: SubstreamPartitionRouter
+    parent_stream_configs:
+      - type: ParentStreamConfig
+        parent_key: content_metadata_id
+        partition_field: content_metadata_id
+        stream:
+          $ref: "#/definitions/streams/dashboards"
+      - type: ParentStreamConfig
+        parent_key: content_metadata_id
+        partition_field: content_metadata_id
+        stream:
+          $ref: "#/definitions/streams/folders"
+      - type: ParentStreamConfig
+        parent_key: content_metadata_id
+        partition_field: content_metadata_id
+        stream:
+          $ref: "#/definitions/streams/boards"
+      - type: ParentStreamConfig
+        parent_key: content_metadata_id
+        partition_field: content_metadata_id
+        stream:
+          $ref: "#/definitions/streams/looks"
 
 streams:
   - $ref: "#/definitions/streams/query_history"

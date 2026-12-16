@@ -449,6 +449,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.5.1 | 2026-12-10 | [94332](https://github.com/airbytehq/airbyte/pull/94332) | On Airbyte Cloud, ignore S3 ACL and grant settings supplied by REST and Polaris catalogs. |
 | 0.5.0 | 2026-12-10 | [94261](https://github.com/airbytehq/airbyte/pull/94261) | Add an AWS Authentication section with access keys, an IAM role for Glue, or default credentials for self-managed Glue. Allow the default chain to bootstrap Glue role assumption only on self-managed deployments. Pin REST and Polaris S3 credentials on Cloud. New destinations use the `main` branch; existing credentials and branch settings are still read. |
 | 0.4.4 | 2026-12-10 | [94377](https://github.com/airbytehq/airbyte/pull/94377) | Upgrade to Bulk CDK 1.2.3: stop logging environment variable values from the test harness and redact credentials in config `toString()`. |
 | 0.4.3 | 2026-11-20 | [94022](https://github.com/airbytehq/airbyte/pull/94022) | Update base image to java-connector-base 2.0.6 |
