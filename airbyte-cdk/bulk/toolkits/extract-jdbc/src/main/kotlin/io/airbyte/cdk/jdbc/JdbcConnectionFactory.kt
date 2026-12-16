@@ -2,7 +2,8 @@
 package io.airbyte.cdk.jdbc
 
 import io.airbyte.cdk.command.JdbcSourceConfiguration
-import io.airbyte.cdk.command.SourceConfiguration
+import io.airbyte.cdk.ssh.SshTunnelEndpoint
+import io.airbyte.cdk.ssh.SshTunnelManager
 import io.airbyte.cdk.ssh.TunnelSession
 import io.airbyte.cdk.ssh.createTunnelSession
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -19,19 +20,35 @@ private val log = KotlinLogging.logger {}
 /**
  * Factory for creating [java.sql.Connection], with possible SSH tunneling.
  *
- * The purpose of this object is to encapsulate and own an SSH tunnel session. If it exists, this
- * SSH tunnel session is shared by many connections.
+ * The SSH tunnel, if there is one, is owned by the [SshTunnelManager] of the configuration, not by
+ * this object: every factory that is made for an equal configuration, and everything else in the
+ * process that asks for the same tunnel, shares one SSH session. The manager re-establishes a lost
+ * session on the same local port and closes the tunnel when the process exits.
  */
 @Singleton
 open class JdbcConnectionFactory(
     val config: JdbcSourceConfiguration,
 ) : Supplier<Connection> {
 
-    fun ensureTunnelSession(): TunnelSession =
-        tunnelSessions.computeIfAbsent(config) {
-            val remote = SshdSocketAddress(it.realHost.trim(), it.realPort)
-            createTunnelSession(remote, it.sshTunnel, it.sshConnectionOptions)
+    /** The owner of the SSH tunnel of [config]. Without a tunnel it hands out the database. */
+    val tunnelManager: SshTunnelManager
+        get() = SshTunnelManager.of(config)
+
+    /**
+     * Makes sure that the tunnel is usable, opening it or re-establishing it if needed, and returns
+     * its address. Without a tunnel, the address is the database.
+     *
+     * Kept for the callers that read `address.hostName` and `address.port`, such as the CDC
+     * operations of the connectors. The returned session is a snapshot of
+     * `tunnelManager.endpoint()`; the tunnel belongs to [tunnelManager], and so does closing it.
+     */
+    fun ensureTunnelSession(): TunnelSession {
+        val endpoint: SshTunnelEndpoint = tunnelManager.endpoint()
+        return tunnelSessions.computeIfAbsent(endpoint) {
+            val remote = SshdSocketAddress(config.realHost.trim(), config.realPort)
+            createTunnelSession(remote, config.sshTunnel, config.sshConnectionOptions)
         }
+    }
 
     override fun get(): Connection {
         val tunnelSession: TunnelSession = ensureTunnelSession()
@@ -47,7 +64,10 @@ open class JdbcConnectionFactory(
     }
 
     companion object {
-        /** This map exists to cater to tests which might not rely on dependency injection. */
-        private val tunnelSessions = ConcurrentHashMap<SourceConfiguration, TunnelSession>()
+        /**
+         * The [TunnelSession] snapshot of every endpoint that was handed out, so that the address
+         * of an endpoint is resolved once per process, as it always was.
+         */
+        private val tunnelSessions = ConcurrentHashMap<SshTunnelEndpoint, TunnelSession>()
     }
 }
