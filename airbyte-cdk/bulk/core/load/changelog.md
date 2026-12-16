@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.6 — 2026-12-15
+
+[#94481](https://github.com/airbytehq/airbyte/pull/94481) - Pick up `bulk-cdk-core-base` 1.1.0. `JdbcUrlParams.parse` now takes a `JdbcUrlParams.Enforcement` (`IGNORE_AND_WARN` or `FAIL`) and refuses a name that repeats with different capitalization. No destination calls it yet.
+
 ### 1.2.5 — 2026-12-10
 
 Require a complete access-key pair or a role ARN with platform-provided role-assumption credentials for S3 error-record storage on Airbyte Cloud. When role assumption is unavailable, use an access-key pair; Cloud does not fall back to default AWS credentials.

@@ -6,6 +6,7 @@ package io.airbyte.cdk.integrations.source.jdbc
 import com.fasterxml.jackson.databind.JsonNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.factory.DatabaseDriver
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.parseJdbcParameters
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
@@ -174,6 +175,7 @@ internal class DefaultJdbcSourceAcceptanceTest :
             setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
 
         override val allowedJdbcUrlParams: Set<String> = emptySet()
+        override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
         override fun getSupportedStateType(
             config: JsonNode?,

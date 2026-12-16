@@ -113,3 +113,18 @@ def test_built_http_clients_use_settings() -> None:
     assert events_path_client in stateful_clients
     assert events_path_client._request_timeout == (30, 80)
     assert isinstance(events_path_client._session.get_adapter("https://api.stripe.com"), TcpKeepaliveHTTPAdapter)
+
+
+def test_hydrated_http_clients_use_settings() -> None:
+    config = ConfigBuilder().with_event_based_incremental_sync_mode("hydrated_events").build()
+    recent_cursor = int(datetime.now(tz=timezone.utc).timestamp()) - 3600
+    state = StateBuilder().with_stream_state("customers", {"updated": recent_cursor}).build()
+
+    streams, clients = _build_streams_with_client_spy(config, state=state)
+
+    requester = streams["customers"]._stream_partition_generator._partition_factory._retriever.requester
+    assert str(requester.path) == "customers/{{ stream_partition.object_id[0] }}"
+    hydration_client = requester._http_client
+    assert hydration_client in clients
+    assert hydration_client._request_timeout == (30, 80)
+    assert isinstance(hydration_client._session.get_adapter("https://api.stripe.com"), TcpKeepaliveHTTPAdapter)

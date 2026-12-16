@@ -15,6 +15,7 @@ import java.sql.Connection
 import java.sql.DriverManager
 import java.util.Properties
 import org.postgresql.PGConnection
+import org.postgresql.PGProperty
 import org.postgresql.util.PSQLException
 
 @Singleton
@@ -25,19 +26,19 @@ class PostgresSourceJdbcConnectionFactory(pgConfig: PostgresSourceConfiguration)
 
     companion object {
         private const val USER = "user"
-        private const val PASSWORD = "password"
     }
 
-    val replicationProps: Map<String, String> = buildMap {
-        put("assumeMinServerVersion", "9.4")
-        put("ApplicationName", "Airbyte CDC Streaming")
-        put("replication", "database")
-        // replication protocol only supports simple query mode
-        put("preferQueryMode", "simple")
-        put(USER, config.jdbcProperties[USER]!!)
-        // Password is optional
-        config.jdbcProperties[PASSWORD]?.also { put(PASSWORD, it) }
-    }
+    // Same approach as Debezium's own replication connection: every driver property the regular
+    // connections use, with the settings a replication connection requires applied last.
+    val replicationProps: Map<String, String> =
+        config.jdbcProperties +
+            mapOf(
+                PGProperty.ASSUME_MIN_SERVER_VERSION.getName() to "9.4",
+                PGProperty.APPLICATION_NAME.getName() to "Airbyte CDC Streaming",
+                PGProperty.REPLICATION.getName() to "database",
+                // The replication protocol only supports the simple query mode.
+                PGProperty.PREFER_QUERY_MODE.getName() to "simple",
+            )
 
     override fun get(): Connection {
         // Setting autoCommit to false in pg jdbc allows the driver to start returning result before
