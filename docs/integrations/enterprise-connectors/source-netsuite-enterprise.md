@@ -22,7 +22,7 @@ Airbyte discovers streams from the tables and views available to your NetSuite r
 - A NetSuite account with **SuiteAnalytics Connect** enabled and access to the **NetSuite2.com** data source.
 - A dedicated NetSuite user with a role that has read access to the data you want to sync. Give the role the [**SuiteAnalytics Connect** permission](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4102771016.html) and the permissions required by your authentication method.
 
-Roles with IP address restrictions can't access NetSuite2.com through SuiteAnalytics Connect. The **Administrator** role can connect only with OAuth 2.0. Oracle recommends a custom role or the **Data Integrator** role for data warehouse transfers. See [NetSuite2.com role and permission considerations](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162885566786.html).
+Roles with IP address restrictions can't access NetSuite2.com through SuiteAnalytics Connect. The **Administrator** role can connect only with OAuth 2.0. For data warehouse transfers, Oracle recommends a custom role or the built-in role it lists as **Data Integrator** in its [NetSuite2.com role and permission guide](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162885566786.html).
 
 ## Set up the connector
 
@@ -64,7 +64,7 @@ See [Oracle's token-based authentication requirements for SuiteAnalytics Connect
 
 1. Confirm that NetSuite has **OAuth 2.0** on. NetSuite turns it on automatically when you enable **SuiteAnalytics Connect**.
 2. Go to **Setup > Integration > Manage Integrations > New**. Create an integration record and select **Client Credentials (Machine to Machine) Grant** and the **SuiteAnalytics Connect** scope. You don't need the authorization code grant. Save the **Consumer Key**.
-3. Assign the NetSuite user a role with **Log in Using OAuth 2.0 Access Tokens** and **SuiteAnalytics Connect** permissions. Use a custom role with read access to the data you want to sync. NetSuite's **Data Integrator** role requires token-based authentication.
+3. Assign the NetSuite user a custom role with **Log in Using OAuth 2.0 Access Tokens** and **SuiteAnalytics Connect** permissions, plus read access to the data you want to sync. Don't use **Data Integrator** for OAuth 2.0. That role requires token-based authentication.
 4. Prepare an X.509 certificate and its matching private key. NetSuite requires an RSA key of 3072 or 4096 bits or an elliptic curve key on P-256, P-384, or P-521. NetSuite limits certificate validity to two years. For RSA keys, Airbyte signs OAuth 2.0 client assertions with probabilistic signature scheme padding: `PS256`, `PS384`, or `PS512`. See [Oracle's certificate requirements](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162755332391.html) or use this example to generate an elliptic curve key and certificate:
 
    ```bash
