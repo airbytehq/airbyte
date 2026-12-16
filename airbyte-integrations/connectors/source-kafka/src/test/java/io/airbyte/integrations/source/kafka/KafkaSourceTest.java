@@ -58,11 +58,17 @@ public class KafkaSourceTest {
   }
 
   @ParameterizedTest
-  @NullAndEmptySource
-  @ValueSource(strings = {"COMMUNITY", "ENTERPRISE"})
+  @ValueSource(strings = {"COMMUNITY", " cOmMuNiTy "})
   void nonCloudSpecIsUnchanged(final String deployment) throws Exception {
     assertEquals(Jsons.deserialize(MoreResources.readResource("spec.json")).get("connectionSpecification"),
         source(deployment).spec().getConnectionSpecification());
+  }
+
+  @ParameterizedTest
+  @NullAndEmptySource
+  @ValueSource(strings = {" ", "ENTERPRISE"})
+  void invalidDeploymentFails(final String deployment) {
+    assertThrows(ConfigErrorException.class, () -> source(deployment));
   }
 
   @ParameterizedTest

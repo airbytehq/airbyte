@@ -87,6 +87,11 @@ public class ClickHouseSource extends AbstractJdbcSource<JDBCType> implements So
     this(AirbyteEdition.isAirbyteCloud());
   }
 
+  @Override
+  protected Set<String> getAllowedJdbcUrlParams() {
+    return Set.of();
+  }
+
   ClickHouseSource(final boolean airbyteCloud) {
     super(DRIVER_CLASS, NoOpStreamingQueryConfig::new, new ClickHouseSourceOperations());
     this.airbyteCloud = airbyteCloud;

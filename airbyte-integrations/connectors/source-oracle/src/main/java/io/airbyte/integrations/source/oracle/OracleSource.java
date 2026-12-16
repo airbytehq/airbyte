@@ -62,6 +62,11 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
     this(AirbyteEdition.isAirbyteCloud());
   }
 
+  @Override
+  protected Set<String> getAllowedJdbcUrlParams() {
+    return Set.of();
+  }
+
   OracleSource(final boolean airbyteCloud) {
     super(DRIVER_CLASS, AdaptiveStreamingQueryConfig::new, new OracleSourceOperations());
     this.airbyteCloud = airbyteCloud;
