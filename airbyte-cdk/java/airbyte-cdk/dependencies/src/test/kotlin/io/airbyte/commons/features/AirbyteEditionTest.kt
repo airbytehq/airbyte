@@ -22,10 +22,13 @@ internal class AirbyteEditionTest {
     @NullAndEmptySource
     @ValueSource(strings = [" ", "OSS", "unknown"])
     fun rejectsInvalidEdition(edition: String?) {
-        val failure = assertThrows(ConfigErrorException::class.java) {
-            AirbyteEdition.isAirbyteCloud(edition)
-        }
-        assertTrue(failure.message.orEmpty().contains("AIRBYTE_EDITION must be set to CLOUD or COMMUNITY"))
+        val failure =
+            assertThrows(ConfigErrorException::class.java) {
+                AirbyteEdition.isAirbyteCloud(edition)
+            }
+        assertTrue(
+            failure.message.orEmpty().contains("AIRBYTE_EDITION must be set to CLOUD or COMMUNITY"),
+        )
     }
 
     @ParameterizedTest
