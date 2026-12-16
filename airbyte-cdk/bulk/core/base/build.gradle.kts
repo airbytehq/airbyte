@@ -101,6 +101,11 @@ dependencies {
     implementation("org.apache.logging.log4j:log4j-slf4j2-impl")
     implementation("org.apache.logging.log4j:log4j-layout-template-json:2.24.0")
     implementation("org.bouncycastle:bcprov-jdk18on:1.86")
+    // sshd-common decrypts PKCS#8 private keys ("BEGIN ENCRYPTED PRIVATE KEY") with bcpkix and
+    // fails with NoClassDefFoundError without it. `implementation`, like bcprov: no CDK API exposes
+    // a BouncyCastle type, so consumers need the jar at run time only. The version is the one the
+    // `api` constraint below already imposes on every consumer.
+    implementation("org.bouncycastle:bcpkix-jdk18on:1.86")
     // BouncyCastle jars must share one version: connector drivers pull bcpkix/bcutil at older
     // versions, and a mixed family fails at provider init (NoSuchFieldError).
     constraints {
