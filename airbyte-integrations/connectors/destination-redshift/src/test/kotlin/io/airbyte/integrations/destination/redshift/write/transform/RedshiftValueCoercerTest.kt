@@ -37,7 +37,7 @@ internal class RedshiftValueCoercerTest {
 
     @BeforeEach
     fun setUp() {
-        coercer = RedshiftValueCoercer()
+        coercer = RedshiftValueCoercer(fakeSettings(enabled = false))
     }
 
     // ================================================================
@@ -476,6 +476,12 @@ internal class RedshiftValueCoercerTest {
     }
 
     @Test
+    fun `isSuperValid counts UTF-8 bytes rather than characters`() {
+        assertEquals(false, isSuperValid("€".repeat(6_000_000)))
+        assertTrue(isSuperValid("€".repeat(5_000_000)))
+    }
+
+    @Test
     fun `isSuperValid rejects string exceeding SUPER character limit`() {
         assertEquals(false, isSuperValid("a".repeat(SUPER_LIMIT_BYTES + 1)))
     }
@@ -498,8 +504,80 @@ internal class RedshiftValueCoercerTest {
     }
 
     // ================================================================
+    // validate() — large strings opt-in
+    // ================================================================
+
+    @Test
+    fun `validate accepts nested string over 65535 bytes when large strings enabled`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        val obj =
+            ObjectValue(linkedMapOf("data" to StringValue("a".repeat(VARCHAR_MAX_BYTES + 1))))
+        assertEquals(ValidationResult.Valid, largeCoercer.validate(enriched(obj, anyObjectType())))
+    }
+
+    @Test
+    fun `validate accepts nested string at 16000000 bytes when large strings enabled`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        val obj =
+            ObjectValue(
+                linkedMapOf("data" to StringValue("a".repeat(SUPER_STRING_LARGE_MAX_BYTES))),
+            )
+        assertEquals(ValidationResult.Valid, largeCoercer.validate(enriched(obj, anyObjectType())))
+    }
+
+    @Test
+    fun `validate nullifies nested string over 16000000 bytes when large strings enabled`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        val obj =
+            ObjectValue(
+                linkedMapOf("data" to StringValue("a".repeat(SUPER_STRING_LARGE_MAX_BYTES + 1))),
+            )
+        assertShouldNullify(largeCoercer.validate(enriched(obj, anyObjectType())))
+    }
+
+    @Test
+    fun `validate counts multi-byte nested string by bytes when large strings enabled`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        // 3 bytes per char: 5,333,334 chars = 16,000,002 bytes
+        val obj = ObjectValue(linkedMapOf("data" to StringValue("€".repeat(5_333_334))))
+        assertShouldNullify(largeCoercer.validate(enriched(obj, anyObjectType())))
+    }
+
+    @Test
+    fun `validate nullifies object whose multi-byte strings exceed the SUPER limit in bytes`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        // 6,000,000 chars but 18,000,000 bytes, over the 16 MiB SUPER limit
+        val obj =
+            ObjectValue(
+                linkedMapOf(
+                    "a" to StringValue("€".repeat(3_000_000)),
+                    "b" to StringValue("€".repeat(3_000_000)),
+                ),
+            )
+        assertShouldNullify(largeCoercer.validate(enriched(obj, anyObjectType())))
+    }
+
+    @Test
+    fun `validate still nullifies top-level string over 65535 bytes when large strings enabled`() {
+        val largeCoercer = RedshiftValueCoercer(fakeSettings(enabled = true))
+        val result =
+            largeCoercer.validate(
+                enriched(StringValue("a".repeat(VARCHAR_MAX_BYTES + 1)), StringType),
+            )
+        assertShouldNullify(result)
+    }
+
+    // ================================================================
     // Helpers
     // ================================================================
+
+    private fun fakeSettings(enabled: Boolean) =
+        object : LargeStringSettings {
+            override val enabled = enabled
+        }
+
+    private fun anyObjectType() =
+        ObjectType(properties = linkedMapOf(), additionalProperties = true, required = emptyList())
 
     private fun enriched(
         value: AirbyteValue,
