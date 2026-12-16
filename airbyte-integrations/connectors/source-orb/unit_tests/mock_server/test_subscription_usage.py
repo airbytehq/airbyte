@@ -200,6 +200,23 @@ def test_next_sync_resumes_from_the_last_day_with_usage(get_source) -> None:
 
 
 @freeze_time("2025-01-02T00:00:00Z")
+@pytest.mark.parametrize("end_date, expected_end", [("2024-12-10T00:00:00Z", datetime(2024, 12, 10, tzinfo=timezone.utc)), (None, _NOW)])
+def test_usage_is_requested_up_to_end_date(get_source, end_date, expected_end) -> None:
+    config = _config("2024-12-05T00:00:00Z", end_date=end_date)
+    if end_date is None:
+        del config["end_date"]
+    start = datetime(2024, 12, 5, tzinfo=timezone.utc)
+    bucket = _bucket(start, 5)
+    with HttpMocker() as mocker:
+        mocker.get(_parent_request("subscriptions"), _response(_subscription(1)))
+        mocker.get(_usage_request("sub-1", start, expected_end), _response(_usage("metric-1", [bucket])))
+        output = _read(get_source, config)
+
+    assert not output.errors
+    assert _records(output) == [_record("sub-1", "metric-1", bucket)]
+
+
+@freeze_time("2025-01-02T00:00:00Z")
 @pytest.mark.parametrize(
     "subscriptions, extra_config",
     [
