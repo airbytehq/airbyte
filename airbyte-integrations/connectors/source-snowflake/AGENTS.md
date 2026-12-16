@@ -40,7 +40,7 @@ The metadata querier recognizes object-level errors `2003`, `2043`, `2037`, and 
 
 ## 7. Metadata schema filters disable JDBC wildcard matching
 
-`SnowflakeSourceConfiguration` sets `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=false` before applying user-supplied `jdbcUrlParams`; it is not in `ALLOWED_JDBC_URL_PARAMS`, so on Airbyte Cloud an override is ignored with a warning now and will be refused once `jdbcUrlParamsEnforcement` becomes `FAIL`. By default, this makes `_` and `%` in a schema filter literal; otherwise the JDBC driver treats them as `LIKE` wildcards, scans schemas across the database, and can match similarly named schemas such as `SCHEMA_A` and `SCHEMAXA`.
+`SnowflakeSourceConfiguration` sets `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=false`. This makes `_` and `%` in a schema filter literal; otherwise the JDBC driver treats them as `LIKE` wildcards, scans schemas across the database, and can match similarly named schemas such as `SCHEMA_A` and `SCHEMAXA`.
 
 **Why this matters:** Re-enabling wildcard matching can turn a schema-scoped metadata query into a full-database scan and return duplicate or unrelated metadata. Keep schema filters exact.
 
