@@ -31,7 +31,9 @@ class DateInterval:
 # HTTP response.
 # https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/#overview
 DATA_RETENTION_PERIOD = 37
-# Allow a one-day buffer for timezone differences within the 37-month limit.
+# 37 months span at least 1123 days (three 365-day years plus a 28-day February); in
+# practice at least 1124, since four consecutive Februaries include a leap day (except
+# around 2100). Subtract one more day as a buffer for timezone differences.
 INSIGHTS_RETENTION_PERIOD = timedelta(days=1123 - 1)
 
 

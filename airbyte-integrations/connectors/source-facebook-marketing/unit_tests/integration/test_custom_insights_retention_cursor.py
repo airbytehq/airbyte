@@ -35,6 +35,7 @@ _TODAY = date(2026, 4, 3)
 _RETENTION_DATE = date(2023, 3, 8)
 _CUSTOM_END_DATE = date(2023, 3, 30)
 _GRAPH = f"https://graph.facebook.com/{API_VERSION}"
+_FIELDS = ["account_id", "impressions"]
 
 
 class _FakeInsightsApi:
@@ -42,6 +43,7 @@ class _FakeInsightsApi:
 
     def __init__(self, mocker: requests_mock_lib.Mocker) -> None:
         self.job_start_dates: List[str] = []
+        self.job_requests: List[Mapping[str, Any]] = []
         mocker.get(re.compile(rf"{re.escape(_GRAPH)}/act_{ACCOUNT_ID}/?\?"), json=self._account)
         mocker.get(re.compile(rf"{re.escape(_GRAPH)}/act_{ACCOUNT_ID}/insights\?"), json={}, headers=self._throttle_headers())
         mocker.post(re.compile(rf"{re.escape(_GRAPH)}/act_{ACCOUNT_ID}/insights"), json=self._start_job)
@@ -59,8 +61,18 @@ class _FakeInsightsApi:
 
     def _start_job(self, request: Any, context: Any) -> Mapping[str, Any]:
         body = parse_qs(request.text)
-        since = json.loads(body["time_range"][0])["since"]
+        time_range = json.loads(body["time_range"][0])
+        since = time_range["since"]
         self.job_start_dates.append(since)
+        self.job_requests.append(
+            {
+                "since": since,
+                "until": time_range["until"],
+                "level": body["level"][0],
+                "time_increment": body["time_increment"][0],
+                "fields": json.loads(body["fields"][0]),
+            }
+        )
         return {"report_run_id": f"job_{since.replace('-', '')}"}
 
     @staticmethod
@@ -94,7 +106,7 @@ def _custom_insights_config() -> Any:
                 {
                     "name": _INSIGHT_NAME,
                     "level": "account",
-                    "fields": ["account_id", "impressions"],
+                    "fields": _FIELDS,
                     "time_increment": 1,
                     "start_date": "2022-01-01T00:00:00Z",
                     "end_date": f"{_CUSTOM_END_DATE.isoformat()}T00:00:00Z",
@@ -103,6 +115,15 @@ def _custom_insights_config() -> Any:
             ]
         )
     )
+
+
+def _assert_daily_account_jobs(job_requests: List[Mapping[str, Any]]) -> None:
+    """Every job is a one-day account-level report with the configured fields, not just the right start date."""
+    for job in job_requests:
+        assert job["until"] == job["since"], job
+        assert job["level"] == "account", job
+        assert job["time_increment"] == "1", job
+        assert job["fields"] == _FIELDS, job
 
 
 def _account_state(state_message: AirbyteStateMessage) -> Mapping[str, Any]:
@@ -120,6 +141,7 @@ def test_custom_insights_start_before_retention_writes_cursor_and_next_sync_read
 
     assert not first.errors, first.errors
     assert sorted(api.job_start_dates) == all_days
+    _assert_daily_account_jobs(api.job_requests)
     assert len(first.records) == len(all_days)
     first_state = _account_state(first.state_messages[-1])
     assert first_state.get("date_start") == _CUSTOM_END_DATE.isoformat(), f"cursor not written; state={first_state}"
@@ -137,4 +159,5 @@ def test_custom_insights_start_before_retention_writes_cursor_and_next_sync_read
     assert not second.errors, second.errors
     # Cursor 2023-03-30 minus the 1-day lookback window: only two daily jobs, not the full window again.
     assert sorted(api.job_start_dates) == [(_CUSTOM_END_DATE - timedelta(days=1)).isoformat(), _CUSTOM_END_DATE.isoformat()]
+    _assert_daily_account_jobs(api.job_requests)
     assert _account_state(second.state_messages[-1]).get("date_start") == _CUSTOM_END_DATE.isoformat()
