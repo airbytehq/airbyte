@@ -4,7 +4,7 @@ import json
 
 import freezegun
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import AirbyteStreamStatus, SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
@@ -81,7 +81,7 @@ def test_click_view_with_state():
 
 
 @freezegun.freeze_time(_FROZEN_TIME)
-def test_click_view_403_ignored():
+def test_click_view_403_fails_stream():
     config = ConfigBuilder().with_start_date("2024-01-01").with_end_date("2024-01-01").build()
     with HttpMocker() as http_mocker:
         setup_full_refresh_parent_mocks(http_mocker)
@@ -101,3 +101,5 @@ def test_click_view_403_ignored():
         output = read(source, config=config, catalog=catalog)
 
     assert len(output.records) == 0
+    assert [error.trace.error.failure_type.value for error in output.errors if error.trace.error.stream_descriptor] == ["config_error"]
+    assert output.get_stream_statuses(_STREAM_NAME)[-1] == AirbyteStreamStatus.INCOMPLETE

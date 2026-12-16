@@ -14,6 +14,7 @@ from unit_tests.mock_server.config import ConfigBuilder
 from unit_tests.mock_server.conftest import create_source
 from unit_tests.mock_server.helpers import (
     API_BASE,
+    build_authorization_error_response,
     build_error_response,
     build_full_refresh_query,
     build_google_ads_query_error_response,
@@ -210,7 +211,7 @@ def test_full_refresh_empty(stream_name):
     "stream_name",
     [pytest.param(s, id=s) for s in FULL_REFRESH_STREAMS],
 )
-def test_full_refresh_403_ignored(stream_name):
+def test_full_refresh_403_fails_stream(stream_name):
     config = ConfigBuilder().build()
     with HttpMocker() as http_mocker:
         setup_full_refresh_parent_mocks(http_mocker)
@@ -243,7 +244,7 @@ def _assert_stream_failed_with_permission_error(output, stream_name):
     assert errors, f"expected an error trace for stream '{stream_name}', got {[e.trace.error.message for e in output.errors]}"
     error = errors[0].trace.error
     assert error.failure_type.value == "config_error"
-    assert "403" in error.message and "permission" in error.message.lower()
+    assert "Google Ads denied access (HTTP 403)" in error.message
     statuses = output.get_stream_statuses(stream_name)
     assert AirbyteStreamStatus.COMPLETE not in statuses
     assert statuses[-1] == AirbyteStreamStatus.INCOMPLETE
@@ -277,7 +278,7 @@ def test_full_refresh_all_report_requests_denied_fails_with_permission_error():
 
     assert len(output.records) == 0
     _assert_stream_failed_with_permission_error(output, stream_name)
-    assert f"customer account(s) {_CUSTOMER_ID}," in output.errors[0].trace.error.message
+    assert f"customer account {_CUSTOMER_ID}:" in output.errors[0].trace.error.message
 
 
 def test_full_refresh_empty_200_response_completes_without_errors():
@@ -301,8 +302,12 @@ def test_full_refresh_empty_200_response_completes_without_errors():
     _assert_stream_completed_without_errors(output, stream_name)
 
 
-def test_full_refresh_mixed_access_mcc_skips_denied_customer_and_completes():
-    """A manager account with one accessible and one inaccessible child: the accessible child's records still arrive."""
+_CUSTOMER_NOT_ENABLED_MESSAGE = "The customer account can't be accessed because it is not yet enabled or has been deactivated."
+_USER_PERMISSION_DENIED_MESSAGE = "User doesn't have permission to access customer."
+
+
+def _read_label_for_two_children(denied_response):
+    """A manager account with one readable child and one child that answers the report request with `denied_response`."""
     stream_name = "label"
     accessible_customer, denied_customer = "1111111111", "2222222222"
     config = ConfigBuilder().with_customer_id(f"{accessible_customer},{denied_customer}").build()
@@ -349,16 +354,68 @@ def test_full_refresh_mixed_access_mcc_skips_denied_customer_and_completes():
                 url=f"{API_BASE}/customers/{denied_customer}/googleAds:searchStream",
                 body=json.dumps({"query": build_full_refresh_query(stream_name)}),
             ),
-            build_error_response(403, "The caller does not have permission"),
+            denied_response,
+        )
+
+        catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
+        source = create_source(config=config, catalog=catalog)
+        return read(source, config=config, catalog=catalog)
+
+
+@pytest.mark.parametrize("wrap_in_list", [True, False], ids=["list-wrapped", "object-wrapped"])
+def test_full_refresh_mixed_access_mcc_skips_disabled_customer_and_completes(wrap_in_list):
+    """A child account that is not enabled (CUSTOMER_NOT_ENABLED) is skipped, and the other child's records still arrive (#12486)."""
+    output = _read_label_for_two_children(
+        build_authorization_error_response("CUSTOMER_NOT_ENABLED", _CUSTOMER_NOT_ENABLED_MESSAGE, wrap_in_list=wrap_in_list)
+    )
+
+    assert len(output.records) == 1
+    assert output.records[0].record.data["label.id"] == 100001
+    _assert_stream_completed_without_errors(output, "label")
+
+
+def test_full_refresh_mixed_access_mcc_fails_stream_on_permission_denied_customer():
+    """A child account that the user cannot read (USER_PERMISSION_DENIED) fails the stream, so an overwrite does not drop its rows."""
+    output = _read_label_for_two_children(build_authorization_error_response("USER_PERMISSION_DENIED", _USER_PERMISSION_DENIED_MESSAGE))
+
+    assert [record.record.data["label.id"] for record in output.records] == [100001]
+    _assert_stream_failed_with_permission_error(output, "label")
+    message = output.errors[0].trace.error.message
+    assert "customer account 2222222222:" in message
+    assert _USER_PERMISSION_DENIED_MESSAGE in message
+
+
+def test_full_refresh_accessible_customers_403_fails_stream():
+    """A 403 from customers:listAccessibleCustomers (for example a deleted Google Cloud project) fails the stream."""
+    stream_name = "label"
+    config = ConfigBuilder().build()
+    project_deleted = "Project #123 has been deleted."
+    with HttpMocker() as http_mocker:
+        mock_oauth(http_mocker)
+        http_mocker.get(
+            HttpRequest(url=f"{API_BASE}/customers:listAccessibleCustomers"),
+            HttpResponse(
+                body=json.dumps(
+                    {
+                        "error": {
+                            "code": 403,
+                            "message": project_deleted,
+                            "status": "PERMISSION_DENIED",
+                            "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo", "reason": "CONSUMER_INVALID"}],
+                        }
+                    }
+                ),
+                status_code=403,
+            ),
         )
 
         catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
         source = create_source(config=config, catalog=catalog)
         output = read(source, config=config, catalog=catalog)
 
-    assert len(output.records) == 1
-    assert output.records[0].record.data["label.id"] == 100001
-    _assert_stream_completed_without_errors(output, stream_name)
+    assert not output.records
+    _assert_stream_failed_with_permission_error(output, stream_name)
+    assert project_deleted in output.errors[0].trace.error.message
 
 
 def test_full_refresh_denied_stream_does_not_fail_other_streams():

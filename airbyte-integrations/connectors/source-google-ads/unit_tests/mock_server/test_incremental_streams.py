@@ -188,7 +188,7 @@ def test_incremental_empty(stream_name):
     "stream_name",
     [pytest.param(s, id=s) for s in INCREMENTAL_STREAMS],
 )
-def test_incremental_403_ignored(stream_name):
+def test_incremental_403_fails_stream(stream_name):
     config = ConfigBuilder().with_start_date("2024-01-01").with_end_date("2024-01-14").build()
     with HttpMocker() as http_mocker:
         setup_full_refresh_parent_mocks(http_mocker)
@@ -212,6 +212,19 @@ def test_incremental_403_ignored(stream_name):
     assert output.get_stream_statuses(stream_name)[-1] == AirbyteStreamStatus.INCOMPLETE
 
 
+def _date_cursors(output, stream_name):
+    """Every `segments.date` cursor value in the state messages of the stream."""
+    cursors = []
+    for message in output.state_messages:
+        if message.state.stream.stream_descriptor.name != stream_name:
+            continue
+        state = message.state.stream.stream_state.__dict__
+        cursors += [partition["cursor"]["segments.date"] for partition in state.get("states", [])]
+        if "state" in state:
+            cursors.append(state["state"]["segments.date"])
+    return cursors
+
+
 @pytest.mark.parametrize("with_state", [False, True], ids=["first-sync", "resumed"])
 def test_incremental_all_report_requests_denied_fails_with_permission_error(with_state):
     """#94224 on the incremental path: every date window for the only customer is denied with HTTP 403."""
@@ -233,7 +246,8 @@ def test_incremental_all_report_requests_denied_fails_with_permission_error(with
         output = read(source, config=config, catalog=catalog, state=state)
 
     assert len(output.records) == 0
-    assert not output.state_messages, "A denied read must not checkpoint unread date windows"
+    # The concurrent cursor moves with the records it sees, so a denied read does not move the cursor past unread windows.
+    assert set(_date_cursors(output, stream_name)) == {"2024-01-03" if with_state else "2024-01-01"}
     stream_errors = [error for error in output.errors if error.trace.error.stream_descriptor is not None]
     assert [error.trace.error.stream_descriptor.name for error in stream_errors] == [stream_name]
     assert stream_errors[0].trace.error.failure_type.value == "config_error"
@@ -255,7 +269,7 @@ def test_incremental_denial_preserves_other_stream_checkpoints():
 
     assert output.get_stream_statuses("ad_group")[-1] == AirbyteStreamStatus.INCOMPLETE
     assert output.get_stream_statuses("customer")[-1] == AirbyteStreamStatus.COMPLETE
-    assert {message.state.stream.stream_descriptor.name for message in output.state_messages} == {"customer"}
+    assert set(_date_cursors(output, "ad_group")) == {"2024-01-01"}
 
 
 def test_incremental_without_report_requests_is_not_an_access_failure():

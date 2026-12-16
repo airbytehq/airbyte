@@ -95,7 +95,7 @@ def test_criterion_full_refresh(stream_name):
     "stream_name",
     [pytest.param(s, id=s) for s in CRITERION_STREAMS],
 )
-def test_criterion_403_ignored(stream_name):
+def test_criterion_403_fails_stream(stream_name):
     config = ConfigBuilder().with_start_date("2024-01-01").with_end_date("2024-01-14").build()
     with HttpMocker() as http_mocker:
         setup_full_refresh_parent_mocks(http_mocker)
@@ -165,4 +165,8 @@ def test_incremental_criterion_denied_after_successful_change_status():
     assert errors[0].failure_type.value == "config_error"
     assert "403" in errors[0].message
     assert output.get_stream_statuses(stream_name)[-1] == AirbyteStreamStatus.INCOMPLETE
-    assert not output.state_messages
+    # The parent cursor does not move past the change that the denied report request did not read.
+    parent_cursors = {
+        message.state.stream.stream_state.__dict__["parent_state"]["change_status"]["state"][cursor] for message in output.state_messages
+    }
+    assert parent_cursors == {"2024-01-10 00:00:00.000000"}

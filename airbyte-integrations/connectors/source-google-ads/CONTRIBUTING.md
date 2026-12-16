@@ -12,13 +12,16 @@ Custom query streams use `custom_query_error_handler` to report HTTP 400 respons
 
 Mock-server coverage is in `test_custom_query_400_fails_as_config_error_with_google_message`, `test_custom_query_400_without_details_falls_back_to_error_message`, `test_custom_query_successful_response_body_not_parsed_by_error_handler`, and `test_builtin_stream_400_remains_system_error`.
 
-## HTTP 403 on report requests
+## HTTP 403 responses
 
-`ignore_forbidden_filter` IGNOREs a 403 so that a manager account (MCC) with some inaccessible child accounts still syncs the accessible ones. The CDK reads an ignored response as an empty page, so on its own a stream whose every report request was denied would end COMPLETE with zero records (#94224). `GoogleAdsRetriever` and `CriterionRetriever` therefore record each report response's status code (never the body, see #78514) in `REPORT_REQUEST_OUTCOMES`, keyed by stream name. Discovery uses a plain `HttpRequester` and is excluded even when a custom report shares its name. `SourceGoogleAds.read` resets it, and when a stream's COMPLETE status arrives (all its partitions are done) and the stream had at least one 403 and no successful report response, it emits a `config_error` trace for that stream, marks it INCOMPLETE, and fails the read after every stream has finished. A stream that read at least one customer, or made no report requests at all, keeps COMPLETE. Do not change `ignore_forbidden_filter` to FAIL: that would fail mixed-access syncs.
+`GoogleAdsErrorHandler` in `components.py` handles every HTTP 403 for `base_error_handler` and `custom_query_error_handler`. It reads Google's `authorizationError` code from the response body:
 
-The CDK can emit a checkpoint for a date window even when its report returned 403. Until a report succeeds, `read` defers the latest checkpoint per stream. It discards that checkpoint for fully denied streams so a retry uses the original state. Streams that complete without making report requests keep their checkpoint.
+- `CUSTOMER_NOT_ENABLED` (the account did not finish signup or is deactivated) is ignored. The other accounts of a manager account (MCC) still sync (#12486).
+- Every other 403 fails the stream with a `config_error` and Google's message, for example `USER_PERMISSION_DENIED` or a deleted Google Cloud project on `customers:listAccessibleCustomers`.
 
-Mock-server coverage is in `test_full_refresh_all_report_requests_denied_fails_with_permission_error`, `test_full_refresh_empty_200_response_completes_without_errors`, `test_full_refresh_mixed_access_mcc_skips_denied_customer_and_completes`, `test_full_refresh_denied_stream_does_not_fail_other_streams`, `test_custom_query_all_requests_denied_fails_with_permission_error`, `test_incremental_all_report_requests_denied_fails_with_permission_error`, `test_incremental_denial_preserves_other_stream_checkpoints`, `test_incremental_without_report_requests_is_not_an_access_failure`, and `test_incremental_criterion_denied_after_successful_change_status`.
+Do not go back to a plain `HttpResponseFilter` that ignores 403. The CDK reads an ignored response as an empty page, so a stream that could read no account ended COMPLETE with zero records, and Full Refresh Overwrite replaced its table with an empty one (#94224). Do not move the 403 check into a `predicate` or `error_message_contains` either. The CDK evaluates those conditions for every response, including large streamed 200 bodies (#68030, #78514). The handler reads the body of a 403 only.
+
+Tests: `test_google_ads_error_handler_*` in `unit_tests/test_components.py`, and the `*_403_fails_stream`, `*_denied_*` and `*_mixed_access_mcc_*` tests in `unit_tests/mock_server`.
 
 ## Custom query mappings and validation
 

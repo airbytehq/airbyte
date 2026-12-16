@@ -373,6 +373,12 @@ While both types of accounts can access a wide range of resources in the API, th
 
 For detailed information, refer to the [official documentation.](https://developers.google.com/google-ads/api/fields/v23/overview)
 
+## Access errors
+
+If Google Ads denies access to an account with an HTTP 403 error, the stream fails with a configuration error. The error includes Google's message and, for a request to one account, the customer ID. Earlier versions skipped these accounts and could finish the sync with no records. To fix the error, make sure that the authenticated user can access the account, directly or through a manager account. Also make sure that the Google Cloud project of the OAuth client exists and has the Google Ads API turned on.
+
+The connector still skips an account that is not enabled, for example an account that did not finish signup or is deactivated. The other accounts sync as usual.
+
 ## Note on Conversion Windows
 
 In digital advertising, a 'conversion' typically refers to a user undertaking a desired action after viewing or interacting with an ad. This could be anything from clicking through to the advertiser's website, signing up for a newsletter, making a purchase, and so on. The conversion window is the period of time after a user sees or clicks on an ad during which their actions can still be credited to that ad.
@@ -417,7 +423,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 6.2.3 | 2026-12-15 | [94226](https://github.com/airbytehq/airbyte/pull/94226) | Report a permission error when all Google Ads report requests for a stream return HTTP 403. |
+| 6.2.3 | 2026-12-16 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | Fail a stream with a configuration error when Google Ads denies access with HTTP 403. Accounts that are not enabled are still skipped. |
 | 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
 | 6.2.0 | 2026-12-01 | [94123](https://github.com/airbytehq/airbyte/pull/94123) | Serialize custom query values in component mappings and validate custom query fields |

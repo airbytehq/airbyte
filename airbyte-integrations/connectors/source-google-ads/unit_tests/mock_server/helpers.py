@@ -114,6 +114,24 @@ def build_google_ads_query_error_response(query_error: str, message: str, wrap_i
     return HttpResponse(body=json.dumps([body] if wrap_in_list else body), status_code=400)
 
 
+def build_authorization_error_response(authorization_error: str, message: str, wrap_in_list: bool = True) -> HttpResponse:
+    body = {
+        "error": {
+            "code": 403,
+            "message": "The caller does not have permission",
+            "status": "PERMISSION_DENIED",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.ads.googleads.v23.errors.GoogleAdsFailure",
+                    "errors": [{"errorCode": {"authorizationError": authorization_error}, "message": message}],
+                    "requestId": "test-request-id",
+                }
+            ],
+        }
+    }
+    return HttpResponse(body=json.dumps([body] if wrap_in_list else body), status_code=403)
+
+
 def build_accessible_accounts_response(customer_ids: List[str]) -> HttpResponse:
     return HttpResponse(
         body=json.dumps({"resourceNames": [f"customers/{cid}" for cid in customer_ids]}),
