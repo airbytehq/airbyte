@@ -93,6 +93,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     nodes:
       type: DeclarativeStream
       name: nodes
@@ -180,6 +181,7 @@ definitions:
           field_pointers:
             - - _embedded
               - type
+        - $ref: "#/definitions/record_md5_transformation"
     roles:
       type: DeclarativeStream
       name: roles
@@ -251,6 +253,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     taxes:
       type: DeclarativeStream
       name: taxes
@@ -326,6 +329,7 @@ definitions:
           field_pointers:
             - - _embedded
               - account
+        - $ref: "#/definitions/record_md5_transformation"
     units:
       type: DeclarativeStream
       name: units
@@ -429,6 +433,7 @@ definitions:
           field_pointers:
             - - _embedded
               - cleanStatus
+        - $ref: "#/definitions/record_md5_transformation"
     users:
       type: DeclarativeStream
       name: users
@@ -450,6 +455,7 @@ definitions:
             type: PageIncrement
             page_size: 100
             start_from_page: 1
+            inject_on_first_request: true
         requester:
           $ref: "#/definitions/base_requester"
           path: users
@@ -512,6 +518,7 @@ definitions:
           field_pointers:
             - - _embedded
               - _links
+        - $ref: "#/definitions/record_md5_transformation"
     folios:
       type: DeclarativeStream
       name: folios
@@ -611,6 +618,7 @@ definitions:
           field_pointers:
             - - _embedded
               - masterFolioRule
+        - $ref: "#/definitions/record_md5_transformation"
     groups:
       type: DeclarativeStream
       name: groups
@@ -706,6 +714,7 @@ definitions:
           field_pointers:
             - - _embedded
               - promoCode
+        - $ref: "#/definitions/record_md5_transformation"
     owners:
       type: DeclarativeStream
       name: owners
@@ -777,6 +786,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -858,6 +868,8 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/quotes"
+      transformations:
+        - $ref: "#/definitions/record_md5_transformation"
     charges:
       type: DeclarativeStream
       name: charges
@@ -951,6 +963,7 @@ definitions:
               - item
               - _embedded
               - taxPolicy
+        - $ref: "#/definitions/record_md5_transformation"
     reviews:
       type: DeclarativeStream
       name: reviews
@@ -1022,6 +1035,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     contacts:
       type: DeclarativeStream
       name: contacts
@@ -1093,6 +1107,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -1178,6 +1193,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -1263,6 +1279,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     crm_tasks:
       type: DeclarativeStream
       name: crm_tasks
@@ -1342,6 +1359,7 @@ definitions:
           field_pointers:
             - - _embedded
               - unit
+        - $ref: "#/definitions/record_md5_transformation"
     documents:
       type: DeclarativeStream
       name: documents
@@ -1413,6 +1431,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     rate_types:
       type: DeclarativeStream
       name: rate_types
@@ -1488,6 +1507,7 @@ definitions:
           field_pointers:
             - - _embedded
               - parentRate
+        - $ref: "#/definitions/record_md5_transformation"
     date_groups:
       type: DeclarativeStream
       name: date_groups
@@ -1559,6 +1579,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     folios_logs:
       type: DeclarativeStream
       name: folios_logs
@@ -1648,6 +1669,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - params
+        - $ref: "#/definitions/record_md5_transformation"
     fractionals:
       type: DeclarativeStream
       name: fractionals
@@ -1723,6 +1745,7 @@ definitions:
           field_pointers:
             - - _embedded
               - unit
+        - $ref: "#/definitions/record_md5_transformation"
     groups_tags:
       type: DeclarativeStream
       name: groups_tags
@@ -1809,6 +1832,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_booking_fees:
       type: DeclarativeStream
       name: reservations_booking_fees
@@ -2175,6 +2199,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_tags:
       type: DeclarativeStream
       name: reservations_tags
@@ -2271,6 +2296,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     housekeeping_zones:
       type: DeclarativeStream
       name: housekeeping_zones
@@ -2342,6 +2368,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     nodes_types:
       type: DeclarativeStream
       name: nodes_types
@@ -2413,6 +2440,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     promo_codes:
       type: DeclarativeStream
       name: promo_codes
@@ -2484,6 +2512,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_taxes:
       type: DeclarativeStream
       name: units_taxes
@@ -2553,7 +2582,6 @@ definitions:
                 $ref: "#/definitions/streams/units_taxes_parent"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - id
@@ -2571,6 +2599,7 @@ definitions:
               path:
                 - unit_id
               value: "{{ stream_interval.unit_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     units_types:
       type: DeclarativeStream
       name: units_types
@@ -2647,6 +2676,7 @@ definitions:
           field_pointers:
             - - _embedded
               - lodgingType
+        - $ref: "#/definitions/record_md5_transformation"
     booking_fees:
       type: DeclarativeStream
       name: booking_fees
@@ -2718,6 +2748,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     folios_rules:
       type: DeclarativeStream
       name: folios_rules
@@ -2789,6 +2820,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     owners_units:
       type: DeclarativeStream
       name: owners_units
@@ -2858,7 +2890,6 @@ definitions:
                 $ref: "#/definitions/streams/owners"
               parent_key: id
               partition_field: owner_id
-              incremental_dependency: true
       primary_key:
         - ownerId
         - id
@@ -2882,6 +2913,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations:
       type: DeclarativeStream
       name: reservations
@@ -2905,6 +2937,7 @@ definitions:
             error_handlers:
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -3000,6 +3033,7 @@ definitions:
           field_pointers:
             - - _embedded
               - channel
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -3089,6 +3123,7 @@ definitions:
           field_pointers:
             - - _embedded
               - taxes
+        - $ref: "#/definitions/record_md5_transformation"
     units_blocks:
       type: DeclarativeStream
       name: units_blocks
@@ -3169,6 +3204,7 @@ definitions:
             - - _embedded
               - reason
               - _links
+        - $ref: "#/definitions/record_md5_transformation"
     custom_fields:
       type: DeclarativeStream
       name: custom_fields
@@ -3240,6 +3276,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     groups_blocks:
       type: DeclarativeStream
       name: groups_blocks
@@ -3323,6 +3360,12 @@ definitions:
               path:
                 - group_id
               value: "{{ stream_partition.group_id }}"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - unit_id
+              value: "{{ ((record.get('_embedded') or {}).get('unit') or {}).get('id') }}"
         - type: RemoveFields
           field_pointers:
             - - _embedded
@@ -3338,6 +3381,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     lodging_types:
       type: DeclarativeStream
       name: lodging_types
@@ -3417,6 +3461,7 @@ definitions:
           field_pointers:
             - - _embedded
               - parent
+        - $ref: "#/definitions/record_md5_transformation"
     tax_districts:
       type: DeclarativeStream
       name: tax_districts
@@ -3500,6 +3545,7 @@ definitions:
           field_pointers:
             - - _embedded
               - salesTaxPolicy
+        - $ref: "#/definitions/record_md5_transformation"
     units_channel:
       type: DeclarativeStream
       name: units_channel
@@ -3569,7 +3615,6 @@ definitions:
                 $ref: "#/definitions/streams/units"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - id
@@ -3587,6 +3632,7 @@ definitions:
               path:
                 - unit_id
               value: "{{ stream_interval.unit_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_v2:
       type: DeclarativeStream
       name: reservations_v2
@@ -3609,6 +3655,7 @@ definitions:
             error_handlers:
               - type: DefaultErrorHandler
                 response_filters:
+                  - $ref: "#/definitions/scroll_expired_filter"
                   - type: HttpResponseFilter
                     action: IGNORE
                     predicate: >-
@@ -3708,6 +3755,7 @@ definitions:
           field_pointers:
             - - _embedded
               - channel
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -3793,6 +3841,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_bed_types:
       type: DeclarativeStream
       name: units_bed_types
@@ -3864,6 +3913,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_bills:
       type: DeclarativeStream
       name: accounting_bills
@@ -3948,6 +3998,7 @@ definitions:
             - - lines
               - "*"
               - _links
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_items:
       type: DeclarativeStream
       name: accounting_items
@@ -4028,6 +4079,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _embedded
+        - $ref: "#/definitions/record_md5_transformation"
     groups_breakdown:
       type: DeclarativeStream
       name: groups_breakdown
@@ -4112,6 +4164,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     owners_contracts:
       type: DeclarativeStream
       name: owners_contracts
@@ -4183,6 +4236,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     owners_statements:
       type: DeclarativeStream
       name: owners_statements
@@ -4258,6 +4312,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_charges:
       type: DeclarativeStream
       name: accounting_charges
@@ -4332,6 +4387,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _embedded
+        - $ref: "#/definitions/record_md5_transformation"
     contacts_companies:
       type: DeclarativeStream
       name: contacts_companies
@@ -4401,7 +4457,6 @@ definitions:
                 $ref: "#/definitions/streams/contacts"
               parent_key: id
               partition_field: contact_id
-              incremental_dependency: true
       primary_key:
         - contactId
         - companyId
@@ -4421,6 +4476,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     fractionals_owners:
       type: DeclarativeStream
       name: fractionals_owners
@@ -4490,7 +4546,6 @@ definitions:
                 $ref: "#/definitions/streams/fractionals"
               parent_key: id
               partition_field: fraction_id
-              incremental_dependency: true
       primary_key:
         - fraction_id
         - id
@@ -4520,6 +4575,7 @@ definitions:
               path:
                 - fraction_id
               value: "{{ stream_partition.fraction_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_types:
       type: DeclarativeStream
       name: reservations_types
@@ -4591,6 +4647,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_taxes_parent:
       type: DeclarativeStream
       name: units_taxes_parent
@@ -4697,6 +4754,7 @@ definitions:
           field_pointers:
             - - _embedded
               - cleanStatus
+        - $ref: "#/definitions/record_md5_transformation"
     users_pii_redacted:
       type: DeclarativeStream
       name: users_pii_redacted
@@ -4718,6 +4776,7 @@ definitions:
             type: PageIncrement
             page_size: 100
             start_from_page: 1
+            inject_on_first_request: true
         requester:
           $ref: "#/definitions/base_requester"
           path: users
@@ -4816,6 +4875,7 @@ definitions:
               path:
                 - updatedBy
               value: "{{ record['updatedBy'] | hash('md5') }}"
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_accounts:
       type: DeclarativeStream
       name: accounting_accounts
@@ -4892,6 +4952,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _embedded
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_deposits:
       type: DeclarativeStream
       name: accounting_deposits
@@ -4966,6 +5027,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _embedded
+        - $ref: "#/definitions/record_md5_transformation"
     folios_transactions:
       type: DeclarativeStream
       name: folios_transactions
@@ -5053,6 +5115,7 @@ definitions:
               path:
                 - folio_id
               value: "{{ stream_interval.folio_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     owners_pii_redacted:
       type: DeclarativeStream
       name: owners_pii_redacted
@@ -5214,6 +5277,7 @@ definitions:
               path:
                 - updatedBy
               value: "{{ record['updatedBy'] | hash('md5') }}"
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -5299,6 +5363,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     suspend_code_reasons:
       type: DeclarativeStream
       name: suspend_code_reasons
@@ -5370,6 +5435,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_amenity_groups:
       type: DeclarativeStream
       name: units_amenity_groups
@@ -5441,6 +5507,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     contacts_pii_redacted:
       type: DeclarativeStream
       name: contacts_pii_redacted
@@ -5608,6 +5675,7 @@ definitions:
               path:
                 - updatedBy
               value: "{{ record['updatedBy'] | hash('md5') }}"
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -5691,7 +5759,6 @@ definitions:
                 $ref: "#/definitions/streams/fractionals"
               parent_key: id
               partition_field: fraction_id
-              incremental_dependency: true
       primary_key:
         - fraction_id
         - id
@@ -5713,6 +5780,7 @@ definitions:
               path:
                 - fraction_id
               value: "{{ stream_partition.fraction_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     crm_company_attachment:
       type: DeclarativeStream
       name: crm_company_attachment
@@ -5782,7 +5850,6 @@ definitions:
                 $ref: "#/definitions/streams/companies"
               parent_key: id
               partition_field: company_id
-              incremental_dependency: true
       primary_key:
         - company_id
         - id
@@ -5800,6 +5867,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     housekeeping_task_list:
       type: DeclarativeStream
       name: housekeeping_task_list
@@ -5877,6 +5945,7 @@ definitions:
               - tasks
               - "*"
               - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_daily_pricing_v2:
       type: DeclarativeStream
       name: units_daily_pricing_v2
@@ -5953,7 +6022,6 @@ definitions:
                 $ref: "#/definitions/streams/units_daily_pricing_parent"
               parent_key: id
               partition_field: unit_id
-              incremental_dependency: true
       primary_key:
         - unit_id
         - rateTypeId
@@ -5968,6 +6036,7 @@ definitions:
               path:
                 - unit_id
               value: "{{ stream_partition.unit_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_transactions:
       type: DeclarativeStream
       name: accounting_transactions
@@ -6041,6 +6110,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     maintenance_work_orders:
       type: DeclarativeStream
       name: maintenance_work_orders
@@ -6138,6 +6208,7 @@ definitions:
           field_pointers:
             - - _embedded
               - unit
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -6231,6 +6302,7 @@ definitions:
           field_pointers:
             - - _embedded
               - taskList
+        - $ref: "#/definitions/record_md5_transformation"
     housekeeping_work_orders:
       type: DeclarativeStream
       name: housekeeping_work_orders
@@ -6329,6 +6401,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - assignees
+        - $ref: "#/definitions/record_md5_transformation"
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: updatedAt
@@ -6414,6 +6487,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_daily_pricing_parent:
       type: DeclarativeStream
       name: units_daily_pricing_parent
@@ -6517,6 +6591,7 @@ definitions:
           field_pointers:
             - - _embedded
               - cleanStatus
+        - $ref: "#/definitions/record_md5_transformation"
     accounting_deposits_payments:
       type: DeclarativeStream
       name: accounting_deposits_payments
@@ -6573,6 +6648,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     units_types_daily_pricing_v2:
       type: DeclarativeStream
       name: units_types_daily_pricing_v2
@@ -6663,6 +6739,7 @@ definitions:
               path:
                 - unit_type_id
               value: "{{ stream_partition.unit_type_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_discount_reasons:
       type: DeclarativeStream
       name: reservations_discount_reasons
@@ -6734,6 +6811,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     owners_statements_transactions:
       type: DeclarativeStream
       name: owners_statements_transactions
@@ -6856,6 +6934,7 @@ definitions:
             - - _embedded
               - paymentType
               - _embedded
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_guarantee_policies:
       type: DeclarativeStream
       name: reservations_guarantee_policies
@@ -6931,6 +7010,7 @@ definitions:
           field_pointers:
             - - _embedded
               - dateGroup
+        - $ref: "#/definitions/record_md5_transformation"
     units_types_daily_pricing_parent:
       type: DeclarativeStream
       name: units_types_daily_pricing_parent
@@ -7007,6 +7087,7 @@ definitions:
           field_pointers:
             - - _embedded
               - lodgingType
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_cancellation_reasons:
       type: DeclarativeStream
       name: reservations_cancellation_reasons
@@ -7078,6 +7159,7 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_cancellation_policies:
       type: DeclarativeStream
       name: reservations_cancellation_policies
@@ -7149,6 +7231,147 @@ definitions:
         - type: RemoveFields
           field_pointers:
             - - _links
+        - $ref: "#/definitions/record_md5_transformation"
+    nodes_availability:
+      type: DeclarativeStream
+      name: nodes_availability
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/nodes/{{ stream_interval.node_id }}/availability"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    error_message: "{{  response.detail  }}"
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/nodes"
+              parent_key: id
+              partition_field: node_id
+      primary_key:
+        - node_id
+        - date
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/nodes_availability"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - node_id
+              value: "{{ stream_interval.node_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
+    units_availability:
+      type: DeclarativeStream
+      name: units_availability
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/units/{{ stream_interval.unit_id }}/availability"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 }}"
+                    error_message: "{{  response.detail  }}"
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/units"
+              parent_key: id
+              partition_field: unit_id
+      primary_key:
+        - unit_id
+        - date
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/units_availability"
+      transformations:
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - unit_id
+              value: "{{ stream_interval.unit_id }}"
+        - $ref: "#/definitions/record_md5_transformation"
   base_requester:
     type: HttpRequester
     url_base: https://{{ config.customer_domain }}/api/
@@ -7164,8 +7387,16 @@ definitions:
       - type: AddedFieldDefinition
         path:
           - _airbyte_record_md5
-        value: "{{ record | hash('md5') }}"
+        value: "{{ record | tojson | hash('md5') }}"
         value_type: string
+  # A filter inside the first child handler, not a handler of its own: a
+  # leading DefaultErrorHandler answers every unmatched status with its fallback
+  # RETRY, which would shadow the 409 skip that follows.
+  scroll_expired_filter:
+    type: HttpResponseFilter
+    action: RESET_PAGINATION
+    predicate: "{{ response.status == 422 and response.detail == 'Scroll ID has expired.' }}"
+    http_codes: []
 
 streams:
   - $ref: "#/definitions/streams/accounting_accounts"
@@ -7206,6 +7437,7 @@ streams:
   - $ref: "#/definitions/streams/maintenance_problems"
   - $ref: "#/definitions/streams/maintenance_work_orders"
   - $ref: "#/definitions/streams/nodes"
+  - $ref: "#/definitions/streams/nodes_availability"
   - $ref: "#/definitions/streams/nodes_types"
   - $ref: "#/definitions/streams/owners"
   - $ref: "#/definitions/streams/owners_contracts"
@@ -7239,6 +7471,7 @@ streams:
   - $ref: "#/definitions/streams/units"
   - $ref: "#/definitions/streams/units_amenities"
   - $ref: "#/definitions/streams/units_amenity_groups"
+  - $ref: "#/definitions/streams/units_availability"
   - $ref: "#/definitions/streams/units_bed_types"
   - $ref: "#/definitions/streams/units_blocks"
   - $ref: "#/definitions/streams/units_channel"
@@ -7906,6 +8139,8 @@ schemas:
   housekeeping_zones:
     type: object
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -8180,6 +8415,8 @@ schemas:
   reservations_fees:
     type: object
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       chargeId:
@@ -8258,6 +8495,8 @@ schemas:
   reservations_tags:
     type: object
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -8309,6 +8548,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -8350,6 +8591,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -8659,6 +8902,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -9963,6 +10208,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -10072,6 +10319,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       area:
@@ -10529,6 +10778,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -10594,6 +10845,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -10755,6 +11008,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -11107,6 +11362,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -11315,6 +11572,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       lead:
@@ -13509,6 +13768,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -13872,6 +14133,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       handle:
@@ -14057,6 +14320,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       fax:
@@ -14276,6 +14541,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -14436,6 +14703,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -14542,6 +14811,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -14627,6 +14898,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -14700,6 +14973,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -14942,6 +15217,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -14997,6 +15274,8 @@ schemas:
       - folio_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -15028,6 +15307,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -15102,6 +15383,8 @@ schemas:
       - group_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -15145,6 +15428,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -15206,6 +15491,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -15440,6 +15727,8 @@ schemas:
       - unit_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       taxId:
@@ -15467,6 +15756,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       area:
@@ -15832,6 +16123,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -16124,6 +16417,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -16210,6 +16505,8 @@ schemas:
       - ownerId
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       unitId:
@@ -16266,6 +16563,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       user:
@@ -18003,6 +18302,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -18048,6 +18349,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       notes:
@@ -18337,6 +18640,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -18438,9 +18743,15 @@ schemas:
       - group_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       unitId:
+        type:
+          - number
+          - "null"
+      unit_id:
         type:
           - number
           - "null"
@@ -18477,6 +18788,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       code:
@@ -18538,6 +18851,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -18608,6 +18923,8 @@ schemas:
       - unit_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -19729,6 +20046,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       user:
@@ -21254,6 +21573,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -21328,6 +21649,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -21381,6 +21704,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -21877,6 +22202,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -21950,6 +22277,8 @@ schemas:
     required:
       - group_id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       fee:
         type:
           - string
@@ -21990,6 +22319,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -22096,6 +22427,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       net:
@@ -22238,6 +22571,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -22519,6 +22854,8 @@ schemas:
       - contactId
       - companyId
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       _embedded:
         type:
           - object
@@ -22547,6 +22884,8 @@ schemas:
       - fraction_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       shares:
@@ -22606,6 +22945,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -22763,6 +23104,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       area:
@@ -23220,6 +23563,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -23285,6 +23630,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -23442,6 +23789,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       memo:
@@ -23499,6 +23848,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -25815,6 +26166,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -26023,6 +26376,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -26036,6 +26391,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       reason:
@@ -26073,6 +26430,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -26103,6 +26462,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       fax:
@@ -26322,6 +26683,8 @@ schemas:
       - fraction_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       owner:
@@ -28710,6 +29073,8 @@ schemas:
       - company_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -28761,6 +29126,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -28863,6 +29230,8 @@ schemas:
       - unit_id
       - rateTypeId
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       rates:
         type:
           - array
@@ -28921,6 +29290,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -29588,6 +29959,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       description:
         type:
           - string
@@ -29998,6 +30371,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -30373,6 +30748,8 @@ schemas:
       - id
       - updatedAt
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       cost:
@@ -30667,6 +31044,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -30784,6 +31163,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       area:
@@ -31241,6 +31622,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -31303,6 +31686,8 @@ schemas:
       - unit_type_id
       - rateTypeId
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       rates:
         type:
           - array
@@ -31361,6 +31746,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -31399,6 +31786,8 @@ schemas:
       - statement_id
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -32613,6 +33002,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       type:
         type:
           - string
@@ -32775,6 +33166,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       area:
@@ -33140,6 +33533,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       name:
@@ -33197,6 +33592,8 @@ schemas:
     required:
       - id
     properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
       id:
         type: number
       code:
@@ -33409,4 +33806,44 @@ schemas:
         type:
           - number
           - "null"
+    additionalProperties: true
+  nodes_availability:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - node_id
+      - date
+    properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+      date:
+        type: string
+      count:
+        type:
+          - number
+          - "null"
+      total:
+        type:
+          - number
+          - "null"
+      node_id:
+        type: number
+    additionalProperties: true
+  units_availability:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - unit_id
+      - date
+    properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+      date:
+        type: string
+      count:
+        type:
+          - number
+          - "null"
+      unit_id:
+        type: number
     additionalProperties: true

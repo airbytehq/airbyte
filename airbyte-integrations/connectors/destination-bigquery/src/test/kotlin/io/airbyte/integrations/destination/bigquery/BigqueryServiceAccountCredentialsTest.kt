@@ -31,11 +31,17 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertNull
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
+/** Name of the JUnit lock for tests that replace the static methods of [GoogleCredentials]. */
+internal const val GOOGLE_CREDENTIALS_STATIC_MOCK = "GoogleCredentials static mock"
+
+// Static mocks are process-wide and test classes run concurrently.
+@ResourceLock(GOOGLE_CREDENTIALS_STATIC_MOCK)
 class BigqueryServiceAccountCredentialsTest {
     private val requestCount = AtomicInteger()
     private lateinit var server: HttpServer
