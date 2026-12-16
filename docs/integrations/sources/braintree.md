@@ -76,6 +76,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                              |
 | :------ | :--------- | :------------------------------------------------------- | :--------------------------------------------------- |
+| 0.3.51 | 2026-12-15 | [94451](https://github.com/airbytehq/airbyte/pull/94451) | Upgrade to `airbyte-cdk` 7.51.0. Records omit top-level fields whose value is null; destinations still load them as null. `merchant_account_stream`, `discount_stream` and `plan_stream` no longer resume a full refresh: a retried attempt reads them again from the start. |
+| 0.3.50 | 2026-11-03 | [90880](https://github.com/airbytehq/airbyte/pull/90880) | Upgrade base image to python-connector-base 4.0.2 (Python 3.11) and airbyte-cdk to 1.x, since airbyte-cdk 0.50 cannot run on Python 3.11 |
+| 0.3.49 | 2026-11-03 | [90476](https://github.com/airbytehq/airbyte/pull/90476) | Update dependencies |
 | 0.3.48 | 2026-10-27 | [89807](https://github.com/airbytehq/airbyte/pull/89807) | Update dependencies |
 | 0.3.47 | 2026-10-20 | [89116](https://github.com/airbytehq/airbyte/pull/89116) | Update dependencies |
 | 0.3.46 | 2026-10-13 | [88530](https://github.com/airbytehq/airbyte/pull/88530) | Update dependencies |

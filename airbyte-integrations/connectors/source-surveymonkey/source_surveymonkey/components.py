@@ -5,7 +5,6 @@
 from dataclasses import dataclass
 from typing import Iterable
 
-from airbyte_cdk.models import SyncMode
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.types import Record, StreamSlice, StreamState
 
@@ -44,8 +43,10 @@ class SurveyIdPartitionRouter(SubstreamPartitionRouter):
         else:
             # If not, iterate over parent stream records and yield slices based on parent keys
             for parent_stream_config in self.parent_stream_configs:
-                for item in parent_stream_config.stream.read_records(sync_mode=SyncMode.full_refresh):
-                    yield StreamSlice(partition={partition_field: item[parent_key]}, cursor_slice={})
+                # Since CDK 7 the parent is a concurrent stream, so read its records through its partitions.
+                for parent_partition in parent_stream_config.stream.generate_partitions():
+                    for item in parent_partition.read():
+                        yield StreamSlice(partition={partition_field: item.data[parent_key]}, cursor_slice={})
 
         # Ensures the function always returns an iterable
         yield from []

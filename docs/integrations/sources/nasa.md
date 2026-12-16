@@ -2,13 +2,20 @@
 
 ## Overview
 
-The NASA source supports full refresh syncs
+The NASA source reads the Astronomy Picture of the Day (APOD) archive. It supports full refresh and incremental syncs.
 
 ### Output schema
 
-Asingle output stream is available (at the moment) from this source:
+This source has one stream:
 
-\*[APOD](https://github.com/nasa/apod-api#docs-).
+- `nasa_apod`: one record for each picture, from the [APOD archive](https://apod.nasa.gov/apod/archivepix.html).
+
+Since version 0.4.0, the connector reads the APOD endpoint at `science.nasa.gov`. NASA moved APOD to this endpoint and took the old `api.nasa.gov/planetary/apod` endpoint offline on 2026-12-01. The records of the new endpoint are different:
+
+- `explanation`, `copyright` and `credit` contain HTML. The connector does not change them.
+- `url` is the address of the picture's page at `science.nasa.gov`. `hdurl` is the address of the image file.
+- New fields: `alt`, `basic_html`, `basic_html_url`, `credit`, `permalink` and `post_id`.
+- The endpoint does not return `service_version`, `concept_tags`, `concepts`, `resource` and `thumbnail_url`. The schema keeps these fields, and their value is always empty.
 
 If there are more endpoints you'd like Airbyte to support, please [create an issue.](https://github.com/airbytehq/airbyte/issues/new/choose)
 
@@ -21,20 +28,31 @@ If there are more endpoints you'd like Airbyte to support, please [create an iss
 | SSL connection    | No         |
 | Namespaces        | No         |
 
+The stream has no primary key. The cursor field is `date`. The value of `date` is not unique in the archive: two pictures have the date 2007-07-16. The value of `post_id` is unique.
+
+### Incremental sync
+
+The endpoint has no date filter. It returns the newest pictures first, 25 pictures on each page. The connector reads pages until it gets to a picture that is older than the previous cursor value minus 31 days, or older than the start date. Thus each incremental sync reads the pictures of the last 31 days again. This also reads a picture that NASA publishes after a sync with a date that is older than the cursor value.
+
+If NASA publishes a picture while a sync reads the pages, the sync can read one picture two times.
+
+The connector saves the cursor value only at the end of a sync, because the newest pictures come first. If a sync fails before the end, the next attempt reads all pages of that sync again. In the Append sync modes, the destination then gets the records of these pages two times.
+
 ### Performance considerations
 
-The NASA connector should not run into NASA API limitations under normal usage. Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
+A sync with no start date reads the full archive, which is approximately 460 pages. The endpoint does not need an API key and does not send rate limit headers.
 
 ## Getting started
 
 ### Requirements
 
-- NASA API Key. You can use `DEMO_KEY` (see rate limits [here](https://api.nasa.gov/)).
+- No API key. The `API Key` field of the configurations from versions before 0.4.0 is not used and is not sent to the endpoint.
 
-### Connect using `API Key`:
+### Set up the connector
 
-1. Generate an API Key as described [here](https://api.nasa.gov/).
-2. Use the generated `API Key` in the Airbyte connection.
+1. Optional: set `Start Date` to the date of the oldest picture to read, in the format `YYYY-MM-DD`. If you do not set it, the connector reads all pictures since 1995-06-16.
+
+Since version 0.4.0, the options `API Key`, `concept_tags`, `count`, `end_date` and `thumbs` are hidden. The connector has not used `concept_tags`, `count`, `end_date` or `thumbs` since version 0.2.0. Configurations that contain these options continue to work.
 
 ## IP allow list
 
@@ -45,8 +63,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                    |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------- |
+| 0.4.0 | 2026-12-15 | [94472](https://github.com/airbytehq/airbyte/pull/94472) | Read APOD from the `science.nasa.gov` endpoint (the old endpoint is offline); `url` is now the page of the picture (the image file is in `hdurl`), and `explanation`, `copyright` and `credit` contain HTML; upgrade to CDK 7.51.2 |
 | 0.3.32 | 2025-07-26 | [63834](https://github.com/airbytehq/airbyte/pull/63834) | Update dependencies |
 | 0.3.31 | 2025-07-19 | [63410](https://github.com/airbytehq/airbyte/pull/63410) | Update dependencies |
 | 0.3.30 | 2025-07-12 | [63258](https://github.com/airbytehq/airbyte/pull/63258) | Update dependencies |

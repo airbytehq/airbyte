@@ -105,20 +105,23 @@ class MySQLDestination :
     }
 
     public override fun getDefaultConnectionProperties(config: JsonNode): Map<String, String> {
-        return if (JdbcUtils.useSsl(config)) {
-            DEFAULT_SSL_JDBC_PARAMETERS
-        } else {
-            DEFAULT_JDBC_PARAMETERS
-        }
+        val defaults =
+            if (JdbcUtils.useSsl(config)) {
+                DEFAULT_SSL_JDBC_PARAMETERS
+            } else {
+                DEFAULT_JDBC_PARAMETERS
+            }
+        // LOAD DATA LOCAL INFILE may send files from the connector's load directory only.
+        return defaults + (LOAD_DIRECTORY_PARAMETER to MySQLLoadFiles.directory.toString())
     }
 
     override fun toJdbcConfig(config: JsonNode): JsonNode {
-        val jdbcUrl =
-            String.format(
-                "jdbc:mysql://%s:%s",
-                config[JdbcUtils.HOST_KEY].asText(),
-                config[JdbcUtils.PORT_KEY].asText(),
-            )
+        val host = config[JdbcUtils.HOST_KEY].asText()
+        rejectUnsupportedHost(host)
+        val port = config[JdbcUtils.PORT_KEY].asText()
+        rejectUnsupportedPort(port)
+
+        val jdbcUrl = String.format("jdbc:mysql://%s:%s", host, port)
 
         val configBuilder =
             ImmutableMap.builder<Any, Any>()
@@ -129,6 +132,7 @@ class MySQLDestination :
             configBuilder.put(JdbcUtils.PASSWORD_KEY, config[JdbcUtils.PASSWORD_KEY].asText())
         }
         if (config.has(JdbcUtils.JDBC_URL_PARAMS_KEY)) {
+            rejectRestrictedJdbcUrlParams(config[JdbcUtils.JDBC_URL_PARAMS_KEY].asText())
             configBuilder.put(JdbcUtils.JDBC_URL_PARAMS_KEY, config[JdbcUtils.JDBC_URL_PARAMS_KEY])
         }
 
@@ -176,29 +180,27 @@ class MySQLDestination :
     companion object {
         private val LOGGER: Logger = LoggerFactory.getLogger(MySQLDestination::class.java)
         val DRIVER_CLASS: String = DatabaseDriver.MYSQL.driverClassName
+        const val LOAD_DIRECTORY_PARAMETER: String = "allowLoadLocalInfileInPath"
 
         @JvmField
         val DEFAULT_JDBC_PARAMETERS: Map<String, String> =
-            ImmutableMap
-                .of( // zero dates by default cannot be parsed into java date objects (they will
-                    // throw an error)
-                    // in addition, users don't always have agency in fixing them e.g: maybe they
-                    // don't own the database
-                    // and can't
-                    // remove zero date values.
-                    // since zero dates are placeholders, we convert them to null by default
-                    "zeroDateTimeBehavior",
-                    "convertToNull",
-                    "allowLoadLocalInfile",
-                    "true",
-                    // _airbyte_extracted_at is written as a JVM-local wall-clock string (LOAD DATA)
-                    // and read back through getTimestamp(); both sides must use the JVM zone or the
-                    // typing watermark shifts by the server's UTC offset. LOCAL also skips server
-                    // time-zone detection, which fails on zone names the driver cannot map (MSK,
-                    // CEST, IST).
-                    "connectionTimeZone",
-                    "LOCAL",
-                )
+            mapOf(
+                // zero dates by default cannot be parsed into java date objects (they will throw
+                // an error). in addition, users don't always have agency in fixing them e.g: maybe
+                // they don't own the database and can't remove zero date values. since zero dates
+                // are placeholders, we convert them to null by default
+                "zeroDateTimeBehavior" to "convertToNull",
+                // The driver defaults, set here so that JDBC URL Params cannot change them. The
+                // load directory is added per connection, see getDefaultConnectionProperties.
+                "allowLoadLocalInfile" to "false",
+                "allowUrlInLocalInfile" to "false",
+                // _airbyte_extracted_at is written as a JVM-local wall-clock string (LOAD DATA)
+                // and read back through getTimestamp(); both sides must use the JVM zone or the
+                // typing watermark shifts by the server's UTC offset. LOCAL also skips server
+                // time-zone detection, which fails on zone names the driver cannot map (MSK,
+                // CEST, IST).
+                "connectionTimeZone" to "LOCAL",
+            )
 
         @JvmField
         val DEFAULT_SSL_JDBC_PARAMETERS: Map<String, String> =

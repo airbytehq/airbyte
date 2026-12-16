@@ -26,12 +26,20 @@ class ConfigBuilder:
         self._config["start_date"] = start_datetime.isoformat()[:-13] + "Z"
         return self
 
+    def with_accounts_start_date(self, start_datetime: datetime) -> "ConfigBuilder":
+        self._config["accounts_start_date"] = start_datetime.isoformat()[:-13] + "Z"
+        return self
+
     def with_lookback_window_in_days(self, number_of_days: int) -> "ConfigBuilder":
         self._config["lookback_window_days"] = number_of_days
         return self
 
     def with_slice_range_in_days(self, number_of_days: int) -> "ConfigBuilder":
         self._config["slice_range"] = number_of_days
+        return self
+
+    def with_event_based_incremental_sync_mode(self, mode: str) -> "ConfigBuilder":
+        self._config["event_based_incremental_sync_mode"] = mode
         return self
 
     def build(self) -> Dict[str, Any]:
