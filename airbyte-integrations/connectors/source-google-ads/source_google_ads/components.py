@@ -23,6 +23,7 @@ from airbyte_cdk.sources.declarative.extractors.dpath_extractor import DpathExtr
 from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
+from airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler import DefaultErrorHandler
 from airbyte_cdk.sources.declarative.requesters.http_requester import HttpRequester
 from airbyte_cdk.sources.declarative.retrievers.request_window_splitting import RequestWindowSplitting
 from airbyte_cdk.sources.declarative.retrievers.simple_retriever import SimpleRetriever
@@ -31,6 +32,7 @@ from airbyte_cdk.sources.declarative.schema.inline_schema_loader import InlineSc
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.streams.concurrent.cursor import Cursor
 from airbyte_cdk.sources.streams.concurrent.default_stream import DefaultStream
+from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from airbyte_cdk.sources.streams.http.request_window_split_exception import RequestWindowSplitRequiredException
 from airbyte_cdk.sources.types import Config, Record, StreamSlice, StreamState
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
@@ -537,6 +539,83 @@ class ChangeStatusRequester(GoogleAdsHttpRequester):
             f"LIMIT {self.LIMIT}"
         )
         return {"query": query}
+
+
+@dataclass
+class GoogleAdsErrorHandler(DefaultErrorHandler):
+    """
+    Classifies an HTTP 403 by Google's AuthorizationError code. All other responses go to the declared response filters.
+
+    `CUSTOMER_NOT_ENABLED` means that the account did not finish signup or was deactivated. That response is ignored, so
+    the other accounts of a manager account (MCC) still sync (#12486). Every other 403 fails the stream with a config
+    error and Google's message: for example `USER_PERMISSION_DENIED`, or a Google Cloud project that is deleted or does
+    not have the Google Ads API turned on. Before, every 403 was ignored, so a stream that could read no account ended
+    COMPLETE with zero records (#94224) and a Full Refresh Overwrite sync replaced its table with an empty one.
+
+    A declarative `predicate` cannot do this: the CDK evaluates every filter before it checks for a successful
+    response, so a predicate parses every streamed 200 body (#78514). This handler reads the body of a 403 only.
+    """
+
+    CUSTOMER_NOT_ENABLED: ClassVar[str] = "CUSTOMER_NOT_ENABLED"
+
+    def interpret_response(self, response_or_exception: Optional[Union[requests.Response, Exception]]) -> ErrorResolution:
+        if isinstance(response_or_exception, requests.Response) and response_or_exception.status_code == 403:
+            return self._interpret_forbidden(response_or_exception)
+        return super().interpret_response(response_or_exception)
+
+    def _interpret_forbidden(self, response: requests.Response) -> ErrorResolution:
+        error = _google_error(response)
+        failures = _google_ads_failures(error)
+        customer = re.search(r"/customers/(\d+)", response.request.url or "") if response.request is not None else None
+        account = f" for customer account {customer.group(1)}" if customer else ""
+
+        if failures and all(code == self.CUSTOMER_NOT_ENABLED for code, _ in failures):
+            return ErrorResolution(
+                response_action=ResponseAction.IGNORE,
+                failure_type=FailureType.config_error,
+                error_message=f"Skipping the request{account}, because the account is not enabled: {failures[0][1] or error.get('message')}",
+            )
+        blocking = [message for code, message in failures if code != self.CUSTOMER_NOT_ENABLED and message]
+        google_message = (blocking[0] if blocking else None) or error.get("message") or "Forbidden."
+        return ErrorResolution(
+            response_action=ResponseAction.FAIL,
+            failure_type=FailureType.config_error,
+            error_message=(
+                f"Google Ads denied access (HTTP 403){account}: {google_message} Make sure that the authenticated user can "
+                "access this account, directly or through a manager account, and that the Google Cloud project of the "
+                "OAuth client exists and has the Google Ads API turned on."
+            ),
+        )
+
+
+def _as_list(value: Any) -> List[Any]:
+    return value if isinstance(value, list) else []
+
+
+def _google_error(response: requests.Response) -> Mapping[str, Any]:
+    """Return the `error` object of a Google error body. searchStream wraps it in a list."""
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    if isinstance(body, list):
+        body = body[0] if body else {}
+    error = body.get("error") if isinstance(body, Mapping) else None
+    return error if isinstance(error, Mapping) else {}
+
+
+def _google_ads_failures(error: Mapping[str, Any]) -> List[Tuple[Optional[str], Optional[str]]]:
+    """Return (authorizationError code, message) for each error in the GoogleAdsFailure details of a Google error."""
+    failures = []
+    for detail in _as_list(error.get("details")):
+        if not isinstance(detail, Mapping):
+            continue
+        for item in _as_list(detail.get("errors")):
+            if isinstance(item, Mapping):
+                error_code = item.get("errorCode")
+                code = error_code.get("authorizationError") if isinstance(error_code, Mapping) else None
+                failures.append((code, item.get("message")))
+    return failures
 
 
 @dataclass

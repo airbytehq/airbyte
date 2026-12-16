@@ -16,6 +16,7 @@ from source_google_ads.components import (
     CustomGAQueryHttpRequester,
     CustomGAQuerySchemaLoader,
     FlattenNestedDictsTransformation,
+    GoogleAdsErrorHandler,
     GoogleAdsRetriever,
     GoogleAdsStreamingDecoder,
     SerializeMessageFieldsTransformation,
@@ -23,6 +24,7 @@ from source_google_ads.components import (
 )
 
 from airbyte_cdk import AirbyteTracedException
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors.dpath_extractor import DpathExtractor
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.retrievers import SimpleRetriever
@@ -32,6 +34,7 @@ from airbyte_cdk.sources.streams.concurrent.cursor import ConcurrentCursor, Curs
 from airbyte_cdk.sources.streams.concurrent.state_converters.datetime_stream_state_converter import (
     CustomFormatConcurrentStreamStateConverter,
 )
+from airbyte_cdk.sources.streams.http.error_handlers.response_models import ResponseAction
 from airbyte_cdk.sources.streams.http.request_window_split_exception import RequestWindowSplitRequiredException
 from airbyte_cdk.sources.types import StreamSlice
 
@@ -1272,3 +1275,79 @@ def test_dynamic_streams_have_timeout_adapter_mounted(stream_name, retriever):
     assert isinstance(
         adapter, TimeoutHTTPAdapter
     ), f"Dynamic stream {stream_name}: expected TimeoutHTTPAdapter on `https://`, got {type(adapter).__name__}"
+
+
+def _forbidden_response(body, url="https://googleads.googleapis.com/v23/customers/1234567890/googleAds:searchStream"):
+    response = requests.Response()
+    response.status_code = 403
+    response._content = body if isinstance(body, bytes) else json.dumps(body).encode()
+    response.request = requests.Request("POST", url).prepare()
+    return response
+
+
+def _authorization_error(*codes):
+    return {
+        "error": {
+            "code": 403,
+            "message": "The caller does not have permission",
+            "details": [
+                {
+                    "@type": "type.googleapis.com/google.ads.googleads.v23.errors.GoogleAdsFailure",
+                    "errors": [{"errorCode": {"authorizationError": code}, "message": f"{code} message"} for code in codes],
+                }
+            ],
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    "body, expected_action, expected_text",
+    [
+        pytest.param(_authorization_error("CUSTOMER_NOT_ENABLED"), ResponseAction.IGNORE, "CUSTOMER_NOT_ENABLED message", id="not-enabled"),
+        pytest.param(
+            [_authorization_error("CUSTOMER_NOT_ENABLED")], ResponseAction.IGNORE, "CUSTOMER_NOT_ENABLED message", id="not-enabled-list"
+        ),
+        pytest.param(
+            _authorization_error("USER_PERMISSION_DENIED"), ResponseAction.FAIL, "USER_PERMISSION_DENIED message", id="permission-denied"
+        ),
+        pytest.param(
+            _authorization_error("CUSTOMER_NOT_ENABLED", "USER_PERMISSION_DENIED"),
+            ResponseAction.FAIL,
+            "USER_PERMISSION_DENIED message",
+            id="mixed",
+        ),
+        pytest.param(
+            {"error": {"code": 403, "message": "Project #1 has been deleted."}},
+            ResponseAction.FAIL,
+            "Project #1 has been deleted.",
+            id="no-failure",
+        ),
+        pytest.param(b"<html>Forbidden</html>", ResponseAction.FAIL, "Forbidden.", id="not-json"),
+        pytest.param([], ResponseAction.FAIL, "Forbidden.", id="empty-list"),
+    ],
+)
+def test_google_ads_error_handler_classifies_403(body, expected_action, expected_text):
+    handler = GoogleAdsErrorHandler(config={}, parameters={})
+
+    resolution = handler.interpret_response(_forbidden_response(body))
+
+    assert resolution.response_action == expected_action
+    assert resolution.failure_type == FailureType.config_error
+    assert expected_text in resolution.error_message
+    assert "customer account 1234567890" in resolution.error_message
+
+
+def test_google_ads_error_handler_does_not_read_other_bodies():
+    """Only a 403 body is parsed: other responses go to the declared filters and the CDK default mapping."""
+    handler = GoogleAdsErrorHandler(config={}, parameters={})
+    response = MagicMock(spec=requests.Response)
+    response.status_code = 200
+    response.ok = True
+
+    assert handler.interpret_response(response).response_action == ResponseAction.SUCCESS
+    response.json.assert_not_called()
+
+    response.status_code = 401
+    response.ok = False
+    response.headers = {}
+    assert handler.interpret_response(response).response_action == ResponseAction.FAIL

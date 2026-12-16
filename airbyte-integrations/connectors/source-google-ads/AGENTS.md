@@ -14,6 +14,17 @@ Custom query streams use `custom_query_error_handler` to report HTTP 400 respons
 
 Mock-server coverage is in `test_custom_query_400_fails_as_config_error_with_google_message`, `test_custom_query_400_without_details_falls_back_to_error_message`, `test_custom_query_successful_response_body_not_parsed_by_error_handler`, and `test_builtin_stream_400_remains_system_error`.
 
+## HTTP 403 responses
+
+`GoogleAdsErrorHandler` in `components.py` handles every HTTP 403 for `base_error_handler` and `custom_query_error_handler`. It reads Google's `authorizationError` code from the response body:
+
+- `CUSTOMER_NOT_ENABLED` (the account did not finish signup or is deactivated) is ignored. The other accounts of a manager account (MCC) still sync (#12486).
+- Every other 403 fails the stream with a `config_error` and Google's message, for example `USER_PERMISSION_DENIED` or a deleted Google Cloud project on `customers:listAccessibleCustomers`.
+
+Do not go back to a plain `HttpResponseFilter` that ignores 403. The CDK reads an ignored response as an empty page, so a stream that could read no account ended COMPLETE with zero records, and Full Refresh Overwrite replaced its table with an empty one (#94224). Do not move the 403 check into a `predicate` or `error_message_contains` either. The CDK evaluates those conditions for every response, including large streamed 200 bodies (#68030, #78514). The handler reads the body of a 403 only.
+
+Tests: `test_google_ads_error_handler_*` in `unit_tests/test_components.py`, and the `*_403_fails_stream`, `*_denied_*` and `*_mixed_access_mcc_*` tests in `unit_tests/mock_server`.
+
 ## Custom query mappings and validation
 
 Custom GAQL queries become streams through the `ConfigComponentsResolver` in `custom_ga_query_stream`, which copies values from each `custom_queries_array` item into the stream template. The CDK renders each mapping value with Jinja, runs the result through `ast.literal_eval` and, unless the mapping sets `value_type: string`, parses a string result as YAML. Keep these rules when editing that block or `SourceGoogleAds.streams()`:
