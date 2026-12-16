@@ -56,6 +56,7 @@ dependencies {
 
     testImplementation("org.bouncycastle:bcpkix-jdk18on:$bouncyCastleVersion")
     testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("uk.org.webcompere:system-stubs-jupiter:2.1.7")
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testRuntimeOnly("org.junit.platform:junit-platform-engine:$junitPlatformVersion")
