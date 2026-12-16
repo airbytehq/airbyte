@@ -4,6 +4,7 @@
 
 package io.airbyte.cdk.test.fixtures.legacy
 
+import io.airbyte.cdk.command.AirbyteEdition
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.util.function.Supplier
 
@@ -45,11 +46,8 @@ object AdaptiveSourceRunner {
         private val source: Source
             get() {
                 LOGGER.info { "Running source under deployment mode: $deploymentMode" }
-                if (CLOUD_MODE.equals(deploymentMode?.trim(), ignoreCase = true)) {
+                if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudSourceSupplier.get()
-                }
-                if (deploymentMode == null) {
-                    LOGGER.warn { "AIRBYTE_EDITION is unset; using community behavior" }
                 }
                 return ossSourceSupplier.get()
             }
