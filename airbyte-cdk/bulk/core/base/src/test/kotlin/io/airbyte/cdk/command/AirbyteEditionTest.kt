@@ -27,10 +27,13 @@ class AirbyteEditionTest {
     @NullAndEmptySource
     @ValueSource(strings = [" ", "OSS", "unknown"])
     fun rejectsInvalidEdition(edition: String?) {
-        val failure = assertThrows(SystemErrorException::class.java) {
-            AirbyteEdition.isAirbyteCloud(edition)
-        }
-        assertTrue(failure.message.orEmpty().contains("AIRBYTE_EDITION must be set to CLOUD or COMMUNITY"))
+        val failure =
+            assertThrows(SystemErrorException::class.java) {
+                AirbyteEdition.isAirbyteCloud(edition)
+            }
+        assertTrue(
+            failure.message.orEmpty().contains("AIRBYTE_EDITION must be set to CLOUD or COMMUNITY"),
+        )
         val environment = if (edition == null) emptyMap() else mapOf("AIRBYTE_EDITION" to edition)
         assertThrows(SystemErrorException::class.java) { FeatureFlag.active(environment) }
     }
@@ -49,7 +52,9 @@ class AirbyteEditionTest {
     fun ignoresLegacyDeploymentMode() {
         assertFalse(
             FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in
-                FeatureFlag.active(mapOf("AIRBYTE_EDITION" to "COMMUNITY", "DEPLOYMENT_MODE" to "CLOUD")),
+                FeatureFlag.active(
+                    mapOf("AIRBYTE_EDITION" to "COMMUNITY", "DEPLOYMENT_MODE" to "CLOUD"),
+                ),
         )
         assertThrows(SystemErrorException::class.java) {
             FeatureFlag.active(mapOf("DEPLOYMENT_MODE" to "CLOUD"))
