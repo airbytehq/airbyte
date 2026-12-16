@@ -13,6 +13,7 @@ import java.sql.SQLException
 import java.time.Duration
 import java.time.Instant
 import org.apache.kafka.connect.source.SourceRecord
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assumptions
 import org.junit.jupiter.api.Test
 import org.testcontainers.containers.MSSQLServerContainer
@@ -42,12 +43,24 @@ class MsSqlServerCdcPartitionReaderTest :
         MsSqlServerDebeziumOperations(JdbcConnectionFactory(config), config)
     }
 
+    // Set by createContainer() so that stopContainer() can stop it without touching the lazy
+    // `container`, which would start one for a test that never used it.
+    private var createdContainer: MSSQLServerContainer<*>? = null
+
     override fun createContainer(): MSSQLServerContainer<*> =
         MsSqlServerContainerFactory.exclusive(
-            MsSqlServerContainerFactory.COMPATIBLE_NAME,
-            MsSqlServerContainerFactory.WithAgent,
-            MsSqlServerContainerFactory.WithTestDatabase,
-        )
+                MsSqlServerContainerFactory.COMPATIBLE_NAME,
+                MsSqlServerContainerFactory.WithAgent,
+                MsSqlServerContainerFactory.WithTestDatabase,
+            )
+            .also { createdContainer = it }
+
+    // The container is exclusive to this test, so nothing else stops it.
+    @AfterEach
+    fun stopContainer() {
+        createdContainer?.stop()
+        createdContainer = null
+    }
 
     @Test
     override fun integrationTest() {
