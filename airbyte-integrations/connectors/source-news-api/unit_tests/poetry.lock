@@ -2,14 +2,14 @@
 
 [[package]]
 name = "airbyte-cdk"
-version = "7.51.1"
+version = "7.51.2"
 description = "A framework for writing Airbyte Connectors."
 optional = false
 python-versions = "<3.15,>=3.11"
 groups = ["main"]
 files = [
-    {file = "airbyte_cdk-7.51.1-py3-none-any.whl", hash = "sha256:2f73c10040f1e6801819c2fbdb14a10bf4837532f8921654a86ffe62d7670013"},
-    {file = "airbyte_cdk-7.51.1.tar.gz", hash = "sha256:302c2f10ef851f52358f378d15f92450c3b07d7f5bf36316a2798695b5375a99"},
+    {file = "airbyte_cdk-7.51.2-py3-none-any.whl", hash = "sha256:8589777edddbb331cf5a8329cfe942f4242e10a8815a69b9fe3c0f7f380835a2"},
+    {file = "airbyte_cdk-7.51.2.tar.gz", hash = "sha256:f81c12f1d4258302919a21069ccc1743eeca3bb753575e32b02809ba844c394b"},
 ]
 
 [package.dependencies]
@@ -2983,4 +2983,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.11,<3.13"
-content-hash = "e7f67dac90fa144465390ca2ef4549c5b32c99ad1a7ed48e6f8864faabc04e2f"
+content-hash = "1c55e21057af4fafd7739a7527fd730edb4e9a0f1f51ceb7589b4989a2bd3e6a"
