@@ -31,16 +31,15 @@ class DateInterval:
 # HTTP response.
 # https://developers.facebook.com/docs/marketing-api/reference/ad-account/insights/#overview
 DATA_RETENTION_PERIOD = 37
-# Min number of days in 37 months (1123)
-INSIGHTS_RETENTION_PERIOD_DAYS = 1123
+# 37 months span at least 1123 days (three 365-day years plus a 28-day February); in
+# practice at least 1124, since four consecutive Februaries include a leap day (except
+# around 2100). Subtract one more day as a buffer for timezone differences.
+INSIGHTS_RETENTION_PERIOD = timedelta(days=1123 - 1)
 
 
 def validate_start_date(start_date: AirbyteDateTime) -> AirbyteDateTime:
     today = AirbyteDateTime.from_datetime(ab_datetime_now())
-    retention_date = today - timedelta(days=INSIGHTS_RETENTION_PERIOD_DAYS)
-    # FB does not provide precise description of how we should calculate the 37 months datetime difference.
-    # As timezone difference can result in an additional time delta, this is a reassurance we stay inside the 37 months limit.
-    retention_date = retention_date + timedelta(days=1)
+    retention_date = today - INSIGHTS_RETENTION_PERIOD
 
     if start_date > today:
         message = f"The start date cannot be in the future. Set start date to today's date - {today}."

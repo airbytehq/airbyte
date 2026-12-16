@@ -149,10 +149,8 @@ def get_analytics_columns() -> str:
         "AD_GROUP_ENTITY_STATUS",
         "AD_GROUP_ID",
         "AD_ID",
-        "CAMPAIGN_DAILY_SPEND_CAP",
         "CAMPAIGN_ENTITY_STATUS",
         "CAMPAIGN_ID",
-        "CAMPAIGN_LIFETIME_SPEND_CAP",
         "CAMPAIGN_NAME",
         "CHECKOUT_ROAS",
         "CLICKTHROUGH_1",  #
