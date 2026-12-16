@@ -546,12 +546,14 @@ definitions:
         - type: ComponentMappingDefinition
           field_path:
             [retriever, creation_requester, request_body, value, level]
-          value: "{{ components_values['level'] }}"
+          value: "{{ '%r' | format(components_values['level']) }}"
+          value_type: string
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [retriever, creation_requester, request_body, value, granularity]
-          value: "{{ components_values['granularity'] }}"
+          value: "{{ '%r' | format(components_values['granularity']) }}"
+          value_type: string
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
@@ -562,7 +564,7 @@ definitions:
               value,
               click_window_days,
             ]
-          value: "{{ components_values['click_window_days'] if components_values['click_window_days'] is not none else 30 }}"
+          value: "{{ components_values['click_window_days'] if components_values['click_window_days'] is number else (30 if components_values['click_window_days'] is none else '') }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
@@ -573,7 +575,7 @@ definitions:
               value,
               engagement_window_days,
             ]
-          value: "{{ components_values['engagement_window_days'] if components_values['engagement_window_days'] is not none else 30 }}"
+          value: "{{ components_values['engagement_window_days'] if components_values['engagement_window_days'] is number else (30 if components_values['engagement_window_days'] is none else '') }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
@@ -584,7 +586,7 @@ definitions:
               value,
               view_window_days,
             ]
-          value: "{{ components_values['view_window_days'] if components_values['view_window_days'] is not none else 30 }}"
+          value: "{{ components_values['view_window_days'] if components_values['view_window_days'] is number else (30 if components_values['view_window_days'] is none else '') }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
@@ -595,8 +597,9 @@ definitions:
               value,
               conversion_report_time,
             ]
-          value: "{{ components_values['conversion_report_time'] }}"
+          value: "{{ '%r' | format(components_values['conversion_report_time']) }}"
           condition: "{{ components_values.get('conversion_report_time') is not none }}"
+          value_type: string
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
@@ -607,24 +610,24 @@ definitions:
               value,
               attribution_types,
             ]
-          value: "{{ components_values['attribution_types'] or ['INDIVIDUAL', 'HOUSEHOLD'] }}"
+          value: "{{ (components_values['attribution_types'] or ['INDIVIDUAL', 'HOUSEHOLD']) | select('string') | list }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [retriever, partition_router, "1", campaign_statuses]
-          value: "{{ components_values['campaign_statuses'] }}"
+          value: "{{ components_values['campaign_statuses'] | select('string') | list }}"
           condition: "{{ components_values.get('campaign_statuses') is not none }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [retriever, partition_router, "1", ad_group_statuses]
-          value: "{{ components_values['ad_group_statuses'] }}"
+          value: "{{ components_values['ad_group_statuses'] | select('string') | list }}"
           condition: "{{ components_values.get('ad_group_statuses') is not none }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [retriever, partition_router, "1", ad_statuses]
-          value: "{{ components_values['ad_statuses'] }}"
+          value: "{{ components_values['ad_statuses'] | select('string') | list }}"
           condition: "{{ components_values.get('ad_statuses') is not none }}"
           create_or_update: true
         # level gates which status filters may be chunked (>6 values) - see
@@ -632,37 +635,38 @@ definitions:
         - type: ComponentMappingDefinition
           field_path:
             [retriever, partition_router, "1", level]
-          value: "{{ components_values['level'] }}"
+          value: "{{ '%r' | format(components_values['level']) }}"
+          value_type: string
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [state_migrations, "0", campaign_statuses]
-          value: "{{ components_values['campaign_statuses'] }}"
+          value: "{{ components_values['campaign_statuses'] | select('string') | list }}"
           condition: "{{ components_values.get('campaign_statuses') is not none }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [state_migrations, "0", ad_group_statuses]
-          value: "{{ components_values['ad_group_statuses'] }}"
+          value: "{{ components_values['ad_group_statuses'] | select('string') | list }}"
           condition: "{{ components_values.get('ad_group_statuses') is not none }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [state_migrations, "0", ad_statuses]
-          value: "{{ components_values['ad_statuses'] }}"
+          value: "{{ components_values['ad_statuses'] | select('string') | list }}"
           condition: "{{ components_values.get('ad_statuses') is not none }}"
           create_or_update: true
         - type: ComponentMappingDefinition
           field_path:
             [retriever, creation_requester, request_body, value, columns]
-          value: "{{ components_values['columns'] }}"
+          value: "{{ components_values['columns'] | select('string') | list }}"
           create_or_update: true
 
         # Windowing rules — set start_datetime and step based on granularity/level
         # Tw: HOUR → max 2 days
         - type: ComponentMappingDefinition
           field_path: [incremental_sync, start_datetime]
-          value: "{{ components_values['start_date'] if components_values['start_date'] and components_values['start_date'] > day_delta(-2, format='%Y-%m-%d') else day_delta(-2, format='%Y-%m-%d') }}"
+          value: "{{ '%r' | format(components_values['start_date'] if components_values['start_date'] and components_values['start_date'] > day_delta(-2, format='%Y-%m-%d') else day_delta(-2, format='%Y-%m-%d')) }}"
           condition: "{{ components_values['granularity'] == 'HOUR' }}"
           value_type: string
           create_or_update: true
@@ -675,7 +679,7 @@ definitions:
         # PRODUCT_ITEM → 31 days
         - type: ComponentMappingDefinition
           field_path: [incremental_sync, start_datetime]
-          value: "{{ components_values['start_date'] if components_values['start_date'] and components_values['start_date'] > day_delta(-91, format='%Y-%m-%d') else day_delta(-91, format='%Y-%m-%d') }}"
+          value: "{{ '%r' | format(components_values['start_date'] if components_values['start_date'] and components_values['start_date'] > day_delta(-91, format='%Y-%m-%d') else day_delta(-91, format='%Y-%m-%d')) }}"
           condition: "{{ components_values['level'] == 'PRODUCT_ITEM' and components_values['granularity'] != 'HOUR' }}"
           value_type: string
           create_or_update: true
@@ -688,7 +692,7 @@ definitions:
         # Default → 913 days (your analytics report rule)
         - type: ComponentMappingDefinition
           field_path: [incremental_sync, start_datetime]
-          value: "{{ components_values.get('start_date') if components_values.get('start_date') and components_values.get('start_date') > day_delta(-913, format='%Y-%m-%d') else day_delta(-913, format='%Y-%m-%d') }}"
+          value: "{{ '%r' | format(components_values.get('start_date') if components_values.get('start_date') and components_values.get('start_date') > day_delta(-913, format='%Y-%m-%d') else day_delta(-913, format='%Y-%m-%d')) }}"
           condition: "{{ components_values['granularity'] != 'HOUR' and components_values['level'] != 'PRODUCT_ITEM' }}"
           value_type: string
           create_or_update: true
@@ -5208,6 +5212,17 @@ spec:
                   {%- endfor -%}
                   {{- migrated_reports -}}
             condition: "{{ config.get('custom_reports', False) }}"
+    validations:
+      - type: DpathValidator
+        field_path: ["custom_reports"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.CustomReportsValidationStrategy
+      - type: DpathValidator
+        field_path: ["custom_reports"]
+        validation_strategy:
+          type: ValidateAdheresToSchema
+          base_schema: "#/spec/connection_specification/properties/custom_reports"
 streams:
   # Full refresh streams
   - "#/definitions/boards_stream"
