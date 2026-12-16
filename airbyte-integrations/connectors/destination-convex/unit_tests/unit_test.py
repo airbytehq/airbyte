@@ -8,11 +8,13 @@ import logging
 from typing import Any, Dict
 
 import pytest
+import requests
 import responses
 from destination_convex.client import ConvexClient
 from destination_convex.config import ConvexConfig
 from destination_convex.destination import DestinationConvex
 from destination_convex.writer import ConvexWriter
+from urllib3.util import connection
 
 from airbyte_cdk.models import (
     AirbyteMessage,
@@ -143,6 +145,25 @@ def test_write_error_response_excerpt(config: ConvexConfig, body: str, expected_
     message = str(error.value)
     assert message.startswith(prefix)
     assert message.removeprefix(prefix) == expected_excerpt
+
+
+@responses.activate
+def test_cloud_check_refuses_non_https_deployment_url(config, tmp_path, monkeypatch, capsys):
+    # On Cloud, the CDK's run_cmd installs the outbound address check, so DestinationConvex.run must keep calling run_cmd.
+    monkeypatch.setenv("DEPLOYMENT_MODE", "cloud")
+    # The CDK installs the check process-wide; restore the originals so later tests are unaffected.
+    monkeypatch.setattr(requests.Session, "send", requests.Session.send)
+    monkeypatch.setattr(connection, "create_connection", connection.create_connection)
+    setup_good_responses(config)
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+
+    DestinationConvex().run(["check", "--config", str(config_path)])
+
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+    assert [m["trace"]["error"]["failure_type"] for m in messages if m["type"] == "TRACE"] == ["config_error"]
+    assert [m["connectionStatus"]["status"] for m in messages if m["type"] == "CONNECTION_STATUS"] == ["FAILED"]
+    assert not responses.calls
 
 
 @responses.activate
