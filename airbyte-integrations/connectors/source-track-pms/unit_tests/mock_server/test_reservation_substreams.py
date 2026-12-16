@@ -11,8 +11,6 @@ RESERVATION_CHILDREN = [
     ("fees", "fees"),
     ("tags", "tags"),
     ("booking_fees", "bookingFees"),
-    ("logs", "logs"),
-    ("notes", "notes"),
 ]
 
 
