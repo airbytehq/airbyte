@@ -5,6 +5,7 @@
 
 import logging
 from abc import ABC
+from functools import lru_cache
 from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
 
 import requests
@@ -12,8 +13,8 @@ import requests
 from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.requests_native_auth import TokenAuthenticator
 
-from .auth import WebflowTokenAuthenticator
 from .webflow_to_airbyte_mapping import WebflowToAirbyteMapping
 
 
@@ -30,9 +31,6 @@ that are contained in each of the desired collections.
 """
 
 
-# Webflow expects a 'accept-version' header with a value of '1.0.0' (as of May 2022)
-WEBFLOW_ACCEPT_VERSION = "1.0.0"
-
 # The request quota resets each minute: https://developers.webflow.com/data/reference/rate-limits
 RATE_LIMIT_RESET_SECONDS = 60.0
 
@@ -47,12 +45,12 @@ class WebflowStream(HttpStream, ABC):
     Each stream should extend this class (or another abstract subclass of it) to specify behavior unique to that stream.
     """
 
-    url_base = "https://api.webflow.com/"
+    url_base = "https://api.webflow.com/v2/"
 
     # The following call is need to fix what appears to be  a bug in http.py line 119
     # Bug reported at: https://github.com/airbytehq/airbyte/issues/13283
     @property
-    def authenticator(self) -> WebflowTokenAuthenticator:
+    def authenticator(self) -> TokenAuthenticator:
         return self._http_client._session.auth
 
     def backoff_time(self, response: Optional[Union[requests.Response, requests.RequestException]]) -> Optional[float]:
@@ -75,10 +73,9 @@ class WebflowStream(HttpStream, ABC):
 
 class CollectionSchema(WebflowStream):
     """
-    Gets the schema of the current collection - see: https://docs.developers.webflow.com/v1.0.0/reference/get-collection, and
-    then converts that schema to a json-schema.org-compatible schema that uses supported Airbyte types.
+    Gets the fields of the current collection - see: https://developers.webflow.com/data/reference/cms/collections/get, and
+    then converts them to a json-schema.org-compatible schema that uses supported Airbyte types.
 
-    More info about Webflow schema: https://docs.developers.webflow.com/v1.0.0/reference/get-collection
     Airbyte data types: https://docs.airbyte.com/understanding-airbyte/supported-data-types/
     """
 
@@ -91,7 +88,7 @@ class CollectionSchema(WebflowStream):
 
     def path(self, **kwargs) -> str:
         """
-        See: https://docs.developers.webflow.com/v1.0.0/reference/get-collection
+        See: https://developers.webflow.com/data/reference/cms/collections/get
         Returns a collection with full schema by collection_id
         """
 
@@ -106,20 +103,13 @@ class CollectionSchema(WebflowStream):
         Get field name and field type from this array, and then map it to an airbyte-supported type
         """
 
-        response_json = response.json()
-        for field in response_json["fields"]:
-            try:
-                field_name = field["slug"]
-                field_type = field["type"]
-                field_schema = {field_name: WebflowToAirbyteMapping.webflow_to_airbyte_mapping[field_type]}
-                yield field_schema  # get records from the "fields" array
-            except Exception as e:
-                msg = f"""Encountered an exception parsing schema for Webflow type: {field_type}.
-Is "{field_type}" defined in the mapping between Webflow and json schma ? """
-                self.logger.exception(msg)
-
-                # Don't eat the exception, raise it again as this needs to be fixed
-                raise e
+        for field in response.json()["fields"]:
+            field_schema = WebflowToAirbyteMapping.webflow_to_airbyte_mapping.get(field["type"])
+            if field_schema is None:
+                # The records still contain the field, because the schema allows additional properties.
+                self.logger.warning(f"The schema does not declare the field '{field['slug']}': unknown Webflow type '{field['type']}'.")
+                continue
+            yield {field["slug"]: field_schema}
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         """This API does not return any information to support pagination"""
@@ -132,7 +122,7 @@ class CollectionsList(WebflowStream):
     Example Collections that may be of interest are: "Blog Posts", "Blog Authors", etc.
 
     This class provides the functionality for getting a list containing metadata about available collections
-    More info https://developers.webflow.com/#list-collections
+    More info https://developers.webflow.com/data/reference/cms/collections/list
     """
 
     #  primary_key is not used as we don't do incremental syncs - https://docs.airbyte.com/understanding-airbyte/connections/
@@ -144,7 +134,7 @@ class CollectionsList(WebflowStream):
 
     def path(self, **kwargs) -> str:
         """
-        See: https://developers.webflow.com/#list-collections
+        See: https://developers.webflow.com/data/reference/cms/collections/list
         Returns a list which contains high-level information about each collection.
         """
 
@@ -153,10 +143,9 @@ class CollectionsList(WebflowStream):
 
     def parse_response(self, response: requests.Response, **kwargs) -> Iterable[Mapping]:
         """
-        This API returns a list containing json objects. So we can just yield each element from the list
+        Webflow collections API returns an array of collections contained in the "collections" field.
         """
-        response_json = response.json()
-        yield from response_json
+        yield from response.json()["collections"]
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         """This API does not return any information to support pagination"""
@@ -174,10 +163,7 @@ class CollectionContents(WebflowStream):
     An example of a collection is "Blog Posts", which contains a list of items, where each item is a JSON-representation of a blog article.
     """
 
-    #  primary_key is not used as we don't do incremental syncs - https://docs.airbyte.com/understanding-airbyte/connections/
-    primary_key = None
-
-    # only want to create the name to id lookup table once
+    primary_key = "id"
 
     def __init__(self, site_id: str = None, collection_id: str = None, collection_name: str = None, **kwargs):
         """override __init__ to add collection-related variables"""
@@ -192,22 +178,23 @@ class CollectionContents(WebflowStream):
 
     def path(self, **kwargs) -> str:
         """
-        The path to get the "items" in the requested collection uses the "_id" of the collection in the URL.
-        See: https://developers.webflow.com/#items
+        The path to get the "items" in the requested collection uses the "id" of the collection in the URL.
+        The endpoint returns the staged items, which include the drafts and the archived items.
+        See: https://developers.webflow.com/data/reference/cms/collection-items/staged-items/list-items
 
         return collections/<collection_id>/items
         """
         path = f"collections/{self.collection_id}/items"
         return path
 
-    def next_page_token(self, response: requests.Response) -> Mapping[str, Any]:
-        decoded_response = response.json()
-        if decoded_response.get("count", 0) != 0 and decoded_response.get("items", []) != []:
-            # Webflow uses an offset for pagination https://developers.webflow.com/#item-model
-            offset = decoded_response["offset"] + decoded_response["count"]
-            return {"offset": offset}
-        else:
-            return {}
+    def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
+        response_json = response.json()
+        if not response_json["items"]:
+            return None
+        next_offset = response_json["pagination"]["offset"] + len(response_json["items"])
+        if next_offset >= response_json["pagination"]["total"]:
+            return None
+        return {"offset": next_offset}
 
     def request_params(
         self,
@@ -215,8 +202,7 @@ class CollectionContents(WebflowStream):
         stream_slice: Mapping[str, Any] = None,
         next_page_token: Mapping[str, Any] = None,
     ) -> MutableMapping[str, Any]:
-        # Webflow default pagination is 100, for debugging pagination we set this to a low value.
-        # This should be set back to 100 for production
+        # 100 is the maximum page size
         params = {"limit": 100}
 
         # Handle pagination by inserting the next page's token in the request parameters
@@ -235,6 +221,8 @@ class CollectionContents(WebflowStream):
         for item in response_json["items"]:
             yield item
 
+    # The CDK calls this method for each record. Without the cache, each call sends a request to Webflow.
+    @lru_cache(maxsize=None)
     def get_json_schema(self) -> Mapping[str, Any]:
         """
         Webflow has an API,but it is not consistent with json-schema.org schemas. We use the CollectionSchema stream
@@ -245,26 +233,29 @@ class CollectionContents(WebflowStream):
         schema_stream = CollectionSchema(authenticator=self._http_client._session.auth, collection_id=collection_id)
         schema_records = schema_stream.read_records(sync_mode="full_refresh")
 
-        # each record corresponds to a property in the json schema. So we loop over each of these properties
-        # and add it to the json schema.
-        json_schema = {}
+        # each record corresponds to a custom field of the collection
+        field_data_properties = {}
         for schema_property in schema_records:
-            json_schema.update(schema_property)
-
-        # Manually add in _cid and _id, which are not included in the list of fields sent back from Webflow,
-        # but which are necessary for joining data in the database
-        extra_fields = {
-            "_id": {"type": ["null", "string"]},
-            "_cid": {"type": ["null", "string"]},
-            "_locale": {"type": ["null", "string"]},
-        }
-        json_schema.update(extra_fields)
+            field_data_properties.update(schema_property)
 
         return {
             "$schema": "http://json-schema.org/draft-07/schema#",
             "additionalProperties": True,
             "type": "object",
-            "properties": json_schema,
+            "properties": {
+                "id": {"type": ["null", "string"]},
+                "cmsLocaleId": {"type": ["null", "string"]},
+                "lastPublished": {"type": ["null", "string"], "format": "date-time"},
+                "lastUpdated": {"type": ["null", "string"], "format": "date-time"},
+                "createdOn": {"type": ["null", "string"], "format": "date-time"},
+                "isArchived": {"type": ["null", "boolean"]},
+                "isDraft": {"type": ["null", "boolean"]},
+                "fieldData": {
+                    "type": ["null", "object"],
+                    "additionalProperties": True,
+                    "properties": field_data_properties,
+                },
+            },
         }
 
 
@@ -283,25 +274,22 @@ class SourceWebflow(AbstractSource):
         collections_stream = CollectionsList(authenticator=authenticator, site_id=site_id)
         collections_records = collections_stream.read_records(sync_mode="full_refresh")
 
-        # Loop over the list of records and create a dictionary with name as key, and _id as value
+        # Loop over the list of records and create a dictionary with displayName as key, and id as value
         for collection_obj in collections_records:
-            collection_name_to_id_dict[collection_obj["name"]] = collection_obj["_id"]
+            collection_name_to_id_dict[collection_obj["displayName"]] = collection_obj["id"]
 
         return collection_name_to_id_dict
 
     @staticmethod
-    def get_authenticator(config):
+    def get_authenticator(config: Mapping[str, Any]) -> TokenAuthenticator:
         """
-        Verifies that the information for setting the header has been set, and returns a class
-        which overloads that standard authentication to include additional headers that are required by Webflow.
+        Verifies that the config has the API token, and returns the authenticator that sends it as a bearer token.
         """
         api_key = config.get("api_key", None)
-        accept_version = config.get("accept_version", WEBFLOW_ACCEPT_VERSION)
         if not api_key:
             raise Exception("Config validation error: 'api_key' is a required property")
 
-        auth = WebflowTokenAuthenticator(token=api_key, accept_version=accept_version)
-        return auth
+        return TokenAuthenticator(token=api_key)
 
     def check_connection(self, logger: logging.Logger, config: Mapping[str, Any]) -> Tuple[bool, any]:
         """
@@ -324,7 +312,7 @@ class SourceWebflow(AbstractSource):
         except Exception as e:
             return False, e
 
-    def generate_streams(self, authenticator: WebflowTokenAuthenticator, site_id: str) -> List[Stream]:
+    def generate_streams(self, authenticator: TokenAuthenticator, site_id: str) -> List[Stream]:
         """Generates a list of stream by their names."""
 
         collection_name_to_id_dict = self._get_collection_name_to_id_dict(authenticator=authenticator, site_id=site_id)
