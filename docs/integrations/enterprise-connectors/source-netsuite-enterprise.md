@@ -78,7 +78,7 @@ See [Oracle's OAuth 2.0 requirements for SuiteAnalytics Connect](https://docs.or
 
 ### Optional settings
 
-- **SSH Tunnel Method**: choose a direct connection or configure an SSH tunnel to reach the NetSuite host.
+- **SSH Tunnel Method**: choose a direct connection or configure an SSH tunnel to reach the NetSuite host. With a tunnel, the driver connects to the local end of the tunnel, so add `HostNameInCertificate=<your service host>` to **JDBC URL Params** so the driver can match the server certificate.
 - **Concurrency**: the maximum number of concurrent queries, `1` by default. Each SuiteAnalytics Connect session can run one query at a time. The connection limit varies, and more than 50 open connections can cause errors. If connections fail after you increase concurrency, reduce it. See [SuiteAnalytics Connect connection limits](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4153627846.html).
 - **Checkpoint Target Time Interval**: the target number of seconds between sync checkpoints, when possible. The default is `300`.
 
