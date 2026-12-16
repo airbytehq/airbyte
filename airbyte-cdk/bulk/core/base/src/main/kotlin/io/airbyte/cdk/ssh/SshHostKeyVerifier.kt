@@ -4,7 +4,6 @@ package io.airbyte.cdk.ssh
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.net.SocketAddress
 import java.security.PublicKey
-import java.util.concurrent.atomic.AtomicBoolean
 import org.apache.sshd.client.SshClient
 import org.apache.sshd.client.keyverifier.ServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
@@ -30,11 +29,33 @@ internal data class SshHostKeyDecision(
 )
 
 /**
+ * Remembers which host keys of a bastion that is not verified were reported already, so that each
+ * one is reported once. One instance belongs to one tunnel: an [SshTunnelManager] shares it between
+ * the verifiers of its first connection and of every reconnect.
+ */
+internal class SshUnverifiedHostKeyWarnings {
+    private val reported = LinkedHashSet<String>()
+
+    /**
+     * Records that the bastion presented [presentedKey] without being verified.
+     *
+     * @return null when this key was reported before; otherwise the keys that were reported before
+     *   it, which is an empty list the first time.
+     */
+    @Synchronized
+    fun firstReport(presentedKey: String): List<String>? {
+        if (presentedKey in reported) return null
+        return reported.toList().also { reported.add(presentedKey) }
+    }
+}
+
+/**
  * Verifies the identity of the SSH bastion against [SshTrustedHostMaterial], that is, against
  * pasted content only.
  * - Nothing configured: every key is accepted, as before, and one warning with the presented key's
- *   fingerprint is logged per verifier (one verifier is created per tunnel session, and the library
- *   calls it again on every key re-exchange).
+ *   fingerprint is logged per [SshUnverifiedHostKeyWarnings], that is, per tunnel: not again when
+ *   the library calls the verifier on a key re-exchange, and not again when the tunnel reconnects.
+ *   A bastion that later presents another key is reported once more, with that key.
  * - Otherwise the bastion must present a host certificate that passes [certificateProblem], or a
  *   plain key that is one of the trusted host keys.
  *
@@ -59,9 +80,9 @@ internal class SshHostKeyVerifier(
      * against it; there is no DNS lookup in either direction.
      */
     bastionHost: String,
+    private val unverifiedWarnings: SshUnverifiedHostKeyWarnings = SshUnverifiedHostKeyWarnings(),
 ) : ServerKeyVerifier {
     private val bastionHost: String = bastionHost.lowercase()
-    private val unverifiedWarningLogged = AtomicBoolean()
 
     val trustedHostKeys: List<String>
         get() = trust.hostKeyDescriptions
@@ -70,8 +91,8 @@ internal class SshHostKeyVerifier(
         get() = trust.caKeyDescriptions
 
     /**
-     * The outcome of the latest call. One verifier serves one tunnel session, so one field is
-     * enough to hand the decision to the error mapping.
+     * The outcome of the latest call. One verifier serves one connection to the bastion, so one
+     * field is enough to hand the decision to the error mapping.
      */
     @Volatile
     var lastDecision: SshHostKeyDecision? = null
@@ -97,10 +118,18 @@ internal class SshHostKeyVerifier(
             }
         lastDecision = decision
         if (trust.isEmpty) {
-            if (unverifiedWarningLogged.compareAndSet(false, true)) {
+            val reportedBefore: List<String>? =
+                unverifiedWarnings.firstReport(decision.presentedKey)
+            if (reportedBefore != null) {
                 log.warn {
                     "The identity of the SSH bastion is not verified: it presented the host key " +
                         "${decision.presentedKey} and no trusted host key is configured. " +
+                        if (reportedBefore.isEmpty()) {
+                            ""
+                        } else {
+                            "This is not the host key it presented before " +
+                                "(${reportedBefore.joinToString()}). "
+                        } +
                         "Set $TRUSTED_HOST_KEYS_SETTING to pin it."
                 }
             }
@@ -364,8 +393,9 @@ internal fun orderSshHostKeyAlgorithms(
 internal fun SshClient.trustBastion(
     trust: SshTrustedHostMaterial,
     bastionHost: String,
+    unverifiedWarnings: SshUnverifiedHostKeyWarnings = SshUnverifiedHostKeyWarnings(),
 ): SshHostKeyVerifier {
-    val verifier = SshHostKeyVerifier(trust, bastionHost)
+    val verifier = SshHostKeyVerifier(trust, bastionHost, unverifiedWarnings)
     serverKeyVerifier = verifier
     signatureFactories = orderSshHostKeyAlgorithms(trust, signatureFactories)
     if (trust.caKeys.isNotEmpty() && trust.hostKeys.isNotEmpty()) {
