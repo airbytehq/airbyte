@@ -461,6 +461,7 @@ When extracting data through the Bulk API, the connector downloads results as CS
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 2.11.4 | 2026-12-16 | [94504](https://github.com/airbytehq/airbyte/pull/94504) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 2.11.3 | 2026-12-01 | [94138](https://github.com/airbytehq/airbyte/pull/94138) | Make Client (Airbyte Connected App) the default authentication method. ClientCredentials remains available. |
 | 2.11.2 | 2026-11-17 | [90713](https://github.com/airbytehq/airbyte/pull/90713) | Update dependencies |
 | 2.11.1 | 2026-11-10 | [91215](https://github.com/airbytehq/airbyte/pull/91215) | Add request timeouts and TCP keepalive so a stalled connection no longer hangs the sync |
