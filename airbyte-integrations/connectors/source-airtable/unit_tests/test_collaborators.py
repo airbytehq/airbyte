@@ -116,7 +116,7 @@ def test_primary_key_is_unique_across_bases():
     ]
 
 
-@pytest.mark.parametrize("base_name", ["2026", "True", "None"])
+@pytest.mark.parametrize("base_name", ["2026", "True", "None", "1.50", '"Quoted"'])
 def test_base_name_preserves_string_values(monkeypatch, base_name):
     monkeypatch.setitem(_BASES, "app1", base_name)
 
