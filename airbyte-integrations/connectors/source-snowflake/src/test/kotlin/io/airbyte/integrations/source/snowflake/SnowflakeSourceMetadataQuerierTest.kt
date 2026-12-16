@@ -97,6 +97,7 @@ class SnowflakeSourceMetadataQuerierTest {
                 realHost = "localhost",
                 jdbcUrlFmt = "jdbc:snowflake://%s",
                 connectorJdbcProperties = emptyMap(),
+                featureFlags = emptySet(),
                 namespaces = setOf(DATABASE),
                 schema = SCHEMA,
                 incremental = UserDefinedCursorIncrementalConfiguration,

@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test
 
 class SnowflakeSourceConfigurationTest {
 
-    private val factory = SnowflakeSourceConfigurationFactory()
+    private val factory = SnowflakeSourceConfigurationFactory(emptySet())
 
     @Test
     fun testSchemaFilteringWithSpecifiedSchema() {

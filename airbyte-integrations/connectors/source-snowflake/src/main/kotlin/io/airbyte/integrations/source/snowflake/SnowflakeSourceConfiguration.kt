@@ -32,7 +32,7 @@ data class SnowflakeSourceConfiguration(
     override val jdbcUrlFmt: String,
     override val connectorJdbcProperties: Map<String, String>,
     override val jdbcUrlParams: String? = null,
-    override val featureFlags: Set<FeatureFlag> = emptySet(),
+    override val featureFlags: Set<FeatureFlag>,
     override val namespaces: Set<String> = emptySet(),
     val schema: String? = null,
     val incremental: IncrementalConfiguration,
@@ -93,7 +93,7 @@ data object UserDefinedCursorIncrementalConfiguration : IncrementalConfiguration
 class SnowflakeSourceConfigurationFactory
 @Inject
 constructor(
-    val featureFlags: Set<FeatureFlag> = emptySet(),
+    val featureFlags: Set<FeatureFlag>,
 ) :
     SourceConfigurationFactory<
         SnowflakeSourceConfigurationSpecification,
