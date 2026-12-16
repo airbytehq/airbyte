@@ -39,7 +39,8 @@ data object SshNoTunnelMethod : SshTunnelMethodConfiguration
  *
  * The settings that every such variant has are declared here once: the JSON key, the title and the
  * description of each one. Jackson and the JSON schema generator apply the annotations of these
- * getters to the constructor properties which override them in the variants.
+ * getters to the constructor properties which override them in the variants. A variant only adds
+ * the `@JsonSchemaInject` of a setting whose position in the form is not the same in every variant.
  */
 sealed interface SshBastionTunnelMethod : SshTunnelMethodConfiguration {
     /** Host name of the SSH bastion. */
@@ -65,12 +66,46 @@ sealed interface SshBastionTunnelMethod : SshTunnelMethodConfiguration {
     @get:JsonPropertyDescription("OS-level username for logging into the jump server host")
     @get:JsonSchemaInject(json = """{"order":3}""")
     val user: String
+
+    /**
+     * The public host keys that identify the SSH bastion, one per line, as the user gave them. Null
+     * or blank when the user gave none.
+     */
+    @get:JsonProperty("trusted_host_keys")
+    @get:JsonSchemaTitle("Trusted Host Keys")
+    @get:JsonPropertyDescription(
+        "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan " +
+            "or as found in a known_hosts file. When set, the connector connects only if the " +
+            "jump server presents one of these keys. When empty, the connector accepts any " +
+            "host key and logs its fingerprint.",
+    )
+    val trustedHostKeys: String?
+
+    /**
+     * The public keys of the certificate authorities whose host certificates identify the SSH
+     * bastion, one per line, as the user gave them. Null or blank when the user gave none.
+     */
+    @get:JsonProperty("trusted_host_ca_keys")
+    @get:JsonSchemaTitle("Trusted Host CA Keys")
+    @get:JsonPropertyDescription(
+        "Public key or keys of the certificate authority that signs the SSH host certificate " +
+            "of the jump server, one per line. When set, the connector accepts a jump server " +
+            "that presents a valid host certificate signed by one of these keys.",
+    )
+    val trustedHostCaKeys: String?
 }
 
-/** Opens a tunnel through an SSH bastion; the login uses a private key. */
+/**
+ * Opens a tunnel through an SSH bastion; the login uses a private key.
+ *
+ * The constructor has overloads without the trailing optional settings, for callers that were
+ * compiled before these settings existed.
+ */
 @JsonSchemaTitle("SSH Key Authentication")
 @JsonSchemaDescription("Connect through a jump server tunnel host using username and ssh key")
-data class SshKeyAuthTunnelMethod(
+data class SshKeyAuthTunnelMethod
+@JvmOverloads
+constructor(
     override val host: String,
     override val port: Int,
     override val user: String,
@@ -83,14 +118,34 @@ data class SshKeyAuthTunnelMethod(
     )
     @JsonSchemaInject(json = """{"order":4,"multiline":true,"airbyte_secret": true}""")
     val key: String,
+    @get:JsonProperty("ssh_key_passphrase")
+    @param:JsonProperty("ssh_key_passphrase")
+    @JsonSchemaTitle("SSH Private Key Passphrase")
+    @JsonPropertyDescription(
+        "Passphrase that protects the SSH private key. " +
+            "Leave empty if the key has no passphrase.",
+    )
+    @JsonSchemaInject(json = """{"order":5,"airbyte_secret": true}""")
+    val sshKeyPassphrase: String? = null,
+    @get:JsonSchemaInject(json = """{"order":6,"multiline":true}""")
+    override val trustedHostKeys: String? = null,
+    @get:JsonSchemaInject(json = """{"order":7,"multiline":true}""")
+    override val trustedHostCaKeys: String? = null,
 ) : SshBastionTunnelMethod
 
-/** Opens a tunnel through an SSH bastion; the login uses a password. */
+/**
+ * Opens a tunnel through an SSH bastion; the login uses a password.
+ *
+ * The constructor has overloads without the trailing optional settings, for callers that were
+ * compiled before these settings existed.
+ */
 @JsonSchemaTitle("Password Authentication")
 @JsonSchemaDescription(
     "Connect through a jump server tunnel host using username and password authentication",
 )
-data class SshPasswordAuthTunnelMethod(
+data class SshPasswordAuthTunnelMethod
+@JvmOverloads
+constructor(
     override val host: String,
     override val port: Int,
     override val user: String,
@@ -100,8 +155,16 @@ data class SshPasswordAuthTunnelMethod(
     @JsonPropertyDescription("OS-level password for logging into the jump server host")
     @JsonSchemaInject(json = """{"order":4,"airbyte_secret": true}""")
     val password: String,
+    @get:JsonSchemaInject(json = """{"order":5,"multiline":true}""")
+    override val trustedHostKeys: String? = null,
+    @get:JsonSchemaInject(json = """{"order":6,"multiline":true}""")
+    override val trustedHostCaKeys: String? = null,
 ) : SshBastionTunnelMethod
 
+/**
+ * Receives the Micronaut properties `airbyte.connector.config.tunnel_method.*`, which unit tests
+ * typically set in place of a JSON configuration, and builds the tunnel method from them.
+ */
 @ConfigurationProperties("$CONNECTOR_CONFIG_PREFIX.tunnel_method")
 class MicronautPropertiesFriendlySshTunnelMethodConfigurationSpecification {
     var tunnelMethod: String = "NO_TUNNEL"
@@ -110,19 +173,32 @@ class MicronautPropertiesFriendlySshTunnelMethodConfigurationSpecification {
     var tunnelUser: String? = null
     var sshKey: String? = null
     var tunnelUserPassword: String? = null
+    var sshKeyPassphrase: String? = null
+    var trustedHostKeys: String? = null
+    var trustedHostCaKeys: String? = null
 
     @JsonValue
     fun asSshTunnelMethod(): SshTunnelMethodConfiguration =
         when (tunnelMethod) {
             "NO_TUNNEL" -> SshNoTunnelMethod
             "SSH_KEY_AUTH" ->
-                SshKeyAuthTunnelMethod(tunnelHost!!, tunnelPort, tunnelUser!!, sshKey!!)
+                SshKeyAuthTunnelMethod(
+                    host = tunnelHost!!,
+                    port = tunnelPort,
+                    user = tunnelUser!!,
+                    key = sshKey!!,
+                    sshKeyPassphrase = sshKeyPassphrase,
+                    trustedHostKeys = trustedHostKeys,
+                    trustedHostCaKeys = trustedHostCaKeys,
+                )
             "SSH_PASSWORD_AUTH" ->
                 SshPasswordAuthTunnelMethod(
-                    tunnelHost!!,
-                    tunnelPort,
-                    tunnelUser!!,
-                    tunnelUserPassword!!,
+                    host = tunnelHost!!,
+                    port = tunnelPort,
+                    user = tunnelUser!!,
+                    password = tunnelUserPassword!!,
+                    trustedHostKeys = trustedHostKeys,
+                    trustedHostCaKeys = trustedHostCaKeys,
                 )
             else -> throw ConfigErrorException("invalid value $tunnelMethod")
         }

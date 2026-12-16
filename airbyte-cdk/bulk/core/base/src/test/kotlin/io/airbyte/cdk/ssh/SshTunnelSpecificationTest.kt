@@ -318,15 +318,72 @@ class SshTunnelSpecificationTest {
                 "tunnel_method.tunnel_user_password" to "password",
             )
 
+        // The same two, with every optional setting.
+        const val KEY_AUTH_FULL_JSON =
+            """{"tunnel_method":"SSH_KEY_AUTH","tunnel_host":"bastion","tunnel_port":2222,""" +
+                """"tunnel_user":"user","ssh_key":"key","ssh_key_passphrase":"passphrase",""" +
+                """"trusted_host_keys":"host key 1\nhost key 2",""" +
+                """"trusted_host_ca_keys":"ca key 1\nca key 2"}"""
+        val KEY_AUTH_FULL =
+            SshKeyAuthTunnelMethod(
+                host = "bastion",
+                port = 2222,
+                user = "user",
+                key = "key",
+                sshKeyPassphrase = "passphrase",
+                trustedHostKeys = "host key 1\nhost key 2",
+                trustedHostCaKeys = "ca key 1\nca key 2",
+            )
+        val KEY_AUTH_FULL_PROPERTIES: Map<String, String> =
+            KEY_AUTH_PROPERTIES +
+                mapOf(
+                    "tunnel_method.ssh_key_passphrase" to "passphrase",
+                    "tunnel_method.trusted_host_keys" to "host key 1\nhost key 2",
+                    "tunnel_method.trusted_host_ca_keys" to "ca key 1\nca key 2",
+                )
+
+        const val PASSWORD_AUTH_FULL_JSON =
+            """{"tunnel_method":"SSH_PASSWORD_AUTH","tunnel_host":"bastion",""" +
+                """"tunnel_port":2222,"tunnel_user":"user","tunnel_user_password":"password",""" +
+                """"trusted_host_keys":"host key 1\nhost key 2",""" +
+                """"trusted_host_ca_keys":"ca key 1\nca key 2"}"""
+        val PASSWORD_AUTH_FULL =
+            SshPasswordAuthTunnelMethod(
+                host = "bastion",
+                port = 2222,
+                user = "user",
+                password = "password",
+                trustedHostKeys = "host key 1\nhost key 2",
+                trustedHostCaKeys = "ca key 1\nca key 2",
+            )
+        val PASSWORD_AUTH_FULL_PROPERTIES: Map<String, String> =
+            PASSWORD_AUTH_PROPERTIES +
+                mapOf(
+                    "tunnel_method.trusted_host_keys" to "host key 1\nhost key 2",
+                    "tunnel_method.trusted_host_ca_keys" to "ca key 1\nca key 2",
+                )
+
         const val NO_TUNNEL_JSON = """{"tunnel_method":"NO_TUNNEL"}"""
         val NO_TUNNEL_PROPERTIES: Map<String, String> =
             mapOf("tunnel_method.tunnel_method" to "NO_TUNNEL")
 
+        /** The trusted keys are public keys: they are multi-line text, and they are not secrets. */
         val EXPECTED_FLAGS: Map<String, List<String>> =
             mapOf(
                 "airbyte_secret" to
-                    listOf("SSH_KEY_AUTH.ssh_key", "SSH_PASSWORD_AUTH.tunnel_user_password"),
-                "multiline" to listOf("SSH_KEY_AUTH.ssh_key"),
+                    listOf(
+                        "SSH_KEY_AUTH.ssh_key",
+                        "SSH_KEY_AUTH.ssh_key_passphrase",
+                        "SSH_PASSWORD_AUTH.tunnel_user_password",
+                    ),
+                "multiline" to
+                    listOf(
+                        "SSH_KEY_AUTH.ssh_key",
+                        "SSH_KEY_AUTH.trusted_host_ca_keys",
+                        "SSH_KEY_AUTH.trusted_host_keys",
+                        "SSH_PASSWORD_AUTH.trusted_host_ca_keys",
+                        "SSH_PASSWORD_AUTH.trusted_host_keys",
+                    ),
             )
 
         /** The specifications which get the tunnel properties from Micronaut. */
@@ -357,6 +414,8 @@ class SshTunnelSpecificationTest {
                     Arguments.of(specClass, NO_TUNNEL_JSON, SshNoTunnelMethod),
                     Arguments.of(specClass, KEY_AUTH_JSON, KEY_AUTH),
                     Arguments.of(specClass, PASSWORD_AUTH_JSON, PASSWORD_AUTH),
+                    Arguments.of(specClass, KEY_AUTH_FULL_JSON, KEY_AUTH_FULL),
+                    Arguments.of(specClass, PASSWORD_AUTH_FULL_JSON, PASSWORD_AUTH_FULL),
                 )
             }
 
@@ -367,6 +426,8 @@ class SshTunnelSpecificationTest {
                     Arguments.of(specClass, NO_TUNNEL_PROPERTIES, SshNoTunnelMethod),
                     Arguments.of(specClass, KEY_AUTH_PROPERTIES, KEY_AUTH),
                     Arguments.of(specClass, PASSWORD_AUTH_PROPERTIES, PASSWORD_AUTH),
+                    Arguments.of(specClass, KEY_AUTH_FULL_PROPERTIES, KEY_AUTH_FULL),
+                    Arguments.of(specClass, PASSWORD_AUTH_FULL_PROPERTIES, PASSWORD_AUTH_FULL),
                 )
             }
     }
