@@ -3185,6 +3185,12 @@ class OrderAgreement(ShopifyBulkQuery):
                                                         id
                                                     }
                                                 }
+                                                ... on GiftCardSale {
+                                                    id
+                                                    lineItem {
+                                                        id
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -3239,6 +3245,13 @@ class OrderAgreement(ShopifyBulkQuery):
                         ),
                         InlineFragment(
                             type="ProductSale",
+                            fields=[
+                                "id",
+                                Field(name="lineItem", alias="line_item", fields=["id"]),
+                            ],
+                        ),
+                        InlineFragment(
+                            type="GiftCardSale",
                             fields=[
                                 "id",
                                 Field(name="lineItem", alias="line_item", fields=["id"]),
