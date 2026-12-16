@@ -78,9 +78,6 @@ internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
 @Singleton
 class SnowflakeConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
     DestinationConfigurationFactory<SnowflakeSpecification, SnowflakeConfiguration> {
-
-    constructor() : this(emptySet())
-
     override fun makeWithoutExceptionHandling(
         pojo: SnowflakeSpecification,
     ): SnowflakeConfiguration {
@@ -132,6 +129,7 @@ class SnowflakeConfigurationFactory(private val featureFlags: Set<FeatureFlag>) 
                     pojo.jdbcUrlParams,
                     ALLOWED_JDBC_URL_PARAMS,
                     featureFlags,
+                    // TODO: change to FAIL on next major release
                     JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
                 ),
             retentionPeriodDays = pojo.retentionPeriodDays ?: 1,
