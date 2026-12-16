@@ -3,55 +3,11 @@
 #
 
 from dataclasses import dataclass
-from typing import Iterable, Optional
+from typing import Iterable
 
 from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
-from airbyte_cdk.sources.declarative.transformations.transformation import RecordTransformation
-from airbyte_cdk.sources.declarative.types import Config, Record, StreamSlice, StreamState
+from airbyte_cdk.sources.declarative.types import Config, StreamSlice
 from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
-
-
-@dataclass
-class SubscriptionUsageTransformation(RecordTransformation):
-    subscription_id: str
-
-    def transform(
-        self,
-        record: Record,
-        config: Optional[Config] = None,
-        stream_state: Optional[StreamState] = None,
-        stream_slice: Optional[StreamSlice] = None,
-    ) -> Record:
-        # for each top level response record, there can be multiple sub-records depending
-        # on granularity and other input params. This function yields one transformed record
-        # for each subrecord in the response.
-
-        subrecords = record.get("usage", [])
-        del record["usage"]
-        for subrecord in subrecords:
-            # skip records that don't contain any actual usage
-            if subrecord.get("quantity", 0) > 0:
-                # Merge the parent record with the sub record
-                output = record.update(subrecord)
-
-                # Add the subscription ID to the output
-                output["subscription_id"] = self.subscription_id
-
-                # Un-nest billable_metric -> name,id into billable_metric_name and billable_metric_id
-                nested_billable_metric_name = output["billable_metric"]["name"]
-                nested_billable_metric_id = output["billable_metric"]["id"]
-                del output["billable_metric"]
-                output["billable_metric_name"] = nested_billable_metric_name
-                output["billable_metric_id"] = nested_billable_metric_id
-
-                # If a group_by key is specified, un-nest it
-                if config.subscription_usage_grouping_key:
-                    nested_key = output["metric_group"]["property_key"]
-                    nested_value = output["metric_group"]["property_value"]
-                    del output["metric_group"]
-                    output[nested_key] = nested_value
-                yield output
-        yield from []
 
 
 @dataclass
@@ -67,7 +23,6 @@ class SubscriptionUsagePartitionRouter(SinglePartitionRouter):
         single billable_metric_id per API call when using a group_by param.
 
         """
-        slice_yielded = False
         subscriptions_stream = self.subscriptions_stream
         plans_stream = self.plans_stream
 
@@ -82,7 +37,9 @@ class SubscriptionUsagePartitionRouter(SinglePartitionRouter):
                     continue
 
                 prices = plan.get("prices", [])
-                metric_ids_by_plan_id[plan["id"]] = [(price.get("billable_metric") or {}).get("id") for price in prices]
+                # fixed-fee prices have no billable metric, and Orb rejects a group_by request without a billable_metric_id
+                metric_ids = [(price.get("billable_metric") or {}).get("id") for price in prices]
+                metric_ids_by_plan_id[plan["id"]] = [metric_id for metric_id in metric_ids if metric_id]
 
         for subscription in (record.data for partition in subscriptions_stream.generate_partitions() for record in partition.read()):
             subscription_id = subscription["id"]
@@ -106,11 +63,6 @@ class SubscriptionUsagePartitionRouter(SinglePartitionRouter):
                     for metric_id in metric_ids:
                         # self.logger.warning("stream_slices is about to yield the following slice: %s", slice)
                         yield StreamSlice(partition={**slice, "billable_metric_id": metric_id}, cursor_slice={})
-                        slice_yielded = True
             else:
                 # self.logger.warning("stream_slices is about to yield the following slice: %s", slice)
                 yield StreamSlice(partition=slice, cursor_slice={})
-                slice_yielded = True
-        if not slice_yielded:
-            # yield an empty slice to checkpoint state later
-            yield StreamSlice(partition={}, cursor_slice={})
