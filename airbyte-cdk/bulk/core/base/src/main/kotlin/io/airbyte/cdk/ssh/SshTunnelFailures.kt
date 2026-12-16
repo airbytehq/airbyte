@@ -64,6 +64,18 @@ internal fun mapSshTunnelFailure(
 }
 
 /**
+ * Whether a failed attempt to connect to the bastion is worth repeating when a lost tunnel is
+ * re-established. [failure] is what [SshTunnelConnector.connect] threw.
+ * - Network failures are: the bastion that restarts refuses connections, or does not answer, for a
+ *   while. A timeout is one of them, although [mapSshTunnelFailure] makes it a config error for the
+ *   first connection, where a wrong host or port is the likely reason.
+ * - The other config errors are not: a host key that is not trusted and a login that is refused
+ *   stay that way, and repeating a refused login can lock the account.
+ */
+internal fun isTransientSshTunnelFailure(failure: Throwable): Boolean =
+    failure !is ConfigErrorException || failure.message == SSH_TIMEOUT_DISPLAY_MESSAGE
+
+/**
  * Returns why the library refused the bastion's host certificate, or null when [e] is something
  * else. `DHGClient.verifyCertificate` ends the key exchange with disconnect code 3 before the
  * server key verifier is called when it finds the certificate invalid. Other key exchange failures

@@ -2,7 +2,12 @@
 package io.airbyte.cdk.ssh
 
 import java.io.ByteArrayOutputStream
+import java.io.IOException
 import java.io.StringWriter
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
@@ -366,21 +371,31 @@ internal object SshTestFixture {
             }
         }
 
+        /**
+         * Ends every SSH session from the server side, as a bastion does that restarts or that
+         * drops idle sessions, and waits until they are closed. The server keeps listening.
+         */
+        fun killSessions() {
+            sshd.activeSessions.map { it.close(true) }.forEach { it.await(timeout) }
+        }
+
         override fun close() {
             sshd.stop(true)
         }
     }
 
+    /** @param port the port to listen on; 0 for any free port */
     fun startServer(
         hostKeys: List<KeyPair>,
         certificates: List<OpenSshCertificate> = emptyList(),
+        port: Int = 0,
         configure: SshServer.() -> Unit = {},
     ): Server {
         val sshd: SshServer = SshServer.setUpDefaultServer()
         val server = Server(sshd)
         server.hostKeys = hostKeys
         sshd.host = "127.0.0.1"
-        sshd.port = 0
+        sshd.port = port
         sshd.keyPairProvider = KeyPairProvider { server.hostKeys }
         if (certificates.isNotEmpty()) {
             sshd.hostKeyCertificateProvider = HostKeyCertificateProvider { certificates }
@@ -437,6 +452,111 @@ internal object SshTestFixture {
         trust: SshTrustSettings = SshTrustSettings.NONE,
         method: SshTunnelMethodConfiguration = passwordMethod(server),
     ): TunnelSession = openTunnelSession(remote, method, options, trust)
+
+    // ---- tunnelled traffic ----------------------------------------------------------------
+
+    /** A TCP server that sends back what it receives: the "database" behind the bastion. */
+    class EchoServer : AutoCloseable {
+        private val serverSocket = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+
+        /** Number of connections that arrived, each of them through a tunnel. */
+        val connections = AtomicInteger()
+
+        val port: Int
+            get() = serverSocket.localPort
+
+        /** What a tunnel to this server is configured with as the database address. */
+        val address: SshdSocketAddress
+            get() = SshdSocketAddress("127.0.0.1", port)
+
+        init {
+            daemon("ssh-test-echo-accept") {
+                while (true) {
+                    val socket: Socket =
+                        try {
+                            serverSocket.accept()
+                        } catch (_: IOException) {
+                            break
+                        }
+                    connections.incrementAndGet()
+                    daemon("ssh-test-echo") {
+                        try {
+                            socket.use { it.getInputStream().copyTo(it.getOutputStream()) }
+                        } catch (_: IOException) {
+                            // The peer went away.
+                        }
+                    }
+                }
+            }
+        }
+
+        override fun close() {
+            serverSocket.close()
+        }
+
+        private fun daemon(name: String, block: () -> Unit) {
+            Thread(block, name).apply { isDaemon = true }.start()
+        }
+    }
+
+    /**
+     * Sends [message] to [endpoint] and returns what comes back, or null when the endpoint does not
+     * answer: nothing listens, or the connection is closed before the answer is complete.
+     */
+    fun roundTrip(endpoint: SshTunnelEndpoint, message: String = "ping"): String? =
+        try {
+            Socket().use { socket ->
+                socket.connect(InetSocketAddress(endpoint.host, endpoint.port), 5_000)
+                socket.soTimeout = 5_000
+                val sent: ByteArray = message.toByteArray()
+                socket.getOutputStream().write(sent)
+                socket.getOutputStream().flush()
+                val received: ByteArray = socket.getInputStream().readNBytes(sent.size)
+                String(received).takeIf { received.size == sent.size }
+            }
+        } catch (_: IOException) {
+            null
+        }
+
+    /** True when nothing listens on the loopback [port]: a new server socket can take it. */
+    fun isFree(port: Int): Boolean =
+        try {
+            ServerSocket(port, 1, InetAddress.getLoopbackAddress()).close()
+            true
+        } catch (_: IOException) {
+            false
+        }
+
+    /**
+     * Polls [condition] until it holds and fails when it does not within [timeout]. Tests wait with
+     * this, never with a fixed sleep: what they wait for happens on other threads.
+     */
+    fun await(what: String, condition: () -> Boolean) {
+        val deadline: Long = System.nanoTime() + timeout.toNanos()
+        while (!condition()) {
+            if (System.nanoTime() > deadline) {
+                throw AssertionError("Timed out after $timeout waiting until $what")
+            }
+            Thread.sleep(10)
+        }
+    }
+
+    /**
+     * The threads of SSH clients that are alive and not in [before]: the timer and I/O threads that
+     * carry the client's name, and the acceptor, connector and processor threads of the I/O
+     * library, which do not. The in-process server has threads of the last kind while it serves a
+     * session, so this is empty only when the sessions of the clients are gone on both sides.
+     */
+    fun sshThreadsSince(before: Set<Thread>): List<String> =
+        (Thread.getAllStackTraces().keys - before)
+            .filter { it.isAlive && SSH_CLIENT_THREAD.containsMatchIn(it.name) }
+            .map { it.name }
+            .sorted()
+
+    fun liveThreads(): Set<Thread> = Thread.getAllStackTraces().keys.toSet()
+
+    private val SSH_CLIENT_THREAD =
+        Regex("sshd-SshClient|NioSocketAcceptor|NioSocketConnector|MinaProcessor")
 
     // ---- logs -----------------------------------------------------------------------------
 

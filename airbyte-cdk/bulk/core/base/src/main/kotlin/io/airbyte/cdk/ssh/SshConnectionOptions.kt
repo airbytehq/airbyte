@@ -5,13 +5,23 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 
-/** These can be passed in the connector configuration as additional parameters. */
+/**
+ * Keep-alive settings of the SSH tunnel client. These can be passed in the connector configuration
+ * as additional parameters.
+ */
 data class SshConnectionOptions(
     val sessionHeartbeatInterval: Duration,
     val globalHeartbeatInterval: Duration,
     val idleTimeout: Duration,
 ) {
     companion object {
+        /**
+         * What a connector gets when it passes no options, and what a configuration without the
+         * additional parameters gets: a session heartbeat every second, a global keep-alive request
+         * every two seconds, and no idle timeout.
+         */
+        val DEFAULT: SshConnectionOptions = fromAdditionalProperties(emptyMap())
+
         fun fromAdditionalProperties(map: Map<String, Any>) =
             SshConnectionOptions(
                 when (val millis = map["session_heartbeat_interval"]) {
