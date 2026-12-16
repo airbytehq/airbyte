@@ -119,6 +119,14 @@ abstract class AbstractJdbcSource<Datatype>(
      */
     protected abstract val allowedJdbcUrlParams: Set<String>
 
+    /**
+     * What happens on Airbyte Cloud when `jdbc_url_params` has a name outside
+     * [allowedJdbcUrlParams]: [JdbcUrlParams.Enforcement.FAIL] refuses the configuration, and
+     * [JdbcUrlParams.Enforcement.IGNORE_AND_WARN] ignores those names and logs a warning. A
+     * connector adopting an allow list passes `IGNORE_AND_WARN` until its next major version.
+     */
+    protected abstract val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement
+
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
         airbyteStream: ConfiguredAirbyteStream,
@@ -785,7 +793,8 @@ abstract class AbstractJdbcSource<Datatype>(
             JdbcUrlParams.parse(
                 config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(""),
                 allowedJdbcUrlParams,
-                enforceAllowedNames = isCloudDeployment,
+                checkAllowedNames = isCloudDeployment,
+                jdbcUrlParamsEnforcement,
             )
         val jdbcConfig = toDatabaseConfig(config)
         // Create the data source

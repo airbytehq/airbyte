@@ -58,9 +58,13 @@ internal class PinnedS3RestCatalog : RESTCatalog() {
                     S3FileIOProperties.STAGING_DIRECTORY,
                 )
 
+        private val serverS3AclKey =
+            Regex("""s3\.(?:write\.)?(?:x-amz-)?(?:acl|canned-acl|grants?)(?:[.-].*)?""")
+
         private fun isServerS3Option(key: String): Boolean =
             key.startsWith("s3.") &&
                 key !in blockedServerS3Keys &&
+                !serverS3AclKey.matches(key) &&
                 !key.startsWith("s3.access-grants.") &&
                 !key.startsWith(S3FileIOProperties.ACCESS_POINTS_PREFIX)
 

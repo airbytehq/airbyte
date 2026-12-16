@@ -13,6 +13,15 @@ import org.junit.jupiter.params.provider.ValueSource
 
 class JdbcUrlParamsTest {
 
+    private fun parse(
+        jdbcUrlParams: String?,
+        allowed: Set<String>,
+        featureFlags: Set<FeatureFlag>,
+        globalAllowed: Set<String> = JdbcUrlParams.GLOBAL_ALLOWED,
+        cloudEnforcement: JdbcUrlParams.Enforcement = JdbcUrlParams.Enforcement.FAIL,
+    ): Map<String, String> =
+        JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags, cloudEnforcement, globalAllowed)
+
     // Parsing: the same on and off Airbyte Cloud.
 
     @ParameterizedTest
@@ -20,7 +29,7 @@ class JdbcUrlParamsTest {
     fun namesAreReturnedAsSpelledAndValuesAreTrimmedAndDecoded(cloud: Boolean) {
         assertEquals(
             mapOf("LoginTimeout" to "5", "any.Name_1-x" to "a=b&c %", "app" to "x", "pad" to " y "),
-            JdbcUrlParams.parse(
+            parse(
                 "LoginTimeout=5& any.Name_1-x =a%3Db%26c%20%25&app= x &pad=%20y%20&",
                 allowed = setOf("loginTimeout", "any.Name_1-x", "app", "pad"),
                 featureFlags = flags(cloud),
@@ -33,11 +42,11 @@ class JdbcUrlParamsTest {
     fun anEmptyValueGivesNoProperties(jdbcUrlParams: String) {
         assertEquals(
             emptyMap<String, String>(),
-            JdbcUrlParams.parse(jdbcUrlParams, emptySet(), CLOUD),
+            parse(jdbcUrlParams, emptySet(), CLOUD),
         )
         assertEquals(
             emptyMap<String, String>(),
-            JdbcUrlParams.parse(jdbcUrlParams, emptySet(), OSS),
+            parse(jdbcUrlParams, emptySet(), OSS),
         )
     }
 
@@ -46,13 +55,13 @@ class JdbcUrlParamsTest {
     fun oneLeadingQuestionMarkIsIgnored(cloud: Boolean) {
         assertEquals(
             mapOf("query_tag" to "nightly-sync", "TIMEZONE" to "UTC"),
-            JdbcUrlParams.parse(
+            parse(
                 " ?query_tag=nightly-sync&TIMEZONE=UTC",
                 allowed = setOf("query_tag", "TIMEZONE"),
                 featureFlags = flags(cloud),
             ),
         )
-        assertEquals(emptyMap<String, String>(), JdbcUrlParams.parse("?", emptySet(), flags(cloud)))
+        assertEquals(emptyMap<String, String>(), parse("?", emptySet(), flags(cloud)))
     }
 
     @ParameterizedTest
@@ -60,7 +69,7 @@ class JdbcUrlParamsTest {
     fun onCloudAQuestionMarkElsewhereIsPartOfTheName(jdbcUrlParams: String) {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse(jdbcUrlParams, setOf("query_tag", "TIMEZONE"), CLOUD)
+                parse(jdbcUrlParams, setOf("query_tag", "TIMEZONE"), CLOUD)
             }
         assertEquals(
             "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
@@ -70,7 +79,7 @@ class JdbcUrlParamsTest {
 
     @Test
     fun aNullValueGivesNoProperties() {
-        assertEquals(emptyMap<String, String>(), JdbcUrlParams.parse(null, emptySet(), CLOUD))
+        assertEquals(emptyMap<String, String>(), parse(null, emptySet(), CLOUD))
     }
 
     @ParameterizedTest
@@ -78,7 +87,7 @@ class JdbcUrlParamsTest {
     fun aValueMayBeEmpty(cloud: Boolean) {
         assertEquals(
             mapOf("loginTimeout" to "", "applicationName" to ""),
-            JdbcUrlParams.parse(
+            parse(
                 "loginTimeout=&applicationName= ",
                 allowed = setOf("loginTimeout", "applicationName"),
                 featureFlags = flags(cloud),
@@ -95,7 +104,7 @@ class JdbcUrlParamsTest {
                 "loginTimeout" to "5=",
                 "a" to "b=c;d=e",
             ),
-            JdbcUrlParams.parse(
+            parse(
                 "options=-c search_path=myschema&loginTimeout=5=&a=b=c;d=e",
                 allowed = setOf("options", "loginTimeout", "a"),
                 featureFlags = flags(cloud),
@@ -118,7 +127,7 @@ class JdbcUrlParamsTest {
         for (featureFlags in listOf(CLOUD, OSS)) {
             val error =
                 assertThrows<ConfigErrorException> {
-                    JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout"), featureFlags)
+                    parse(jdbcUrlParams, setOf("loginTimeout"), featureFlags)
                 }
             assertEquals(
                 "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
@@ -132,7 +141,7 @@ class JdbcUrlParamsTest {
     fun invalidUrlEncodingIsRefusedWithoutTheValue(cloud: Boolean) {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse(
+                parse(
                     "loginTimeout=$SECRET_VALUE%zz",
                     setOf("loginTimeout"),
                     flags(cloud),
@@ -149,12 +158,38 @@ class JdbcUrlParamsTest {
     fun aRepeatedNameKeepsTheLastValue(cloud: Boolean) {
         assertEquals(
             mapOf("loginTimeout" to "100"),
-            JdbcUrlParams.parse(
+            parse(
                 "loginTimeout=5&loginTimeout=100",
                 setOf("loginTimeout"),
                 flags(cloud),
             ),
         )
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun aNameRepeatedWithDifferentCapitalizationIsRefused(cloud: Boolean) {
+        for (enforcement in JdbcUrlParams.Enforcement.entries) {
+            for (jdbcUrlParams in
+                listOf(
+                    "loginTimeout=5&LOGINTIMEOUT=100",
+                    "loginTimeout=5&loginTimeout=6&LoginTimeout=7",
+                )) {
+                val error =
+                    assertThrows<ConfigErrorException> {
+                        parse(
+                            jdbcUrlParams,
+                            setOf("loginTimeout"),
+                            flags(cloud),
+                            cloudEnforcement = enforcement,
+                        )
+                    }
+                assertEquals(
+                    "JDBC URL parameters contain the same name more than once with different capitalization.",
+                    error.message,
+                )
+            }
+        }
     }
 
     // Allow list: enforced on Airbyte Cloud only.
@@ -163,7 +198,7 @@ class JdbcUrlParamsTest {
     fun allowedNamesMatchInAnySpellingAndAreReturnedAsSpelled() {
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationname" to "x"),
-            JdbcUrlParams.parse(
+            parse(
                 "LOGINTIMEOUT=5&applicationname=x",
                 allowed = setOf("loginTimeout", "applicationName"),
                 featureFlags = CLOUD,
@@ -184,7 +219,7 @@ class JdbcUrlParamsTest {
     fun onCloudANameOutsideTheAllowedNamesIsRefused(jdbcUrlParams: String) {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse(jdbcUrlParams, setOf("loginTimeout", "Abc"), CLOUD)
+                parse(jdbcUrlParams, setOf("loginTimeout", "Abc"), CLOUD)
             }
         assertEquals(
             "JDBC URL parameters contain a name that this connector does not accept. " +
@@ -197,7 +232,7 @@ class JdbcUrlParamsTest {
     fun onCloudAnEmptyAllowedListRefusesEveryName() {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse("loginTimeout=5", emptySet(), CLOUD)
+                parse("loginTimeout=5", emptySet(), CLOUD)
             }
         assertEquals("This connector does not accept JDBC URL parameters.", error.message)
     }
@@ -207,7 +242,7 @@ class JdbcUrlParamsTest {
     fun onCloudANameWithOtherCharactersIsRefused(jdbcUrlParams: String) {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse(jdbcUrlParams, setOf("user", "key", "a"), CLOUD)
+                parse(jdbcUrlParams, setOf("user", "key", "a"), CLOUD)
             }
         assertEquals(
             "JDBC URL parameter names may contain only ASCII letters, digits, '.', '_', '-' and '\$'.",
@@ -219,7 +254,7 @@ class JdbcUrlParamsTest {
     fun onCloudANameMayContainDollarSigns() {
         assertEquals(
             mapOf("oracle.jdbc.\$x" to "1", "A\$B" to "2"),
-            JdbcUrlParams.parse(
+            parse(
                 "oracle.jdbc.\$x=1&A\$B=2",
                 setOf("oracle.jdbc.\$x", "a\$b"),
                 CLOUD,
@@ -236,7 +271,7 @@ class JdbcUrlParamsTest {
     fun onCloudGlobalNamesAreAcceptedWithTheConnectorNames() {
         assertEquals(
             mapOf("LOGINTIMEOUT" to "5", "applicationName" to "x"),
-            JdbcUrlParams.parse(
+            parse(
                 "LOGINTIMEOUT=5&applicationName=x",
                 allowed = setOf("applicationName"),
                 featureFlags = CLOUD,
@@ -245,7 +280,7 @@ class JdbcUrlParamsTest {
         )
         assertEquals(
             mapOf("loginTimeout" to "5"),
-            JdbcUrlParams.parse("loginTimeout=5", emptySet(), CLOUD, setOf("loginTimeout")),
+            parse("loginTimeout=5", emptySet(), CLOUD, setOf("loginTimeout")),
         )
     }
 
@@ -253,7 +288,7 @@ class JdbcUrlParamsTest {
     fun onCloudTheRefusalListsGlobalAndConnectorNames() {
         val error =
             assertThrows<ConfigErrorException> {
-                JdbcUrlParams.parse("socketTimeout=5", setOf("b"), CLOUD, setOf("a"))
+                parse("socketTimeout=5", setOf("b"), CLOUD, setOf("a"))
             }
         assertEquals(
             "JDBC URL parameters contain a name that this connector does not accept. " +
@@ -266,7 +301,7 @@ class JdbcUrlParamsTest {
     fun offCloudEveryNameIsAccepted() {
         assertEquals(
             mapOf("loginTimeout" to "5", SECRET_NAME to "x", "user" to "y", "a:b" to "1"),
-            JdbcUrlParams.parse(
+            parse(
                 "loginTimeout=5&$SECRET_NAME=x&user=y&a:b=1",
                 allowed = setOf("loginTimeout"),
                 featureFlags = OSS,
@@ -274,22 +309,93 @@ class JdbcUrlParamsTest {
         )
         assertEquals(
             mapOf(SECRET_NAME to "x"),
-            JdbcUrlParams.parse("$SECRET_NAME=x", allowed = emptySet(), featureFlags = OSS),
+            parse("$SECRET_NAME=x", allowed = emptySet(), featureFlags = OSS),
         )
+    }
+
+    @Test
+    fun onCloudIgnoreAndWarnIgnoresNamesThatAreNotAccepted() {
+        assertEquals(
+            mapOf("loginTimeout" to "5"),
+            parse(
+                "loginTimeout=5&$SECRET_NAME=$SECRET_VALUE&uſer=x",
+                setOf("loginTimeout", "Abc"),
+                CLOUD,
+                cloudEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
+            ),
+        )
+    }
+
+    @Test
+    fun onCloudIgnoreAndWarnWithAnEmptyAllowedListIgnoresEveryName() {
+        assertEquals(
+            emptyMap<String, String>(),
+            parse(
+                "loginTimeout=5",
+                emptySet(),
+                CLOUD,
+                cloudEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
+            ),
+        )
+    }
+
+    @Test
+    fun ignoreAndWarnStillRefusesMalformedPairs() {
+        val error =
+            assertThrows<ConfigErrorException> {
+                parse(
+                    "loginTimeout",
+                    emptySet(),
+                    CLOUD,
+                    cloudEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
+                )
+            }
+        assertEquals(
+            "JDBC URL parameters must be 'name=value' pairs separated by '&'.",
+            error.message,
+        )
+    }
+
+    @Test
+    fun thePublicParseTakesAnEnforcement() {
+        assertEquals(
+            emptyMap<String, String>(),
+            JdbcUrlParams.parse(
+                "$SECRET_NAME=x",
+                setOf("loginTimeout"),
+                CLOUD,
+                JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
+            ),
+        )
+        assertThrows<ConfigErrorException> {
+            JdbcUrlParams.parse(
+                "$SECRET_NAME=x",
+                setOf("loginTimeout"),
+                CLOUD,
+                JdbcUrlParams.Enforcement.FAIL,
+            )
+        }
     }
 
     @Test
     fun noMessageContainsTheValue() {
         val messages =
             listOf<() -> Unit>(
-                    { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE", setOf("a"), CLOUD) },
-                    { JdbcUrlParams.parse("$SECRET_NAME=$SECRET_VALUE", emptySet(), CLOUD) },
-                    { JdbcUrlParams.parse(SECRET_NAME, setOf(SECRET_NAME), CLOUD) },
+                    { parse("$SECRET_NAME=$SECRET_VALUE", setOf("a"), CLOUD) },
+                    { parse("$SECRET_NAME=$SECRET_VALUE", emptySet(), CLOUD) },
+                    { parse(SECRET_NAME, setOf(SECRET_NAME), CLOUD) },
                     {
-                        JdbcUrlParams.parse(
+                        parse(
                             "$SECRET_NAME=$SECRET_VALUE%zz",
                             setOf(SECRET_NAME),
                             CLOUD,
+                        )
+                    },
+                    {
+                        parse(
+                            "$SECRET_NAME=$SECRET_VALUE&${SECRET_NAME.uppercase()}=$SECRET_VALUE",
+                            emptySet(),
+                            OSS,
                         )
                     },
                 )
