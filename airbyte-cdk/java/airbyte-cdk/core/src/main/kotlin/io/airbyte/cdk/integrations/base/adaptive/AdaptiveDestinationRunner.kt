@@ -53,9 +53,6 @@ object AdaptiveDestinationRunner {
                 if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudDestinationSupplier.get()
                 }
-                if (deploymentMode == null) {
-                    LOGGER.warn { "AIRBYTE_EDITION is unset; using community behavior" }
-                }
                 return ossDestinationSupplier.get()
             }
 

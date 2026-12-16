@@ -139,7 +139,7 @@ class AbstractJdbcSourceConnectionParametersTest {
         override val featureFlags: FeatureFlags =
             FeatureFlagsWrapper.overridingDeploymentMode(
                 EnvVariableFeatureFlags(),
-                if (cloud) "CLOUD" else "OSS",
+                if (cloud) "CLOUD" else "COMMUNITY",
             )
 
         var toDatabaseConfigCalls = 0

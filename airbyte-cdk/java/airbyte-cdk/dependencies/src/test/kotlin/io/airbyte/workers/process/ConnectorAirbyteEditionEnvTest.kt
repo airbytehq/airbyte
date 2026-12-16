@@ -9,6 +9,14 @@ import org.junit.jupiter.api.Test
 
 internal class ConnectorAirbyteEditionEnvTest {
     @Test
+    fun `supplies Community to test containers when the fixture edition is absent`() {
+        assertEquals(
+            mapOf("AIRBYTE_EDITION" to "COMMUNITY"),
+            connectorAirbyteEditionEnv("") { null },
+        )
+    }
+
+    @Test
     fun `falls back to the fixture edition when no prefixed override is set`() {
         assertEquals(
             mapOf("AIRBYTE_EDITION" to "CLOUD"),

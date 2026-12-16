@@ -3,17 +3,14 @@
  */
 package io.airbyte.cdk.test.fixtures.legacy
 
+import io.airbyte.cdk.command.AirbyteEdition
 import io.airbyte.protocol.models.v0.ConnectorSpecification
 
 abstract class BaseConnector : Integration {
     open val featureFlags: FeatureFlags = EnvVariableFeatureFlags()
 
     val isCloudDeployment
-        get() =
-            AdaptiveSourceRunner.CLOUD_MODE.equals(
-                featureFlags.deploymentMode()?.trim(),
-                ignoreCase = true,
-            )
+        get() = AirbyteEdition.isAirbyteCloud(featureFlags.deploymentMode())
 
     /**
      * By convention the spec is stored as a resource for java connectors. That resource is called

@@ -161,7 +161,9 @@ data object CliRunner {
     }
 
     private val Array<out FeatureFlag>.systemEnv: Map<String, String>
-        get() = toSet().map { it.envVar.name to it.requiredEnvVarValue }.toMap()
+        get() =
+            mapOf(FeatureFlag.EnvVar.AIRBYTE_EDITION.name to "COMMUNITY") +
+                associate { it.envVar.name to it.requiredEnvVarValue }
 
     private fun inputFile(contents: Any?): Path? = contents?.let {
         inputFileFromString(Jsons.writeValueAsString(contents))

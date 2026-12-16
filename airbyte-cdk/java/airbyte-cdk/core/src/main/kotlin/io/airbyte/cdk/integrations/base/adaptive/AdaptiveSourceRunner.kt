@@ -50,9 +50,6 @@ object AdaptiveSourceRunner {
                 if (AirbyteEdition.isAirbyteCloud(deploymentMode)) {
                     return cloudSourceSupplier.get()
                 }
-                if (deploymentMode == null) {
-                    LOGGER.warn { "AIRBYTE_EDITION is unset; using community behavior" }
-                }
                 return ossSourceSupplier.get()
             }
 
