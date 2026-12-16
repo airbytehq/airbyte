@@ -10,10 +10,6 @@ airbyteJavaConnector {
     useLocalCdk = true
 }
 
-tasks.withType(Test).configureEach {
-    environment 'AIRBYTE_EDITION', 'COMMUNITY'
-}
-
 application {
     mainClass = 'io.airbyte.integrations.source.clickhouse.ClickHouseSource'
     applicationDefaultJvmArgs = ['-XX:+ExitOnOutOfMemoryError', '-XX:MaxRAMPercentage=75.0']
