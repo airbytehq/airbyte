@@ -1,8 +1,8 @@
 # See [Connector Acceptance Tests](https://docs.airbyte.com/connector-development/testing-connectors/connector-acceptance-tests-reference)
 # for more information about how to configure these tests
 connector_image: airbyte/source-commercetools:dev
-# The GSM test secret SECRET_SOURCE-COMMERCETOOLS__CREDS is disabled, so the
-# `secrets/config.json` discovery, basic_read, incremental and full_refresh tests were removed.
+# No valid test credentials available at the moment, so the `secrets/config.json`
+# discovery, basic_read, incremental and full_refresh tests were removed.
 tests:
   spec:
     - spec_path: "source_commercetools/spec.yaml"

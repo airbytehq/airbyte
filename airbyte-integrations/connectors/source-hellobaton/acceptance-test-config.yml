@@ -12,8 +12,8 @@ acceptance_tests:
       - config_path: "integration_tests/invalid_config.json"
         status: "failed"
   discovery:
-    bypass_reason: "The GSM test secret SECRET_SOURCE-HELLOBATON__CREDS is disabled"
+    bypass_reason: "No valid test credentials available at the moment"
   basic_read:
-    bypass_reason: "The GSM test secret SECRET_SOURCE-HELLOBATON__CREDS is disabled"
+    bypass_reason: "No valid test credentials available at the moment"
   full_refresh:
-    bypass_reason: "The GSM test secret SECRET_SOURCE-HELLOBATON__CREDS is disabled"
+    bypass_reason: "No valid test credentials available at the moment"
