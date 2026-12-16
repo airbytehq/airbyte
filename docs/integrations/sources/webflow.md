@@ -107,7 +107,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                |
 | :------ | :--------- | :------------------------------------------------------- | :--------------------------------------------------------------------- |
-| 1.0.0 | 2026-12-16 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Migrate to the Webflow Data API v2. This is a breaking change, see the [migration guide](https://docs.airbyte.com/integrations/sources/webflow-migrations#upgrading-to-100) |
+| 1.0.0 | 2026-12-16 | [94512](https://github.com/airbytehq/airbyte/pull/94512) | Migrate to the Webflow Data API v2. This is a breaking change, see the [migration guide](https://docs.airbyte.com/integrations/sources/webflow-migrations#upgrading-to-100) |
 | 0.1.47 | 2026-12-15 | [89532](https://github.com/airbytehq/airbyte/pull/89532) | Upgrade to airbyte-cdk 7.x and Python 3.13 |
 | 0.1.46 | 2025-05-24 | [59994](https://github.com/airbytehq/airbyte/pull/59994) | Update dependencies |
 | 0.1.45 | 2025-05-04 | [58958](https://github.com/airbytehq/airbyte/pull/58958) | Update dependencies |
