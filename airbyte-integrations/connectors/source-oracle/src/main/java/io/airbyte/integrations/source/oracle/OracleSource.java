@@ -44,7 +44,7 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
   private final boolean airbyteCloud;
 
   private static final String KEY_STORE_FILE_PATH = "clientkeystore.jks";
-  private static final String KEY_STORE_PASS = RandomStringUtils.randomAlphanumeric(8);
+  private static final String KEY_STORE_PASS = RandomStringUtils.secure().nextAlphanumeric(8);
 
   private static final String SID = "sid";
   private static final String SERVICE_NAME = "service_name";

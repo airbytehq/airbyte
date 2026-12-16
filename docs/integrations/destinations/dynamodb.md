@@ -1,6 +1,5 @@
 # DynamoDB
 
-| 0.1.9 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 This destination writes data to AWS DynamoDB.
 
 The Airbyte DynamoDB destination allows you to sync data to AWS DynamoDB. Each stream is written to
@@ -92,6 +91,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                                     |
 | :------ | :--------- | :--------------------------------------------------------- | :---------------------------------------------------------- |
+| 0.1.9 | 2026-12-16 | [94388](https://github.com/airbytehq/airbyte/pull/94388) | Require `AIRBYTE_EDITION` to be `CLOUD` or `COMMUNITY`. |
 | 0.1.8   | 2024-01-03 | [#33924](https://github.com/airbytehq/airbyte/pull/33924)  | Add new ap-southeast-3 AWS region                           |
 | 0.1.7   | 2022-11-03 | [\#18672](https://github.com/airbytehq/airbyte/pull/18672) | Added strict-encrypt cloud runner                           |
 | 0.1.6   | 2022-11-01 | [\#18672](https://github.com/airbytehq/airbyte/pull/18672) | Enforce to use ssl connection                               |

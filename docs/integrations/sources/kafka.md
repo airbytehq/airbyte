@@ -1,6 +1,5 @@
 # Kafka
 
-| 0.4.6 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 This page guides you through the process of setting up the Kafka source connector.
 
 ## Set up guide
@@ -106,6 +105,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                                                                       | Subject                                                              |
 | :------ | :--------- |:---------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------|
+| 0.4.6 | 2026-12-16 | [94388](https://github.com/airbytehq/airbyte/pull/94388) | Require `AIRBYTE_EDITION` to be `CLOUD` or `COMMUNITY`. |
 | 0.4.5 | 2026-11-20 | [94025](https://github.com/airbytehq/airbyte/pull/94025) | Update base image to java-connector-base 2.0.6 |
 | 0.4.4 | 2026-11-04 | [91018](https://github.com/airbytehq/airbyte/pull/91018) | Update Java CDK, Kafka/Confluent libraries and security dependencies. |
 | 0.4.3 | 2026-11-04 | [90996](https://github.com/airbytehq/airbyte/pull/90996) | Enable on Airbyte Cloud with TLS-only Kafka broker connections; avoid logging SASL credentials. |

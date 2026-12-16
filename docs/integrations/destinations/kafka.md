@@ -1,6 +1,5 @@
 # Kafka
 
-| 0.1.15 | 2026-12-10 | — | Detect Airbyte Cloud using `AIRBYTE_EDITION`. |
 ## Overview
 
 The Airbyte Kafka destination allows you to sync data to Kafka. Each stream is written to the corresponding Kafka topic.
@@ -132,6 +131,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                             | Subject                                                                        |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------------------------------------------  |
+| 0.1.15 | 2026-12-16 | [94388](https://github.com/airbytehq/airbyte/pull/94388) | Require `AIRBYTE_EDITION` to be `CLOUD` or `COMMUNITY`. |
 | 0.1.14  | 2026-11-20 | [94019](https://github.com/airbytehq/airbyte/pull/94019) | Update base image to java-connector-base 2.0.6 |
 | 0.1.13  | 2026-11-04 | [91019](https://github.com/airbytehq/airbyte/pull/91019) | Update Java CDK, Kafka libraries and security dependencies. |
 | 0.1.12 | 2026-11-04 | [90997](https://github.com/airbytehq/airbyte/pull/90997) | Enable on Airbyte Cloud with TLS-only Kafka broker connections; avoid logging SASL credentials. |
