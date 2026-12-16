@@ -12,7 +12,7 @@ If you sync either removed stream:
 
 1. Enable `units` or `units_types` in your connection if you don't already sync it.
 2. Point downstream queries, models, and dashboards at the `units` or `units_types` table instead. The columns are the same.
-3. Refresh the source schema and approve the removal of the two streams. Until the schema is refreshed, syncs report the two streams as incomplete.
+3. Remove the two streams from the connection. If the connection's schema change setting is **Propagate all field and stream changes**, Airbyte removes them before the next sync. With **Propagate field changes only** or **Approve all changes myself**, refresh the source schema and approve the removal in the connection's **Schema** tab; until you do, syncs report the two streams as incomplete. With **Stop future syncs**, the connection pauses until you review the change.
 4. Optionally, drop the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` tables from your destination. Airbyte no longer updates them.
 
 ### `quotes`
