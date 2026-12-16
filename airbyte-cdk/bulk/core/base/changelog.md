@@ -1,3 +1,21 @@
+## Version 1.2.0
+
+[#NNNNN](https://github.com/airbytehq/airbyte/pull/NNNNN) — The SSH tunnel client can verify the identity of the bastion and read passphrase-protected private keys. `createTunnelSession` and `startTunnelAndGetEndpoint` keep their signatures. Every new input is pasted content: no key, certificate, `known_hosts` file or SSH configuration is read from the file system of the connector.
+
+- Trusted host keys: public key lines, or `ssh-keyscan` output as it is (`known_hosts` lines, hashed host fields included; the host field is ignored). The bastion must present one of these keys. The client's host key algorithm preference is reordered so that a bastion with several host keys presents one of a trusted type.
+- Trusted host CA keys: public key lines, with or without a `@cert-authority` marker. The bastion must present a host certificate that is signed by one of these keys with `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, `rsa-sha2-256` or `rsa-sha2-512`, is of the host type, is valid now, names the configured tunnel host among its principals (`*` and `?` patterns as in OpenSSH) and has no critical options. With both settings, a certificate that is not acceptable counts as its plain key, as in OpenSSH.
+- A line that is not understood in either setting is a config error that names the setting and the line number.
+- With neither setting, every host key is accepted as before, and one warning per tunnel session logs the type and `SHA256:` fingerprint of the presented key.
+- Private keys protected by a passphrase are read in the OpenSSH, legacy PEM and PKCS#8 formats. `org.bouncycastle:bcpkix-jdk18on` 1.86 is a new runtime dependency, needed for PKCS#8.
+- **TODO(merge): placeholder for the spec-side changes of this release** (shared `SshTunnelSpecification` class; settings `ssh_key_passphrase`, `trusted_host_keys`, `trusted_host_ca_keys`).
+- `SshBastionContainer` (test fixtures) gains `hostPublicKeys`, `hostCaPublicKey` and a constructor with `hostCertificate`, which makes the bastion present host certificates signed by a test certificate authority.
+
+#### Behavior changes
+
+- The tunnel no longer offers the SSH identities of the home directory (`~/.ssh/id_*`) to the bastion and no longer applies `~/.ssh/config`. It authenticates with the configured private key or password only, and dials the configured host, in lower case as OpenSSH does.
+- These failures are now config errors (`ConfigErrorException`) with a message that says what to change, where they were a `RuntimeException` around an `SshException`, or a raw `FailedLoginException`, `CredentialException` or `IOException`: a bastion that refuses the login (wrong user, key or password, or an authentication method the bastion does not allow); a host key or host certificate that is not trusted, with the types and fingerprints of the presented and the expected keys; a host certificate that the SSH library refuses, with or without trust settings, with the reason in fixed wording (text that the certificate carries is not repeated); a private key that cannot be read, that needs a passphrase, or whose passphrase is wrong. Timeouts are config errors as before. Network failures (connection refused, unknown host, connection reset) are unchanged.
+- The private key is read before the connection to the bastion is opened, so a key that cannot be read is reported without contacting the bastion.
+
 ## Version 1.1.0
 
 [#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `IGNORE_AND_WARN` ignores those names, so they are not in the returned properties, and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.
