@@ -408,6 +408,29 @@ internal object SshTestFixture {
         return server
     }
 
+    // ---- client ---------------------------------------------------------------------------
+
+    fun passwordMethod(
+        server: Server,
+        host: String = "localhost",
+        user: String = USER,
+        password: String = PASSWORD,
+    ) = SshPasswordAuthTunnelMethod(host, server.port, user, password)
+
+    fun keyMethod(
+        server: Server,
+        key: String,
+        host: String = "localhost",
+        user: String = USER,
+    ) = SshKeyAuthTunnelMethod(host, server.port, user, key)
+
+    /** Opens a tunnel session through the internal entry point, with explicit trust settings. */
+    fun open(
+        server: Server,
+        trust: SshTrustSettings = SshTrustSettings.NONE,
+        method: SshTunnelMethodConfiguration = passwordMethod(server),
+    ): TunnelSession = openTunnelSession(remote, method, options, trust)
+
     // ---- logs -----------------------------------------------------------------------------
 
     /** Collects the log events of the SSH tunnel code while it is open. */
