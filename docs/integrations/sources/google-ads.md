@@ -377,7 +377,9 @@ For detailed information, refer to the [official documentation.](https://develop
 
 If Google Ads denies access to an account with an HTTP 403 error, the stream fails with a configuration error. The error includes Google's message and, for a request to one account, the customer ID. Earlier versions skipped these accounts and could finish the sync with no records. To fix the error, make sure that the authenticated user can access the account, directly or through a manager account. Also make sure that the Google Cloud project of the OAuth client exists and has the Google Ads API turned on.
 
-The connector still skips an account that is not enabled, for example an account that did not finish signup or is deactivated. The other accounts sync as usual.
+The connector reads the child accounts of every account that the authenticated user can access, also the accounts that are not in **Customer ID(s)**. A 403 error from one of these accounts also fails the sync.
+
+The connector still skips an account that is not enabled, for example an account that did not finish signup or is deactivated. The other accounts sync as usual. If no selected account is enabled, the streams finish with no records, and a Full Refresh Overwrite sync empties their destination tables. To leave out these accounts before the connector sends requests to them, set **Customer Statuses Filter** to `ENABLED`.
 
 ## Note on Conversion Windows
 

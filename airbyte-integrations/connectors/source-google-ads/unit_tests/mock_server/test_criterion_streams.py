@@ -115,6 +115,8 @@ def test_criterion_403_fails_stream(stream_name):
         output = read(source, config=config, catalog=catalog)
 
     assert len(output.records) == 0
+    assert [error.trace.error.failure_type.value for error in output.errors if error.trace.error.stream_descriptor] == ["config_error"]
+    assert output.get_stream_statuses(stream_name)[-1] == AirbyteStreamStatus.INCOMPLETE
 
 
 @freeze_time("2024-01-14 12:00:00")
