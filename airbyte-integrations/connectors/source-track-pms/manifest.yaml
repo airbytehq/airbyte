@@ -1953,7 +1953,7 @@ definitions:
                 response_filters:
                   - type: HttpResponseFilter
                     action: IGNORE
-                    predicate: "{{ response.status == 404 }}"
+                    predicate: "{{ response.status == 404 and response.code == 'RESERVATION_NOT_FOUND' }}"
                     http_codes: []
                     error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
