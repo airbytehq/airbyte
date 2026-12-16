@@ -49,3 +49,7 @@ def integrationTestTask = tasks.register('integrationTest', Test) {
 tasks.named('check').configure {
     dependsOn integrationTest
 }
+
+tasks.withType(Test).configureEach {
+    environment 'AIRBYTE_EDITION', 'COMMUNITY'
+}

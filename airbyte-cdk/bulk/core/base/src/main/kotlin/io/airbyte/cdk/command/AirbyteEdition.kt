@@ -8,8 +8,9 @@ import io.airbyte.cdk.SystemErrorException
 object AirbyteEdition {
     /** Requires an explicit Cloud or Community edition. */
     @JvmStatic
-    fun isAirbyteCloud(): Boolean =
-        isAirbyteCloud(System.getenv(FeatureFlag.EnvVar.AIRBYTE_EDITION.name))
+    fun isAirbyteCloud(): Boolean = isAirbyteCloud(readEdition())
+
+    fun readEdition(): String? = System.getenv(FeatureFlag.EnvVar.AIRBYTE_EDITION.name)
 
     @JvmStatic
     fun isAirbyteCloud(edition: String?): Boolean =

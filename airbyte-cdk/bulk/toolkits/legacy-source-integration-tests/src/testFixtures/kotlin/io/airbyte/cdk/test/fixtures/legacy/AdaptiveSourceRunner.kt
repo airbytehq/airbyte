@@ -19,7 +19,7 @@ object AdaptiveSourceRunner {
     const val CLOUD_MODE: String = "CLOUD"
 
     fun baseOnEnv(): OssSourceBuilder {
-        val mode = System.getenv(AIRBYTE_EDITION_KEY)
+        val mode = AirbyteEdition.readEdition()
         return OssSourceBuilder(mode)
     }
 

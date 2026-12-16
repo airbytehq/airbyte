@@ -25,6 +25,7 @@ import aws.smithy.kotlin.runtime.http.engine.crt.CrtHttpEngine
 import aws.smithy.kotlin.runtime.net.url.Url
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.AirbyteEdition
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.aws.AWSAccessKeyConfigurationProvider
 import io.airbyte.cdk.load.command.aws.AWSArnRoleConfigurationProvider
@@ -286,12 +287,6 @@ class S3ClientFactory(
                     ?: assumeRoleExternalId?.takeIf { it.isNotBlank() },
         )
 
-    private fun isCloud(): Boolean {
-        val flag = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT
-        return flag in featureFlags ||
-            listOf(flag.envVar.name, "DEPLOYMENT_MODE").any { name ->
-                System.getenv(name)?.trim()?.equals(flag.requiredEnvVarValue, ignoreCase = true) ==
-                    true
-            }
-    }
+    private fun isCloud(): Boolean =
+        FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags || AirbyteEdition.isAirbyteCloud()
 }
