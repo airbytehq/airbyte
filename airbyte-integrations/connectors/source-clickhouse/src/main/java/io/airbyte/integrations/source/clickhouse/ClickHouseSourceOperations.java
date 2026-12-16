@@ -74,7 +74,7 @@ public class ClickHouseSourceOperations extends JdbcSourceOperations {
 
   @Override
   public boolean isCursorType(final JDBCType type) {
-    return JdbcUtils.ALLOWED_CURSOR_TYPES.contains(type);
+    return JdbcUtils.INSTANCE.getALLOWED_CURSOR_TYPES().contains(type);
   }
 
 }

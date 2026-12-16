@@ -5,8 +5,8 @@ plugins {
 }
 
 airbyteJavaConnector {
-    cdkVersionRequired = '0.48.18'
-    useLocalCdk = false
+    cdkVersionRequired = '0.52.0'
+    useLocalCdk = true
 }
 
 application {
@@ -47,7 +47,7 @@ dependencies {
         }
     }
 
-    testImplementation testFixtures("io.airbyte.cdk:airbyte-cdk-db-sources:${airbyteJavaConnector.cdkVersionRequired}")
-    integrationTestJavaImplementation testFixtures("io.airbyte.cdk:airbyte-cdk-db-sources:${airbyteJavaConnector.cdkVersionRequired}")
+    testImplementation testFixtures(project(':airbyte-cdk:java:airbyte-cdk:airbyte-cdk-db-sources'))
+    integrationTestJavaImplementation testFixtures(project(':airbyte-cdk:java:airbyte-cdk:airbyte-cdk-db-sources'))
     testImplementation 'org.testcontainers:kafka:1.21.4'
 }
