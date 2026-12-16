@@ -33,6 +33,7 @@ FACEBOOK_RATE_LIMIT_ERROR_CODES = {
     80006,
     80008,
 }
+FACEBOOK_API_UNKNOWN_ERROR_CODE = 1
 FACEBOOK_TEMPORARY_OAUTH_ERROR_CODE = 2
 FACEBOOK_BATCH_ERROR_CODE = 960
 FACEBOOK_UNKNOWN_ERROR_CODE = 99
@@ -211,15 +212,19 @@ def traced_exception(fb_exception: FacebookRequestError):
             "with all required permissions."
         )
 
-    elif "An unknown error occurred" in msg and "error_user_title" in fb_exception._error:
-        msg = fb_exception._error["error_user_title"]
-        if "profile is not linked to delegate page" in msg or "el perfil no est" in msg:
-            failure_type = FailureType.config_error
-            friendly_msg = (
-                "Current profile is not linked to delegate page. Check if correct business (not personal) "
-                "Ad Account Id is used (as in Ads Manager), re-authenticate if FB oauth is used or refresh "
-                "access token with all required permissions."
-            )
+    elif (
+        "An unknown error occurred" in msg
+        and isinstance(fb_exception._error, dict)
+        and isinstance(error_user_title := fb_exception._error.get("error_user_title"), str)
+        and ("profile is not linked to delegate page" in error_user_title or "el perfil no est" in error_user_title)
+    ):
+        msg = error_user_title
+        failure_type = FailureType.config_error
+        friendly_msg = (
+            "Current profile is not linked to delegate page. Check if correct business (not personal) "
+            "Ad Account Id is used (as in Ads Manager), re-authenticate if FB oauth is used or refresh "
+            "access token with all required permissions."
+        )
     elif "reduce the amount of data" in msg:
         failure_type = FailureType.config_error
         friendly_msg = (
@@ -243,6 +248,14 @@ def traced_exception(fb_exception: FacebookRequestError):
     elif fb_exception.http_status() == 503:
         return AirbyteTracedException(
             message="The Facebook API service is temporarily unavailable. This issue should resolve itself, and does not require further action.",
+            internal_message=str(fb_exception),
+            failure_type=FailureType.transient_error,
+            exception=fb_exception,
+        )
+
+    elif fb_exception.api_error_code() in {FACEBOOK_API_UNKNOWN_ERROR_CODE, FACEBOOK_TEMPORARY_OAUTH_ERROR_CODE}:
+        return AirbyteTracedException(
+            message="The Facebook Marketing API cannot complete the request due to a temporary service error.",
             internal_message=str(fb_exception),
             failure_type=FailureType.transient_error,
             exception=fb_exception,
