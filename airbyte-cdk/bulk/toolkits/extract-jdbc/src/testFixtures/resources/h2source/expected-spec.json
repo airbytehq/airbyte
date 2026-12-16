@@ -129,6 +129,27 @@
                 "order": 4,
                 "multiline": true,
                 "airbyte_secret": true
+              },
+              "ssh_key_passphrase": {
+                "type": "string",
+                "description": "Passphrase that protects the SSH private key. Leave empty if the key has no passphrase.",
+                "title": "SSH Private Key Passphrase",
+                "order": 5,
+                "airbyte_secret": true
+              },
+              "trusted_host_keys": {
+                "type": "string",
+                "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. When empty, the connector accepts any host key and logs its fingerprint.",
+                "title": "Trusted Host Keys",
+                "order": 6,
+                "multiline": true
+              },
+              "trusted_host_ca_keys": {
+                "type": "string",
+                "description": "Public key or keys of the certificate authority that signs the SSH host certificate of the jump server, one per line. When set, the connector accepts a jump server that presents a valid host certificate signed by one of these keys.",
+                "title": "Trusted Host CA Keys",
+                "order": 7,
+                "multiline": true
               }
             },
             "required": [
@@ -177,6 +198,20 @@
                 "title": "Password",
                 "order": 4,
                 "airbyte_secret": true
+              },
+              "trusted_host_keys": {
+                "type": "string",
+                "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. When empty, the connector accepts any host key and logs its fingerprint.",
+                "title": "Trusted Host Keys",
+                "order": 5,
+                "multiline": true
+              },
+              "trusted_host_ca_keys": {
+                "type": "string",
+                "description": "Public key or keys of the certificate authority that signs the SSH host certificate of the jump server, one per line. When set, the connector accepts a jump server that presents a valid host certificate signed by one of these keys.",
+                "title": "Trusted Host CA Keys",
+                "order": 6,
+                "multiline": true
               }
             },
             "required": [
