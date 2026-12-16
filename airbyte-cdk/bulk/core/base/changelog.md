@@ -1,6 +1,6 @@
 ## Version 1.0.10
 
-Use `AirbyteEdition.isAirbyteCloud()` to activate the Airbyte Cloud feature flag. Connector startup requires `AIRBYTE_EDITION` to identify `CLOUD` or `COMMUNITY`.
+Use `AirbyteEdition.isAirbyteCloud()` to activate the Airbyte Cloud feature flag. Missing or non-Cloud editions still use OSS behavior.
 
 ## Version 1.0.9
 

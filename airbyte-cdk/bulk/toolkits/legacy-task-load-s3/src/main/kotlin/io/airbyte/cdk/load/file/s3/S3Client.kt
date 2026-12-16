@@ -178,7 +178,9 @@ class S3ClientFactory(
     private val keyConfig: AWSAccessKeyConfigurationProvider,
     private val bucketConfig: S3BucketConfigurationProvider,
     private val assumeRoleCredentials: AwsAssumeRoleCredentials?,
-    private val featureFlags: Set<FeatureFlag> = emptySet(),
+    private val featureFlags: Set<FeatureFlag> =
+        if (AirbyteEdition.isAirbyteCloud()) setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
+        else emptySet(),
     @Value("\${$EXTERNAL_ID_PROPERTY:}")
     private val assumeRoleExternalId: String? =
         System.getenv(AwsEnvVarConstants.ASSUME_ROLE_EXTERNAL_ID.environmentVariable),
@@ -212,7 +214,7 @@ class S3ClientFactory(
                 val accessKey = assumeRoleCredentials?.accessKey?.takeIf { it.isNotBlank() }
                 val secretKey = assumeRoleCredentials?.secretKey?.takeIf { it.isNotBlank() }
                 if (
-                    isCloud() &&
+                    FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags &&
                         (accessKey == null ||
                             secretKey == null ||
                             assumeRoleCredentials?.externalId.isNullOrBlank())
@@ -286,7 +288,4 @@ class S3ClientFactory(
                 assumeRoleCredentials?.externalId?.takeIf { it.isNotBlank() }
                     ?: assumeRoleExternalId?.takeIf { it.isNotBlank() },
         )
-
-    private fun isCloud(): Boolean =
-        FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags || AirbyteEdition.isAirbyteCloud()
 }

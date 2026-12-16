@@ -12,9 +12,6 @@ fun connectorAirbyteEditionEnv(
     getEnv: (String) -> String? = System::getenv,
 ): Map<String, String> {
     val editionKey = EnvVariableFeatureFlags.AIRBYTE_EDITION
-    val edition =
-        getEnv("JOB_DEFAULT_ENV_" + editionKey)
-            ?: defaultEdition?.takeUnless { it.isBlank() }
-            ?: "COMMUNITY"
+    val edition = getEnv("JOB_DEFAULT_ENV_" + editionKey) ?: defaultEdition.orEmpty()
     return mapOf(editionKey to edition) + connectorEnv
 }

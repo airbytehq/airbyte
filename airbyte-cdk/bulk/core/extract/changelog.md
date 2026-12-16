@@ -9,7 +9,7 @@ The Extract CDK provides functionality for source connectors including schema di
 
 ### 1.3.1 — 2026-12-10
 
-The legacy source integration test toolkit requires a valid `AIRBYTE_EDITION` to select Cloud behavior.
+The legacy source integration test toolkit shares the Bulk CDK edition check. Only `AIRBYTE_EDITION=CLOUD` selects Cloud behavior.
 
 ### 1.3.0 — 2026-12-10
 
