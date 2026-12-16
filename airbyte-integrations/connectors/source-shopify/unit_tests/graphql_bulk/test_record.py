@@ -1,8 +1,10 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 
 
+import json
+
 import pytest
-from source_shopify.shopify_graphql.bulk.query import ShopifyBulkQuery
+from source_shopify.shopify_graphql.bulk.query import OrderAgreement, ShopifyBulkQuery
 from source_shopify.shopify_graphql.bulk.record import ShopifyBulkRecord
 
 
@@ -207,3 +209,30 @@ def test_record_compose(basic_config, records_from_jsonl, record_composition, ex
         list(record_instance.record_compose(record))
 
     assert record_instance.buffer == expected
+
+
+def test_order_agreement_return_id(basic_config, tmp_path) -> None:
+    lines = [
+        {"__typename": "Order", "id": "gid://shopify/Order/1", "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z"},
+        {
+            "__typename": "ReturnAgreement",
+            "id": "gid://shopify/SalesAgreement/2",
+            "happened_at": "2026-01-01T00:00:00Z",
+            "reason": "RETURN",
+            "return": {"id": "gid://shopify/Return/3"},
+            "__parentId": "gid://shopify/Order/1",
+        },
+    ]
+    path = tmp_path / "test.jsonl"
+    path.write_text("\n".join(json.dumps(line) for line in lines))
+
+    records = list(ShopifyBulkRecord(OrderAgreement(basic_config)).read_file(str(path)))
+
+    assert records[0]["agreements"][0]["return"] == {"id": 3, "admin_graphql_api_id": "gid://shopify/Return/3"}
+
+
+@pytest.mark.parametrize("access_scopes, expected", [(["read_orders"], False), (["read_orders", "read_returns"], True)])
+def test_order_agreement_return_requires_read_returns(basic_config, access_scopes, expected) -> None:
+    query = OrderAgreement({**basic_config, "access_scopes": access_scopes}).get()
+
+    assert ("... on ReturnAgreement" in query) == expected

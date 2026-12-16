@@ -43,6 +43,17 @@
             "description": "The reason the agremeent was created.",
             "type": ["null", "string"]
           },
+          "return": {
+            "type": ["null", "object"],
+            "properties": {
+              "id": {
+                "type": ["null", "integer"]
+              },
+              "admin_graphql_api_id": {
+                "type": ["null", "string"]
+              }
+            }
+          },
           "sales": {
             "type": ["null", "array"],
             "items": {

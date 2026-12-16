@@ -3147,6 +3147,11 @@ class OrderAgreement(ShopifyBulkQuery):
                                     id
                                     happenedAt
                                     reason
+                                    ... on ReturnAgreement {
+                                        return {
+                                            id
+                                        }
+                                    }
                                     sales {
                                         edges {
                                             node {
@@ -3250,31 +3255,22 @@ class OrderAgreement(ShopifyBulkQuery):
         )
     ]
 
-    agreements_fields: List[Field] = [
-        Field(
-            name="edges",
-            fields=[
-                Field(
-                    name="node",
-                    fields=[
-                        "__typename",
-                        "id",
-                        Field(name="happenedAt", alias="happened_at"),
-                        "reason",
-                        Field(name="sales", fields=sales_fields),
-                    ],
-                )
-            ],
-        )
-    ]
-
-    query_nodes: List[Field] = [
+    agreement_fields: List[Field] = [
         "__typename",
         "id",
-        "createdAt",
-        "updatedAt",
-        Field(name="agreements", fields=agreements_fields),
+        Field(name="happenedAt", alias="happened_at"),
+        "reason",
+        Field(name="sales", fields=sales_fields),
     ]
+
+    @property
+    def query_nodes(self) -> List[Field]:
+        agreement_fields = list(self.agreement_fields)
+        # `Return` requires the `read_returns` scope
+        if "read_returns" in self.config.get("access_scopes", []):
+            agreement_fields.insert(-1, InlineFragment(type="ReturnAgreement", fields=[Field(name="return", fields=["id"])]))
+        agreements = Field(name="agreements", fields=[Field(name="edges", fields=[Field(name="node", fields=agreement_fields)])])
+        return ["__typename", "id", "createdAt", "updatedAt", agreements]
 
     sale_record_components = [
         # Each `OrderAgreement` could have one of the following sale component associated with it.
@@ -3315,6 +3311,8 @@ class OrderAgreement(ShopifyBulkQuery):
         agreement = self._resolve_and_save_id(agreement)
         # convert dates from ISO-8601 to RFC-3339
         agreement["happened_at"] = self.tools.from_iso8601_to_rfc3339(agreement, "happened_at")
+        if agreement.get("return"):
+            agreement["return"] = self._resolve_and_save_id(agreement["return"])
 
         return agreement
 

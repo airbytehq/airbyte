@@ -235,6 +235,7 @@ class SourceShopify(AbstractSource):
         scopes_manager: ShopifyScopes = ShopifyScopes(config)
         # get the list of the permitted streams, based on the authenticated user scopes
         permitted_streams = scopes_manager.get_permitted_streams()
+        config["access_scopes"] = scopes_manager.user_scopes
         stream_instances = [
             AbandonedCheckouts(config),
             Articles(config),
