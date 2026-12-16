@@ -1,11 +1,19 @@
 # See [Connector Acceptance Tests](https://docs.airbyte.com/connector-development/testing-connectors/connector-acceptance-tests-reference)
 # for more information about how to configure these tests
 connector_image: airbyte/source-commercetools:dev
-# No valid test credentials available at the moment, so the `secrets/config.json`
-# discovery, basic_read, incremental and full_refresh tests were removed.
-tests:
+acceptance_tests:
   spec:
-    - spec_path: "source_commercetools/spec.yaml"
+    tests:
+      - spec_path: "source_commercetools/manifest.yaml"
   connection:
-    - config_path: "integration_tests/invalid_config.json"
-      status: "failed"
+    tests:
+      - config_path: "integration_tests/invalid_config.json"
+        status: "failed"
+  discovery:
+    bypass_reason: "No valid test credentials available at the moment"
+  basic_read:
+    bypass_reason: "No valid test credentials available at the moment"
+  incremental:
+    bypass_reason: "No valid test credentials available at the moment"
+  full_refresh:
+    bypass_reason: "No valid test credentials available at the moment"
