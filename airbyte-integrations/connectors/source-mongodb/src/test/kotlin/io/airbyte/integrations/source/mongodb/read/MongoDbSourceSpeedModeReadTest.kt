@@ -7,6 +7,7 @@ import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients
 import com.mongodb.client.model.Filters
 import com.mongodb.client.model.Updates
+import io.airbyte.cdk.ConnectorUncleanExitException
 import io.airbyte.cdk.command.CliRunnable
 import io.airbyte.cdk.command.CliRunner
 import io.airbyte.cdk.output.BufferingOutputConsumer
@@ -16,8 +17,12 @@ import io.airbyte.cdk.util.Jsons
 import io.airbyte.integrations.source.mongodb.MongoDbTestConfigs
 import io.airbyte.integrations.source.mongodb.SpeedModeTestSupport
 import io.airbyte.integrations.source.mongodb.config.MongoDbSourceConfigurationSpecification
+import io.airbyte.integrations.source.mongodb.read.snapshot.MongoDbSnapshotStatus
+import io.airbyte.integrations.source.mongodb.read.snapshot.MongoDbStreamStateValue
+import io.airbyte.protocol.models.v0.AirbyteErrorTraceMessage
 import io.airbyte.protocol.models.v0.AirbyteMessage
 import io.airbyte.protocol.models.v0.AirbyteStateMessage
+import io.airbyte.protocol.models.v0.AirbyteTraceMessage
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteStream
 import io.airbyte.protocol.models.v0.DestinationSyncMode
@@ -69,6 +74,60 @@ class MongoDbSourceSpeedModeReadTest {
         assertSpeedModeMatchesStdio(DataChannelFormat.JSONL)
     }
 
+    @Test
+    fun testWassTimeoutFlushesInProgressStateOverSockets() {
+        val catalog: ConfiguredAirbyteCatalog = incrementalCatalog(setOf(PEOPLE))
+        val expiredBudget: MongoDbSourceConfigurationSpecification =
+            config().apply { initialLoadTimeoutHours = 0 }
+
+        val sync1: SpeedModeRun =
+            readInSpeedMode(
+                DataChannelFormat.PROTOBUF,
+                catalog,
+                state = emptyList(),
+                spec = expiredBudget,
+                expectTransientTimeout = true,
+            )
+        val sync1Records: Int = sync1.records[PEOPLE]?.size ?: 0
+        Assertions.assertTrue(sync1Records in 1..2, "expected a partial snapshot, got $sync1Records")
+
+        val socketStates: List<JsonNode> =
+            sync1.protocolMessages.filter { it["type"]?.asText() == "STATE" }.map { it["state"] }
+        val inProgressStates: List<Pair<JsonNode, MongoDbStreamStateValue>> =
+            socketStates.mapNotNull { stateNode ->
+                val streamNode: JsonNode =
+                    stateNode["global"]?.get("stream_states")?.firstOrNull {
+                        it["stream_descriptor"]?.get("name")?.asText() == PEOPLE
+                    } ?: return@mapNotNull null
+                val parsed: MongoDbStreamStateValue =
+                    MongoDbStreamStateValue.fromCurrentState(streamNode["stream_state"])
+                        ?: return@mapNotNull null
+                if (parsed.status == MongoDbSnapshotStatus.IN_PROGRESS) stateNode to parsed
+                else null
+            }
+        Assertions.assertTrue(
+            inProgressStates.isNotEmpty(),
+            "expected IN_PROGRESS state over sockets on WASS timeout, got $socketStates",
+        )
+        Assertions.assertTrue(
+            inProgressStates.all { (state, _) ->
+                state["partition_id"]?.asText()?.isNotBlank() == true
+            },
+            "every socket state must carry partition_id: $inProgressStates",
+        )
+        Assertions.assertNotNull(inProgressStates.last().second.id)
+
+        val resumeState: AirbyteStateMessage =
+            Jsons.readValue(
+                Jsons.writeValueAsString(inProgressStates.last().first),
+                AirbyteStateMessage::class.java,
+            )
+        val sync2: SpeedModeRun =
+            readInSpeedMode(DataChannelFormat.PROTOBUF, catalog, state = listOf(resumeState))
+        val sync2Records: Int = sync2.records[PEOPLE]?.size ?: 0
+        Assertions.assertEquals(3, sync1Records + sync2Records)
+    }
+
     private fun assertSpeedModeMatchesStdio(format: DataChannelFormat) {
         resetChangeCollection()
         val catalog: ConfiguredAirbyteCatalog = incrementalCatalog()
@@ -95,6 +154,8 @@ class MongoDbSourceSpeedModeReadTest {
         format: DataChannelFormat,
         catalog: ConfiguredAirbyteCatalog,
         state: List<AirbyteStateMessage>,
+        spec: MongoDbSourceConfigurationSpecification = config(),
+        expectTransientTimeout: Boolean = false,
     ): SpeedModeRun {
         // Unix domain socket paths are limited to about 100 bytes; /tmp keeps them short.
         val socketDir: Path =
@@ -114,7 +175,7 @@ class MongoDbSourceSpeedModeReadTest {
                 "$DATA_CHANNEL_PROPERTY_PREFIX.socket-paths" to
                     socketPaths.joinToString(",") { it.toString() },
             )
-        val cli: CliRunnable = CliRunner.source("read", config(), catalog, state)
+        val cli: CliRunnable = CliRunner.source("read", spec, catalog, state)
         val failure = AtomicReference<Throwable?>()
         val connector =
             Thread(
@@ -152,8 +213,25 @@ class MongoDbSourceSpeedModeReadTest {
                 Files.deleteIfExists(socketDir)
             }
         }
-        failure.get()?.let {
-            throw AssertionError("speed mode read failed: ${cli.results.dumpNonLogs()}", it)
+        if (expectTransientTimeout) {
+            Assertions.assertInstanceOf(
+                ConnectorUncleanExitException::class.java,
+                failure.get(),
+                "expected WASS timeout exit: ${cli.results.dumpNonLogs()}",
+            )
+            val errors: List<AirbyteTraceMessage> =
+                cli.results.traces().filter { it.type == AirbyteTraceMessage.Type.ERROR }
+            Assertions.assertTrue(
+                errors.any {
+                    it.error.failureType == AirbyteErrorTraceMessage.FailureType.TRANSIENT_ERROR &&
+                        it.error.message.contains("initial_load_timeout_hours")
+                },
+                "expected a transient initial-load error, got ${errors.map { it.error.message }}",
+            )
+        } else {
+            failure.get()?.let {
+                throw AssertionError("speed mode read failed: ${cli.results.dumpNonLogs()}", it)
+            }
         }
         Assertions.assertTrue(
             readers.all { it.isConnected },
@@ -286,12 +364,14 @@ class MongoDbSourceSpeedModeReadTest {
             )
     }
 
-    private fun incrementalCatalog(): ConfiguredAirbyteCatalog {
+    private fun incrementalCatalog(
+        streams: Set<String> = setOf(PEOPLE, CHANGES),
+    ): ConfiguredAirbyteCatalog {
         val discovered = CliRunner.source("discover", config()).run().catalogs().first()
         return ConfiguredAirbyteCatalog()
             .withStreams(
                 discovered.streams
-                    .filter { it.name in setOf(PEOPLE, CHANGES) }
+                    .filter { it.name in streams }
                     .map { stream ->
                         ConfiguredAirbyteStream()
                             .withStream(stream)
