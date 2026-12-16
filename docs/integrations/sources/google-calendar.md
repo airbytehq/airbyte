@@ -87,7 +87,7 @@ Before version 1.1.0, the credentials were the top-level fields `client_id`, `cl
 
 ## Supported sync modes
 
-The Google Calendar source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Google Calendar source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -172,6 +172,7 @@ The `events` stream is incremental on the event's last modification time (`updat
 
 | Version | Date | Pull Request | Subject |
 | ------- | ---- | ------------ | ------- |
+| 1.2.3 | 2026-11-17 | [93219](https://github.com/airbytehq/airbyte/pull/93219) | Update dependencies |
 | 1.2.2 | 2026-11-16 | [93027](https://github.com/airbytehq/airbyte/pull/93027) | Promote to Certified (Generally Available). |
 | 1.2.1 | 2026-11-16 | [92532](https://github.com/airbytehq/airbyte/pull/92532) | Skip removed or unshared calendars during child reads while preserving configured-calendar validation. |
 | 1.2.0 | 2026-11-12 | [92016](https://github.com/airbytehq/airbyte/pull/92016) | Include calendar and ACL tombstones, expand schemas, and improve pagination and concurrency reliability. |

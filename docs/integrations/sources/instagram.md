@@ -55,7 +55,7 @@ This page contains the setup guide and reference information for the [Instagram]
 
 ## Supported sync modes
 
-The Instagram source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Instagram source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -119,6 +119,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:-----------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 4.2.52 | 2026-11-17 | [93204](https://github.com/airbytehq/airbyte/pull/93204) | Update dependencies |
 | 4.2.51 | 2026-11-10 | [91590](https://github.com/airbytehq/airbyte/pull/91590) | Update dependencies |
 | 4.2.50 | 2026-11-03 | [90622](https://github.com/airbytehq/airbyte/pull/90622) | Update dependencies |
 | 4.2.49 | 2026-10-27 | [89921](https://github.com/airbytehq/airbyte/pull/89921) | Update dependencies |
