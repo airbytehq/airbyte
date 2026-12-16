@@ -221,8 +221,6 @@ class DockerizedDestination(
                     String.format("%s:%s", workspaceRoot, containerDataRoot),
                     "-v",
                     "$tmpDir:/tmp",
-                    "-e",
-                    "${FeatureFlag.EnvVar.AIRBYTE_EDITION.name}=COMMUNITY",
                 ) +
                     additionalEnvEntries +
                     featureFlags.flatMap { listOf("-e", it.envVarBindingDeclaration) } +

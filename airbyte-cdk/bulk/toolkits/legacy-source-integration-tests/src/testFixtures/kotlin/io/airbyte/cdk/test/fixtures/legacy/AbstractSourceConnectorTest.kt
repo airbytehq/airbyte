@@ -103,8 +103,7 @@ abstract class AbstractSourceConnectorTest {
         val editionKey = EnvVariableFeatureFlags.AIRBYTE_EDITION
         envMap[editionKey] =
             System.getenv(TestEnvConfigs.JOB_DEFAULT_ENV_PREFIX + editionKey)
-                ?: featureFlags().deploymentMode()?.takeUnless { it.isBlank() }
-                ?: "COMMUNITY"
+                ?: featureFlags().deploymentMode().orEmpty()
         processFactory =
             DockerProcessFactory(
                 workspaceRoot,

@@ -21,7 +21,7 @@ enum class FeatureFlag(
     private val matchesActualValue: (String) -> Boolean,
 ) {
 
-    /** [AIRBYTE_CLOUD_DEPLOYMENT] is active for Cloud and requires a valid edition. */
+    /** [AIRBYTE_CLOUD_DEPLOYMENT] is active when the connector is running in Airbyte Cloud. */
     AIRBYTE_CLOUD_DEPLOYMENT(
         micronautEnvironmentName = AIRBYTE_CLOUD_ENV,
         envVar = EnvVar.AIRBYTE_EDITION,

@@ -206,7 +206,7 @@ class AbstractJdbcDestinationTest {
         override val featureFlags: FeatureFlags =
             FeatureFlagsWrapper.overridingDeploymentMode(
                 EnvVariableFeatureFlags(),
-                if (cloud) "CLOUD" else "COMMUNITY",
+                if (cloud) "CLOUD" else "OSS",
             )
 
         override fun getDefaultConnectionProperties(config: JsonNode): Map<String, String> {
