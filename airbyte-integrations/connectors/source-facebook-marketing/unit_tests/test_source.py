@@ -159,21 +159,34 @@ class TestSourceFacebookMarketing:
 
         assert isinstance(spec, ConnectorSpecification)
 
+    @pytest.mark.parametrize(
+        "start_date, custom_end_date, expected_start, expected_end",
+        [
+            pytest.param("2022-01-01T00:00:00Z", None, date(2023, 3, 6), date(2026, 3, 30), id="before-retention"),
+            pytest.param("2026-04-02T00:00:00Z", "2026-03-31T00:00:00Z", date(2026, 4, 1), date(2026, 4, 1), id="future-start-custom-end"),
+            pytest.param("2026-04-02T00:00:00Z", None, date(2026, 4, 1), date(2026, 4, 1), id="future-start-inherited-end"),
+        ],
+    )
     @freeze_time("2026-04-01")
-    def test_get_custom_insights_streams(self, api, config, fb_marketing):
+    def test_get_custom_insights_streams(
+        self, api, config, fb_marketing, start_date: str, custom_end_date: str | None, expected_start: date, expected_end: date
+    ) -> None:
+        config["end_date"] = "2026-03-30T00:00:00Z"
         config["custom_insights"] = [
             {
                 "name": "test",
                 "fields": ["account_id"],
                 "breakdowns": ["ad_format_asset"],
                 "action_breakdowns": ["action_device"],
-                "start_date": "2022-01-01T00:00:00Z",
+                "start_date": start_date,
+                "end_date": custom_end_date,
             },
         ]
         config = ConnectorConfig.parse_obj(config)
         streams = fb_marketing.get_custom_insights_streams(api, config)
         assert streams
-        assert streams[0]._start_date == date(2023, 3, 6)
+        assert streams[0]._start_date == expected_start
+        assert streams[0]._end_date == expected_end
 
     @pytest.mark.parametrize(
         "breakdowns",

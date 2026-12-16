@@ -357,6 +357,7 @@ class TestBaseInsightsStream:
         "period, increment, first_slice, last_slice",
         [
             pytest.param(TimeIncrementPeriod.weekly, 7, "2023-03-06", "2026-03-30", id="calendar-weekly"),
+            pytest.param(TimeIncrementPeriod.monthly, 30, "2023-03-01", "2026-04-01", id="calendar-monthly"),
             pytest.param(None, 7, "2023-03-08", "2026-04-01", id="rolling-seven-day"),
             pytest.param(TimeIncrementPeriod.daily, 1, "2023-03-08", "2026-04-02", id="daily"),
         ],
