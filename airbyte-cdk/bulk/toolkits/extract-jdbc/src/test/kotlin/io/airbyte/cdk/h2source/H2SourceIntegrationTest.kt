@@ -4,6 +4,7 @@ package io.airbyte.cdk.h2source
 import io.airbyte.cdk.command.SyncsTestFixture
 import io.airbyte.cdk.h2.H2TestFixture
 import io.airbyte.cdk.ssh.SshBastionContainer
+import io.airbyte.cdk.ssh.SshTunnelManager
 import io.airbyte.cdk.testcontainers.DOCKER_HOST_FROM_WITHIN_CONTAINER
 import java.sql.Connection
 import java.sql.Statement
@@ -78,10 +79,18 @@ class H2SourceIntegrationTest {
                         port = h2.port
                         database = h2.database
                     }
-                configPojo.setTunnelMethodValue(ssh.outerKeyAuthTunnelMethod)
-                SyncsTestFixture.testCheck(configPojo)
-                configPojo.setTunnelMethodValue(ssh.outerPasswordAuthTunnelMethod)
-                SyncsTestFixture.testCheck(configPojo)
+                // A connector process closes its tunnels when it exits. This one runs inside the
+                // test JVM, where a tunnel that is left open is re-established for as long as
+                // the JVM runs, once its bastion is gone.
+                for (method in
+                    listOf(ssh.outerKeyAuthTunnelMethod, ssh.outerPasswordAuthTunnelMethod)) {
+                    configPojo.setTunnelMethodValue(method)
+                    try {
+                        SyncsTestFixture.testCheck(configPojo)
+                    } finally {
+                        SshTunnelManager.of(H2SourceConfigurationFactory().make(configPojo)).close()
+                    }
+                }
             }
         }
     }

@@ -11,7 +11,6 @@ import jakarta.inject.Singleton
 import java.sql.Connection
 import java.sql.DriverManager
 import java.util.*
-import java.util.concurrent.ConcurrentHashMap
 import java.util.function.Supplier
 import org.apache.sshd.common.util.net.SshdSocketAddress
 
@@ -34,20 +33,34 @@ open class JdbcConnectionFactory(
     val tunnelManager: SshTunnelManager
         get() = SshTunnelManager.of(config)
 
+    /** The latest [TunnelSession] that [ensureTunnelSession] made, and the endpoint it is for. */
+    @Volatile private var sessionOfEndpoint: Pair<SshTunnelEndpoint, TunnelSession>? = null
+
     /**
-     * Makes sure that the tunnel is usable, opening it or re-establishing it if needed, and returns
-     * its address. Without a tunnel, the address is the database.
+     * Makes sure that the tunnel is usable, opening it if needed and waiting for it when it is
+     * being re-established, and returns the endpoint to connect to: the local end of the tunnel, or
+     * the database host and port as configured when there is no tunnel. The same as
+     * `tunnelManager.endpoint()`, which also says what it throws.
      *
-     * Kept for the callers that read `address.hostName` and `address.port`, such as the CDC
-     * operations of the connectors. The returned session is a snapshot of
-     * `tunnelManager.endpoint()`; the tunnel belongs to [tunnelManager], and so does closing it.
+     * This is what a connector reads the host and the port from, for a CDC engine for example.
+     */
+    fun tunnelEndpoint(): SshTunnelEndpoint = tunnelManager.endpoint()
+
+    /**
+     * The older form of [tunnelEndpoint], kept for the callers that read `address.hostName` and
+     * `address.port`. The returned session is a snapshot of the endpoint; the tunnel belongs to
+     * [tunnelManager], and closing the session closes nothing. [get] builds the JDBC URL from this
+     * address, as it always did.
      */
     fun ensureTunnelSession(): TunnelSession {
-        val endpoint: SshTunnelEndpoint = tunnelManager.endpoint()
-        return tunnelSessions.computeIfAbsent(endpoint) {
-            val remote = SshdSocketAddress(config.realHost.trim(), config.realPort)
+        val endpoint: SshTunnelEndpoint = tunnelEndpoint()
+        sessionOfEndpoint?.let { (madeFor, session) -> if (madeFor == endpoint) return session }
+        // The address is resolved here, once per endpoint and factory.
+        val remote = SshdSocketAddress(config.realHost, config.realPort)
+        val session: TunnelSession =
             createTunnelSession(remote, config.sshTunnel, config.sshConnectionOptions)
-        }
+        sessionOfEndpoint = endpoint to session
+        return session
     }
 
     override fun get(): Connection {
@@ -61,13 +74,5 @@ open class JdbcConnectionFactory(
         log.info { "Creating new connection for '$jdbcUrl'." }
         val props = Properties().apply { putAll(config.jdbcProperties) }
         return DriverManager.getConnection(jdbcUrl, props).also { it.isReadOnly = true }
-    }
-
-    companion object {
-        /**
-         * The [TunnelSession] snapshot of every endpoint that was handed out, so that the address
-         * of an endpoint is resolved once per process, as it always was.
-         */
-        private val tunnelSessions = ConcurrentHashMap<SshTunnelEndpoint, TunnelSession>()
     }
 }
