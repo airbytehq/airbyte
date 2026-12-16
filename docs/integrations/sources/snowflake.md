@@ -151,7 +151,7 @@ On Airbyte Cloud, the connector accepts the following parameter names, in any ca
 | Result fetching and memory | `CLIENT_MEMORY_LIMIT`, `CLIENT_PREFETCH_THREADS`, `CLIENT_RESULT_CHUNK_SIZE`, `CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE`, `CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP`, `JDBC_EFFICIENT_CHUNK_STORAGE`, `gzipDisabled`, `disableQueryContextCache` |
 | Session labels | `QUERY_TAG`, `application`, `snowflakeClientInfo` |
 
-Set the warehouse, database, schema, role and credentials in their own fields, not in **JDBC URL Params**. To use AWS PrivateLink for internal stages, set `ENABLE_STAGE_S3_PRIVATELINK_FOR_US_EAST_1` or `S3_STAGE_VPCE_DNS_NAME` on your Snowflake account or user instead.
+Set the warehouse, database, schema, role and credentials in their own fields, not in **JDBC URL Params**.
 
 #### Create a dedicated read-only user (Recommended but optional)
 
@@ -347,7 +347,7 @@ When **Check Table and Column Access Privileges** is disabled, the connector doe
 
 Before version 2.0.4, the Snowflake JDBC driver treated `_` and `%` in the **Schema** field as `LIKE` wildcards. A schema name such as `SCHEMA_A` also matched `SCHEMAXA`, and the driver scanned every schema in the database, which could take minutes on large accounts and returned tables, columns, and primary keys from other schemas. Upgrade to 2.0.4 or later. On versions 1.0.10 through 2.0.3, you can add `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=false` to **JDBC URL Params** instead. Versions before 1.0.10 use a JDBC driver that doesn't have this parameter.
 
-If you relied on `_` or `%` to select several schemas at once, the simplest replacement in 2.0.4 and later is to leave **Schema** empty and select the streams you need. On self-managed Airbyte, you can keep the pattern matching by adding both `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS=true` and `validateDefaultParameters=false` to **JDBC URL Params**. Airbyte Cloud ignores these parameters starting with version 2.0.10. Without the second parameter, the connection check fails because the pattern isn't the name of an existing schema. Setting it also turns off the warehouse, database, and schema validation described in [Check fails because of the warehouse, database, or schema](#check-fails-because-of-the-warehouse-database-or-schema).
+If you relied on `_` or `%` to select several schemas at once, the simplest replacement in 2.0.4 and later is to leave **Schema** empty and select the streams you need.
 
 ### Incremental sync on a `TIMESTAMP_NTZ` cursor misses rows (before 2.0.4)
 
