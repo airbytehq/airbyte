@@ -14,11 +14,17 @@ RESERVATION_CHILDREN = [
 ]
 
 
-# Track's 404 for a reservation that does not exist. Only `booking-fees` includes a `code`, and the skip for it requires that code.
+# Track's 404 for a reservation that does not exist. `fees` and `tags` are skipped on the `detail` text, and `booking-fees`, whose body
+# includes a `code`, on that code.
+NOT_FOUND_DETAILS = {
+    "fees": "Reservation was not found.",
+    "tags": "Reservation was not found.",
+    "booking_fees": "Reservation does not exist.",
+}
 NOT_FOUND_BODIES = {
-    "fees": '{"status": 404, "detail": "Not Found"}',
-    "tags": '{"status": 404, "detail": "Not Found"}',
-    "booking_fees": '{"status": 404, "detail": "Not Found", "code": "RESERVATION_NOT_FOUND"}',
+    "fees": '{"status": 404, "title": "Not Found", "detail": "Reservation was not found."}',
+    "tags": '{"status": 404, "title": "Not Found", "detail": "Reservation was not found."}',
+    "booking_fees": '{"status": 404, "title": "Not Found", "detail": "Reservation does not exist.", "code": "RESERVATION_NOT_FOUND"}',
 }
 
 
@@ -56,7 +62,7 @@ def test_reservation_children(suffix: str, key: str, scenario: str) -> None:
             if scenario not in ("empty", "not_found"):
                 http_mocker.assert_number_of_calls(request(path, 2), 1)
             if scenario == "not_found":
-                assert f"Skipped HTTP 404 from https://example.trackhs.com/api/{path}: Not Found" in [
+                assert f"Skipped HTTP 404 from https://example.trackhs.com/api/{path}: {NOT_FOUND_DETAILS[suffix]}" in [
                     log.log.message for log in output.logs
                 ]
         assert not output.errors
@@ -90,6 +96,28 @@ def test_booking_fees_404_without_reservation_not_found_code_fails(body: str) ->
         http_mocker.get(request("pms/reservations/10/booking-fees"), HttpResponse(body, status_code=404))
 
         output = read_stream("reservations_booking_fees")
+
+        assert output.errors
+        assert not output.records
+
+
+@pytest.mark.parametrize("suffix", ["fees", "tags"])
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"status": 404, "title": "Not Found", "detail": "Page not found."}',
+        '{"status": 404, "title": "Not Found", "detail": "Entity was not found"}',
+        '{"status": 404, "title": "Not Found", "detail": "Not Found"}',
+    ],
+    ids=["route_not_found", "entity_not_found", "other_detail"],
+)
+def test_fees_and_tags_404_other_than_reservation_not_found_fails(suffix: str, body: str) -> None:
+    """Only `Reservation was not found.` is skipped, so a removed route (`Page not found.`) fails the sync instead of reading nothing."""
+    with HttpMocker() as http_mocker:
+        mock_reservations(http_mocker, [{"id": 10}])
+        http_mocker.get(request(f"pms/reservations/10/{suffix}"), HttpResponse(body, status_code=404))
+
+        output = read_stream(f"reservations_{suffix}")
 
         assert output.errors
         assert not output.records
