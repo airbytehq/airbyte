@@ -210,18 +210,16 @@ class BigqueryCopyMetadataCheckpointTest {
                 override fun close() = Unit
             }
         private val archive =
-            EnabledBigqueryS3Copy(
+            EnabledBigqueryFusionCopy(
                 FusionConfiguration(
                     bucket = "archive",
-                    region = "us-east-2",
-                    roleArn = "arn:aws:iam::123456789012:role/archive",
+                    tokenFile = Path.of("/unused-fusion-token.json"),
                     workspaceId = UUID.randomUUID(),
                     sourceId = UUID.randomUUID(),
                     connectionId = UUID.randomUUID(),
                     organizationId = UUID.randomUUID(),
                     destinationId = UUID.randomUUID(),
                     prefix = "fusion",
-                    externalId = null,
                 ),
                 configuration,
                 metadata,
@@ -256,7 +254,7 @@ class BigqueryCopyMetadataCheckpointTest {
             context.registerSingleton(DestinationCatalog::class.java, catalog)
             context.registerSingleton(SyncManager::class.java, sync)
             context.registerSingleton(BigqueryConfiguration::class.java, configuration)
-            context.registerSingleton(BigqueryS3Copy::class.java, archive)
+            context.registerSingleton(BigqueryFusionCopy::class.java, archive)
             context.registerSingleton(OutputConsumer::class.java, output)
             context.registerSingleton(NamespaceMapper::class.java, NamespaceMapper())
             context.registerSingleton(

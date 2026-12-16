@@ -17,7 +17,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: ae390de9-bdd5-4bfa-9d14-34010b44ca50
-  dockerImageTag: 0.0.66
+  dockerImageTag: 1.0.0
   dockerRepository: airbyte/source-front
   githubIssueLabel: source-front
   icon: icon.svg
@@ -47,6 +47,25 @@ data:
       url: https://status.front.com/
       type: status_page
   releases:
+    breakingChanges:
+      1.0.0:
+        message: >-
+          Version 1.0.0 sends the incremental cursor and the start date to the Front API for the `events` and
+          `contacts` streams, so incremental syncs no longer re-read and re-emit every record. Syncs with a saved
+          state now read from that state minus one day, never before the start date. Syncs without a state (new
+          connections, clears, refreshes and every Full Refresh sync) now start at the start date: events emitted,
+          or contacts last updated, before it are no longer read, and a Full Refresh | Overwrite sync, a clear or a
+          refresh that removes records deletes them from the destination. To keep reading them, set the start date
+          before your Front account was created, then upgrade. Other streams and syncs that already have a state
+          are not affected. No schema refresh or data clear is needed. See the
+          [migration guide](https://docs.airbyte.com/integrations/sources/front-migrations#upgrading-to-100).
+        upgradeDeadline: "2027-01-12"
+        deadlineAction: auto_upgrade
+        scopedImpact:
+          - scopeType: stream
+            impactedScopes:
+              - events
+              - contacts
     rolloutConfiguration:
       defaultRolloutMode: autopilot
       autopilotConfig:

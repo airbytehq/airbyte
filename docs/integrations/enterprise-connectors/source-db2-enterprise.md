@@ -40,6 +40,27 @@ to your Db2 instance is by testing the connection in the UI.
 This step is optional but highly recommended to allow for better permission control and auditing.
 Alternatively, you can use Airbyte with an existing user in your database.
 
+## Connection settings
+
+The connector validates the following settings before it connects. A value that doesn't meet these rules returns a configuration error.
+
+- **Host**: One hostname, IPv4 address, or IPv6 address. Enter the port in **Port**.
+- **Port**: A number from 0 to 65535.
+- **Database**: The database name or alias, made of letters, digits, and the characters `_ @ $ # -`. The connector removes surrounding spaces.
+
+### JDBC URL Params
+
+Enter **JDBC URL Params** as `name=value` pairs joined by `&`. Property names are case-sensitive and use the IBM Data Server Driver for JDBC spelling. The connector passes driver properties to the driver, for example `currentSchema`, `loginTimeout`, and `sslConnection`.
+
+The connector manages the other connection settings itself. The following properties return a configuration error:
+
+- Properties that name a local file or directory, including trace files and trust store, key store, and certificate locations.
+- Properties that name a class or plugin, or another server.
+- The property `securityMechanism` with the value 11 or 18.
+- The properties `serverName`, `portNumber`, `user`, and `password`, when they differ from the configured fields.
+
+The connector ignores names that aren't driver properties and writes a warning to the log.
+
 ## Change Data Capture (CDC)
 
 The Db2 Enterprise connector supports Change Data Capture using a trigger-based approach. This allows the connector to capture INSERT, UPDATE, and DELETE operations on your source tables.
@@ -513,6 +534,7 @@ Db2 data types are mapped to the following data types when synchronizing data.
 
 The connector is still incubating, this section only exists to satisfy Airbyte's QA checks.
 
+- 0.0.9 (2026-12-09, [525](https://github.com/airbytehq/airbyte-enterprise/pull/525)): Validate Host, Port, Database and JDBC URL Params before connecting
 - 0.0.1
 
 </details>

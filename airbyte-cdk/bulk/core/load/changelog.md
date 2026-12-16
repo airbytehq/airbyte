@@ -7,6 +7,28 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.6 — 2026-12-15
+
+[#94481](https://github.com/airbytehq/airbyte/pull/94481) - Pick up `bulk-cdk-core-base` 1.1.0. `JdbcUrlParams.parse` now takes a `JdbcUrlParams.Enforcement` (`IGNORE_AND_WARN` or `FAIL`) and refuses a name that repeats with different capitalization. No destination calls it yet.
+
+### 1.2.5 — 2026-12-10
+
+Require a complete access-key pair or a role ARN with platform-provided role-assumption credentials for S3 error-record storage on Airbyte Cloud. When role assumption is unavailable, use an access-key pair; Cloud does not fall back to default AWS credentials.
+
+On self-managed deployments, the S3 client can use the AWS default credential chain to assume a configured IAM role when no bootstrap key pair is injected. The deployment's AWS identity must have permission to assume the role.
+
+### 1.2.4 — 2026-12-10
+
+[#94357](https://github.com/airbytehq/airbyte/pull/94357) - Pick up `bulk-cdk-core-base` 1.0.9, adding `JdbcUrlParams` ([#94327](https://github.com/airbytehq/airbyte/pull/94327)).
+
+### 1.2.3 — 2026-12-10
+
+[#94372](https://github.com/airbytehq/airbyte/pull/94372) — Stop leaking secrets from destination test fixtures and AWS config: `DockerizedDestination` passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no secret values; `AWSAccessKeyConfiguration.toString()` is redacted.
+
+### 1.2.2 — 2026-12-03
+
+[#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.
+
 ### 1.2.1 — 2026-12-02
 
 [#94155](https://github.com/airbytehq/airbyte/pull/94155) — No-op release to verify the Bulk CDK publish workflow; no code change. First published release carrying the 1.2.0 changes below, because the 1.2.0 publish did not complete.

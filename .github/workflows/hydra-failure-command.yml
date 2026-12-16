@@ -89,7 +89,7 @@ jobs:
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
       - name: Run Hydra Failure
-        uses: airbytehq/devin-action@main
+        uses: airbytehq/devin-action@v1.1.3
         with:
           comment-id: ${{ inputs.comment-id }}
           issue-number: ${{ steps.resolve.outputs.issue_number }}
