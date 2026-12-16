@@ -1875,7 +1875,7 @@ definitions:
                     action: IGNORE
                     predicate: "{{ response.status == 404 }}"
                     http_codes: []
-                    error_message: "Track's 404 for a nonexistent resource endpoint. It is no issue if there is no data."
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -1965,7 +1965,7 @@ definitions:
                     action: IGNORE
                     predicate: "{{ response.status == 404 }}"
                     http_codes: []
-                    error_message: "Track's 404 for a nonexistent resource endpoint. It is no issue if there is no data."
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -2055,7 +2055,7 @@ definitions:
                     action: IGNORE
                     predicate: "{{ response.status == 404 }}"
                     http_codes: []
-                    error_message: "Track's 404 for a nonexistent resource endpoint. It is no issue if there is no data."
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -2148,9 +2148,7 @@ definitions:
                     action: IGNORE
                     predicate: "{{ response.status == 404 }}"
                     http_codes: []
-                    error_message: >-
-                      Track's 404 for a nonexistent resource endpoint. It is no
-                      issue if there is no data.
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -2245,9 +2243,7 @@ definitions:
                     action: IGNORE
                     predicate: "{{ response.status == 404 }}"
                     http_codes: []
-                    error_message: >-
-                      Track's 404 for a nonexistent resource endpoint. It is no
-                      issue if there is no data.
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:

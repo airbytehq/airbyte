@@ -31,7 +31,7 @@ def test_reservation_children(suffix: str, key: str, scenario: str) -> None:
             elif scenario == "empty":
                 http_mocker.get(request(path), response(key, []))
             elif scenario == "not_found":
-                http_mocker.get(request(path), HttpResponse('{"status": 404}', status_code=404))
+                http_mocker.get(request(path), HttpResponse('{"status": 404, "detail": "Not Found"}', status_code=404))
             else:
                 http_mocker.get(request(path), response(key, [{"id": i} for i in range(1, 101)]))
                 http_mocker.get(request(path, 2), HttpResponse('{"status": 409, "detail": "Invalid page provided"}', status_code=409))
@@ -49,7 +49,23 @@ def test_reservation_children(suffix: str, key: str, scenario: str) -> None:
             http_mocker.assert_number_of_calls(request(path), 1)
             if scenario not in ("empty", "not_found"):
                 http_mocker.assert_number_of_calls(request(path, 2), 1)
-        assert not any(log.log.level == "ERROR" for log in output.logs)
+            if scenario == "not_found":
+                assert f"Skipped HTTP 404 from https://example.trackhs.com/api/{path}: Not Found" in [
+                    log.log.message for log in output.logs
+                ]
+        assert not output.errors
+
+
+@pytest.mark.parametrize("suffix", [suffix for suffix, _ in RESERVATION_CHILDREN])
+def test_reservation_children_404_without_problem_body_fails(suffix: str) -> None:
+    """The 404 skip matches Track's problem+json body (`"status": 404`), so an empty-body 404, such as one from a proxy, still fails."""
+    with HttpMocker() as http_mocker:
+        mock_reservations(http_mocker, [{"id": 10}])
+        http_mocker.get(request(f"pms/reservations/10/{suffix.replace('_', '-')}"), HttpResponse("", status_code=404))
+
+        output = read_stream(f"reservations_{suffix}")
+
+        assert output.errors
 
 
 def test_reservation_children_primary_key() -> None:
