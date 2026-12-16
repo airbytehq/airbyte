@@ -47,7 +47,7 @@ def _read_campaigns() -> EntrypointOutput:
 
 
 def _mock_authentication(http_mocker: HttpMocker) -> None:
-    http_mocker.post(_TOKEN_REQUEST, HttpResponse(body='{"access_token":"token"}', status_code=200))
+    http_mocker.post(_TOKEN_REQUEST, HttpResponse(body='{"access_token":"access-abc"}', status_code=200))
 
 
 def _error_trace(output: EntrypointOutput):
@@ -154,11 +154,18 @@ def test_server_error_waits_7200_seconds_once_before_failing(sleeps: list[float]
     assert sleeps == [7201]
 
 
-def test_401_after_token_refresh_fails_as_config_error(sleeps: list[float]) -> None:
-    response = HttpResponse(
-        body='{"code":184,"message":"access_token is invalid, unknown, or malformed"}',
-        status_code=401,
-    )
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"code":184,"message":"access_token is invalid, unknown, or malformed"}',
+        '{"code":185,"message":"Unauthorized"}',
+        "Unauthorized",
+        "Daily API rate limit met",
+    ],
+    ids=["code-184", "code-185", "non-json", "rate-limit-text"],
+)
+def test_401_after_token_refresh_fails_as_config_error(sleeps: list[float], body: str) -> None:
+    response = HttpResponse(body=body, status_code=401)
     with HttpMocker() as http_mocker:
         _mock_authentication(http_mocker)
         http_mocker.get(_CAMPAIGNS_REQUEST, response)

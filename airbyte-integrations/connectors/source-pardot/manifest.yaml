@@ -1977,18 +1977,18 @@ definitions:
     type: DefaultErrorHandler
     max_retries: 12
     backoff_strategies:
-      - type: WaitTimeFromResponse
-        wait_time_in_seconds: "{{ 1 if response is mapping and response.get('code') == 184 else 0 }}"
+      - type: CustomBackoffStrategy
+        class_name: source_declarative_manifest.components.UnauthorizedBackoffStrategy
       - type: ConstantBackoffStrategy
         backoff_time_in_seconds: 7200
     response_filters:
       - type: HttpResponseFilter
+        http_codes: [401]
+        action: REFRESH_TOKEN_THEN_RETRY
+      - type: HttpResponseFilter
         action: RATE_LIMITED
         error_message_contains: Daily API rate limit met
         error_message: Reached the Pardot daily API request limit. The limit resets at the start of the next day in the Pardot account's time zone.
-      - type: HttpResponseFilter
-        http_codes: [401]
-        action: REFRESH_TOKEN_THEN_RETRY
   base_requester:
     type: HttpRequester
     url_base: https://pi.pardot.com/api/

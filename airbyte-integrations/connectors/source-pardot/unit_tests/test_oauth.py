@@ -8,6 +8,7 @@ import pytest
 from conftest import get_source
 from freezegun import freeze_time
 from requests_mock import Mocker
+from requests_mock.adapter import _Matcher
 from requests_mock.request import _RequestObjectProxy
 from requests_mock.response import _Context
 
@@ -28,6 +29,10 @@ _CONFIG = {
 _TOKEN_URL = "https://{domain}.salesforce.com/services/oauth2/token"
 _CAMPAIGNS_URL = "https://pi.pardot.com/api/v5/objects/campaigns"
 _INVALID_GRANT = {"error": "invalid_grant", "error_description": "expired access/refresh token"}
+_INVALID_GRANT_MESSAGE = (
+    "Refresh token was rejected by the OAuth provider (invalid, expired, or already used). "
+    "Re-authenticate this source's credentials in its connection settings. Provider error: invalid_grant"
+)
 
 
 def _messages(stdout: str, message_type: str) -> list[dict]:
@@ -48,13 +53,10 @@ def _check(config: dict, config_path: Path) -> None:
     launch(get_source(config.copy()), ["check", "--config", str(config_path)])
 
 
-@pytest.mark.parametrize(("domain", "rotates"), [("login", True), ("test", False)], ids=["production-rotation", "sandbox-no-rotation"])
-def test_refresh_token_across_check_and_read(
-    domain: str, rotates: bool, requests_mock: Mocker, capsys: pytest.CaptureFixture[str], tmp_path: Path
-) -> None:
-    config = {**_CONFIG, "is_sandbox": domain == "test"}
-    current_refresh_token = config["refresh_token"]
-    refresh_requests = []
+def _mock_refresh_endpoint(requests_mock: Mocker, config: dict, domain: str, *, rotates: bool) -> tuple[_Matcher, list[str]]:
+    current_refresh_token: str | None = config["refresh_token"]
+    spent_refresh_tokens: set[str] = set()
+    refresh_requests: list[str] = []
 
     def refresh(request: _RequestObjectProxy, context: _Context) -> dict[str, str]:
         nonlocal current_refresh_token
@@ -67,16 +69,28 @@ def test_refresh_token_across_check_and_read(
         }
         refresh_requests.append(submitted_token)
         if submitted_token != current_refresh_token:
+            if submitted_token in spent_refresh_tokens:
+                current_refresh_token = None
             context.status_code = 400
             return _INVALID_GRANT
 
         response = {"access_token": f"access-{len(refresh_requests)}"}
         if rotates:
+            spent_refresh_tokens.add(submitted_token)
             current_refresh_token = f"refresh-{len(refresh_requests)}"
             response["refresh_token"] = current_refresh_token
         return response
 
     token_request = requests_mock.post(_TOKEN_URL.format(domain=domain), complete_qs=True, json=refresh)
+    return token_request, refresh_requests
+
+
+@pytest.mark.parametrize(("domain", "rotates"), [("login", True), ("test", False)], ids=["production-rotation", "sandbox-no-rotation"])
+def test_refresh_token_across_check_and_read(
+    domain: str, rotates: bool, requests_mock: Mocker, capsys: pytest.CaptureFixture[str], tmp_path: Path
+) -> None:
+    config = {**_CONFIG, "is_sandbox": domain == "test"}
+    token_request, refresh_requests = _mock_refresh_endpoint(requests_mock, config, domain, rotates=rotates)
     campaigns_requests = [
         requests_mock.get(
             _CAMPAIGNS_URL,
@@ -112,6 +126,37 @@ def test_refresh_token_across_check_and_read(
     [read_config] = _updated_configs(capsys.readouterr().out)
     assert read_config["access_token"] == "access-2"
     assert read_config["refresh_token"] == expected_refresh_2
+
+
+def test_first_read_after_create_fails_when_check_update_is_discarded(
+    requests_mock: Mocker, capsys: pytest.CaptureFixture[str], tmp_path: Path, sleeps: list[float]
+) -> None:
+    """Document the platform limitation when check runs before the source has an ID."""
+    config = {**_CONFIG, "is_sandbox": False}
+    _, refresh_requests = _mock_refresh_endpoint(requests_mock, config, "login", rotates=True)
+    campaigns_request = requests_mock.get(
+        _CAMPAIGNS_URL,
+        request_headers={"Authorization": "Bearer access-1", "Pardot-Business-Unit-Id": config["pardot_business_unit_id"]},
+        json={"values": [{"id": 1, "updatedAt": "2024-01-01T01:00:00Z"}], "nextPageUrl": None},
+    )
+    _check(config, tmp_path / "config.json")
+    check_stdout = capsys.readouterr().out
+    [status] = _messages(check_stdout, "CONNECTION_STATUS")
+    assert status["connectionStatus"]["status"] == "SUCCEEDED"
+    [check_config] = _updated_configs(check_stdout)
+    assert check_config["refresh_token"] == "refresh-1"
+
+    catalog = CatalogBuilder().with_stream("campaigns", SyncMode.incremental).build()
+    output = read(get_source(config, catalog), config, catalog, expected_outcome=ExpectedOutcome.EXPECT_EXCEPTION)
+
+    assert output.errors
+    error = output.errors[0].trace.error
+    assert error.failure_type == FailureType.config_error
+    assert error.message == _INVALID_GRANT_MESSAGE
+    assert not _updated_configs(capsys.readouterr().out)
+    assert refresh_requests == ["refresh-0", "refresh-0"]
+    assert campaigns_request.call_count == 1
+    assert sleeps == []
 
 
 def test_read_refreshes_rejected_saved_access_token(requests_mock: Mocker, capsys: pytest.CaptureFixture[str], sleeps: list[float]) -> None:
@@ -165,9 +210,6 @@ def test_invalid_grant_is_a_config_error(requests_mock: Mocker, capsys: pytest.C
     assert output.errors
     error = output.errors[0].trace.error
     assert error.failure_type == FailureType.config_error
-    assert error.message == (
-        "Refresh token was rejected by the OAuth provider (invalid, expired, or already used). "
-        "Re-authenticate this source's credentials in its connection settings. Provider error: invalid_grant"
-    )
+    assert error.message == _INVALID_GRANT_MESSAGE
     assert not _updated_configs(capsys.readouterr().out)
     assert token_request.call_count == 1
