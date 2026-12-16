@@ -344,6 +344,12 @@ internal object SshTestFixture {
         @Volatile var acceptedUserKeys: List<PublicKey> = emptyList()
         @Volatile var acceptPassword: Boolean = true
 
+        /** Host certificates; can be replaced while the server runs, as [hostKeys] can. */
+        @Volatile var certificates: List<OpenSshCertificate> = emptyList()
+
+        /** Every password a client presented, by any authentication method, in order. */
+        val passwordAttempts = CopyOnWriteArrayList<String>()
+
         /** Every public key a client offered for user authentication, in order. */
         val offeredKeys = CopyOnWriteArrayList<PublicKey>()
 
@@ -394,14 +400,16 @@ internal object SshTestFixture {
         val sshd: SshServer = SshServer.setUpDefaultServer()
         val server = Server(sshd)
         server.hostKeys = hostKeys
+        server.certificates = certificates
         sshd.host = "127.0.0.1"
         sshd.port = port
         sshd.keyPairProvider = KeyPairProvider { server.hostKeys }
         if (certificates.isNotEmpty()) {
-            sshd.hostKeyCertificateProvider = HostKeyCertificateProvider { certificates }
+            sshd.hostKeyCertificateProvider = HostKeyCertificateProvider { server.certificates }
         }
         sshd.setPasswordAuthenticator { username, password, _ ->
             server.userNames.add(username)
+            server.passwordAttempts.add(password)
             server.acceptPassword && username == USER && password == PASSWORD
         }
         sshd.setPublickeyAuthenticator { username, key, _ ->
@@ -453,6 +461,21 @@ internal object SshTestFixture {
         method: SshTunnelMethodConfiguration = passwordMethod(server),
     ): TunnelSession = openTunnelSession(remote, method, options, trust)
 
+    /**
+     * Opens a tunnel to [remote] through the old public entry point, runs [block] and closes the
+     * manager of the tunnel. Closing the session would not: a tunnel that a test leaves open is
+     * re-established for as long as the JVM runs, once its bastion is gone.
+     */
+    fun <T> withTunnelSession(
+        method: SshTunnelMethodConfiguration,
+        block: (TunnelSession) -> T,
+    ): T =
+        try {
+            block(createTunnelSession(remote, method, options))
+        } finally {
+            SshTunnelManager.of(remote.hostName, remote.port, method, options).close()
+        }
+
     // ---- tunnelled traffic ----------------------------------------------------------------
 
     /** A TCP server that sends back what it receives: the "database" behind the bastion. */
@@ -493,10 +516,118 @@ internal object SshTestFixture {
         override fun close() {
             serverSocket.close()
         }
+    }
 
-        private fun daemon(name: String, block: () -> Unit) {
-            Thread(block, name).apply { isDaemon = true }.start()
+    /**
+     * The network between the client and the bastion at [targetPort]: a TCP relay on a loopback
+     * port of its own, which the tunnel is configured with as the bastion port. It can stop
+     * relaying in the ways a network does, and its listening port stays bound all the while, so no
+     * test has to start a server on a port that it remembers.
+     */
+    class Network(private val targetPort: Int) : AutoCloseable {
+        enum class Mode {
+            /** Connections are relayed to the bastion. */
+            UP,
+
+            /** Connections are accepted and closed at once: the bastion is down. */
+            DOWN,
+
+            /** Connections are accepted and nothing ever answers: packets are dropped. */
+            SILENT,
         }
+
+        /** What happens to connections that arrive from now on. */
+        @Volatile var mode: Mode = Mode.UP
+
+        private val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        private val relays = CopyOnWriteArrayList<Relay>()
+        private val unanswered = CopyOnWriteArrayList<Socket>()
+
+        val port: Int
+            get() = listener.localPort
+
+        init {
+            daemon("ssh-test-network-accept") {
+                while (true) {
+                    val client: Socket =
+                        try {
+                            listener.accept()
+                        } catch (_: IOException) {
+                            break
+                        }
+                    when (mode) {
+                        Mode.UP ->
+                            try {
+                                relays.add(Relay(client, Socket("127.0.0.1", targetPort)))
+                            } catch (_: IOException) {
+                                client.close()
+                            }
+                        Mode.DOWN -> client.close()
+                        Mode.SILENT -> unanswered.add(client)
+                    }
+                }
+            }
+        }
+
+        /** The bastion goes down: open connections end, and new ones are closed at once. */
+        fun goDown() {
+            mode = Mode.DOWN
+            cutOpenConnections()
+        }
+
+        /** Ends the connections that are open now, as a reset does. */
+        fun cutOpenConnections() {
+            relays.forEach { it.close() }
+        }
+
+        /**
+         * The connections that are open now lose every packet from here on, in both directions, and
+         * are not closed: what a firewall does when it forgets a connection.
+         */
+        fun loseOpenConnections() {
+            relays.forEach { it.losing = true }
+        }
+
+        override fun close() {
+            listener.close()
+            relays.forEach { it.close() }
+            unanswered.forEach { it.close() }
+        }
+
+        private class Relay(private val client: Socket, private val bastion: Socket) {
+            @Volatile var losing: Boolean = false
+
+            init {
+                daemon("ssh-test-network-relay") { copy(client, bastion) }
+                daemon("ssh-test-network-relay") { copy(bastion, client) }
+            }
+
+            private fun copy(from: Socket, to: Socket) {
+                val buffer = ByteArray(16 * 1024)
+                try {
+                    while (true) {
+                        val read: Int = from.getInputStream().read(buffer)
+                        if (read < 0) break
+                        if (!losing) {
+                            to.getOutputStream().write(buffer, 0, read)
+                            to.getOutputStream().flush()
+                        }
+                    }
+                } catch (_: IOException) {
+                    // One side went away.
+                }
+                if (!losing) close()
+            }
+
+            fun close() {
+                client.close()
+                bastion.close()
+            }
+        }
+    }
+
+    private fun daemon(name: String, block: () -> Unit) {
+        Thread(block, name).apply { isDaemon = true }.start()
     }
 
     /**

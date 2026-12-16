@@ -6,6 +6,7 @@ import io.airbyte.cdk.TransientErrorException
 import io.airbyte.cdk.command.SshTunnelConfiguration
 import io.airbyte.cdk.ssh.SshTestFixture.EchoServer
 import io.airbyte.cdk.ssh.SshTestFixture.LogCapture
+import io.airbyte.cdk.ssh.SshTestFixture.Network
 import io.airbyte.cdk.ssh.SshTestFixture.PASSWORD
 import io.airbyte.cdk.ssh.SshTestFixture.PrivateKeys
 import io.airbyte.cdk.ssh.SshTestFixture.Server
@@ -30,6 +31,7 @@ import java.net.SocketTimeoutException
 import java.security.KeyPair
 import java.time.Duration
 import java.util.concurrent.Callable
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
@@ -37,6 +39,7 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toKotlinDuration
 import org.apache.sshd.client.SshClient
@@ -71,15 +74,19 @@ class SshTunnelManagerTest {
     /** Every SSH client that a manager of [registry] started, in order. */
     private val clients = CopyOnWriteArrayList<SshClient>()
 
-    /** Three attempts with short pauses, and no connection counts as short-lived. */
+    /**
+     * Short pauses, a short wait for callers, no cool-down, and no connection counts as
+     * short-lived. The attempt timeout stays long: a slow machine must not fail an attempt.
+     */
     private val quickPolicy =
         SshTunnelReconnectPolicy(
-            maxAttempts = 3,
             initialPause = Duration.ofMillis(20),
             maxPause = Duration.ofMillis(40),
             stableAfter = Duration.ZERO,
+            callerWait = Duration.ofSeconds(2),
+            failureCooldown = Duration.ZERO,
         )
-    private val registry = SshTunnelRegistry(reconnectPolicy = quickPolicy) { clients.add(it) }
+    private val registry = SshTunnelRegistry(policy = quickPolicy) { clients.add(it) }
     private val executor: ExecutorService = Executors.newCachedThreadPool()
 
     @AfterEach
@@ -97,6 +104,29 @@ class SshTunnelManagerTest {
 
     private fun trusting(server: Server, hostKey: KeyPair): SshPasswordAuthTunnelMethod =
         passwordMethod(server).copy(trustedHostKeys = publicKeyLine(hostKey))
+
+    /** The password method for a bastion that is reached through [network]. */
+    private fun through(network: Network) =
+        SshPasswordAuthTunnelMethod("localhost", network.port, USER, PASSWORD)
+
+    private fun reconnectThreads(): List<Thread> =
+        liveThreads().filter { it.isAlive && it.name == "ssh-tunnel-reconnect" }
+
+    /** Calls `endpoint()` until it throws [E]: before the loss is noticed, it still returns. */
+    private inline fun <reified E : Exception> awaitFailure(manager: SshTunnelManager): E {
+        var failure: E? = null
+        await("endpoint() throws ${E::class.simpleName}") {
+            try {
+                manager.endpoint()
+                false
+            } catch (e: Exception) {
+                if (e !is E) throw e
+                failure = e
+                true
+            }
+        }
+        return failure!!
+    }
 
     private fun assertStopped(client: SshClient) {
         await("$client is stopped") { !client.isStarted && client.isClosed }
@@ -192,13 +222,16 @@ class SshTunnelManagerTest {
                     )
                     assertEquals(1, server.sessions.get())
                     assertEquals("ping", roundTrip(endpoint))
-                    // Closing a session closes the tunnel that it shares.
+                    // Closing a session closes nothing: the manager owns the tunnel.
                     second.close()
-                    assertTrue(manager.isClosed)
+                    first.close()
+                    assertFalse(manager.isClosed)
+                    assertEquals("ping", roundTrip(endpoint))
+                    assertEquals(1, server.sessions.get())
+                    manager.close()
                     await("the local port is free") { isFree(endpoint.port) }
-                    first.close()
                 } finally {
-                    first.close()
+                    SshTunnelManager.of(echo.address.hostName, echo.address.port, method).close()
                 }
             }
         }
@@ -233,6 +266,40 @@ class SshTunnelManagerTest {
         )
         assertEquals(registered, SshTunnelManager.processRegistry.size)
         assertEquals(emptyList<String>(), sshThreadsSince(before))
+    }
+
+    @Test
+    fun `the host is taken without surrounding white space, however it is handed in`() {
+        startServer(listOf(host)).use { server ->
+            val method = passwordMethod(server)
+            val manager: SshTunnelManager = SshTunnelManager.of("db.internal", 5432, method)
+            try {
+                assertSame(manager, SshTunnelManager.of(" db.internal\t", 5432, method))
+                val configuration =
+                    object : SshTunnelConfiguration {
+                        override val realHost = " db.internal "
+                        override val realPort = 5432
+                        override val sshTunnel = method
+                        override val sshConnectionOptions = SshConnectionOptions.DEFAULT
+                    }
+                assertSame(manager, SshTunnelManager.of(configuration))
+            } finally {
+                manager.close()
+            }
+        }
+        assertEquals(
+            SshTunnelEndpoint("db.internal", 5432),
+            SshTunnelManager.of(" db.internal ", 5432, null).endpoint(),
+        )
+    }
+
+    @Test
+    fun `an endpoint prints as a URL authority`() {
+        assertEquals("db.internal:5432", SshTunnelEndpoint("db.internal", 5432).toString())
+        assertEquals("127.0.0.1:5432", SshTunnelEndpoint("127.0.0.1", 5432).toString())
+        assertEquals("[::1]:5439", SshTunnelEndpoint("::1", 5439).toString())
+        assertEquals("[2001:db8::7]:5439", SshTunnelEndpoint("2001:db8::7", 5439).toString())
+        assertEquals("[::1]:5439", SshTunnelEndpoint("[::1]", 5439).toString())
     }
 
     // ---- options --------------------------------------------------------------------------
@@ -271,6 +338,20 @@ class SshTunnelManagerTest {
             )
             assertEquals(Duration.ZERO, CoreModuleProperties.IDLE_TIMEOUT.getRequired(client))
             assertEquals(true, CoreModuleProperties.SOCKET_KEEPALIVE.getRequired(client))
+            // The keep-alive request asks for a reply; 15 of them, 30 seconds, may go unanswered.
+            assertEquals(15, CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX.getRequired(client))
+            assertEquals(
+                15,
+                unansweredKeepAlivesAllowed(Duration.ofSeconds(2), Duration.ofSeconds(30)),
+            )
+            assertEquals(
+                5,
+                unansweredKeepAlivesAllowed(Duration.ofSeconds(7), Duration.ofSeconds(30)),
+            )
+            assertEquals(
+                3,
+                unansweredKeepAlivesAllowed(Duration.ofSeconds(20), Duration.ofSeconds(30)),
+            )
         }
     }
 
@@ -362,16 +443,23 @@ class SshTunnelManagerTest {
             await("the bastion has no session") { server.sshd.activeSessions.isEmpty() }
             assertNoSshClientThreads(before)
 
+            // The registry does not keep the manager, and the key or password in it, of a tunnel
+            // that did not open.
+            assertEquals(0, registry.size)
             // The manager is not closed: the next call tries again, and fails the same way.
             assertFalse(manager.isClosed)
             assertThrows(ConfigErrorException::class.java) { manager.endpoint() }
             assertEquals(2, clients.size)
             assertAllClientsStopped()
-            // Once the bastion presents the trusted key, the same manager opens the tunnel.
+            assertEquals(0, registry.size)
+            // Once the bastion presents the trusted key, the same manager opens the tunnel and
+            // is the one manager of its configuration again.
             server.hostKeys = listOf(host)
             assertTrue(manager.endpoint().port > 0)
             assertEquals(3, clients.size)
             assertTrue(clients.last().isStarted)
+            assertSame(manager, registry.get(tunnelKey(server, method = trusting(server, host))))
+            assertEquals(1, registry.size)
         }
     }
 
@@ -385,6 +473,8 @@ class SshTunnelManagerTest {
                 assertThrows(ConfigErrorException::class.java) { manager.endpoint() }
             assertTrue(refused.message!!.contains("refused the login"), refused.message)
             assertEquals(1, clients.size)
+            // The password went to the bastion once, not once per authentication method.
+            assertEquals(listOf(PASSWORD), server.passwordAttempts)
             assertAllClientsStopped()
             await("the bastion has no session") { server.sshd.activeSessions.isEmpty() }
             assertNoSshClientThreads(before)
@@ -469,78 +559,234 @@ class SshTunnelManagerTest {
     }
 
     @Test
-    fun `a bastion that comes back later is found by the next request for the endpoint`() {
+    fun `a tunnel whose bastion is verified by a host certificate is re-established`() {
+        val ca: KeyPair = key("manager-ca")
+        val otherCa: KeyPair = key("manager-other-ca")
+        val certificate = SshTestFixture.certificate(ca, host.public)
         EchoServer().use { echo ->
-            val server: Server = startServer(listOf(host))
-            val bastionPort: Int = server.port
-            LogCapture().use { logs ->
-                val manager: SshTunnelManager = registry.get(tunnelKey(server, echo.address))
+            startServer(listOf(host), listOf(certificate)).use { server ->
+                val method = passwordMethod(server).copy(trustedHostCaKeys = publicKeyLine(ca))
+                val manager: SshTunnelManager =
+                    registry.get(tunnelKey(server, echo.address, method))
                 val endpoint: SshTunnelEndpoint = manager.endpoint()
-                assertEquals("ping", roundTrip(endpoint))
+                server.killSessions()
+                await("data flows through $endpoint again") { roundTrip(endpoint) == "ping" }
+                assertEquals(
+                    List(2) { "ssh-ed25519-cert-v01@openssh.com" },
+                    server.hostKeyAlgorithms,
+                )
 
-                server.close()
-                await("the background reconnect gave up") {
-                    logs.warnings().any { it.contains("The SSH tunnel on $endpoint is down") }
-                }
-                assertAllClientsStopped()
+                // A certificate from another authority is refused on a reconnect as on the first
+                // connection.
+                server.certificates = listOf(SshTestFixture.certificate(otherCa, host.public))
+                server.killSessions()
+                val refused: ConfigErrorException = awaitFailure(manager)
+                assertTrue(refused.message!!.contains("not one of the trusted host CA keys"))
                 assertNull(roundTrip(endpoint))
-                await("the local port is free") { isFree(endpoint.port) }
+            }
+        }
+    }
 
-                startServer(listOf(host), port = bastionPort).use {
-                    assertEquals(endpoint, manager.endpoint())
-                    assertEquals("ping", roundTrip(endpoint))
+    @Test
+    fun `a bastion that returns after a long outage is used again without anybody asking`() {
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                Network(server.port).use { network ->
+                    LogCapture().use { logs ->
+                        val manager: SshTunnelManager =
+                            registry.get(tunnelKey(server, echo.address, through(network)))
+                        val endpoint: SshTunnelEndpoint = manager.endpoint()
+                        assertEquals("ping", roundTrip(endpoint))
+
+                        network.goDown()
+                        // Far more attempts than a bounded reconnect would make.
+                        await("the reconnect keeps trying") { clients.size > 40 }
+                        assertNull(roundTrip(endpoint))
+                        assertEquals(1, reconnectThreads().size)
+                        // The first failed attempts are logged, then one in twenty.
+                        val logged: List<String> =
+                            logs.warnings().filter { it.contains("to re-establish the SSH tunnel") }
+                        assertTrue(logged.size in 5..7, logged.toString())
+                        assertTrue(logged.first().startsWith("Attempt 1 to re-establish"))
+
+                        // Nobody calls endpoint(): a pool only knows the address.
+                        network.mode = Network.Mode.UP
+                        await("data flows through $endpoint again") {
+                            roundTrip(endpoint) == "ping"
+                        }
+                        await("the reconnect is over") { reconnectThreads().isEmpty() }
+                        assertEquals(endpoint, manager.endpoint())
+                        assertEquals(2, server.sessions.get())
+                    }
                 }
             }
         }
     }
 
     @Test
-    fun `a bastion that stays away is reported after a bounded number of attempts`() {
+    fun `a caller is told after a bounded wait why the tunnel is still down`() {
         val server: Server = startServer(listOf(host))
-        LogCapture().use { logs ->
-            val manager: SshTunnelManager = registry.get(tunnelKey(server))
-            val endpoint: SshTunnelEndpoint = manager.endpoint()
-            val bastion = "localhost:${server.port}"
-            server.close()
+        val manager: SshTunnelManager = registry.get(tunnelKey(server))
+        val endpoint: SshTunnelEndpoint = manager.endpoint()
+        val bastion = "localhost:${server.port}"
+        server.close()
 
-            val startedAt: Long = System.nanoTime()
-            lateinit var failure: TransientErrorException
-            await("the lost tunnel is reported") {
-                // Until the client notices that the session is gone, the endpoint is returned.
-                try {
-                    manager.endpoint()
-                    false
-                } catch (e: TransientErrorException) {
-                    failure = e
-                    true
+        val startedAt: Long = System.nanoTime()
+        val failure: TransientErrorException = awaitFailure(manager)
+        val waited: Duration = Duration.ofNanos(System.nanoTime() - startedAt)
+        val message: String = failure.message!!
+        assertTrue(
+            message.startsWith("The SSH tunnel through the bastion $bastion was lost "),
+            message,
+        )
+        assertTrue(message.contains(" seconds ago and is not re-established yet: "), message)
+        assertTrue(
+            message.contains(" attempts failed, the latest because ConnectException: Connection"),
+            message,
+        )
+        assertTrue(message.endsWith(". The connector keeps trying."), message)
+        // The wait of the policy, two seconds, and not much more.
+        assertTrue(waited >= quickPolicy.callerWait, waited.toString())
+        assertTrue(waited < Duration.ofSeconds(20), waited.toString())
+        // The manager is not closed, keeps trying, and says the same when it is asked again.
+        assertFalse(manager.isClosed)
+        assertEquals(1, reconnectThreads().size)
+        assertThrows(TransientErrorException::class.java) { manager.endpoint() }
+        await("the local port is free") { isFree(endpoint.port) }
+    }
+
+    @Test
+    fun `close ends a background reconnect, between attempts and during one`() {
+        startServer(listOf(host)).use { server ->
+            Network(server.port).use { network ->
+                // Between attempts: the bastion is down, every attempt fails at once.
+                val first: SshTunnelManager =
+                    registry.get(tunnelKey(server, method = through(network)))
+                val firstEndpoint: SshTunnelEndpoint = first.endpoint()
+                network.goDown()
+                await("the reconnect is under way") { clients.size > 5 }
+                first.close()
+                await("the reconnect is over") { reconnectThreads().isEmpty() }
+                assertAllClientsStopped()
+                val attempts: Int = clients.size
+                assertThrows(IllegalStateException::class.java) { first.endpoint() }
+                await("the local port is free") { isFree(firstEndpoint.port) }
+                assertEquals(attempts, clients.size)
+                assertEquals(0, registry.size)
+
+                // During an attempt: the network drops every packet, so the attempt waits for
+                // the handshake, for up to 15 seconds.
+                network.mode = Network.Mode.UP
+                val second: SshTunnelManager =
+                    registry.get(tunnelKey(server, method = through(network)))
+                second.endpoint()
+                network.mode = Network.Mode.SILENT
+                network.cutOpenConnections()
+                await("an attempt waits for the bastion") {
+                    clients.size > attempts + 1 && clients.last().isStarted
+                }
+                val closedAt: Long = System.nanoTime()
+                second.close()
+                await("the reconnect is over") { reconnectThreads().isEmpty() }
+                val waited: Duration = Duration.ofNanos(System.nanoTime() - closedAt)
+                assertTrue(waited < Duration.ofSeconds(10), waited.toString())
+                assertAllClientsStopped()
+            }
+        }
+    }
+
+    @Test
+    fun `a timeout on a reconnect is repeated and is not reported as a configuration mistake`() {
+        // Long enough for a handshake on a slow machine, short enough to see three time out.
+        val policy =
+            quickPolicy.copy(
+                attemptTimeout = Duration.ofSeconds(3),
+                callerWait = Duration.ofSeconds(8),
+            )
+        val impatient = SshTunnelRegistry(policy = policy) { clients.add(it) }
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                Network(server.port).use { network ->
+                    val manager: SshTunnelManager =
+                        impatient.get(tunnelKey(server, echo.address, through(network)))
+                    try {
+                        val endpoint: SshTunnelEndpoint = manager.endpoint()
+                        // The bastion is there and nothing comes back from it.
+                        network.mode = Network.Mode.SILENT
+                        network.cutOpenConnections()
+                        val failure: TransientErrorException = awaitFailure(manager)
+                        assertTrue(
+                            failure.message!!.endsWith(
+                                " attempts failed, the latest because the bastion did not " +
+                                    "answer in time. The connector keeps trying.",
+                            ),
+                            failure.message,
+                        )
+                        assertFalse(failure.message!!.contains("double check"), failure.message)
+                        assertTrue(clients.size > 2, clients.toString())
+                        assertEquals(1, server.sessions.get())
+
+                        network.mode = Network.Mode.UP
+                        await("data flows through $endpoint again") {
+                            roundTrip(endpoint) == "ping"
+                        }
+                    } finally {
+                        impatient.closeAll()
+                    }
                 }
             }
-            val waited: Duration = Duration.ofNanos(System.nanoTime() - startedAt)
-            assertTrue(
-                failure.message!!.startsWith(
-                    "The SSH tunnel through the bastion $bastion was lost and could not be " +
-                        "re-established: 3 attempts in ",
-                ),
-                failure.message,
-            )
-            assertTrue(
-                failure.message!!.contains("Last failure: ConnectException"),
-                failure.message,
-            )
-            assertTrue(waited < Duration.ofSeconds(20), waited.toString())
+        }
+    }
 
-            // Bounded: three attempts by the background reconnect or by this caller, whichever
-            // noticed first, and three more when this caller only came after the other gave up.
-            val attempts: List<String> =
-                logs.warnings().filter { it.contains("to re-establish the SSH tunnel through") }
-            assertTrue(attempts.size in 3..6, attempts.toString())
-            assertTrue(attempts.all { it.contains(" of 3 ") }, attempts.toString())
-            assertTrue(clients.size in 4..7, clients.toString())
-            assertAllClientsStopped()
-            await("the local port is free") { isFree(endpoint.port) }
-            // The manager is not closed, and says the same when it is asked again.
-            assertFalse(manager.isClosed)
-            assertThrows(TransientErrorException::class.java) { manager.endpoint() }
+    @Test
+    fun `a bastion that stops answering without closing the connection is noticed`() {
+        // Keep-alive requests every 100 ms; a second without a reply ends the session.
+        val options =
+            SshConnectionOptions(
+                sessionHeartbeatInterval = 100.milliseconds,
+                globalHeartbeatInterval = 100.milliseconds,
+                idleTimeout = ZERO,
+            )
+        val policy = quickPolicy.copy(silentAfter = Duration.ofSeconds(1))
+        val watchful = SshTunnelRegistry(policy = policy) { clients.add(it) }
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                Network(server.port).use { network ->
+                    val key = tunnelKey(server, echo.address, through(network), options)
+                    val manager: SshTunnelManager = watchful.get(key)
+                    try {
+                        val endpoint: SshTunnelEndpoint = manager.endpoint()
+                        assertEquals(
+                            10,
+                            CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX.getRequired(
+                                clients.single(),
+                            ),
+                        )
+                        // A healthy session outlives many times the allowed silence: the bastion
+                        // answers the requests, with "request failed", which counts.
+                        val openedAt: Long = System.nanoTime()
+                        await("three seconds of keep-alive requests are answered") {
+                            assertEquals(1, server.sessions.get())
+                            assertTrue(clients.single().isStarted)
+                            System.nanoTime() - openedAt > Duration.ofSeconds(3).toNanos()
+                        }
+                        assertEquals("ping", roundTrip(endpoint))
+
+                        // No FIN, no RST: the packets of the open connection are lost.
+                        val lostAt: Long = System.nanoTime()
+                        network.loseOpenConnections()
+                        await("the tunnel is re-established over a new connection") {
+                            server.sessions.get() == 2 && roundTrip(endpoint) == "ping"
+                        }
+                        val noticedIn: Duration = Duration.ofNanos(System.nanoTime() - lostAt)
+                        assertTrue(noticedIn >= Duration.ofMillis(900), noticedIn.toString())
+                        assertEquals(endpoint, manager.endpoint())
+                        assertStopped(clients.first())
+                    } finally {
+                        watchful.closeAll()
+                    }
+                }
+            }
         }
     }
 
@@ -555,16 +801,7 @@ class SshTunnelManagerTest {
 
                 server.hostKeys = listOf(otherHost)
                 server.killSessions()
-                lateinit var refused: ConfigErrorException
-                await("the changed host key is refused") {
-                    try {
-                        manager.endpoint()
-                        false
-                    } catch (e: ConfigErrorException) {
-                        refused = e
-                        true
-                    }
-                }
+                val refused: ConfigErrorException = awaitFailure(manager)
                 assertEquals(
                     "The SSH bastion is not trusted: the host key is not one of the trusted " +
                         "host keys. It presented the host key ssh-ed25519 " +
@@ -572,8 +809,10 @@ class SshTunnelManagerTest {
                         "(ssh-ed25519 ${fingerprint(host)}).",
                     refused.message,
                 )
-                // Nothing is forwarded to a bastion that is not trusted, on this or another port.
+                // Nothing is forwarded to a bastion that is not trusted, on this or another port,
+                // and the background reconnect does not go on asking it.
                 assertNull(roundTrip(endpoint))
+                await("the reconnect is over") { reconnectThreads().isEmpty() }
                 assertAllClientsStopped()
                 await("the local port is free") { isFree(endpoint.port) }
                 assertThrows(ConfigErrorException::class.java) { manager.endpoint() }
@@ -587,104 +826,206 @@ class SshTunnelManagerTest {
     }
 
     @Test
-    fun `a local port that something else took is an error, and the tunnel does not move`() {
-        EchoServer().use { echo ->
-            val server: Server = startServer(listOf(host))
-            val bastionPort: Int = server.port
-            LogCapture().use { logs ->
-                val manager: SshTunnelManager = registry.get(tunnelKey(server, echo.address))
-                val endpoint: SshTunnelEndpoint = manager.endpoint()
-                server.close()
-                await("the background reconnect gave up") {
-                    logs.warnings().any { it.contains("The SSH tunnel on $endpoint is down") }
-                }
-                await("the local port is free") { isFree(endpoint.port) }
-
-                ServerSocket(endpoint.port, 1, InetAddress.getLoopbackAddress()).use {
-                    startServer(listOf(host), port = bastionPort).use { bastion ->
-                        val failure: TransientErrorException =
-                            assertThrows(TransientErrorException::class.java) {
-                                manager.endpoint()
-                            }
-                        assertEquals(
-                            "The SSH tunnel through the bastion localhost:$bastionPort was " +
-                                "lost, and it cannot be re-established on its local port " +
-                                "${endpoint.port}: the port is now in use by something else. " +
-                                "The database connections of this run point at that port, so " +
-                                "the tunnel does not move to another one. Run the sync again.",
-                            failure.message,
-                        )
-                        // It got as far as the login, once: this failure is not retried.
-                        assertEquals(1, bastion.sessions.get())
-                        assertAllClientsStopped()
+    fun `a refusal is remembered, and the bastion is not contacted again during the cool-down`() {
+        val policy = quickPolicy.copy(failureCooldown = Duration.ofHours(1))
+        val patient = SshTunnelRegistry(policy = policy) { clients.add(it) }
+        startServer(listOf(host)).use { server ->
+            try {
+                // A first connection that is refused for its login.
+                server.acceptPassword = false
+                val first: List<ConfigErrorException> =
+                    (1..5).map {
+                        assertThrows(ConfigErrorException::class.java) {
+                            patient.get(tunnelKey(server)).endpoint()
+                        }
                     }
-                }
-                // The port is free again and so is the way back.
-                startServer(listOf(host), port = bastionPort).use {
-                    assertEquals(endpoint, manager.endpoint())
-                    assertEquals("ping", roundTrip(endpoint))
-                }
+                assertEquals(1, first.map { it.message }.toSet().size)
+                assertEquals(5, first.toSet().size)
+                assertEquals(1, server.sessions.get())
+                assertEquals(listOf(PASSWORD), server.passwordAttempts)
+                assertEquals(1, clients.size)
+                assertEquals(0, patient.size)
+                // Another configuration is another matter.
+                server.acceptPassword = true
+                val other = tunnelKey(server, remote = SshdSocketAddress("db.internal", 5433))
+                assertTrue(patient.get(other).endpoint().port > 0)
+
+                // A reconnect that is refused for its host key.
+                val manager: SshTunnelManager =
+                    patient.get(tunnelKey(server, method = trusting(server, host)))
+                manager.endpoint()
+                server.hostKeys = listOf(otherHost)
+                server.killSessions()
+                awaitFailure<ConfigErrorException>(manager)
+                val sessions: Int = server.sessions.get()
+                repeat(5) { assertThrows(ConfigErrorException::class.java) { manager.endpoint() } }
+                assertEquals(sessions, server.sessions.get())
+                await("the reconnect is over") { reconnectThreads().isEmpty() }
+            } finally {
+                patient.closeAll()
             }
         }
     }
 
     @Test
-    fun `a session that is lost again and again is not re-established in a loop`() {
-        val policy =
-            SshTunnelReconnectPolicy(
-                maxAttempts = 2,
-                initialPause = Duration.ofMillis(10),
-                maxPause = Duration.ofMillis(10),
-                stableAfter = Duration.ofHours(1),
-            )
-        val flapping = SshTunnelRegistry(reconnectPolicy = policy) { clients.add(it) }
+    fun `a login that is refused on a reconnect is transient and is tried again`() {
         EchoServer().use { echo ->
             startServer(listOf(host)).use { server ->
-                LogCapture().use { logs ->
-                    val manager: SshTunnelManager = flapping.get(tunnelKey(server, echo.address))
-                    try {
-                        val endpoint: SshTunnelEndpoint = manager.endpoint()
-                        // Two short-lived sessions in a row are followed by a reconnect.
-                        for (sessions in 2..3) {
-                            server.killSessions()
-                            await("session $sessions carries data") {
-                                server.sessions.get() == sessions && roundTrip(endpoint) == "ping"
-                            }
-                        }
-                        // The third one is not.
-                        server.killSessions()
-                        await("the background reconnect stopped") {
-                            logs.warnings().any {
-                                it.contains("The SSH tunnel on $endpoint keeps losing")
-                            }
-                        }
-                        assertEquals(3, server.sessions.get())
-                        await("the local port is free") { isFree(endpoint.port) }
-                        // A request for the endpoint still re-establishes it.
-                        assertEquals(endpoint, manager.endpoint())
-                        assertEquals("ping", roundTrip(endpoint))
-                        assertEquals(4, server.sessions.get())
-                    } finally {
-                        flapping.closeAll()
+                val manager: SshTunnelManager = registry.get(tunnelKey(server, echo.address))
+                val endpoint: SshTunnelEndpoint = manager.endpoint()
+                assertEquals(listOf(PASSWORD), server.passwordAttempts)
+
+                // The bastion that took this login a moment ago refuses it now.
+                server.acceptPassword = false
+                server.killSessions()
+                val failure: TransientErrorException = awaitFailure(manager)
+                assertTrue(
+                    failure.message!!.endsWith(
+                        " attempts failed, the latest because the bastion refused the login of " +
+                            "user '$USER' with the configured password. The connector keeps " +
+                            "trying.",
+                    ),
+                    failure.message,
+                )
+                // The password goes to the bastion once per connection, and the connections go on.
+                val passwords: Int = server.passwordAttempts.size
+                assertTrue(passwords > 2, passwords.toString())
+                assertTrue(passwords <= server.sessions.get())
+                assertEquals(1, reconnectThreads().size)
+
+                server.acceptPassword = true
+                await("data flows through $endpoint again") { roundTrip(endpoint) == "ping" }
+                assertEquals(endpoint, manager.endpoint())
+            }
+        }
+    }
+
+    @Test
+    fun `a local port that something else holds is reported, and the tunnel does not move`() {
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                Network(server.port).use { network ->
+                    val manager: SshTunnelManager =
+                        registry.get(tunnelKey(server, echo.address, through(network)))
+                    val endpoint: SshTunnelEndpoint = manager.endpoint()
+                    network.goDown()
+                    await("the lost connection is closed") {
+                        clients.size > 1 && !clients.first().isStarted && isFree(endpoint.port)
                     }
+
+                    ServerSocket(endpoint.port, 1, InetAddress.getLoopbackAddress()).use {
+                        network.mode = Network.Mode.UP
+                        val failure: TransientErrorException = awaitFailure(manager)
+                        assertEquals(
+                            "The SSH tunnel through the bastion localhost:${network.port} was " +
+                                "lost, and it cannot be re-established on its local port " +
+                                "${endpoint.port}: the port is in use by something else. The " +
+                                "database connections of this run point at that port, so the " +
+                                "tunnel does not move to another one. The connector keeps trying.",
+                            failure.message,
+                        )
+                        // The bind is tried again and again, and no other port is taken.
+                        assertTrue(server.sessions.get() > 2)
+                    }
+                    // The port is free again: the next attempt takes it, without anybody asking.
+                    await("data flows through $endpoint again") { roundTrip(endpoint) == "ping" }
+                    assertEquals(endpoint, manager.endpoint())
                 }
             }
         }
     }
 
     @Test
-    fun `the pauses between reconnect attempts double up to the maximum`() {
-        val policy = SshTunnelReconnectPolicy.DEFAULT
-        assertEquals(6, policy.maxAttempts)
-        assertEquals(
-            listOf(0L, 1L, 2L, 4L, 8L, 16L, 16L),
-            (1..7).map { policy.pauseBefore(it).toSeconds() },
-        )
-        assertEquals(Duration.ZERO, policy.pauseBefore(0))
-        assertThrows(IllegalArgumentException::class.java) {
-            SshTunnelReconnectPolicy(maxAttempts = 0)
+    fun `a session that is lost again and again is re-established more and more slowly`() {
+        val policy =
+            quickPolicy.copy(
+                initialPause = Duration.ofMillis(50),
+                maxPause = Duration.ofMillis(200),
+                stableAfter = Duration.ofHours(1),
+            )
+        val flapping = SshTunnelRegistry(policy = policy) { clients.add(it) }
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                val manager: SshTunnelManager = flapping.get(tunnelKey(server, echo.address))
+                try {
+                    val endpoint: SshTunnelEndpoint = manager.endpoint()
+                    val startedAt: Long = System.nanoTime()
+                    // Six short-lived sessions in a row, each followed by a reconnect that
+                    // nobody asked for. The pauses before them: 0, 50, 100, 200, 200, 200 ms.
+                    for (sessions in 2..7) {
+                        server.killSessions()
+                        await("session $sessions carries data") {
+                            server.sessions.get() == sessions && roundTrip(endpoint) == "ping"
+                        }
+                    }
+                    val elapsed: Duration = Duration.ofNanos(System.nanoTime() - startedAt)
+                    assertTrue(elapsed >= Duration.ofMillis(750), elapsed.toString())
+                    assertEquals(endpoint, manager.endpoint())
+                } finally {
+                    flapping.closeAll()
+                }
+            }
         }
     }
+
+    @Test
+    fun `the pauses between reconnect attempts double up to the maximum and stay there`() {
+        val policy = SshTunnelReconnectPolicy.DEFAULT
+        assertEquals(
+            listOf(0L, 1L, 2L, 4L, 8L, 16L, 16L, 16L),
+            (1..8).map { policy.pauseBefore(it).toSeconds() },
+        )
+        assertEquals(16L, policy.pauseBefore(10_000).toSeconds())
+        assertEquals(Duration.ZERO, policy.pauseBefore(0))
+        assertEquals(Duration.ofSeconds(60), policy.callerWait)
+        assertEquals(Duration.ofSeconds(30), policy.failureCooldown)
+        assertEquals(Duration.ofSeconds(30), policy.silentAfter)
+        assertEquals(Duration.ofSeconds(15), policy.attemptTimeout)
+    }
+
+    // ---- callers --------------------------------------------------------------------------
+
+    @Test
+    fun `a caller that is interrupted or closed is not the outcome of the callers that wait`() {
+        startServer(listOf(host)).use { server ->
+            Network(server.port).use { network ->
+                // Every caller waits: the first one for the handshake, the others for the first.
+                network.mode = Network.Mode.SILENT
+                val key = tunnelKey(server, method = through(network))
+                val manager: SshTunnelManager = registry.get(key)
+                val opener = CompletableFuture<Thread>()
+                val first: Future<Result<SshTunnelEndpoint>> =
+                    executor.submit(
+                        Callable {
+                            opener.complete(Thread.currentThread())
+                            runCatching { manager.endpoint() }
+                        },
+                    )
+                await("the first caller is connecting") { clients.size == 1 }
+                val waiters: List<Future<Result<SshTunnelEndpoint>>> =
+                    (1..3).map { executor.submit(Callable { runCatching { manager.endpoint() } }) }
+                await("the other callers wait") {
+                    liveThreads().count { it.state == Thread.State.WAITING && inEndpoint(it) } == 3
+                }
+
+                // The first caller is interrupted. The network is up by now, and one of the
+                // callers that waited opens the tunnel; none of them gets the interruption.
+                network.mode = Network.Mode.UP
+                opener.get().interrupt()
+                val interrupted: Throwable? = first.get(30, TimeUnit.SECONDS).exceptionOrNull()
+                assertTrue(isInterruption(checkNotNull(interrupted)), interrupted.toString())
+                val endpoints = waiters.map { it.get(30, TimeUnit.SECONDS).getOrThrow() }
+                assertEquals(1, endpoints.toSet().size)
+                assertEquals(1, server.sessions.get())
+                assertSame(manager, registry.get(key))
+            }
+        }
+    }
+
+    private fun inEndpoint(thread: Thread): Boolean =
+        thread.stackTrace.any {
+            it.className == SshTunnelManager::class.java.name && it.methodName == "endpoint"
+        }
 
     // ---- logging --------------------------------------------------------------------------
 
@@ -781,6 +1122,56 @@ class SshTunnelManagerTest {
         }
     }
 
+    @Test
+    fun `a tunnel method prints which settings are set and never their values`() {
+        val privateKey: String =
+            PrivateKeys.openSsh(key("manager-login"), SshTestFixture.PASSPHRASE)
+        val withKey =
+            SshKeyAuthTunnelMethod(
+                host = "bastion.example.com",
+                port = 22,
+                user = USER,
+                key = privateKey,
+                sshKeyPassphrase = SshTestFixture.PASSPHRASE,
+                trustedHostKeys = publicKeyLine(host),
+            )
+        assertEquals(
+            "SshKeyAuthTunnelMethod(host=bastion.example.com, port=22, user=$USER, key=set, " +
+                "sshKeyPassphrase=set, trustedHostKeys=set, trustedHostCaKeys=unset)",
+            withKey.toString(),
+        )
+        val withPassword = SshPasswordAuthTunnelMethod("bastion.example.com", 22, USER, PASSWORD)
+        assertEquals(
+            "SshPasswordAuthTunnelMethod(host=bastion.example.com, port=22, user=$USER, " +
+                "password=set, trustedHostKeys=unset, trustedHostCaKeys=unset)",
+            withPassword.toString(),
+        )
+        assertEquals("SshNoTunnelMethod", SshNoTunnelMethod.toString())
+        // Still data classes: equal by value, and what a string template or a log line prints
+        // of them, or of anything that holds them, has no secret in it.
+        assertEquals(withPassword, withPassword.copy())
+        assertNotEquals(withPassword, withPassword.copy(password = "another"))
+        val key = SshTunnelKey("db.internal", 5432, withKey, SshConnectionOptions.DEFAULT)
+        val printed = "$withKey $withPassword ${listOf(withKey, withPassword)} $key ${key.digest()}"
+        assertFalse(printed.contains(PASSWORD))
+        assertFalse(printed.contains(SshTestFixture.PASSPHRASE))
+        assertFalse(printed.contains(privateKey.lines()[1]))
+        // The digest tells configurations apart without holding them.
+        assertEquals(key.digest(), key.copy().digest())
+        assertEquals(64, key.digest().length)
+        val digests =
+            listOf(
+                key,
+                key.copy(remotePort = 5433),
+                key.copy(method = withKey.copy(sshKeyPassphrase = "another")),
+                key.copy(method = withKey.copy(sshKeyPassphrase = null)),
+                key.copy(method = withKey.copy(trustedHostKeys = null)),
+                key.copy(method = withPassword),
+                key.copy(method = withPassword.copy(password = "another")),
+            )
+        assertEquals(digests.size, digests.map { it.digest() }.toSet().size)
+    }
+
     // ---- shutdown -------------------------------------------------------------------------
 
     @Test
@@ -807,8 +1198,63 @@ class SshTunnelManagerTest {
             }
             await("the bastion has no session") { server.sshd.activeSessions.isEmpty() }
             assertNoSshClientThreads(before)
+            // The process is exiting: a thread that is still running does not bring a tunnel
+            // back, through a new manager or through an old one.
+            assertTrue(registry.isExiting)
+            val key = tunnelKey(server, remote = SshdSocketAddress("db.internal", 5432))
+            assertThrows(IllegalStateException::class.java) { registry.get(key) }
+            assertThrows(IllegalStateException::class.java) { managers.first().endpoint() }
+            assertThrows(IllegalStateException::class.java) { managers.last().endpoint() }
+            assertEquals(0, registry.size)
+            assertEquals(2, clients.size)
+            // Without a tunnel there is nothing to refuse.
+            val direct = SshTunnelKey("db", 1, SshNoTunnelMethod, SshConnectionOptions.DEFAULT)
+            assertEquals(SshTunnelEndpoint("db", 1), registry.get(direct).endpoint())
             // Running it again, as closing twice, is harmless.
             registry.shutdownHook.run()
+        }
+    }
+
+    @Test
+    fun `closing everything gives each manager its own time`() {
+        val closed = CopyOnWriteArrayList<Int>()
+        val release = CountDownLatch(1)
+        val closeables: List<AutoCloseable> =
+            (0..4).map { index ->
+                AutoCloseable {
+                    // The first one hangs; the third one fails.
+                    if (index == 0) release.await()
+                    if (index == 2) throw IllegalStateException("not closed")
+                    closed.add(index)
+                }
+            }
+        val startedAt: Long = System.nanoTime()
+        closeInParallel(closeables, Duration.ofMillis(500))
+        val waited: Duration = Duration.ofNanos(System.nanoTime() - startedAt)
+        // The others are closed although one hangs and one fails, and the call returns at its
+        // limit instead of waiting for the one that hangs.
+        assertEquals(listOf(1, 3, 4), closed.sorted())
+        assertTrue(waited >= Duration.ofMillis(500), waited.toString())
+        assertTrue(waited < Duration.ofSeconds(10), waited.toString())
+        release.countDown()
+        await("the slow one is closed in the end") { closed.size == 4 }
+    }
+
+    @Test
+    fun `a registry installs its shutdown hook with its first tunnel, and not before`() {
+        val fresh = SshTunnelRegistry(installShutdownHook = true)
+        startServer(listOf(host)).use { server ->
+            // Without a tunnel there is nothing to close, and no hook.
+            fresh.get(SshTunnelKey("db", 1, SshNoTunnelMethod, SshConnectionOptions.DEFAULT))
+            assertFalse(Runtime.getRuntime().removeShutdownHook(fresh.shutdownHook))
+            val manager: SshTunnelManager = fresh.get(tunnelKey(server))
+            // The JVM knows a hook only when it was added: removing it tells, and keeps this
+            // registry out of the shutdown of the test JVM.
+            assertTrue(Runtime.getRuntime().removeShutdownHook(fresh.shutdownHook))
+            fresh.get(tunnelKey(server, remote = SshdSocketAddress("db.internal", 5433)))
+            assertFalse(Runtime.getRuntime().removeShutdownHook(fresh.shutdownHook))
+            manager.close()
+            fresh.closeAll()
         }
     }
 

@@ -3,18 +3,21 @@ package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
 import io.github.oshai.kotlinlogging.KotlinLogging
-import java.io.IOException
+import java.net.BindException
 import java.net.InetSocketAddress
 import java.security.KeyPair
 import java.security.Security
 import java.time.Duration
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.toJavaDuration
 import org.apache.sshd.client.SshClient
+import org.apache.sshd.client.auth.password.PasswordIdentityProvider
 import org.apache.sshd.client.config.hosts.HostConfigEntryResolver
 import org.apache.sshd.client.future.ConnectFuture
 import org.apache.sshd.client.session.ClientSession
 import org.apache.sshd.common.SshException
 import org.apache.sshd.common.keyprovider.KeyIdentityProvider
+import org.apache.sshd.common.session.SessionContext
 import org.apache.sshd.common.session.SessionHeartbeatController
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import org.apache.sshd.core.CoreModuleProperties
@@ -24,7 +27,7 @@ import org.bouncycastle.jce.provider.BouncyCastleProvider
 private val log = KotlinLogging.logger {}
 
 /**
- * A handle on a possible SSH tunnel: the [address] to connect to, and [close].
+ * The address of a possible SSH tunnel.
  *
  * Legacy type, kept for the callers of [createTunnelSession] and of
  * `JdbcConnectionFactory.ensureTunnelSession()`. It is a snapshot: [address] is read once. The
@@ -36,16 +39,17 @@ private val log = KotlinLogging.logger {}
 class TunnelSession
 internal constructor(
     val address: InetSocketAddress,
-    /** What [close] closes: one bastion connection, or the manager that owns it. Null: nothing. */
-    private val resource: AutoCloseable?,
+    /** A bastion connection that this session owns alone; null when a manager owns the tunnel. */
+    private val ownConnection: AutoCloseable?,
 ) : AutoCloseable {
     /**
-     * Closes the tunnel. A session from [createTunnelSession] shares its tunnel with every other
-     * caller that asked for the same configuration, and this closes it for all of them. Tunnels
-     * that are left open are closed when the process exits. Calling it twice is harmless.
+     * Releases nothing for a session from [createTunnelSession] or from
+     * `JdbcConnectionFactory.ensureTunnelSession()`: the tunnel belongs to its [SshTunnelManager],
+     * which other callers of the same configuration share, and which closes it when the process
+     * exits. To close a tunnel earlier, close its manager.
      */
     override fun close() {
-        resource?.close()
+        ownConnection?.close()
     }
 }
 
@@ -65,12 +69,13 @@ fun startTunnelAndGetEndpoint(
 ): String = SshTunnelManager.of(hostname, port, ssh).endpoint().toString()
 
 /**
- * Returns a [TunnelSession] on the open tunnel of this configuration.
+ * Returns a [TunnelSession] with the address of the open tunnel of this configuration.
  *
  * Legacy entry point, kept for the connectors that call it. New code calls
  * `SshTunnelManager.of(remote.hostName, remote.port, sshTunnel, connectionOptions).endpoint()`: see
  * [SshTunnelManager]. This function goes through the same manager, so calling it twice for equal
- * arguments returns two sessions on ONE tunnel, where it opened two before.
+ * arguments returns two sessions on ONE tunnel, where it opened two before, and closing a session
+ * does not close the tunnel.
  */
 fun createTunnelSession(
     remote: SshdSocketAddress,
@@ -79,11 +84,8 @@ fun createTunnelSession(
 ): TunnelSession {
     val manager: SshTunnelManager =
         SshTunnelManager.of(remote.hostName, remote.port, sshTunnel, connectionOptions)
-    if (!manager.isTunnelled) {
-        return TunnelSession(remote.toInetSocketAddress(), null)
-    }
     val endpoint: SshTunnelEndpoint = manager.endpoint()
-    return TunnelSession(InetSocketAddress(endpoint.host, endpoint.port), manager)
+    return TunnelSession(InetSocketAddress(endpoint.host, endpoint.port), null)
 }
 
 /**
@@ -138,7 +140,12 @@ internal fun openTunnelSession(
         SshNoTunnelMethod -> TunnelSession(remote.toInetSocketAddress(), null)
         is SshBastionTunnelMethod -> {
             val connection: SshTunnelConnection =
-                SshTunnelConnector(remote, sshTunnel, connectionOptions, trustSettings).connect()
+                try {
+                    SshTunnelConnector(remote, sshTunnel, connectionOptions, trustSettings)
+                        .connect()
+                } catch (e: SshTunnelAttemptFailure) {
+                    throw e.failure
+                }
             TunnelSession(connection.localAddress.toInetSocketAddress(), connection)
         }
     }
@@ -184,10 +191,6 @@ internal class SshTunnelConnection(
     }
 }
 
-/** The local port of a tunnel could not be bound again after its SSH session was lost. */
-internal class SshTunnelLocalPortUnavailableException(val port: Int, cause: Throwable) :
-    RuntimeException("The local port $port of the SSH tunnel cannot be bound.", cause)
-
 /**
  * Opens connections to the bastion of [method], each with a forwarder to [remote].
  * - Mistakes in the pasted keys and a private key that cannot be read are reported by the
@@ -197,9 +200,15 @@ internal class SshTunnelLocalPortUnavailableException(val port: Int, cause: Thro
  *   every [connect], the first one and every later one alike.
  * - The client authenticates with the configured private key or password and with nothing else: see
  *   [createClient] for what is switched off.
- * - Configuration mistakes surface as [ConfigErrorException], see [mapSshTunnelFailure] and
- *   [SshPrivateKeyLoader].
+ * - A [connect] that fails throws an [SshTunnelAttemptFailure], which says what kind of failure it
+ *   is and carries what the first connection of a tunnel throws: a [ConfigErrorException] for a
+ *   configuration mistake, see [classifySshTunnelFailure]. An interrupted thread and an [Error] are
+ *   thrown as they are.
  * - A [connect] that fails stops the client it started: no thread and no bound port is left.
+ * - A password is sent to the bastion once per connection, by the `keyboard-interactive` method or
+ *   by the `password` method.
+ * - A session whose keep-alive requests stay unanswered for about [silentAfter] is closed by the
+ *   client, see [createClient].
  */
 internal class SshTunnelConnector(
     private val remote: SshdSocketAddress,
@@ -208,6 +217,9 @@ internal class SshTunnelConnector(
     trustSettings: SshTrustSettings,
     /** Shared by every [connect], so that a bastion that is not verified is reported once. */
     private val unverifiedWarnings: SshUnverifiedHostKeyWarnings = SshUnverifiedHostKeyWarnings(),
+    private val silentAfter: Duration = DEFAULT_SILENT_AFTER,
+    /** How long the connection, and then the key exchange with the login, may each take. */
+    private val timeout: Duration = DEFAULT_TIMEOUT,
 ) {
     private val bastion = Bastion(dialledHost(method.host), method.port, method.user.trim())
     private val trust: SshTrustedHostMaterial
@@ -233,47 +245,42 @@ internal class SshTunnelConnector(
     /**
      * Opens a connection.
      *
-     * @param localPort the loopback port on which the forwarder must listen; 0 for any free port. A
-     *   given port that cannot be bound is a [SshTunnelLocalPortUnavailableException]: the
-     *   forwarder never listens on another port than the one asked for.
+     * @param localPort the loopback port on which the forwarder must listen; 0 for any free port.
+     *   The forwarder never listens on another port than the one asked for: a port that something
+     *   else holds is a failure of the kind [SshTunnelFailureKind.LOCAL_PORT_IN_USE].
      * @param onClientStarted called with the client once it is started and before it connects. The
      *   caller may keep it to stop a connection attempt from another thread, and may throw to end
-     *   the attempt.
+     *   the attempt; what it throws is thrown as it is.
      */
     fun connect(
         localPort: Int = 0,
         onClientStarted: (SshClient) -> Unit = {},
     ): SshTunnelConnection {
         log.info { "Creating SSH client." }
-        val client: SshClient = createClient(connectionOptions)
+        val client: SshClient = createClient(connectionOptions, silentAfter)
         val verifier: SshHostKeyVerifier =
             client.trustBastion(trust, bastion.host, unverifiedWarnings)
+        var clientStarted = false
         try {
             client.start()
             onClientStarted(client)
+            clientStarted = true
             // Create session.
             log.info { "Creating SSH client session." }
             val connectFuture: ConnectFuture =
                 client.connect(bastion.user, bastion.host, bastion.port)
-            val session: ClientSession = connectFuture.verify(tunnelSessionTimeout).session
+            val session: ClientSession = connectFuture.verify(timeout).session
             when (method) {
                 is SshKeyAuthTunnelMethod -> session.addPublicKeyIdentity(checkNotNull(keyPair))
-                is SshPasswordAuthTunnelMethod -> session.addPasswordIdentity(method.password)
+                is SshPasswordAuthTunnelMethod ->
+                    session.passwordIdentityProvider = OneTimePassword(method.password)
             }
-            session.auth().verify(tunnelSessionTimeout)
+            session.auth().verify(timeout)
             log.info { "Established tunneling session to $remote." }
             // Start port forwarding.
             val localhost: String = SshdSocketAddress.LOCALHOST_ADDRESS.hostName
             val local = SshdSocketAddress(InetSocketAddress.createUnresolved(localhost, localPort))
-            val address: SshdSocketAddress =
-                try {
-                    session.startLocalPortForwarding(local, remote)
-                } catch (e: IOException) {
-                    // Nothing is sent to the bastion to start a local forwarder: with a given
-                    // port, an I/O failure here is the bind.
-                    throw if (localPort == 0) e
-                    else SshTunnelLocalPortUnavailableException(localPort, e)
-                }
+            val address: SshdSocketAddress = session.startLocalPortForwarding(local, remote)
             log.info { "Port forwarding started on $address." }
             return SshTunnelConnection(client, session, address)
         } catch (e: Throwable) {
@@ -283,17 +290,49 @@ internal class SshTunnelConnector(
             } catch (stopFailure: Exception) {
                 e.addSuppressed(stopFailure)
             }
-            throw when (e) {
-                is SshException ->
-                    mapSshTunnelFailure(
+            throw when {
+                !clientStarted || e !is Exception || isInterruption(e) -> e
+                e is SshException ->
+                    classifySshTunnelFailure(
                         e,
                         verifier,
                         bastion.user,
                         authentication =
                             if (method is SshKeyAuthTunnelMethod) "private key" else "password",
                     )
-                else -> e
+                localPort != 0 &&
+                    generateSequence<Throwable>(e) { it.cause }.any { it is BindException } ->
+                    SshTunnelAttemptFailure(
+                        SshTunnelFailureKind.LOCAL_PORT_IN_USE,
+                        e,
+                        "the local port $localPort is in use by something else",
+                    )
+                else ->
+                    SshTunnelAttemptFailure(SshTunnelFailureKind.NETWORK, e, describeRootCause(e))
             }
+        }
+    }
+
+    companion object {
+        /** See [createClient]. */
+        val DEFAULT_SILENT_AFTER: Duration = Duration.ofSeconds(30)
+        val DEFAULT_TIMEOUT: Duration = Duration.ofSeconds(15)
+    }
+}
+
+/**
+ * Hands the configured password to the authentication methods of one session, once. Both the
+ * `keyboard-interactive` and the `password` method of the library ask for it, in that order: the
+ * one that needs it first gets it, and the other one finds none and sends nothing.
+ */
+private class OneTimePassword(password: String) : PasswordIdentityProvider {
+    private val unused = AtomicReference<String?>(password)
+
+    override fun loadPasswords(session: SessionContext?): Iterable<String> = Iterable {
+        object : Iterator<String> {
+            override fun hasNext(): Boolean = unused.get() != null
+
+            override fun next(): String = unused.getAndSet(null) ?: throw NoSuchElementException()
         }
     }
 }
@@ -311,8 +350,6 @@ const val SSH_TIMEOUT_DISPLAY_MESSAGE: String =
     "Timed out while opening a SSH Tunnel. " +
         "Please double check the given SSH configurations and try again."
 
-private val tunnelSessionTimeout: Duration = Duration.ofMillis(15_000)
-
 /** Upper bound of each wait in [SshTunnelConnection.close]; closing is immediate in practice. */
 private val closeTimeout: Duration = Duration.ofSeconds(5)
 
@@ -325,8 +362,18 @@ private val closeTimeout: Duration = Duration.ofSeconds(5)
  * asked to dial. A connector has no such user: both are switched off here, before `start()`, which
  * installs the identity file watcher when no key identity provider is set. No SSH agent is used
  * either; that is the library default (`agentFactory` is null) and must stay so.
+ *
+ * Keep-alive: the global keep-alive request is sent with "want reply", and the client closes a
+ * session once the requests of about [silentAfter] in a row got no reply, which is how a peer that
+ * went away without closing the connection is noticed. Any reply counts, also the "request failed"
+ * with which OpenSSH and other servers answer a request they do not know; this is the mechanism of
+ * `ServerAliveInterval` and `ServerAliveCountMax` of OpenSSH. Requests are not counted during a key
+ * exchange. Nothing is detected when the global heartbeat interval or [silentAfter] is zero.
  */
-private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
+private fun createClient(
+    connectionOptions: SshConnectionOptions,
+    silentAfter: Duration,
+): SshClient {
     val client: SshClient = SshClient.setUpDefaultClient()
     client.hostConfigEntryResolver = HostConfigEntryResolver.EMPTY
     client.keyIdentityProvider = KeyIdentityProvider.EMPTY_KEYS_PROVIDER
@@ -345,9 +392,22 @@ private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
     CoreModuleProperties.WAIT_FOR_SPACE_TIMEOUT[client] = Duration.ofMinutes(2)
     // Global keepalive message sent every 2 seconds.
     // This precedes the session level heartbeat.
-    CoreModuleProperties.HEARTBEAT_INTERVAL[client] =
-        connectionOptions.globalHeartbeatInterval.toJavaDuration()
+    val keepAliveInterval: Duration = connectionOptions.globalHeartbeatInterval.toJavaDuration()
+    CoreModuleProperties.HEARTBEAT_INTERVAL[client] = keepAliveInterval
+    if (keepAliveInterval > Duration.ZERO && silentAfter > Duration.ZERO) {
+        CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX[client] =
+            unansweredKeepAlivesAllowed(keepAliveInterval, silentAfter)
+    }
     // How long stop() waits for the client to close; the library default is one minute.
     CoreModuleProperties.STOP_WAIT_TIME[client] = closeTimeout
     return client
+}
+
+/**
+ * How many keep-alive requests in a row may stay unanswered: as many as are sent in [silentAfter],
+ * and never fewer than 3, so that a long interval does not make one late reply end the session.
+ */
+internal fun unansweredKeepAlivesAllowed(interval: Duration, silentAfter: Duration): Int {
+    val count: Long = (silentAfter.toMillis() + interval.toMillis() - 1) / interval.toMillis()
+    return count.coerceIn(3, Int.MAX_VALUE.toLong()).toInt()
 }

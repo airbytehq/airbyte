@@ -16,6 +16,7 @@ import io.airbyte.cdk.ssh.SshTestFixture.keyMethod
 import io.airbyte.cdk.ssh.SshTestFixture.open
 import io.airbyte.cdk.ssh.SshTestFixture.passwordMethod
 import io.airbyte.cdk.ssh.SshTestFixture.startServer
+import io.airbyte.cdk.ssh.SshTestFixture.withTunnelSession
 import java.net.ConnectException
 import java.net.ServerSocket
 import java.security.KeyPair
@@ -67,18 +68,11 @@ class SshTunnelAuthenticationTest {
             server.acceptPassword = false
             server.acceptedUserKeys = listOf(keyPair.public)
             assertThrows(ConfigErrorException::class.java) {
-                createTunnelSession(
-                    SshTestFixture.remote,
-                    keyMethod(server, content),
-                    SshTestFixture.options,
-                )
+                withTunnelSession(keyMethod(server, content)) {}
             }
-            createTunnelSession(
-                    SshTestFixture.remote,
-                    keyMethod(server, content).copy(sshKeyPassphrase = PASSPHRASE),
-                    SshTestFixture.options,
-                )
-                .use { assertTrue(it.address.port > 0) }
+            withTunnelSession(keyMethod(server, content).copy(sshKeyPassphrase = PASSPHRASE)) {
+                assertTrue(it.address.port > 0)
+            }
         }
     }
 

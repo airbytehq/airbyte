@@ -2,13 +2,46 @@
 package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
+import java.io.InterruptedIOException
 import org.apache.sshd.common.SshConstants
 import org.apache.sshd.common.SshException
+
+/** What went wrong in one attempt to connect to the bastion; decides whether it is repeated. */
+internal enum class SshTunnelFailureKind {
+    /** The bastion did not answer in time. */
+    TIMEOUT,
+
+    /** The bastion's host key or host certificate is not trusted. Does not heal by itself. */
+    HOST_KEY_REFUSED,
+
+    /** The bastion refused the user, the key or the password. */
+    LOGIN_REFUSED,
+
+    /** The forwarder could not listen on the local port it was asked for: something else does. */
+    LOCAL_PORT_IN_USE,
+
+    /** Everything else: connection refused, unknown host, a connection that is reset. */
+    NETWORK,
+}
+
+/**
+ * One failed attempt of [SshTunnelConnector.connect], classified.
+ *
+ * The classification is carried here, never read back from a message: [failure] is what the first
+ * connection of a tunnel throws to its caller, and [reason] says the same in a few words that are
+ * true of any attempt, a reconnect included, without advice about the configuration.
+ */
+internal class SshTunnelAttemptFailure(
+    val kind: SshTunnelFailureKind,
+    val failure: Throwable,
+    val reason: String,
+) : RuntimeException(reason, failure)
 
 /**
  * Classifies an [SshException] raised while a tunnel session was being opened.
  *
- * Mistakes in the configuration become a [ConfigErrorException]:
+ * For the first connection of a tunnel, mistakes in the configuration become a
+ * [ConfigErrorException]:
  * - a timeout, as before;
  * - the bastion's host key or host certificate was refused by the [SshHostKeyVerifier]. The library
  *   reports that as "Server key did not validate" with disconnect code 9, from
@@ -21,26 +54,33 @@ import org.apache.sshd.common.SshException
  * Everything else is wrapped in a [RuntimeException], as before. That includes network failures:
  * connection refused, unknown host, a connection that is reset.
  */
-internal fun mapSshTunnelFailure(
+internal fun classifySshTunnelFailure(
     e: SshException,
     verifier: SshHostKeyVerifier,
     user: String,
     authentication: String,
-): RuntimeException {
+): SshTunnelAttemptFailure {
     val message: String = e.message.orEmpty()
     if (message.lowercase().contains("failed to get operation result within specified timeout")) {
-        return ConfigErrorException(SSH_TIMEOUT_DISPLAY_MESSAGE, e)
+        return SshTunnelAttemptFailure(
+            SshTunnelFailureKind.TIMEOUT,
+            ConfigErrorException(SSH_TIMEOUT_DISPLAY_MESSAGE, e),
+            "the bastion did not answer in time",
+        )
     }
     val decision: SshHostKeyDecision? = verifier.lastDecision
     if (decision != null && !decision.accepted) {
-        return ConfigErrorException(
-            describeSshHostKeyRefusal(decision, verifier.trustedHostKeys, verifier.trustedCaKeys),
-            e,
+        val refusal: String =
+            describeSshHostKeyRefusal(decision, verifier.trustedHostKeys, verifier.trustedCaKeys)
+        return SshTunnelAttemptFailure(
+            SshTunnelFailureKind.HOST_KEY_REFUSED,
+            ConfigErrorException(refusal, e),
+            refusal,
         )
     }
     val libraryRefusal: String? = if (decision == null) certificateRefusedByLibrary(e) else null
     if (libraryRefusal != null) {
-        return ConfigErrorException(
+        val refusal: String =
             "The SSH bastion presented a host certificate that was refused: $libraryRefusal. " +
                 describeSshExpectedKeys(verifier.trustedHostKeys, verifier.trustedCaKeys) +
                 if (verifier.trustedHostKeys.isEmpty()) {
@@ -48,32 +88,51 @@ internal fun mapSshTunnelFailure(
                         "$TRUSTED_HOST_KEYS_SETTING."
                 } else {
                     ""
-                },
-            e,
+                }
+        return SshTunnelAttemptFailure(
+            SshTunnelFailureKind.HOST_KEY_REFUSED,
+            ConfigErrorException(refusal, e),
+            refusal,
         )
     }
     if (e.disconnectCode == SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE) {
-        return ConfigErrorException(
-            "The SSH bastion refused the login of user '$user' with the configured " +
-                "$authentication. Check the user name and the $authentication, and that the " +
-                "bastion allows this kind of authentication.",
-            e,
+        return SshTunnelAttemptFailure(
+            SshTunnelFailureKind.LOGIN_REFUSED,
+            ConfigErrorException(
+                "The SSH bastion refused the login of user '$user' with the configured " +
+                    "$authentication. Check the user name and the $authentication, and that the " +
+                    "bastion allows this kind of authentication.",
+                e,
+            ),
+            "the bastion refused the login of user '$user' with the configured $authentication",
         )
     }
-    return RuntimeException(e)
+    return SshTunnelAttemptFailure(
+        SshTunnelFailureKind.NETWORK,
+        RuntimeException(e),
+        describeRootCause(e),
+    )
 }
 
-/**
- * Whether a failed attempt to connect to the bastion is worth repeating when a lost tunnel is
- * re-established. [failure] is what [SshTunnelConnector.connect] threw.
- * - Network failures are: the bastion that restarts refuses connections, or does not answer, for a
- *   while. A timeout is one of them, although [mapSshTunnelFailure] makes it a config error for the
- *   first connection, where a wrong host or port is the likely reason.
- * - The other config errors are not: a host key that is not trusted and a login that is refused
- *   stay that way, and repeating a refused login can lock the account.
- */
-internal fun isTransientSshTunnelFailure(failure: Throwable): Boolean =
-    failure !is ConfigErrorException || failure.message == SSH_TIMEOUT_DISPLAY_MESSAGE
+/** What the first connection of a tunnel throws for [e]; see [classifySshTunnelFailure]. */
+internal fun mapSshTunnelFailure(
+    e: SshException,
+    verifier: SshHostKeyVerifier,
+    user: String,
+    authentication: String,
+): RuntimeException =
+    classifySshTunnelFailure(e, verifier, user, authentication).failure as RuntimeException
+
+/** True when [e] says that the thread was interrupted: the failure of that thread alone. */
+internal fun isInterruption(e: Throwable): Boolean =
+    generateSequence(e) { it.cause }
+        .any { it is InterruptedException || it is InterruptedIOException }
+
+/** The most specific cause of [e], as `ExceptionName: message`. */
+internal fun describeRootCause(e: Throwable): String {
+    val root: Throwable = generateSequence(e) { it.cause }.last()
+    return "${root.javaClass.simpleName}: ${root.message}"
+}
 
 /**
  * Returns why the library refused the bastion's host certificate, or null when [e] is something

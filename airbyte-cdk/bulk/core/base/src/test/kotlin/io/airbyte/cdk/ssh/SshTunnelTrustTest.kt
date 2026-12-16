@@ -14,6 +14,7 @@ import io.airbyte.cdk.ssh.SshTestFixture.open
 import io.airbyte.cdk.ssh.SshTestFixture.passwordMethod
 import io.airbyte.cdk.ssh.SshTestFixture.publicKeyLine
 import io.airbyte.cdk.ssh.SshTestFixture.startServer
+import io.airbyte.cdk.ssh.SshTestFixture.withTunnelSession
 import java.security.KeyPair
 import java.time.Instant
 import org.apache.sshd.client.SshClient
@@ -156,14 +157,9 @@ class SshTunnelTrustTest {
     @Test
     fun `the public entry points open a tunnel without any trust setting`() {
         startServer(listOf(host)).use { server ->
-            createTunnelSession(
-                    SshTestFixture.remote,
-                    passwordMethod(server),
-                    SshTestFixture.options,
-                )
-                .use { assertTrue(it.address.port > 0) }
+            withTunnelSession(passwordMethod(server)) { assertTrue(it.address.port > 0) }
         }
-        createTunnelSession(SshTestFixture.remote, SshNoTunnelMethod, SshTestFixture.options).use {
+        withTunnelSession(SshNoTunnelMethod) {
             assertEquals("db.internal", it.address.hostString)
             assertEquals(5432, it.address.port)
         }
@@ -179,35 +175,25 @@ class SshTunnelTrustTest {
         startServer(listOf(host)).use { server ->
             val refused: ConfigErrorException =
                 assertThrows(ConfigErrorException::class.java) {
-                    createTunnelSession(
-                        SshTestFixture.remote,
+                    withTunnelSession(
                         passwordMethod(server).copy(trustedHostKeys = publicKeyLine(other)),
-                        SshTestFixture.options,
-                    )
+                    ) {}
                 }
             assertTrue(refused.message!!.contains(fingerprint(host)), refused.message)
             assertTrue(refused.message!!.contains(fingerprint(other)), refused.message)
-            createTunnelSession(
-                    SshTestFixture.remote,
-                    passwordMethod(server).copy(trustedHostKeys = publicKeyLine(host)),
-                    SshTestFixture.options,
-                )
-                .use { assertTrue(it.address.port > 0) }
+            withTunnelSession(passwordMethod(server).copy(trustedHostKeys = publicKeyLine(host))) {
+                assertTrue(it.address.port > 0)
+            }
         }
         startServer(listOf(host), listOf(hostCertificate())).use { server ->
             assertThrows(ConfigErrorException::class.java) {
-                createTunnelSession(
-                    SshTestFixture.remote,
+                withTunnelSession(
                     passwordMethod(server).copy(trustedHostCaKeys = publicKeyLine(other)),
-                    SshTestFixture.options,
-                )
+                ) {}
             }
-            createTunnelSession(
-                    SshTestFixture.remote,
-                    passwordMethod(server).copy(trustedHostCaKeys = publicKeyLine(ca)),
-                    SshTestFixture.options,
-                )
-                .use { assertTrue(it.address.port > 0) }
+            withTunnelSession(passwordMethod(server).copy(trustedHostCaKeys = publicKeyLine(ca))) {
+                assertTrue(it.address.port > 0)
+            }
         }
     }
 
