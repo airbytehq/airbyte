@@ -89,7 +89,10 @@ class MongoDbSourceSpeedModeReadTest {
                 expectTransientTimeout = true,
             )
         val sync1Records: Int = sync1.records[PEOPLE]?.size ?: 0
-        Assertions.assertTrue(sync1Records in 1..2, "expected a partial snapshot, got $sync1Records")
+        Assertions.assertTrue(
+            sync1Records in 1..2,
+            "expected a partial snapshot, got $sync1Records",
+        )
 
         val socketStates: List<JsonNode> =
             sync1.protocolMessages.filter { it["type"]?.asText() == "STATE" }.map { it["state"] }
