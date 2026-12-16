@@ -5,9 +5,9 @@
 from decimal import Decimal
 from typing import Any, Dict, Optional, Type
 
-import pydantic
-from pydantic import BaseModel
-from pydantic.typing import resolve_annotations
+import pydantic.v1 as pydantic
+from pydantic.v1 import BaseModel
+from pydantic.v1.typing import resolve_annotations
 
 from airbyte_cdk.sources.utils.schema_helpers import expand_refs
 

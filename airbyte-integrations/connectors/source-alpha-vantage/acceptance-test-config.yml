@@ -7,25 +7,13 @@ acceptance_tests:
       - spec_path: "manifest.yaml"
   connection:
     tests:
-      - config_path: "secrets/config.json"
-        status: "succeed"
       - config_path: "integration_tests/invalid_config.json"
         status: "failed"
   discovery:
-    tests:
-      - config_path: "secrets/config.json"
+    bypass_reason: "No valid test credentials available at the moment"
   basic_read:
-    tests:
-      - config_path: "secrets/config.json"
-        configured_catalog_path: "integration_tests/configured_catalog.json"
-        empty_streams:
-          - name: "time_series_intraday"
-            bypass_reason: "Premium Alpha Vantage endpoint; the integration test key is a free-tier key"
-          - name: "time_series_daily_adjusted"
-            bypass_reason: "Premium Alpha Vantage endpoint; the integration test key is a free-tier key"
+    bypass_reason: "No valid test credentials available at the moment"
   incremental:
     bypass_reason: "This connector does not implement incremental sync"
   full_refresh:
-    tests:
-      - config_path: "secrets/config.json"
-        configured_catalog_path: "integration_tests/configured_catalog.json"
+    bypass_reason: "No valid test credentials available at the moment"
