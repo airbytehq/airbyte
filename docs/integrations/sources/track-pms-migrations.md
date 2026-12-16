@@ -2,11 +2,24 @@
 
 ## Upgrading to 5.0.0
 
-The `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams have been removed. They returned the same records as `units` and `units_types`, so use those streams instead. `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now read their parent records from `units` and `units_types`, and their output is unchanged.
+Version 5.0.0 removes two duplicate streams and removes the `_links` field from `quotes`. Connections that don't sync `quotes`, `units_daily_pricing_parent`, or `units_types_daily_pricing_parent` aren't affected.
 
-The `_links` field has been removed from `quotes`.
+### Removed streams
 
-Please remove the two removed streams from your connections and account for any downstream changes to `quotes` (e.g. remove the database column).
+The `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams were removed. Since version 4.4.0, they returned the same records and fields as `units` and `units_types`. `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now read their parent records from `units` and `units_types`, and their output is unchanged.
+
+If you sync either removed stream:
+
+1. Enable `units` or `units_types` in your connection if you don't already sync it.
+2. Point downstream queries, models, and dashboards at the `units` or `units_types` table instead. The columns are the same.
+3. Refresh the source schema and approve the removal of the two streams. Until the schema is refreshed, syncs report the two streams as incomplete.
+4. Optionally, drop the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` tables from your destination. Airbyte no longer updates them.
+
+### `quotes`
+
+The `_links` field, which holds Track's API links for the record, was removed from `quotes`. After the upgrade, `quotes` records don't include `_links`. Update downstream queries that read the `_links` column, and remove the column if you no longer need it.
+
+The connector computes `_airbyte_record_md5` after it removes `_links`, so the first sync after the upgrade changes the hash of every `quotes` record, even if the record didn't change. If you compare hashes between syncs, expect every `quotes` record to appear changed once, between the last 4.x sync and the first 5.0.0 sync.
 
 ## Upgrading to 4.0.0
 Updates the units schema and removes `units.isOccupied` and `units.cleanStatusType`. These don't return results in our testing.
