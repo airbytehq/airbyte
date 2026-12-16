@@ -17,6 +17,8 @@ import io.airbyte.cdk.read.ResourceType
 import io.airbyte.cdk.read.generatePartitionId
 import io.airbyte.integrations.source.mongodb.discover.MongoDbMetaField
 import io.airbyte.integrations.source.mongodb.read.record.MongoDbSharedState
+import io.airbyte.protocol.models.v0.AirbyteStateMessage
+import io.airbyte.protocol.models.v0.AirbyteStreamStatusTraceMessage
 import org.bson.BsonTimestamp
 
 /** A function that emits one record for a stream. */
@@ -72,6 +74,29 @@ abstract class MongoDbPartitionReaderBase(
     /** The record acceptor for [streamId], or null if the stream is not part of this feed. */
     protected fun recordAcceptorFor(streamId: StreamIdentifier): RecordAcceptor? =
         checkNotNull(outputMessageRouter) { "resources not acquired" }.recordAcceptors[streamId]
+
+    final override suspend fun run() {
+        flushPendingMessages()
+        read()
+    }
+
+    protected abstract suspend fun read()
+
+    /**
+     * Drains checkpoint state and stream-status messages queued by the CDK onto the socket channel
+     * so the destination commits progress between rounds instead of only at feed completion.
+     */
+    private fun flushPendingMessages() {
+        if (feedBootstrap.dataChannelMedium == DataChannelMedium.STDIO) return
+        val router: OutputMessageRouter =
+            checkNotNull(outputMessageRouter) { "resources not acquired" }
+        while (PartitionReader.pendingStates.isNotEmpty()) {
+            when (val pending: Any = PartitionReader.pendingStates.poll() ?: break) {
+                is AirbyteStateMessage -> router.acceptNonRecord(pending)
+                is AirbyteStreamStatusTraceMessage -> router.acceptNonRecord(pending)
+            }
+        }
+    }
 
     /**
      * Stamps [payload] with `_ab_cdc_cursor`: a MongoDB cluster time as a long — the time the READ
