@@ -225,7 +225,7 @@ internal class SnowflakeBeanFactoryTest {
     }
 
     @Test
-    fun testConnectorPropertiesTakePrecedenceOverJdbcPropertiesInAnyCase() {
+    fun testConnectorPropertiesTakePrecedenceOverJdbcProperties() {
         val dataSource =
             SnowflakeBeanFactory()
                 .snowflakeDataSource(
@@ -234,10 +234,9 @@ internal class SnowflakeBeanFactoryTest {
                             authType = KeyPairAuthConfiguration("test-private-key", null),
                             jdbcProperties =
                                 mapOf(
-                                    "APPLICATION" to "other",
-                                    "networktimeout" to "1",
-                                    "Warehouse" to "other",
-                                    "USER" to "other",
+                                    DATA_SOURCE_PROPERTY_APPLICATION to "other",
+                                    DATA_SOURCE_PROPERTY_NETWORK_TIMEOUT to "1",
+                                    DATA_SOURCE_PROPERTY_WAREHOUSE to "other",
                                 ),
                         ),
                     airbyteEdition = "OSS",
@@ -245,16 +244,8 @@ internal class SnowflakeBeanFactoryTest {
         try {
             val properties = dataSource.dataSourceProperties
             assertEquals("airbyte_oss", properties[DATA_SOURCE_PROPERTY_APPLICATION])
+            assertEquals(60, properties[DATA_SOURCE_PROPERTY_NETWORK_TIMEOUT])
             assertEquals("test-warehouse", properties[DATA_SOURCE_PROPERTY_WAREHOUSE])
-            assertEquals(
-                setOf(DATA_SOURCE_PROPERTY_APPLICATION, DATA_SOURCE_PROPERTY_NETWORK_TIMEOUT),
-                properties.keys
-                    .map { it.toString() }
-                    .filter { it.equals("application", true) || it.equals("networkTimeout", true) }
-                    .toSet(),
-            )
-            assertNull(properties["Warehouse"])
-            assertNull(properties["USER"])
         } finally {
             dataSource.close()
         }

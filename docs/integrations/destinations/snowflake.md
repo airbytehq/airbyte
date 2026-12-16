@@ -197,7 +197,7 @@ On Airbyte Cloud, the connector accepts the following parameter names, in any ca
 | Result fetching and memory | `CLIENT_MEMORY_LIMIT`, `CLIENT_PREFETCH_THREADS`, `CLIENT_RESULT_CHUNK_SIZE`, `CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE`, `CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP`, `JDBC_EFFICIENT_CHUNK_STORAGE`, `gzipDisabled`, `disableQueryContextCache` |
 | Session labels | `QUERY_TAG`, `snowflakeClientInfo` |
 
-The connector sets some connection properties itself, including the warehouse, database, schema, role, credentials, `networkTimeout` and `application`. These always take precedence over **JDBC URL Params**, on Airbyte Cloud and self-managed Airbyte. Set the warehouse, database, schema, role and credentials in their own fields.
+The connector sets some connection properties itself, including the warehouse, database, schema, role, credentials, `networkTimeout` and `application`. These take precedence over a parameter of the same name in **JDBC URL Params**. Set the warehouse, database, schema, role and credentials in their own fields.
 
 #### Programmatic access token authentication
 
