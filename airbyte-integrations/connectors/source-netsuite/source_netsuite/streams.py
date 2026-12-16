@@ -332,17 +332,19 @@ class IncrementalNetsuiteStream(NetsuiteStream):
     ) -> Mapping[str, Any]:
         latest_cursor = latest_record.get(self.cursor_field, self.start_datetime)
         current_cursor = current_stream_state.get(self.cursor_field, self.start_datetime)
-        state_limit = self._state_limit.strftime(NETSUITE_OUTPUT_DATETIME_FORMAT)
-        return {self.cursor_field: max(min(latest_cursor, state_limit), current_cursor)}
+        if latest_cursor > self._sync_start_limit.strftime(NETSUITE_OUTPUT_DATETIME_FORMAT):
+            latest_cursor = self._state_limit.strftime(NETSUITE_OUTPUT_DATETIME_FORMAT)
+        return {self.cursor_field: max(latest_cursor, current_cursor)}
 
     def get_state_limit(self, stream_slice: Optional[Mapping[str, Any]]) -> datetime:
         """
-        Return the latest state that is safe to save while this slice is read.
+        Return the state to save for a record of this slice that may have changed during the sync.
 
         Records are listed first and fetched one by one later, so a record that is edited in between
         arrives with a cursor newer than its window. Saved as is, that cursor makes the next sync drop
         other edits made during this one, and makes a sync that resumes after a failure skip the
-        windows that were not read yet.
+        windows that were not read yet. A cursor older than the start of the sync is still the one the
+        record was listed with, so `get_updated_state` saves it unchanged.
         """
         if stream_slice:
             slice_end = datetime.strptime(stream_slice["end"], SLICE_DATE_FORMAT).replace(tzinfo=timezone.utc)

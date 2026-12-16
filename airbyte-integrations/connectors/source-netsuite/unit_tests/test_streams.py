@@ -867,12 +867,29 @@ def test_state_never_moves_back():
     "sync_start, slice_end, expected",
     [
         pytest.param("2026-03-16T10:00:00Z", "2026-03-16", "2026-03-15T10:00:00Z", id="window ends today: one more window follows"),
-        pytest.param("2026-03-16T10:00:00Z", "2026-03-17", "2026-03-16T09:55:00Z", id="window ends tomorrow: last window"),
+        pytest.param("2026-03-16T20:00:00Z", "2026-03-17", "2026-03-16T19:55:00Z", id="window ends tomorrow: last window"),
         pytest.param("2026-03-14T10:00:00Z", "2026-03-16", "2026-03-14T09:55:00Z", id="window ends after the start of a long sync"),
     ],
 )
 def test_state_limit_of_a_window(sync_start, slice_end, expected):
     with freeze_time(sync_start):
         stream = _make_stream()
-    with freeze_time("2026-03-16T10:00:00Z"):
+    with freeze_time("2026-03-16T20:00:00Z"):
         assert stream.get_state_limit({"start": "2026-03-01", "end": slice_end}) == _as_utc(expected)
+
+
+@freeze_time("2026-03-16T10:00:00Z")
+@pytest.mark.parametrize("window_in_days", [1, 2, 3, 30])
+def test_unchanged_records_are_not_read_again_by_every_sync(requests_mock, window_in_days):
+    """
+    "1" changed late in the UTC day, and all later windows are empty. The saved state must reach the
+    cursor of "2", or each sync emits both records again.
+    """
+    _FakeNetsuite(requests_mock, modified={"1": "2026-03-10T18:00:00Z", "2": "2026-03-10T20:00:00Z"})
+
+    first_records, first_states, _ = _sync(window_in_days=window_in_days)
+    second_records, _, _ = _sync(first_states[-1], window_in_days=window_in_days)
+
+    assert first_records == [("1", "2026-03-10T18:00:00Z"), ("2", "2026-03-10T20:00:00Z")]
+    assert first_states[-1] == {INCREMENTAL_CURSOR: "2026-03-10T20:00:00Z"}
+    assert ("1", "2026-03-10T18:00:00Z") not in second_records
