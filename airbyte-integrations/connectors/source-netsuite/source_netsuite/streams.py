@@ -17,6 +17,7 @@ from airbyte_cdk.sources.streams.http import HttpStream
 from source_netsuite.constraints import (
     CUSTOM_INCREMENTAL_CURSOR,
     INCREMENTAL_CURSOR,
+    MAX_NETSUITE_AHEAD_OF_UTC_HOURS,
     MAX_NETSUITE_UTC_OFFSET_HOURS,
     META_PATH,
     NETSUITE_INPUT_DATE_FORMATS,
@@ -26,6 +27,7 @@ from source_netsuite.constraints import (
     REFERAL_SCHEMA_URL,
     SCHEMA_HEADERS,
     SLICE_DATE_FORMAT,
+    STATE_SAFETY_MARGIN_MINUTES,
     USLESS_SCHEMA_ELEMENTS,
 )
 from source_netsuite.errors import NETSUITE_ERRORS_MAPPING, DateFormatExeption
@@ -278,6 +280,11 @@ class NetsuiteStream(HttpStream, ABC):
 
 
 class IncrementalNetsuiteStream(NetsuiteStream):
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+        self._sync_start_limit = datetime.now(timezone.utc) - timedelta(minutes=STATE_SAFETY_MARGIN_MINUTES)
+        self._state_limit = self._sync_start_limit
+
     @property
     def cursor_field(self) -> str:
         return INCREMENTAL_CURSOR
@@ -325,7 +332,30 @@ class IncrementalNetsuiteStream(NetsuiteStream):
     ) -> Mapping[str, Any]:
         latest_cursor = latest_record.get(self.cursor_field, self.start_datetime)
         current_cursor = current_stream_state.get(self.cursor_field, self.start_datetime)
-        return {self.cursor_field: max(latest_cursor, current_cursor)}
+        state_limit = self._state_limit.strftime(NETSUITE_OUTPUT_DATETIME_FORMAT)
+        return {self.cursor_field: max(min(latest_cursor, state_limit), current_cursor)}
+
+    def get_state_limit(self, stream_slice: Optional[Mapping[str, Any]]) -> datetime:
+        """
+        Return the latest state that is safe to save while this slice is read.
+
+        Records are listed first and fetched one by one later, so a record that is edited in between
+        arrives with a cursor newer than its window. Saved as is, that cursor makes the next sync drop
+        other edits made during this one, and makes a sync that resumes after a failure skip the
+        windows that were not read yet.
+        """
+        if stream_slice:
+            slice_end = datetime.strptime(stream_slice["end"], SLICE_DATE_FORMAT).replace(tzinfo=timezone.utc)
+            # `stream_slices` yields another window when this one ends today or earlier
+            if slice_end.date() <= datetime.now(timezone.utc).date():
+                return min(self._sync_start_limit, slice_end - timedelta(hours=MAX_NETSUITE_AHEAD_OF_UTC_HOURS))
+        return self._sync_start_limit
+
+    def read_records(
+        self, stream_slice: Mapping[str, Any] = None, stream_state: Mapping[str, Any] = None, **kwargs
+    ) -> Iterable[Mapping[str, Any]]:
+        self._state_limit = self.get_state_limit(stream_slice)
+        yield from super().read_records(stream_slice=stream_slice, stream_state=stream_state, **kwargs)
 
     def format_slice_bound(self, bound: str) -> str:
         """

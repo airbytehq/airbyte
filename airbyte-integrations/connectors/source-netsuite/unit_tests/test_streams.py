@@ -13,7 +13,9 @@ from freezegun import freeze_time
 from requests_oauthlib import OAuth1
 from source_netsuite.constraints import (
     INCREMENTAL_CURSOR,
+    MAX_NETSUITE_AHEAD_OF_UTC_HOURS,
     MAX_NETSUITE_UTC_OFFSET_HOURS,
+    META_PATH,
     NETSUITE_INPUT_DATE_FORMATS,
     NETSUITE_OUTPUT_DATETIME_FORMAT,
     RECORD_PATH,
@@ -24,8 +26,18 @@ from source_netsuite.errors import DateFormatExeption
 from source_netsuite.streams import CustomIncrementalNetsuiteStream, IncrementalNetsuiteStream, NetsuiteStream
 
 from airbyte_cdk import AirbyteTracedException
-from airbyte_cdk.models import FailureType, SyncMode
+from airbyte_cdk.models import (
+    AirbyteStream,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    FailureType,
+    SyncMode,
+)
+from airbyte_cdk.models import Type as MessageType
+from airbyte_cdk.sources.connector_state_manager import ConnectorStateManager
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.utils.schema_helpers import InternalConfig
+from airbyte_cdk.sources.utils.slice_logger import DebugSliceLogger
 
 
 # Every whole-hour UTC offset a NetSuite account can be configured to, from Eniwetok to
@@ -230,6 +242,7 @@ def test_candidate_formats_carry_no_time_component(date_format):
 
 def test_max_offset_covers_every_netsuite_timezone():
     assert MAX_NETSUITE_UTC_OFFSET_HOURS >= -min(NETSUITE_ACCOUNT_UTC_OFFSETS)
+    assert MAX_NETSUITE_AHEAD_OF_UTC_HOURS >= max(NETSUITE_ACCOUNT_UTC_OFFSETS)
 
 
 def test_rejected_date_format_re_reads_the_same_slice():
@@ -700,3 +713,166 @@ def test_get_schema_uses_schema_headers(requests_mock, status_code, body, expect
 
     assert stream.get_schema(ref) == expected
     assert requests_mock.last_request.headers["Accept"] == SCHEMA_HEADERS["Accept"]
+
+
+def test_get_schema_signs_the_request(requests_mock):
+    auth = OAuth1("consumer-key", "consumer-secret", "token-key", "token-secret", realm="1234", signature_method="HMAC-SHA256")
+    stream = NetsuiteStream(
+        auth=auth,
+        object_name="journalentry",
+        base_url="https://1234.suitetalk.api.netsuite.com",
+        start_datetime="2026-01-01T00:00:00Z",
+        window_in_days=30,
+    )
+    requests_mock.get(f"{stream.url_base}/journalentry-schema", json={"type": "object"})
+
+    stream.get_schema("/journalentry-schema")
+
+    authorization = requests_mock.last_request.headers["Authorization"]
+    authorization = authorization.decode() if isinstance(authorization, bytes) else authorization
+    assert authorization.startswith("OAuth ")
+    assert 'oauth_token="token-key"' in authorization
+
+
+class _FakeNetsuite:
+    """
+    An account whose records can change between the list request and the request for one record.
+
+    `edits` maps the ID of a record to the edits that happen just before that record is fetched.
+    `fail_from` is the start date of the first window whose list request fails.
+    """
+
+    def __init__(self, requests_mock, modified, edits=None, fail_from=None):
+        self.modified = dict(modified)
+        self.edits = edits or {}
+        self.fail_from = fail_from
+        base_url = "https://1234.suitetalk.api.netsuite.com"
+        requests_mock.get(f"{base_url}{META_PATH}journalentry", json={"type": "object", "properties": {}})
+        requests_mock.get(f"{base_url}{RECORD_PATH}journalentry", json=self._list)
+        for record_id in modified:
+            requests_mock.get(_record_url(record_id), json=self._record(record_id))
+
+    def _list(self, request, context):
+        start, end = (datetime.strptime(bound, "%m/%d/%Y") for bound in request.qs["q"][0].split('"')[1::2])
+        if self.fail_from and start >= datetime.strptime(self.fail_from, SLICE_DATE_FORMAT):
+            context.status_code = 401
+            return {"title": "Unauthorized"}
+        listed = [
+            record_id
+            for record_id, modified in self.modified.items()
+            if start <= datetime.strptime(modified, NETSUITE_OUTPUT_DATETIME_FORMAT) < end
+        ]
+        return {"items": [{"links": [{"href": _record_url(record_id)}]} for record_id in listed], "hasMore": False}
+
+    def _record(self, record_id):
+        def respond(request, context):
+            self.modified.update(self.edits.pop(record_id, {}))
+            return {"id": record_id, INCREMENTAL_CURSOR: self.modified[record_id]}
+
+        return respond
+
+
+def _sync(state=None, window_in_days=30):
+    """Run one sync through `Stream.read`. Return the records, the saved states and the error, if any."""
+    stream = IncrementalNetsuiteStream(
+        auth=None,
+        object_name="journalentry",
+        base_url="https://1234.suitetalk.api.netsuite.com",
+        start_datetime="2026-01-01T00:00:00Z",
+        window_in_days=window_in_days,
+    )
+    configured_stream = ConfiguredAirbyteStream(
+        stream=AirbyteStream(name=stream.name, json_schema={}, supported_sync_modes=[SyncMode.full_refresh, SyncMode.incremental]),
+        sync_mode=SyncMode.incremental,
+        destination_sync_mode=DestinationSyncMode.append,
+    )
+    records, states, error = [], [], None
+    try:
+        for message in stream.read(
+            configured_stream, logging.getLogger("airbyte"), DebugSliceLogger(), state or {}, ConnectorStateManager(), InternalConfig()
+        ):
+            if isinstance(message, dict):
+                records.append((message["id"], message[INCREMENTAL_CURSOR]))
+            elif message.type == MessageType.STATE:
+                states.append(dict(message.state.stream.stream_state.__dict__))
+    except AirbyteTracedException as exc:
+        error = exc
+    return records, states, error
+
+
+def test_edit_made_during_a_sync_is_read_by_the_next_sync(requests_mock):
+    """
+    "1" is edited after it was fetched, then "2" is edited before it is fetched. The cursor of "2" is
+    newer than the edit of "1", so saving it as the state would drop that edit for good.
+    """
+    _FakeNetsuite(
+        requests_mock,
+        modified={"1": "2026-03-16T08:00:00Z", "2": "2026-03-16T08:30:00Z", "3": "2026-03-16T09:00:00Z"},
+        edits={"2": {"1": "2026-03-16T10:10:00Z", "2": "2026-03-16T10:12:00Z"}},
+    )
+
+    with freeze_time("2026-03-16T10:05:00Z"):
+        first_records, first_states, _ = _sync()
+    with freeze_time("2026-03-16T11:05:00Z"):
+        second_records, _, _ = _sync(first_states[-1])
+
+    assert ("1", "2026-03-16T10:10:00Z") not in first_records
+    assert first_states[-1] == {INCREMENTAL_CURSOR: "2026-03-16T10:00:00Z"}
+    assert second_records == [("1", "2026-03-16T10:10:00Z"), ("2", "2026-03-16T10:12:00Z")]
+
+
+def test_sync_resumed_after_a_failure_reads_the_remaining_windows(requests_mock):
+    """
+    "1" is listed in the first window and edited before it is fetched, so it arrives with today's
+    cursor. The sync then fails in the second window, which holds "2".
+    """
+    netsuite = _FakeNetsuite(
+        requests_mock,
+        modified={"1": "2026-01-05T08:00:00Z", "2": "2026-02-10T08:00:00Z"},
+        edits={"1": {"1": "2026-03-16T10:04:00Z"}},
+        fail_from="2026-01-30",
+    )
+
+    with freeze_time("2026-03-16T10:00:00Z"):
+        first_records, first_states, error = _sync()
+        netsuite.fail_from = None
+        second_records, _, _ = _sync(first_states[-1])
+
+    assert error is not None
+    assert first_records == [("1", "2026-03-16T10:04:00Z")]
+    # the second window opens at 2026-01-30 in the timezone of the account
+    saved_state = _as_utc(first_states[-1][INCREMENTAL_CURSOR])
+    assert all(saved_state <= _queried_from_utc("2026-01-30", offset) for offset in NETSUITE_ACCOUNT_UTC_OFFSETS)
+    assert ("2", "2026-02-10T08:00:00Z") in second_records
+
+
+@freeze_time("2026-03-16T20:00:00Z")
+def test_state_of_the_last_window_is_the_newest_cursor(requests_mock):
+    _FakeNetsuite(requests_mock, modified={"1": "2026-03-16T19:00:00Z", "2": "2026-03-16T18:00:00Z"})
+
+    _, states, _ = _sync({INCREMENTAL_CURSOR: "2026-03-16T17:00:00Z"}, window_in_days=1)
+
+    assert states[-1] == {INCREMENTAL_CURSOR: "2026-03-16T19:00:00Z"}
+
+
+@freeze_time("2026-03-16T10:00:00Z")
+def test_state_never_moves_back():
+    stream = _make_stream()
+    newer_state = {INCREMENTAL_CURSOR: "2026-03-16T09:59:00Z"}
+
+    assert stream.get_updated_state(newer_state, {INCREMENTAL_CURSOR: "2026-03-16T09:58:00Z"}) == newer_state
+
+
+@pytest.mark.parametrize(
+    "sync_start, slice_end, expected",
+    [
+        pytest.param("2026-03-16T10:00:00Z", "2026-03-16", "2026-03-15T10:00:00Z", id="window ends today: one more window follows"),
+        pytest.param("2026-03-16T10:00:00Z", "2026-03-17", "2026-03-16T09:55:00Z", id="window ends tomorrow: last window"),
+        pytest.param("2026-03-14T10:00:00Z", "2026-03-16", "2026-03-14T09:55:00Z", id="window ends after the start of a long sync"),
+    ],
+)
+def test_state_limit_of_a_window(sync_start, slice_end, expected):
+    with freeze_time(sync_start):
+        stream = _make_stream()
+    with freeze_time("2026-03-16T10:00:00Z"):
+        assert stream.get_state_limit({"start": "2026-03-01", "end": slice_end}) == _as_utc(expected)
