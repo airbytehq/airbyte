@@ -15,7 +15,7 @@ The NetSuite enterprise source connector syncs data from NetSuite2.com through S
 
 ## Streams
 
-Airbyte discovers streams from the tables and views available to your NetSuite role rather than using a fixed list. See the [SuiteAnalytics Connect schema documentation](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_158695828012.html). If a table or column is missing, verify that your role has access to it in NetSuite, then refresh the source schema in Airbyte.
+Airbyte discovers streams from the tables and views available to your NetSuite role rather than using a fixed list. For record types and fields available to your role through NetSuite's APIs, use the Records Catalog in NetSuite. See [Connect Data Source](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/chapter_N752122.html). To check which tables and columns are available through SuiteAnalytics Connect, use the [`oa_tables` and `oa_columns` system tables](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4407755805.html). If a table or column is missing, verify that your role has access to it in NetSuite, then refresh the source schema in Airbyte.
 
 ## Prerequisites
 
