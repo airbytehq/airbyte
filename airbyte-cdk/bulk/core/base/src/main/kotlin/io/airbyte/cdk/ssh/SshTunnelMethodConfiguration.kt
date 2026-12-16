@@ -132,7 +132,14 @@ constructor(
     override val trustedHostKeys: String? = null,
     @get:JsonSchemaInject(json = """{"order":7,"multiline":true}""")
     override val trustedHostCaKeys: String? = null,
-) : SshBastionTunnelMethod
+) : SshBastionTunnelMethod {
+    /** Never prints the private key or its passphrase. */
+    override fun toString(): String =
+        "SshKeyAuthTunnelMethod(host=$host, port=$port, user=$user, " +
+            "key=${describeSetting(key)}, sshKeyPassphrase=${describeSetting(sshKeyPassphrase)}, " +
+            "trustedHostKeys=${describeSetting(trustedHostKeys)}, " +
+            "trustedHostCaKeys=${describeSetting(trustedHostCaKeys)})"
+}
 
 /**
  * Opens a tunnel through an SSH bastion; the login uses a password.
@@ -160,7 +167,17 @@ constructor(
     override val trustedHostKeys: String? = null,
     @get:JsonSchemaInject(json = """{"order":6,"multiline":true}""")
     override val trustedHostCaKeys: String? = null,
-) : SshBastionTunnelMethod
+) : SshBastionTunnelMethod {
+    /** Never prints the password. */
+    override fun toString(): String =
+        "SshPasswordAuthTunnelMethod(host=$host, port=$port, user=$user, " +
+            "password=${describeSetting(password)}, " +
+            "trustedHostKeys=${describeSetting(trustedHostKeys)}, " +
+            "trustedHostCaKeys=${describeSetting(trustedHostCaKeys)})"
+}
+
+/** `set` or `unset`: what `toString()` prints in place of the value of a setting. */
+private fun describeSetting(value: String?): String = if (value.isNullOrBlank()) "unset" else "set"
 
 /**
  * Receives the Micronaut properties `airbyte.connector.config.tunnel_method.*`, which unit tests
