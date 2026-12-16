@@ -89,7 +89,7 @@
               },
               "ssh_key": {
                 "type": "string",
-                "description": "OS-level user account ssh key credentials in RSA PEM format ( created with ssh-keygen -t rsa -m PEM -f myuser_rsa )",
+                "description": "Private key of the OS-level user on the jump server host. The connector reads RSA, ECDSA, and Ed25519 keys in the OpenSSH, PEM, and PKCS#8 formats. A key protected by a passphrase also needs SSH Private Key Passphrase.",
                 "title": "SSH Private Key",
                 "order": 4,
                 "multiline": true,

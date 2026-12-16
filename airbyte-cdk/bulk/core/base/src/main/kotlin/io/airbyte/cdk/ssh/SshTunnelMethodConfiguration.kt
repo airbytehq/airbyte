@@ -113,8 +113,9 @@ constructor(
     @param:JsonProperty("ssh_key", required = true)
     @JsonSchemaTitle("SSH Private Key")
     @JsonPropertyDescription(
-        "OS-level user account ssh key credentials in RSA PEM format " +
-            "( created with ssh-keygen -t rsa -m PEM -f myuser_rsa )",
+        "Private key of the OS-level user on the jump server host. The connector reads RSA, " +
+            "ECDSA, and Ed25519 keys in the OpenSSH, PEM, and PKCS#8 formats. A key protected " +
+            "by a passphrase also needs SSH Private Key Passphrase.",
     )
     @JsonSchemaInject(json = """{"order":4,"multiline":true,"airbyte_secret": true}""")
     val key: String,
