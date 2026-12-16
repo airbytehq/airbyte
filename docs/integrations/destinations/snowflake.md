@@ -177,12 +177,27 @@ in [Step 1](#step-1-set-up-key-pair-authentication) to authenticate, or a
 | Passphrase (Optional) | For **Key Pair Authentication**. The passphrase for the private key, if the key was generated with encryption. Leave blank if the key is unencrypted. |
 | Programmatic Access Token | For **Programmatic Access Token** authentication. The token secret generated for the user above. See [Programmatic access token authentication](#programmatic-access-token-authentication). |
 | CDC deletion mode | Whether to execute CDC deletions as hard deletes or soft deletes. Hard deletes propagate source deletions to the destination. Soft deletes leave a tombstone record in the destination. Defaults to hard deletes. |
-| [JDBC URL Params](https://docs.snowflake.com/en/user-guide/jdbc-parameters.html) (Optional) | Additional properties to pass to the JDBC URL string when connecting to the database formatted as `key=value` pairs separated by the symbol `&`. Example: `key1=value1&key2=value2&key3=value3` |
+| [JDBC URL Params](https://docs.snowflake.com/en/user-guide/jdbc-parameters.html) (Optional) | Additional JDBC connection properties, formatted as `key=value` pairs separated by `&`. Example: `QUERY_TAG=airbyte&CLIENT_SESSION_KEEP_ALIVE=true`. See [JDBC URL Params](#jdbc-url-params) for the accepted names. |
 | Legacy raw tables (Optional) | Write the legacy raw tables format for backwards compatibility with older versions of this connector. See [Output schema](#output-schema). The data format in `_airbyte_data` is fairly stable but there are no guarantees that other metadata columns will remain the same in future versions. |
 | Airbyte Internal Table Dataset Name (Optional) | The schema used for Airbyte's internal tables. In legacy raw tables mode, the raw tables are stored in this schema. Defaults to `airbyte_internal`. |
 | Trim Whitespace from String Fields (Optional) | Whether Snowflake should trim leading and trailing whitespace from fields during data loading. Disable this option if leading or trailing whitespace in string fields is meaningful and should be preserved. |
 | [Data Retention Period](https://docs.snowflake.com/en/user-guide/data-time-travel#data-retention-period) (Optional) | The number of days of Snowflake Time Travel to enable on tables. A nonzero value incurs increased storage costs in your Snowflake instance. Defaults to `1`. |
 | Decimal Data Type (Optional) | Determines which Snowflake data type Airbyte uses for columns with the Airbyte `number` type: `NUMBER(38,9)` (recommended) or `FLOAT` (default). See [Data type map](#data-type-map) for guidance on choosing between them. |
+
+#### JDBC URL Params
+
+**JDBC URL Params** takes `name=value` pairs separated by `&`, for example `QUERY_TAG=airbyte&CLIENT_SESSION_KEEP_ALIVE=true`. Each pair must have a name and a value. A name can't appear twice with different capitalization.
+
+On Airbyte Cloud, the connector accepts the following parameter names, in any capitalization. Starting with version 5.2.8, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. Self-managed Airbyte accepts any name.
+
+| Purpose | Parameters |
+| :--- | :--- |
+| Timeouts and retries | `loginTimeout`, `queryTimeout`, `IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT`, `HTTP_CLIENT_CONNECTION_TIMEOUT`, `HTTP_CLIENT_SOCKET_TIMEOUT`, `maxHttpRetries`, `retryTimeout`, `putGetMaxRetries`, `STATEMENT_TIMEOUT_IN_SECONDS`, `STATEMENT_QUEUED_TIMEOUT_IN_SECONDS`, `LOCK_TIMEOUT`, `HYBRID_TABLE_LOCK_TIMEOUT` |
+| Session keep-alive | `CLIENT_SESSION_KEEP_ALIVE`, `CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY` |
+| Result fetching and memory | `CLIENT_MEMORY_LIMIT`, `CLIENT_PREFETCH_THREADS`, `CLIENT_RESULT_CHUNK_SIZE`, `CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE`, `CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP`, `JDBC_EFFICIENT_CHUNK_STORAGE`, `gzipDisabled`, `disableQueryContextCache` |
+| Session labels | `QUERY_TAG`, `snowflakeClientInfo` |
+
+The connector sets some connection properties itself, including the warehouse, database, schema, role, credentials, `networkTimeout` and `application`. These always take precedence over **JDBC URL Params**, on Airbyte Cloud and self-managed Airbyte. Set the warehouse, database, schema, role and credentials in their own fields.
 
 #### Programmatic access token authentication
 
@@ -370,6 +385,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version         | Date       | Pull Request                                               | Subject                                                                                                                                                                                |
 |:----------------|:-----------|:-----------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.2.8           | 2026-12-16 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD)       | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. Malformed parameters, and a name repeated with different capitalization, are now refused instead of ignored. |
 | 5.2.7           | 2026-12-09 | [94105](https://github.com/airbytehq/airbyte/pull/94105)   | Fusion sync copies are written to Google Cloud Storage with short-lived scoped credentials (off by default; no change for syncs without Fusion)                                        |
 | 5.2.6           | 2026-12-03 | [94082](https://github.com/airbytehq/airbyte/pull/94082) | Upgrade Snowflake JDBC driver from 3.26.1 to 4.4.1 to fix [CVE-2026-86597](https://nvd.nist.gov/vuln/detail/CVE-2026-86597) (driver logs could contain tokens, encryption keys, and pre-signed URLs; fixed in JDBC 4.3.4). |
 | 5.2.5           | 2026-12-03 | [94176](https://github.com/airbytehq/airbyte/pull/94176) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |

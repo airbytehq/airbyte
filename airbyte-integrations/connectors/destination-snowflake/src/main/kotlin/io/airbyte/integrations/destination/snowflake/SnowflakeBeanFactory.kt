@@ -34,6 +34,7 @@ import java.io.File
 import java.io.PrintWriter
 import java.nio.charset.StandardCharsets
 import java.sql.Connection
+import java.util.Locale
 import java.util.logging.Level
 import java.util.logging.Logger
 import javax.sql.DataSource
@@ -136,8 +137,7 @@ class SnowflakeBeanFactory {
         snowflakeConfiguration: SnowflakeConfiguration,
         @Value("\${airbyte.edition:COMMUNITY}") airbyteEdition: String,
     ): HikariDataSource {
-        val snowflakeJdbcUrl =
-            "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}"
+        val snowflakeJdbcUrl = "jdbc:snowflake://${snowflakeConfiguration.host}/"
         val datasourceConfig =
             HikariConfig().apply {
                 connectionTimeout = DATA_SOURCE_CONNECTION_TIMEOUT_MS
@@ -222,6 +222,16 @@ class SnowflakeBeanFactory {
                 // https://docs.snowflake.com/sql-reference/parameters#abort-detached-query
                 // If the connector crashes, snowflake should abort in-flight queries.
                 addDataSourceProperty(DATA_SOURCE_PROPERTY_ABORT_DETACHED_QUERY, "true")
+
+                // The driver matches property names without regard to case, so a user property
+                // that differs only in case would compete with the connector's own setting.
+                val connectorNames =
+                    (dataSourceProperties.keys.map { it.toString() } + setOf("user", "password"))
+                        .map { it.lowercase(Locale.ROOT) }
+                        .toSet()
+                snowflakeConfiguration.jdbcProperties
+                    .filterKeys { it.lowercase(Locale.ROOT) !in connectorNames }
+                    .forEach { (name, value) -> addDataSourceProperty(name, value) }
             }
 
         return HikariDataSource(datasourceConfig)

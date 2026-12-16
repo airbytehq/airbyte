@@ -86,7 +86,7 @@ internal class SnowflakeBeanFactoryTest {
             )
         val database = "test-database"
         val host = "test-account.test-host"
-        val jdbcUrlParams = "param1=foo;param2=bar"
+        val jdbcProperties = mapOf("QUERY_TAG" to "test-tag")
         val role = "test-role"
         val schema = "test-schema"
         val username = "test-username"
@@ -104,7 +104,7 @@ internal class SnowflakeBeanFactoryTest {
                 legacyRawTablesOnly = false,
                 internalTableSchema = "snowflake",
                 trimSpace = true,
-                jdbcUrlParams = jdbcUrlParams,
+                jdbcProperties = jdbcProperties,
                 retentionPeriodDays = 1,
             )
         val factory = SnowflakeBeanFactory()
@@ -136,7 +136,7 @@ internal class SnowflakeBeanFactoryTest {
                 (dataSource as HikariConfig).driverClassName,
             )
             assertEquals(
-                "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}",
+                "jdbc:snowflake://${snowflakeConfiguration.host}/",
                 (dataSource as HikariConfig).jdbcUrl,
             )
             val privateKeyFilePath =
@@ -204,8 +204,65 @@ internal class SnowflakeBeanFactoryTest {
         }
     }
 
+    @Test
+    fun testJdbcPropertiesAreDataSourceProperties() {
+        val dataSource =
+            SnowflakeBeanFactory()
+                .snowflakeDataSource(
+                    snowflakeConfiguration =
+                        snowflakeConfiguration(
+                            authType = KeyPairAuthConfiguration("test-private-key", null),
+                            jdbcProperties = mapOf("QUERY_TAG" to "a b", "loginTimeout" to "5"),
+                        ),
+                    airbyteEdition = "OSS",
+                )
+        try {
+            assertEquals("a b", dataSource.dataSourceProperties["QUERY_TAG"])
+            assertEquals("5", dataSource.dataSourceProperties["loginTimeout"])
+        } finally {
+            dataSource.close()
+        }
+    }
+
+    @Test
+    fun testConnectorPropertiesTakePrecedenceOverJdbcPropertiesInAnyCase() {
+        val dataSource =
+            SnowflakeBeanFactory()
+                .snowflakeDataSource(
+                    snowflakeConfiguration =
+                        snowflakeConfiguration(
+                            authType = KeyPairAuthConfiguration("test-private-key", null),
+                            jdbcProperties =
+                                mapOf(
+                                    "APPLICATION" to "other",
+                                    "networktimeout" to "1",
+                                    "Warehouse" to "other",
+                                    "USER" to "other",
+                                ),
+                        ),
+                    airbyteEdition = "OSS",
+                )
+        try {
+            val properties = dataSource.dataSourceProperties
+            assertEquals("airbyte_oss", properties[DATA_SOURCE_PROPERTY_APPLICATION])
+            assertEquals("test-warehouse", properties[DATA_SOURCE_PROPERTY_WAREHOUSE])
+            assertEquals(
+                setOf(DATA_SOURCE_PROPERTY_APPLICATION, DATA_SOURCE_PROPERTY_NETWORK_TIMEOUT),
+                properties.keys
+                    .map { it.toString() }
+                    .filter { it.equals("application", true) || it.equals("networkTimeout", true) }
+                    .toSet(),
+            )
+            assertNull(properties["Warehouse"])
+            assertNull(properties["USER"])
+        } finally {
+            dataSource.close()
+        }
+    }
+
     private fun snowflakeConfiguration(
         authType: KeyPairAuthConfiguration,
+        jdbcProperties: Map<String, String> = mapOf("QUERY_TAG" to "test-tag"),
     ): SnowflakeConfiguration =
         SnowflakeConfiguration(
             host = "test-account.test-host",
@@ -219,7 +276,7 @@ internal class SnowflakeBeanFactoryTest {
             legacyRawTablesOnly = false,
             internalTableSchema = "snowflake",
             trimSpace = true,
-            jdbcUrlParams = "param1=foo;param2=bar",
+            jdbcProperties = jdbcProperties,
             retentionPeriodDays = 1,
         )
 
@@ -251,7 +308,7 @@ internal class SnowflakeBeanFactoryTest {
             )
         val database = "test-database"
         val host = "test-account.test-host"
-        val jdbcUrlParams = "param1=foo;param2=bar"
+        val jdbcProperties = mapOf("QUERY_TAG" to "test-tag")
         val role = "test-role"
         val schema = "test-schema"
         val username = "test-username"
@@ -269,7 +326,7 @@ internal class SnowflakeBeanFactoryTest {
                 legacyRawTablesOnly = false,
                 internalTableSchema = "snowflake",
                 trimSpace = true,
-                jdbcUrlParams = jdbcUrlParams,
+                jdbcProperties = jdbcProperties,
                 retentionPeriodDays = 1,
             )
         val factory = SnowflakeBeanFactory()
@@ -301,7 +358,7 @@ internal class SnowflakeBeanFactoryTest {
                 (dataSource as HikariConfig).driverClassName,
             )
             assertEquals(
-                "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}",
+                "jdbc:snowflake://${snowflakeConfiguration.host}/",
                 (dataSource as HikariConfig).jdbcUrl,
             )
             assertEquals(
@@ -376,7 +433,7 @@ internal class SnowflakeBeanFactoryTest {
                 legacyRawTablesOnly = false,
                 internalTableSchema = "snowflake",
                 trimSpace = true,
-                jdbcUrlParams = "param1=foo;param2=bar",
+                jdbcProperties = mapOf("QUERY_TAG" to "test-tag"),
                 retentionPeriodDays = 1,
             )
         val factory = SnowflakeBeanFactory()
@@ -388,7 +445,7 @@ internal class SnowflakeBeanFactoryTest {
         try {
             assertEquals(HikariDataSource::class, dataSource::class)
             assertEquals(
-                "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}",
+                "jdbc:snowflake://${snowflakeConfiguration.host}/",
                 (dataSource as HikariConfig).jdbcUrl,
             )
             // The token is passed to the driver in place of a password.

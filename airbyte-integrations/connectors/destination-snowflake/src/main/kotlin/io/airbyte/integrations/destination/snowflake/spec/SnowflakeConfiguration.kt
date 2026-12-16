@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.snowflake.spec
 
+import io.airbyte.cdk.command.FeatureFlag
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
 import io.airbyte.cdk.load.table.DEFAULT_AIRBYTE_INTERNAL_NAMESPACE
@@ -21,7 +23,7 @@ data class SnowflakeConfiguration(
     val legacyRawTablesOnly: Boolean,
     val internalTableSchema: String,
     val trimSpace: Boolean,
-    val jdbcUrlParams: String?,
+    val jdbcProperties: Map<String, String>,
     val retentionPeriodDays: Int,
     val numberDataTypeConversion: NumberDataType = NumberDataType.FLOAT,
 ) : DestinationConfiguration()
@@ -41,9 +43,44 @@ data class ProgrammaticAccessTokenAuthConfiguration(
     val programmaticAccessToken: String,
 ) : AuthTypeConfiguration
 
+/**
+ * `jdbc_url_params` names accepted on Airbyte Cloud. Names match without regard to case. The
+ * connector's own settings, such as `networkTimeout` and `application`, take precedence over these.
+ */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        "loginTimeout",
+        "queryTimeout",
+        "IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT",
+        "HTTP_CLIENT_CONNECTION_TIMEOUT",
+        "HTTP_CLIENT_SOCKET_TIMEOUT",
+        "maxHttpRetries",
+        "retryTimeout",
+        "putGetMaxRetries",
+        "STATEMENT_TIMEOUT_IN_SECONDS",
+        "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS",
+        "LOCK_TIMEOUT",
+        "HYBRID_TABLE_LOCK_TIMEOUT",
+        "CLIENT_SESSION_KEEP_ALIVE",
+        "CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY",
+        "CLIENT_MEMORY_LIMIT",
+        "CLIENT_PREFETCH_THREADS",
+        "CLIENT_RESULT_CHUNK_SIZE",
+        "CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE",
+        "CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP",
+        "JDBC_EFFICIENT_CHUNK_STORAGE",
+        "gzipDisabled",
+        "disableQueryContextCache",
+        "QUERY_TAG",
+        "snowflakeClientInfo",
+    )
+
 @Singleton
-class SnowflakeConfigurationFactory :
+class SnowflakeConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
     DestinationConfigurationFactory<SnowflakeSpecification, SnowflakeConfiguration> {
+
+    constructor() : this(emptySet())
+
     override fun makeWithoutExceptionHandling(
         pojo: SnowflakeSpecification,
     ): SnowflakeConfiguration {
@@ -90,7 +127,13 @@ class SnowflakeConfigurationFactory :
                 pojo.internalTableSchema?.takeUnless(String::isBlank)
                     ?: DEFAULT_AIRBYTE_INTERNAL_NAMESPACE,
             trimSpace = pojo.trimSpace ?: true,
-            jdbcUrlParams = pojo.jdbcUrlParams,
+            jdbcProperties =
+                JdbcUrlParams.parse(
+                    pojo.jdbcUrlParams,
+                    ALLOWED_JDBC_URL_PARAMS,
+                    featureFlags,
+                    JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
+                ),
             retentionPeriodDays = pojo.retentionPeriodDays ?: 1,
             numberDataTypeConversion = pojo.numberDataTypeConversion ?: NumberDataType.FLOAT,
         )
