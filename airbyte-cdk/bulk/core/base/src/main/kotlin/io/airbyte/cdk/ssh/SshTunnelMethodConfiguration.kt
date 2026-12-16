@@ -28,32 +28,52 @@ import io.micronaut.context.annotation.ConfigurationProperties
 )
 sealed interface SshTunnelMethodConfiguration
 
+/** Connects to the database directly, without a tunnel. */
 @JsonSchemaTitle("No Tunnel")
 @JsonSchemaDescription("No ssh tunnel needed to connect to database")
 data object SshNoTunnelMethod : SshTunnelMethodConfiguration
 
+/**
+ * The variants of [SshTunnelMethodConfiguration] which open a tunnel through an SSH bastion, also
+ * called a jump server.
+ *
+ * The settings that every such variant has are declared here once: the JSON key, the title and the
+ * description of each one. Jackson and the JSON schema generator apply the annotations of these
+ * getters to the constructor properties which override them in the variants.
+ */
+sealed interface SshBastionTunnelMethod : SshTunnelMethodConfiguration {
+    /** Host name of the SSH bastion. */
+    @get:JsonProperty("tunnel_host", required = true)
+    @get:JsonSchemaTitle("SSH Tunnel Jump Server Host")
+    @get:JsonPropertyDescription("Hostname of the jump server host that allows inbound ssh tunnel.")
+    @get:JsonSchemaInject(json = """{"order":1}""")
+    val host: String
+
+    /** Port on which the SSH bastion accepts SSH connections. */
+    @get:JsonProperty("tunnel_port", required = true)
+    @get:JsonSchemaTitle("SSH Connection Port")
+    @get:JsonPropertyDescription(
+        "Port on the proxy/jump server that accepts inbound ssh connections.",
+    )
+    @get:JsonSchemaInject(json = """{"order":2,"minimum": 0,"maximum": 65536}""")
+    @get:JsonSchemaDefault("22")
+    val port: Int
+
+    /** User name for the login on the SSH bastion. */
+    @get:JsonProperty("tunnel_user", required = true)
+    @get:JsonSchemaTitle("SSH Login Username")
+    @get:JsonPropertyDescription("OS-level username for logging into the jump server host")
+    @get:JsonSchemaInject(json = """{"order":3}""")
+    val user: String
+}
+
+/** Opens a tunnel through an SSH bastion; the login uses a private key. */
 @JsonSchemaTitle("SSH Key Authentication")
 @JsonSchemaDescription("Connect through a jump server tunnel host using username and ssh key")
 data class SshKeyAuthTunnelMethod(
-    @get:JsonProperty("tunnel_host", required = true)
-    @param:JsonProperty("tunnel_host", required = true)
-    @JsonSchemaTitle("SSH Tunnel Jump Server Host")
-    @JsonPropertyDescription("Hostname of the jump server host that allows inbound ssh tunnel.")
-    @JsonSchemaInject(json = """{"order":1}""")
-    val host: String,
-    @get:JsonProperty("tunnel_port", required = true)
-    @param:JsonProperty("tunnel_port", required = true)
-    @JsonSchemaTitle("SSH Connection Port")
-    @JsonPropertyDescription("Port on the proxy/jump server that accepts inbound ssh connections.")
-    @JsonSchemaInject(json = """{"order":2,"minimum": 0,"maximum": 65536}""")
-    @JsonSchemaDefault("22")
-    val port: Int,
-    @get:JsonProperty("tunnel_user", required = true)
-    @param:JsonProperty("tunnel_user", required = true)
-    @JsonSchemaTitle("SSH Login Username")
-    @JsonPropertyDescription("OS-level username for logging into the jump server host")
-    @JsonSchemaInject(json = """{"order":3}""")
-    val user: String,
+    override val host: String,
+    override val port: Int,
+    override val user: String,
     @get:JsonProperty("ssh_key", required = true)
     @param:JsonProperty("ssh_key", required = true)
     @JsonSchemaTitle("SSH Private Key")
@@ -63,39 +83,24 @@ data class SshKeyAuthTunnelMethod(
     )
     @JsonSchemaInject(json = """{"order":4,"multiline":true,"airbyte_secret": true}""")
     val key: String,
-) : SshTunnelMethodConfiguration
+) : SshBastionTunnelMethod
 
+/** Opens a tunnel through an SSH bastion; the login uses a password. */
 @JsonSchemaTitle("Password Authentication")
 @JsonSchemaDescription(
     "Connect through a jump server tunnel host using username and password authentication",
 )
 data class SshPasswordAuthTunnelMethod(
-    @get:JsonProperty("tunnel_host", required = true)
-    @param:JsonProperty("tunnel_host", required = true)
-    @JsonSchemaTitle("SSH Tunnel Jump Server Host")
-    @JsonPropertyDescription("Hostname of the jump server host that allows inbound ssh tunnel.")
-    @JsonSchemaInject(json = """{"order":1}""")
-    val host: String,
-    @get:JsonProperty("tunnel_port", required = true)
-    @param:JsonProperty("tunnel_port", required = true)
-    @JsonSchemaTitle("SSH Connection Port")
-    @JsonPropertyDescription("Port on the proxy/jump server that accepts inbound ssh connections.")
-    @JsonSchemaInject(json = """{"order":2,"minimum": 0,"maximum": 65536}""")
-    @JsonSchemaDefault("22")
-    val port: Int,
-    @get:JsonProperty("tunnel_user", required = true)
-    @param:JsonProperty("tunnel_user", required = true)
-    @JsonSchemaTitle("SSH Login Username")
-    @JsonPropertyDescription("OS-level username for logging into the jump server host")
-    @JsonSchemaInject(json = """{"order":3}""")
-    val user: String,
+    override val host: String,
+    override val port: Int,
+    override val user: String,
     @get:JsonProperty("tunnel_user_password", required = true)
     @param:JsonProperty("tunnel_user_password", required = true)
     @JsonSchemaTitle("Password")
     @JsonPropertyDescription("OS-level password for logging into the jump server host")
     @JsonSchemaInject(json = """{"order":4,"airbyte_secret": true}""")
     val password: String,
-) : SshTunnelMethodConfiguration
+) : SshBastionTunnelMethod
 
 @ConfigurationProperties("$CONNECTOR_CONFIG_PREFIX.tunnel_method")
 class MicronautPropertiesFriendlySshTunnelMethodConfigurationSpecification {
