@@ -2,12 +2,15 @@
 package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
+import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.StringReader
 import java.security.KeyPair
 import org.apache.sshd.common.NamedResource
 import org.apache.sshd.common.config.keys.FilePasswordProvider
 import org.apache.sshd.common.session.SessionContext
 import org.apache.sshd.common.util.security.SecurityUtils
+
+private val log = KotlinLogging.logger {}
 
 /**
  * Reads the private key of the SSH Private Key setting, which holds the key itself, never a path.
@@ -24,8 +27,9 @@ import org.apache.sshd.common.util.security.SecurityUtils
  * Every failure is a [ConfigErrorException] that says what to change. The library reports the same
  * mistakes as `FailedLoginException`, `CredentialException`, `StreamCorruptedException` or a plain
  * `IOException`, depending on the key format, and some of its messages quote lines of the input.
- * Neither those messages nor the exceptions are passed on: only the exception's class name is, so
- * that nothing derived from the key or the passphrase can reach a log.
+ * Neither those messages nor the exceptions are passed on, so that nothing derived from the key or
+ * the passphrase can reach a log. The exception's class name alone is logged at debug level; it
+ * means nothing to a user and is not in the message.
  */
 internal object SshPrivateKeyLoader {
     /**
@@ -41,6 +45,7 @@ internal object SshPrivateKeyLoader {
                 SecurityUtils.getKeyPairResourceParser()
                     .loadKeyPairs(null, RESOURCE, passphraseProvider, StringReader(key))
             } catch (e: Exception) {
+                log.debug { "The SSH private key was not read: ${e.javaClass.name}." }
                 throw ConfigErrorException(failureMessage(passphraseProvider, e))
             }
         return keyPairs?.firstOrNull()
@@ -64,11 +69,10 @@ internal object SshPrivateKeyLoader {
                     "format with 'ssh-keygen -p -f <key file>' and paste the result."
             passphraseProvider.wasAsked ->
                 "$SSH_PRIVATE_KEY_SETTING: the private key cannot be decrypted with the given " +
-                    "$SSH_KEY_PASSPHRASE_SETTING. Check the passphrase " +
-                    "(${e.javaClass.simpleName})."
+                    "$SSH_KEY_PASSPHRASE_SETTING. Check the passphrase."
             else ->
-                "$SSH_PRIVATE_KEY_SETTING: the private key cannot be read " +
-                    "(${e.javaClass.simpleName}). Paste the whole private key file, unmodified. " +
+                "$SSH_PRIVATE_KEY_SETTING: the private key cannot be read. " +
+                    "Paste the whole private key file, unmodified. " +
                     "Supported are RSA, ECDSA and Ed25519 keys in the OpenSSH, PEM and PKCS#8 " +
                     "formats; a key in another encoding can be converted with " +
                     "'ssh-keygen -p -f <key file>'."

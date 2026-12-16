@@ -80,6 +80,8 @@ class SshPrivateKeyLoaderTest {
         // Nothing of the key, of the passphrase or of a library message may be passed on.
         assertNull(error.cause)
         val message: String = error.message!!
+        // No Java exception name either: it means nothing to the person who set the key.
+        assertFalse(message.contains("Exception"), message)
         content
             .lines()
             .filter { it.length > 20 && !it.startsWith("-----") }
@@ -132,7 +134,11 @@ class SshPrivateKeyLoaderTest {
         dynamicTest(file.toString()) {
             val content: String = file.write(file.keyPair, PASSPHRASE)
             val message: String = configError(content, WRONG_PASSPHRASE)
-            assertTrue(message.contains("cannot be decrypted with the given"), message)
+            assertEquals(
+                "SSH Private Key: the private key cannot be decrypted with the given SSH " +
+                    "Private Key Passphrase. Check the passphrase.",
+                message,
+            )
         }
     }
 
@@ -175,7 +181,12 @@ class SshPrivateKeyLoaderTest {
                         lines.last())
                     .joinToString("\n")
             val message: String = configError(damaged, null)
-            assertTrue(message.contains("the private key cannot be read"), message)
+            assertTrue(
+                message.startsWith(
+                    "SSH Private Key: the private key cannot be read. Paste the whole private key",
+                ),
+                message,
+            )
         }
     }
 
