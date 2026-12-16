@@ -116,8 +116,10 @@ internal object SshTrustedKeyParser {
     private val WHITESPACE = Regex("\\s+")
 
     /**
-     * Returns the keys in [content], in order. Content without any key line (null, blank, comments
-     * only) is "not configured" and returns an empty list.
+     * Returns the keys in [content], in order. Null or blank content is "not configured" and
+     * returns an empty list. Content that has text but no key line (comments only, as `ssh-keyscan`
+     * prints when it cannot reach the host) is refused: treating it as "not configured" would
+     * accept every host key where the user meant to pin one.
      */
     fun parse(content: String?, setting: Setting): List<PublicKey> {
         if (content.isNullOrBlank()) return emptyList()
@@ -126,6 +128,12 @@ internal object SshTrustedKeyParser {
             val line = raw.trim()
             if (line.isEmpty() || line.startsWith("#")) return@forEachIndexed
             keys.add(parseLine(line, index + 1, setting))
+        }
+        if (keys.isEmpty()) {
+            throw ConfigErrorException(
+                "${setting.displayName}: no public key was found, only comment lines. Paste at " +
+                    "least one public key line, or leave the setting empty.",
+            )
         }
         return keys
     }
@@ -221,7 +229,7 @@ internal object SshTrustedKeyParser {
 /** Display names of the settings, used in every message that tells the user what to change. */
 internal const val TRUSTED_HOST_KEYS_SETTING = "Trusted Host Keys"
 internal const val TRUSTED_HOST_CA_KEYS_SETTING = "Trusted Host CA Keys"
-internal const val SSH_KEY_PASSPHRASE_SETTING = "SSH Key Passphrase"
+internal const val SSH_KEY_PASSPHRASE_SETTING = "SSH Private Key Passphrase"
 internal const val SSH_PRIVATE_KEY_SETTING = "SSH Private Key"
 
 /**

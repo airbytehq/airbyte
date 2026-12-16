@@ -79,8 +79,13 @@ fun createTunnelSession(
  * The settings of [SshTunnelMethodConfiguration] that decide which bastion is trusted and how the
  * private key is read.
  */
-// TODO(merge): read the three properties from the union
-private fun SshTunnelMethodConfiguration.trustSettings(): SshTrustSettings = SshTrustSettings.NONE
+private fun SshTunnelMethodConfiguration.trustSettings(): SshTrustSettings =
+    when (this) {
+        is SshKeyAuthTunnelMethod ->
+            SshTrustSettings(trustedHostKeys, trustedHostCaKeys, sshKeyPassphrase)
+        is SshPasswordAuthTunnelMethod -> SshTrustSettings(trustedHostKeys, trustedHostCaKeys)
+        SshNoTunnelMethod -> SshTrustSettings.NONE
+    }
 
 /**
  * What [openTunnelSession] needs beyond the tunnel method itself. Every value is pasted content,

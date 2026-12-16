@@ -121,7 +121,7 @@ class SshPrivateKeyLoaderTest {
                 for (missing in listOf(null, "")) {
                     val message: String = configError(content, missing)
                     assertTrue(message.contains("protected by a passphrase"), message)
-                    assertTrue(message.contains("SSH Key Passphrase"), message)
+                    assertTrue(message.contains("SSH Private Key Passphrase"), message)
                 }
             }
         }

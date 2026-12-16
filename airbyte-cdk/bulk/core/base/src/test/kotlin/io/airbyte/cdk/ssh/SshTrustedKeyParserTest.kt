@@ -99,11 +99,25 @@ class SshTrustedKeyParserTest {
     }
 
     @Test
-    fun `content without a key line is not configured`() {
-        for (content in listOf(null, "", "   ", "\n\n", "# only a comment", " \n# a\n\t\n# b\n")) {
+    fun `null or blank content is not configured`() {
+        for (content in listOf(null, "", "   ", "\n\n", " \n\t\n")) {
             assertTrue(SshTrustedKeyParser.parse(content, Setting.HOST_KEYS).isEmpty())
             assertTrue(SshTrustedKeyParser.parse(content, Setting.HOST_CA_KEYS).isEmpty())
             assertTrue(SshTrustedHostMaterial.parse(content, content).isEmpty)
+        }
+    }
+
+    @Test
+    fun `content with comment lines only is refused, not taken as not configured`() {
+        for (content in listOf("# only a comment", " \n# a\n\t\n# b\n")) {
+            for (setting in Setting.entries) {
+                val e: ConfigErrorException =
+                    assertThrows(ConfigErrorException::class.java) {
+                        SshTrustedKeyParser.parse(content, setting)
+                    }
+                assertTrue(e.message!!.startsWith(setting.displayName), e.message)
+                assertTrue(e.message!!.contains("no public key was found"), e.message)
+            }
         }
     }
 

@@ -30,8 +30,8 @@ import org.apache.sshd.common.util.security.SecurityUtils
 internal object SshPrivateKeyLoader {
     /**
      * @param keyContent the content of the SSH Private Key setting
-     * @param passphrase the content of the SSH Key Passphrase setting; null or empty when the key
-     *   is not encrypted. A passphrase for a key that is not encrypted is ignored.
+     * @param passphrase the content of the SSH Private Key Passphrase setting; null or empty when
+     *   the key is not encrypted. A passphrase for a key that is not encrypted is ignored.
      */
     fun load(keyContent: String, passphrase: String?): KeyPair {
         val key: String = keyContent.replace("\\n", "\n")

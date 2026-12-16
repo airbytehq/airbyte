@@ -356,7 +356,14 @@ internal object SshTestFixture {
 
         /** Starts a key re-exchange from the server side and waits for its outcome. */
         fun reExchangeKeys() {
-            sshd.activeSessions.forEach { it.reExchangeKeys().verify(timeout) }
+            val sessions = sshd.activeSessions
+            val expected: Int = hostKeyAlgorithms.size + sessions.size
+            sessions.forEach { it.reExchangeKeys().verify(timeout) }
+            // The session event that records the exchange can arrive after the future completes.
+            val deadline: Long = System.nanoTime() + timeout.toNanos()
+            while (hostKeyAlgorithms.size < expected && System.nanoTime() < deadline) {
+                Thread.sleep(10)
+            }
         }
 
         override fun close() {

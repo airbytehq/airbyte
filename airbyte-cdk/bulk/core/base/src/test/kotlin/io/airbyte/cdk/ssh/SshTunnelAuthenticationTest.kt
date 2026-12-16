@@ -60,6 +60,29 @@ class SshTunnelAuthenticationTest {
     // ---- private keys ---------------------------------------------------------------------
 
     @Test
+    fun `the passphrase of the tunnel method reaches the tunnel through the public entry point`() {
+        val keyPair: KeyPair = key("user", ED25519)
+        val content: String = PrivateKeys.openSsh(keyPair, PASSPHRASE)
+        startServer(hostKeys).use { server ->
+            server.acceptPassword = false
+            server.acceptedUserKeys = listOf(keyPair.public)
+            assertThrows(ConfigErrorException::class.java) {
+                createTunnelSession(
+                    SshTestFixture.remote,
+                    keyMethod(server, content),
+                    SshTestFixture.options,
+                )
+            }
+            createTunnelSession(
+                    SshTestFixture.remote,
+                    keyMethod(server, content).copy(sshKeyPassphrase = PASSPHRASE),
+                    SshTestFixture.options,
+                )
+                .use { assertTrue(it.address.port > 0) }
+        }
+    }
+
+    @Test
     fun `a private key in every format logs in, with and without a passphrase`() {
         val files: List<Triple<String, KeyPair, (KeyPair, String?) -> String>> =
             listOf(

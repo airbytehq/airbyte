@@ -4,11 +4,17 @@
 
 - Trusted host keys: public key lines, or `ssh-keyscan` output as it is (`known_hosts` lines, hashed host fields included; the host field is ignored). The bastion must present one of these keys. The client's host key algorithm preference is reordered so that a bastion with several host keys presents one of a trusted type.
 - Trusted host CA keys: public key lines, with or without a `@cert-authority` marker. The bastion must present a host certificate that is signed by one of these keys with `ssh-ed25519`, `ecdsa-sha2-nistp256/384/521`, `rsa-sha2-256` or `rsa-sha2-512`, is of the host type, is valid now, names the configured tunnel host among its principals (`*` and `?` patterns as in OpenSSH) and has no critical options. With both settings, a certificate that is not acceptable counts as its plain key, as in OpenSSH.
-- A line that is not understood in either setting is a config error that names the setting and the line number.
+- A line that is not understood in either setting is a config error that names the setting and the line number. So is content that has comment lines but no key.
 - With neither setting, every host key is accepted as before, and one warning per tunnel session logs the type and `SHA256:` fingerprint of the presented key.
 - Private keys protected by a passphrase are read in the OpenSSH, legacy PEM and PKCS#8 formats. `org.bouncycastle:bcpkix-jdk18on` 1.86 is a new runtime dependency, needed for PKCS#8.
-- **TODO(merge): placeholder for the spec-side changes of this release** (shared `SshTunnelSpecification` class; settings `ssh_key_passphrase`, `trusted_host_keys`, `trusted_host_ca_keys`).
+- The SSH tunnel variants have three new optional settings that carry these inputs: `ssh_key_passphrase` (`SshKeyAuthTunnelMethod.sshKeyPassphrase`), and `trusted_host_keys` / `trusted_host_ca_keys` (`trustedHostKeys` / `trustedHostCaKeys`, declared on the new sealed interface `SshBastionTunnelMethod`, which both SSH variants implement and which also declares `host`, `port` and `user`). `MicronautPropertiesFriendlySshTunnelMethodConfigurationSpecification` binds them. A configuration without these keys parses as before.
+- `SshTunnelSpecification` (new) adds the `tunnel_method` setting to a connector specification through class delegation: `class MySpecification : ConfigurationSpecification(), SshTunnelSpecification by SshTunnelSpecificationState()`. The CDK owns the JSON key, title, description, variants and the binding of `airbyte.connector.config.tunnel_method.*`; the connector keeps an optional override of `getTunnelMethodValue()` for the `order` and `group`, and reads the value from `sshTunnelMethod()`. A specification that declares the `tunnel_method` members itself continues to work unchanged.
 - `SshBastionContainer` (test fixtures) gains `hostPublicKeys`, `hostCaPublicKey` and a constructor with `hostCertificate`, which makes the bastion present host certificates signed by a test certificate authority.
+
+#### What a CDK consumer must know
+
+- Every connector whose specification has `tunnel_method` gets the three settings in its generated spec on upgrade, so its expected-spec fixtures change.
+- `SshKeyAuthTunnelMethod` and `SshPasswordAuthTunnelMethod` have new trailing constructor parameters with default `null`. `@JvmOverloads` keeps the previous constructors, so existing positional calls compile and link, but `copy(...)` and `componentN` have new signatures and need a recompile. `when` over `SshTunnelMethodConfiguration` stays exhaustive.
 
 #### Behavior changes
 
