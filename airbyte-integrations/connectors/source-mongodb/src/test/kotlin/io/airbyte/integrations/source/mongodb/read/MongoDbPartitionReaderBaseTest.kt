@@ -81,7 +81,7 @@ class MongoDbPartitionReaderBaseTest {
         val checkpoint = mockk<PartitionReadCheckpoint>()
         val reader =
             acquireReader(
-                read = { withTimeout(1) { awaitCancellation() } },
+                readAction = { withTimeout(1) { awaitCancellation() } },
                 checkpoint = { checkpoint },
             )
 
@@ -92,12 +92,12 @@ class MongoDbPartitionReaderBaseTest {
     }
 
     private fun acquireReader(
-        read: suspend () -> Unit = {},
+        readAction: suspend () -> Unit = {},
         checkpoint: () -> PartitionReadCheckpoint = { error("Not used") },
     ): MongoDbPartitionReaderBase {
         val reader =
             object : MongoDbPartitionReaderBase(sharedState, bootstrap) {
-                override suspend fun run() = read()
+                override suspend fun read() = readAction()
 
                 override fun checkpoint(): PartitionReadCheckpoint = checkpoint.invoke()
             }
