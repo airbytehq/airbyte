@@ -1,0 +1,449 @@
+/* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
+package io.airbyte.cdk.ssh
+
+import java.io.ByteArrayOutputStream
+import java.io.StringWriter
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.KeyFactory
+import java.security.KeyPair
+import java.security.PrivateKey
+import java.security.PublicKey
+import java.security.interfaces.ECPrivateKey
+import java.security.spec.PKCS8EncodedKeySpec
+import java.time.Duration
+import java.time.Instant
+import java.util.Base64
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
+import javax.crypto.Mac
+import javax.crypto.spec.SecretKeySpec
+import org.apache.logging.log4j.Level
+import org.apache.logging.log4j.LogManager
+import org.apache.logging.log4j.core.LogEvent
+import org.apache.logging.log4j.core.LoggerContext
+import org.apache.logging.log4j.core.appender.AbstractAppender
+import org.apache.logging.log4j.core.config.Property
+import org.apache.sshd.certificate.OpenSshCertificateBuilder
+import org.apache.sshd.client.config.hosts.DefaultConfigFileHostEntryResolver
+import org.apache.sshd.client.config.hosts.HostConfigEntry
+import org.apache.sshd.common.config.keys.KeyUtils
+import org.apache.sshd.common.config.keys.OpenSshCertificate
+import org.apache.sshd.common.config.keys.PublicKeyEntry
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyEncryptionContext
+import org.apache.sshd.common.config.keys.writer.openssh.OpenSSHKeyPairResourceWriter
+import org.apache.sshd.common.kex.KexProposalOption
+import org.apache.sshd.common.keyprovider.HostKeyCertificateProvider
+import org.apache.sshd.common.keyprovider.KeyPairProvider
+import org.apache.sshd.common.session.Session
+import org.apache.sshd.common.session.SessionListener
+import org.apache.sshd.common.util.net.SshdSocketAddress
+import org.apache.sshd.server.SshServer
+import org.apache.sshd.server.forward.AcceptAllForwardingFilter
+import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.DERBitString
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.asn1.x9.ECNamedCurveTable
+import org.bouncycastle.asn1.x9.X962Parameters
+import org.bouncycastle.asn1.x9.X9ObjectIdentifiers
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.openssl.PKCS8Generator
+import org.bouncycastle.openssl.jcajce.JcaPEMWriter
+import org.bouncycastle.openssl.jcajce.JcaPKCS8Generator
+import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8EncryptorBuilder
+import org.bouncycastle.openssl.jcajce.JcePEMEncryptorBuilder
+import org.bouncycastle.util.io.pem.PemObject
+
+/**
+ * Shared set-up of the SSH tunnel tests: an in-process `SshServer` standing in for the bastion, and
+ * keys, host certificates and private key files made in the JVM. No test here needs `ssh-keygen`,
+ * `openssl`, an SSH server binary or Docker, and no key material is checked in.
+ */
+internal object SshTestFixture {
+    const val USER = "tunnel-user"
+    const val PASSWORD = "not-a-real-password"
+    const val PASSPHRASE = "not-a-real-passphrase"
+    const val ED25519 = "ssh-ed25519"
+    const val RSA = "ssh-rsa"
+    const val ECDSA = "ecdsa-sha2-nistp256"
+
+    val timeout: Duration = Duration.ofSeconds(15)
+    val remote = SshdSocketAddress("db.internal", 5432)
+    val options: SshConnectionOptions = SshConnectionOptions.fromAdditionalProperties(emptyMap())
+
+    // ---- decoy home -----------------------------------------------------------------------
+
+    /**
+     * A decoy home directory with `~/.ssh/id_ed25519` and, once [writeDecoySshConfig] ran, a
+     * `~/.ssh/config`. The library resolves `~/.ssh` once per JVM and caches it in static holders,
+     * so `user.home` is redirected here, the holders are forced, and the property is restored, all
+     * before any other library class is used: every SSH test goes through this object first. This
+     * also keeps the tests away from the `~/.ssh` of whoever runs them.
+     */
+    val decoyHome: Path = Files.createTempDirectory("ssh-tunnel-test-home")
+    val decoySsh: Path = decoyHome.resolve(".ssh")
+
+    init {
+        val realHome: String = System.getProperty("user.home")
+        System.setProperty("user.home", decoyHome.toString())
+        try {
+            Files.createDirectory(decoySsh, ownerOnly("rwx------"))
+            val keysFolder: Path = PublicKeyEntry.getDefaultKeysFolderPath()
+            val configFile: Path = HostConfigEntry.getDefaultHostConfigFile()
+            val watchedConfigFile: Path = DefaultConfigFileHostEntryResolver.INSTANCE.path
+            check(
+                keysFolder == decoySsh &&
+                    configFile.startsWith(decoySsh) &&
+                    watchedConfigFile.startsWith(decoySsh),
+            ) {
+                "The SSH library resolved the user home before the tests redirected it: " +
+                    "$keysFolder, $configFile, $watchedConfigFile"
+            }
+        } finally {
+            System.setProperty("user.home", realHome)
+        }
+    }
+
+    /** The identity in `~/.ssh/id_ed25519` of the decoy home. */
+    val decoyIdentity: KeyPair by lazy {
+        generateKeyPair(ED25519).also { writeIdentityFile(decoySsh.resolve("id_ed25519"), it) }
+    }
+
+    /** The identity that only the `IdentityFile` line of the decoy `~/.ssh/config` names. */
+    val decoyConfigIdentity: KeyPair by lazy {
+        generateKeyPair(ED25519).also { writeIdentityFile(decoySsh.resolve("config_identity"), it) }
+    }
+
+    const val DECOY_HOST_ALIAS = "bastion-alias.invalid"
+
+    /** Makes [DECOY_HOST_ALIAS] an alias of the test server at [port] in the decoy ssh config. */
+    fun writeDecoySshConfig(port: Int) {
+        decoyConfigIdentity
+        val config: Path = decoySsh.resolve("config")
+        Files.writeString(
+            config,
+            """
+            Host $DECOY_HOST_ALIAS
+                HostName 127.0.0.1
+                Port $port
+                IdentityFile ${decoySsh.resolve("config_identity")}
+            """
+                .trimIndent() + "\n",
+        )
+        Files.setPosixFilePermissions(config, PosixFilePermissions.fromString("rw-------"))
+    }
+
+    fun deleteDecoySshConfig() {
+        Files.deleteIfExists(decoySsh.resolve("config"))
+    }
+
+    private fun ownerOnly(permissions: String) =
+        PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString(permissions))
+
+    private fun writeIdentityFile(file: Path, keyPair: KeyPair) {
+        Files.createFile(file, ownerOnly("rw-------"))
+        Files.writeString(file, PrivateKeys.openSsh(keyPair))
+    }
+
+    // ---- keys and certificates ------------------------------------------------------------
+
+    fun generateKeyPair(keyType: String): KeyPair =
+        when (keyType) {
+            ED25519 -> KeyUtils.generateKeyPair(ED25519, 256)
+            RSA -> KeyUtils.generateKeyPair(RSA, 2048)
+            ECDSA -> KeyUtils.generateKeyPair(ECDSA, 256)
+            else -> throw IllegalArgumentException(keyType)
+        }
+
+    private val keyPairs = ConcurrentHashMap<String, KeyPair>()
+
+    /** A key pair by name, generated on first use: `key("host", RSA)`. */
+    fun key(name: String, keyType: String = ED25519): KeyPair =
+        keyPairs.computeIfAbsent("$name/$keyType") { generateKeyPair(keyType) }
+
+    /** `ssh-ed25519 AAAA...`, as in a `.pub` file or in the output of `ssh-keyscan`. */
+    fun publicKeyLine(key: PublicKey): String = PublicKeyEntry.toString(key)
+
+    fun publicKeyLine(keyPair: KeyPair): String = publicKeyLine(keyPair.public)
+
+    fun fingerprint(key: PublicKey): String = KeyUtils.getFingerPrint(key)
+
+    fun fingerprint(keyPair: KeyPair): String = fingerprint(keyPair.public)
+
+    /**
+     * A `known_hosts` host field hashed as `ssh-keygen -H` does: `|1|salt|HMAC-SHA1(salt, host)`.
+     */
+    fun hashedHost(host: String): String {
+        val salt = ByteArray(20) { it.toByte() }
+        val mac = Mac.getInstance("HmacSHA1").apply { init(SecretKeySpec(salt, "HmacSHA1")) }
+        val encoder = Base64.getEncoder()
+        return "|1|${encoder.encodeToString(salt)}|" +
+            encoder.encodeToString(mac.doFinal(host.toByteArray()))
+    }
+
+    /** What `ssh-keygen -s <ca> -h -I <id> -n <principals> -V <validity>` makes, and variations. */
+    fun certificate(
+        ca: KeyPair,
+        hostKey: PublicKey,
+        principals: List<String> = listOf("localhost"),
+        validAfter: Instant = Instant.now().minusSeconds(3600),
+        validBefore: Instant = Instant.now().plusSeconds(3600),
+        type: OpenSshCertificate.Type = OpenSshCertificate.Type.HOST,
+        criticalOptions: Map<String, String> = emptyMap(),
+        signatureAlgorithm: String? = null,
+        id: String = "test-certificate",
+    ): OpenSshCertificate {
+        val builder: OpenSshCertificateBuilder =
+            when (type) {
+                OpenSshCertificate.Type.HOST -> OpenSshCertificateBuilder.hostCertificate()
+                OpenSshCertificate.Type.USER -> OpenSshCertificateBuilder.userCertificate()
+            }
+        return builder
+            .publicKey(hostKey)
+            .id(id)
+            .serial(1L)
+            .principals(principals)
+            .validAfter(validAfter)
+            .validBefore(validBefore)
+            .criticalOptions(criticalOptions)
+            .sign(ca, signatureAlgorithm)
+    }
+
+    /** `ssh-ed25519-cert-v01@openssh.com AAAA...`, as in a `-cert.pub` file. */
+    fun certificateLine(certificate: OpenSshCertificate): String =
+        PublicKeyEntry.toString(certificate)
+
+    /** Presents [real] with one field replaced; its signature is left as it is. */
+    class TamperedCertificate(
+        private val real: OpenSshCertificate,
+        private val caKey: PublicKey = real.caPubKey,
+        private val signatureAlgorithm: String = real.signatureAlgorithm,
+        private val certifiedKey: PublicKey = real.certPubKey,
+    ) : OpenSshCertificate by real {
+        override fun getCaPubKey(): PublicKey = caKey
+
+        override fun getCertPubKey(): PublicKey = certifiedKey
+
+        override fun getSignatureAlgorithm(): String = signatureAlgorithm
+    }
+
+    // ---- private key files ----------------------------------------------------------------
+
+    /** Private key files in every format the SSH Private Key setting takes. */
+    object PrivateKeys {
+        private val bouncyCastle = BouncyCastleProvider()
+
+        /** `-----BEGIN OPENSSH PRIVATE KEY-----`, the format `ssh-keygen` writes by default. */
+        fun openSsh(keyPair: KeyPair, passphrase: String? = null): String {
+            val encryption: OpenSSHKeyEncryptionContext? = passphrase?.let {
+                OpenSSHKeyEncryptionContext().apply {
+                    password = it
+                    cipherType = "256"
+                }
+            }
+            val out = ByteArrayOutputStream()
+            OpenSSHKeyPairResourceWriter.INSTANCE.writePrivateKey(keyPair, "test", encryption, out)
+            return out.toString(Charsets.UTF_8)
+        }
+
+        /**
+         * `-----BEGIN RSA PRIVATE KEY-----` or `-----BEGIN EC PRIVATE KEY-----`, what `ssh-keygen
+         * -m PEM` and `openssl genrsa` or `openssl ecparam -genkey` write; with a passphrase, with
+         * `Proc-Type` and `DEK-Info` headers.
+         */
+        fun legacyPem(keyPair: KeyPair, passphrase: String? = null): String = pem { writer ->
+            val key: PrivateKey = openSslCompatible(keyPair.private)
+            if (passphrase == null) {
+                writer.writeObject(key)
+            } else {
+                val encryptor =
+                    JcePEMEncryptorBuilder("AES-128-CBC")
+                        .setProvider(bouncyCastle)
+                        .build(passphrase.toCharArray())
+                writer.writeObject(key, encryptor)
+            }
+        }
+
+        /**
+         * `-----BEGIN PRIVATE KEY-----` or, with a passphrase, `-----BEGIN ENCRYPTED PRIVATE
+         * KEY-----`: what `openssl genpkey` and `ssh-keygen -m PKCS8` write.
+         */
+        fun pkcs8(keyPair: KeyPair, passphrase: String? = null): String = pem { writer ->
+            val key: PrivateKey = openSslCompatible(keyPair.private)
+            if (passphrase == null) {
+                writer.writeObject(JcaPKCS8Generator(key, null))
+            } else {
+                val encryptor =
+                    JceOpenSSLPKCS8EncryptorBuilder(PKCS8Generator.AES_256_CBC)
+                        .setProvider(bouncyCastle)
+                        .setPassword(passphrase.toCharArray())
+                        .build()
+                writer.writeObject(JcaPKCS8Generator(key, encryptor))
+            }
+        }
+
+        /**
+         * An EC key in PKCS#8 whose curve is spelled out as explicit parameters instead of being
+         * named by its OID. `ssh-keygen -m PEM` and `-m PKCS8` write EC keys like this when built
+         * against LibreSSL, as on macOS; the SSH library does not read them.
+         */
+        fun pkcs8EcWithExplicitCurveParameters(keyPair: KeyPair): String {
+            val named = PrivateKeyInfo.getInstance(openSslCompatible(keyPair.private).encoded)
+            val curveOid = ASN1ObjectIdentifier.getInstance(named.privateKeyAlgorithm.parameters)
+            val explicit = X962Parameters(ECNamedCurveTable.getByOID(curveOid))
+            val sec1 = org.bouncycastle.asn1.sec.ECPrivateKey.getInstance(named.parsePrivateKey())
+            val privateKey =
+                org.bouncycastle.asn1.sec.ECPrivateKey(
+                    (keyPair.private as ECPrivateKey).params.order.bitLength(),
+                    sec1.key,
+                    sec1.publicKey ?: DERBitString(ByteArray(0)),
+                    explicit,
+                )
+            val info =
+                PrivateKeyInfo(
+                    AlgorithmIdentifier(X9ObjectIdentifiers.id_ecPublicKey, explicit),
+                    privateKey,
+                )
+            return pem { it.writeObject(PemObject("PRIVATE KEY", info.encoded)) }
+        }
+
+        /**
+         * The JDK leaves the optional curve name and public key out of the SEC1 structure of an EC
+         * private key; OpenSSL and OpenSSH write both, and the SSH library expects them. Going
+         * through BouncyCastle's key factory gives the encoding that the real tools produce.
+         */
+        private fun openSslCompatible(key: PrivateKey): PrivateKey =
+            if (key is ECPrivateKey) {
+                KeyFactory.getInstance("EC", bouncyCastle)
+                    .generatePrivate(PKCS8EncodedKeySpec(key.encoded))
+            } else {
+                key
+            }
+
+        private fun pem(write: (JcaPEMWriter) -> Unit): String {
+            val text = StringWriter()
+            JcaPEMWriter(text).use(write)
+            return text.toString()
+        }
+    }
+
+    // ---- server ---------------------------------------------------------------------------
+
+    /** The in-process bastion, and what it saw. */
+    class Server(val sshd: SshServer) : AutoCloseable {
+        /** Host keys; can be replaced while the server runs, which the next key exchange sees. */
+        @Volatile var hostKeys: List<KeyPair> = emptyList()
+        @Volatile var acceptedUserKeys: List<PublicKey> = emptyList()
+        @Volatile var acceptPassword: Boolean = true
+
+        /** Every public key a client offered for user authentication, in order. */
+        val offeredKeys = CopyOnWriteArrayList<PublicKey>()
+
+        /** Every user name a client tried to log in with. */
+        val userNames = CopyOnWriteArrayList<String>()
+
+        /** Number of connections that got as far as an SSH session. */
+        val sessions = AtomicInteger()
+
+        /** The host key algorithm of every completed key exchange, re-exchanges included. */
+        val hostKeyAlgorithms = CopyOnWriteArrayList<String>()
+
+        val port: Int
+            get() = sshd.port
+
+        /** Starts a key re-exchange from the server side and waits for its outcome. */
+        fun reExchangeKeys() {
+            sshd.activeSessions.forEach { it.reExchangeKeys().verify(timeout) }
+        }
+
+        override fun close() {
+            sshd.stop(true)
+        }
+    }
+
+    fun startServer(
+        hostKeys: List<KeyPair>,
+        certificates: List<OpenSshCertificate> = emptyList(),
+        configure: SshServer.() -> Unit = {},
+    ): Server {
+        val sshd: SshServer = SshServer.setUpDefaultServer()
+        val server = Server(sshd)
+        server.hostKeys = hostKeys
+        sshd.host = "127.0.0.1"
+        sshd.port = 0
+        sshd.keyPairProvider = KeyPairProvider { server.hostKeys }
+        if (certificates.isNotEmpty()) {
+            sshd.hostKeyCertificateProvider = HostKeyCertificateProvider { certificates }
+        }
+        sshd.setPasswordAuthenticator { username, password, _ ->
+            server.userNames.add(username)
+            server.acceptPassword && username == USER && password == PASSWORD
+        }
+        sshd.setPublickeyAuthenticator { username, key, _ ->
+            server.userNames.add(username)
+            server.offeredKeys.add(key)
+            username == USER && server.acceptedUserKeys.any { KeyUtils.compareKeys(it, key) }
+        }
+        sshd.forwardingFilter = AcceptAllForwardingFilter.INSTANCE
+        sshd.addSessionListener(
+            object : SessionListener {
+                override fun sessionCreated(session: Session) {
+                    server.sessions.incrementAndGet()
+                }
+
+                override fun sessionEvent(session: Session, event: SessionListener.Event) {
+                    if (event == SessionListener.Event.KeyEstablished) {
+                        server.hostKeyAlgorithms.add(
+                            session.getNegotiatedKexParameter(KexProposalOption.SERVERKEYS),
+                        )
+                    }
+                }
+            },
+        )
+        sshd.configure()
+        sshd.start()
+        return server
+    }
+
+    // ---- logs -----------------------------------------------------------------------------
+
+    /** Collects the log events of the SSH tunnel code while it is open. */
+    class LogCapture : AutoCloseable {
+        private val events = CopyOnWriteArrayList<Pair<Level, String>>()
+        private val context = LogManager.getContext(false) as LoggerContext
+        private val appender =
+            object :
+                AbstractAppender(
+                    "ssh-test-capture-${System.nanoTime()}",
+                    null,
+                    null,
+                    true,
+                    Property.EMPTY_ARRAY,
+                ) {
+                override fun append(event: LogEvent) {
+                    if (event.loggerName.startsWith("io.airbyte.cdk.ssh")) {
+                        events.add(event.level to event.message.formattedMessage)
+                    }
+                }
+            }
+
+        init {
+            appender.start()
+            context.configuration.rootLogger.addAppender(appender, Level.ALL, null)
+            context.updateLoggers()
+        }
+
+        fun warnings(): List<String> = events.filter { it.first == Level.WARN }.map { it.second }
+
+        fun all(): List<String> = events.map { it.second }
+
+        override fun close() {
+            context.configuration.rootLogger.removeAppender(appender.name)
+            context.updateLoggers()
+            appender.stop()
+        }
+    }
+}
