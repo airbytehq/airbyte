@@ -26,22 +26,17 @@ dependencies {
     // base constrains the family to.
     implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
     implementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
-    // Fixtures that build on the base fixtures declare them the same way:
-    // testFixturesApi testFixtures(base)
 
-    // Test fixtures: JUnit and Testcontainers core come with the base fixtures; BouncyCastle
-    // creates the test certificates and keys (1.86 is the version core/base constrains).
+    // Test fixtures: JUnit and Testcontainers core come with the base fixtures, which are declared
+    // the same way as the base; BouncyCastle creates the test certificates and keys (1.86 is the
+    // version core/base constrains).
     testFixturesApi testFixtures(base)
     testFixturesImplementation 'org.bouncycastle:bcprov-jdk18on:1.86'
     testFixturesImplementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
 
-    // Tests only. CloudHostCheckEquivalenceTest runs one case table against the host check of
-    // this toolkit and against the one in extract-jdbc. Only the classes of extract-jdbc are
-    // added, not its dependencies, so the tests still run against the base declared above.
-    testImplementation(project(':airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-extract-jdbc')) {
-        transitive = false
-    }
-    // Tests only. CloudConnectionPolicyTest reads the log events; the base brings log4j-core at
+    // Tests only. No extract or load module is on any class path of this build: the tests that
+    // compare this toolkit with code of another module use recorded outcomes.
+    // CloudConnectionPolicyTest reads the log events; the base brings log4j-core at
     // run time, at the version of the log4j platform.
     testImplementation 'org.apache.logging.log4j:log4j-core'
 }
