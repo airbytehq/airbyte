@@ -40,6 +40,7 @@ import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toKotlinDuration
 import org.apache.sshd.client.SshClient
@@ -352,6 +353,75 @@ class SshTunnelManagerTest {
                 3,
                 unansweredKeepAlivesAllowed(Duration.ofSeconds(20), Duration.ofSeconds(30)),
             )
+        }
+    }
+
+    @Test
+    fun `the keep-alive overrides of a configuration reach the SSH client`() {
+        val overridden: SshConnectionOptions =
+            SshConnectionOptions.fromAdditionalProperties(
+                additionalPropertiesOf(
+                    """
+                    {"host": "db.internal",
+                     "session_heartbeat_interval": 5000,
+                     "global_heartbeat_interval": 7000,
+                     "idle_timeout": 600000}
+                    """,
+                ),
+            )
+        assertEquals(SshConnectionOptions(5.seconds, 7.seconds, 10.minutes), overridden)
+        // Zero switches each mechanism off, as before.
+        val off: SshConnectionOptions =
+            SshConnectionOptions.fromAdditionalProperties(
+                additionalPropertiesOf(
+                    """
+                    {"session_heartbeat_interval": 0,
+                     "global_heartbeat_interval": 0,
+                     "idle_timeout": 0}
+                    """,
+                ),
+            )
+        assertEquals(SshConnectionOptions(ZERO, ZERO, ZERO), off)
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                val endpoint: SshTunnelEndpoint =
+                    registry.get(tunnelKey(server, echo.address, options = overridden)).endpoint()
+                val client: SshClient = clients.single()
+                assertEquals(5.seconds, client.sessionHeartbeatInterval.toKotlinDuration())
+                assertEquals(
+                    7.seconds,
+                    CoreModuleProperties.HEARTBEAT_INTERVAL.getRequired(client).toKotlinDuration(),
+                )
+                assertEquals(
+                    10.minutes,
+                    CoreModuleProperties.IDLE_TIMEOUT.getRequired(client).toKotlinDuration(),
+                )
+                // 30 seconds without a reply end the session: 5 requests, 7 seconds apart.
+                assertEquals(5, CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX.getRequired(client))
+                assertEquals("ping", roundTrip(endpoint))
+
+                // Other options are another tunnel, with its own SSH client.
+                val quiet: SshTunnelEndpoint =
+                    registry.get(tunnelKey(server, echo.address, options = off)).endpoint()
+                assertNotEquals(endpoint, quiet)
+                val quietClient: SshClient = clients.last()
+                assertNotSame(client, quietClient)
+                assertEquals(Duration.ZERO, quietClient.sessionHeartbeatInterval)
+                assertEquals(
+                    Duration.ZERO,
+                    CoreModuleProperties.HEARTBEAT_INTERVAL.getRequired(quietClient),
+                )
+                assertEquals(
+                    Duration.ZERO,
+                    CoreModuleProperties.IDLE_TIMEOUT.getRequired(quietClient),
+                )
+                // No global keep-alive request, so no reply is waited for: nothing is detected.
+                assertEquals(
+                    0,
+                    CoreModuleProperties.HEARTBEAT_NO_REPLY_MAX.getRequired(quietClient),
+                )
+                assertEquals("ping", roundTrip(quiet))
+            }
         }
     }
 
