@@ -265,7 +265,7 @@ class SshTunnelManagerTest {
             SshTunnelManager.of(configuration).endpoint(),
         )
         assertEquals(registered, SshTunnelManager.processRegistry.size)
-        assertEquals(emptyList<String>(), sshThreadsSince(before))
+        assertNoSshClientThreads(before)
     }
 
     @Test

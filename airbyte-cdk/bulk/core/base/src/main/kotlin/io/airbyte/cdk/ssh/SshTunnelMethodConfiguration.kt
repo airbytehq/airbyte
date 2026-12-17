@@ -138,7 +138,7 @@ constructor(
     /** Called by Jackson for a key that is no setting of this variant, see [refuseMisspelling]. */
     @JsonAnySetter
     @Suppress("unused")
-    fun setUnknownSetting(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+    internal fun setUnknownSetting(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
         refuseMisspelling(name, settingsOfOtherVariants = setOf("tunnel_user_password"))
     }
 
@@ -180,7 +180,7 @@ constructor(
     /** Called by Jackson for a key that is no setting of this variant, see [refuseMisspelling]. */
     @JsonAnySetter
     @Suppress("unused")
-    fun setUnknownSetting(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+    internal fun setUnknownSetting(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
         refuseMisspelling(name, settingsOfOtherVariants = setOf("ssh_key", "ssh_key_passphrase"))
     }
 

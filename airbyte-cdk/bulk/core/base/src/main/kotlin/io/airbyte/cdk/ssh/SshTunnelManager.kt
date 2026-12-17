@@ -270,11 +270,16 @@ internal constructor(
         closeSignal.countDown()
         // Ends a connection attempt instead of waiting for its timeout.
         connecting?.let { stopQuietly(it) }
+        var worker: Thread? = null
         val dropped: SshTunnelConnection? = lock.withLock {
             changed.signalAll()
+            worker = reconnector
             connection.also { connection = null }
         }
         dropped?.let { closeQuietly(it) }
+        // The background reconnect stops the client of the attempt it was in. Waiting for it,
+        // briefly, means that no client of this manager runs once close() has returned.
+        worker?.takeIf { it !== Thread.currentThread() }?.join(RECONNECTOR_JOIN.toMillis())
     }
 
     /** Hosts and ports only. */
@@ -574,6 +579,9 @@ internal constructor(
     companion object {
         /** Every manager of the process; closed by its JVM shutdown hook. */
         internal val processRegistry = SshTunnelRegistry(installShutdownHook = true)
+
+        /** How long [close] waits for the background reconnect to end. */
+        private val RECONNECTOR_JOIN: Duration = Duration.ofSeconds(5)
 
         /** The first failed attempts of a reconnect are logged, then one in this many. */
         private const val ATTEMPTS_LOGGED = 5
