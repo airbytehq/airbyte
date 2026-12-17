@@ -84,11 +84,6 @@ def test_error_handler_response_action(patch_base_class, http_status, expected_a
     assert error_handler.interpret_response(response_mock).response_action == expected_action
 
 
-def test_backoff_strategy(patch_base_class):
-    stream = OutbrainAmplifyStream()
-    assert stream.get_backoff_strategy() is None
-
-
 def test_get_time_interval(patch_base_class):
     stream = OutbrainAmplifyStream()
     start_date = "2022-08-03 00:00:00"

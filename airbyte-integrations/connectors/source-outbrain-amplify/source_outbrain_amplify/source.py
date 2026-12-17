@@ -14,6 +14,7 @@ from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.checkpoint import Cursor
 from airbyte_cdk.sources.streams.http import HttpStream, HttpSubStream
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.utils.datetime_helpers import AirbyteDateTime, ab_datetime_now, ab_datetime_parse
 
 from .auth import OutbrainAmplifyAuthenticator
@@ -25,6 +26,19 @@ DEFAULT_REPORT_CONVERSION_COUNT_BY_CLICK_DATE = "conversion_time"
 
 # Default limit for Outbrain API, setting it higher will cause an API error
 DEFAULT_LIMIT = 50
+
+# Outbrain limits the report requests per minute for each marketer
+RATE_LIMIT_WINDOW_SECONDS = 60.0
+
+
+class RateLimitBackoffStrategy(BackoffStrategy):
+    def backoff_time(
+        self, response_or_exception: Optional[Union[requests.Response, requests.RequestException]], attempt_count: int
+    ) -> Optional[float]:
+        if not isinstance(response_or_exception, requests.Response) or response_or_exception.status_code != 429:
+            return None
+        milliseconds_left = response_or_exception.headers.get("rate-limit-msec-left")
+        return float(milliseconds_left) / 1000 if milliseconds_left else RATE_LIMIT_WINDOW_SECONDS
 
 
 # Basic full refresh stream
@@ -71,6 +85,9 @@ class OutbrainAmplifyStream(HttpStream, ABC):
         if next_page_token:
             params.update(next_page_token)
         return params
+
+    def get_backoff_strategy(self) -> BackoffStrategy:
+        return RateLimitBackoffStrategy()
 
     def parse_response(self, response: requests.Response, **kwargs) -> Iterable[Mapping]:
         yield {response.json()}

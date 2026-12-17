@@ -7,6 +7,7 @@ from datetime import date
 from unittest.mock import PropertyMock
 
 import pytest
+import requests
 from freezegun import freeze_time
 from source_outbrain_amplify.source import OutbrainAmplifyStream, SourceOutbrainAmplify
 
@@ -43,6 +44,31 @@ def test_marketers_request_uses_access_token_header(requests_mock, mocker):
 
     assert records == [{"id": "m1"}]
     assert requests_mock.last_request.headers["OB-TOKEN-V1"] == "test-access-token"
+
+
+@pytest.mark.parametrize(
+    "error, expected_wait",
+    [
+        pytest.param({"status_code": 429, "headers": {"rate-limit-msec-left": "42500"}}, 43.5, id="rate_limit_with_wait_time"),
+        pytest.param({"status_code": 429}, 61, id="rate_limit_without_wait_time"),
+        pytest.param({"status_code": 503}, 1, id="server_error_keeps_default_wait"),
+        pytest.param({"exc": requests.exceptions.ConnectionError}, 1, id="connection_error_keeps_default_wait"),
+    ],
+)
+def test_retry_waits_for_the_rate_limit_window(requests_mock, mocker, error, expected_wait):
+    requests_mock.get(f"{API_BASE_URL}marketers/", [error, {"json": {"marketers": [{"id": "m1"}]}}])
+    mocker.patch(
+        "source_outbrain_amplify.source.Marketers.use_cache",
+        new_callable=PropertyMock,
+        return_value=False,
+    )
+    sleep = mocker.patch("time.sleep")
+    marketers = _stream(SourceOutbrainAmplify(), _config(), "marketers")
+
+    records = list(marketers.read_records(sync_mode=SyncMode.full_refresh))
+
+    assert records == [{"id": "m1"}]
+    assert [call.args[0] for call in sleep.call_args_list if call.args[0]] == [expected_wait]
 
 
 def test_campaign_request_uses_access_token_header(requests_mock, mocker):
