@@ -20,8 +20,13 @@ internal class ServerIdentities(
         val literal = host.removeSurrounding("[", "]")
         val hostIsAddress = IPV4.matches(literal) || ':' in literal
         val dnsNames = listOfNotNull("localhost", host.takeUnless { hostIsAddress }).distinct()
+        // The addresses of this machine other than loopback reach the server too: its port is
+        // published on every interface. A test of a deployment that refuses a loopback host
+        // connects to one of them.
         val addresses =
-            listOfNotNull("127.0.0.1", "::1", literal.takeIf { hostIsAddress }).distinct()
+            (listOfNotNull("127.0.0.1", "::1", literal.takeIf { hostIsAddress }) +
+                    LocalAddresses.nonLoopback())
+                .distinct()
         val otherAuthority = TestCertificateAuthority("Unknown Test CA")
         identities =
             mapOf(

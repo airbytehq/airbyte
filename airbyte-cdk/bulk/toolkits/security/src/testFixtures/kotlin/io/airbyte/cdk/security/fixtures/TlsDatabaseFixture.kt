@@ -7,7 +7,8 @@ import io.airbyte.cdk.security.certs.TestIdentity
 enum class ServerCertificate {
     /**
      * Signed by the trusted authority, valid now, with subject alternative names for `localhost`,
-     * `127.0.0.1`, `::1` and the host of the fixture.
+     * `127.0.0.1`, `::1`, the host of the fixture, and the IPv4 addresses of this machine that are
+     * not loopback addresses.
      */
     VALID,
 
