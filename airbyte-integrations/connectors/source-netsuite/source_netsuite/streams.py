@@ -168,15 +168,17 @@ class NetsuiteStream(HttpStream, ABC):
             request_kwargs=request_kwargs,
             params={"expandSubResources": True},
         )
+        if response.status_code == requests.codes.not_found:
+            # `should_retry` accepted this response because the record no longer exists.
+            # The next 404 of another kind must still fail the sync. The record is not counted,
+            # because a larger total would hide the share of locked records.
+            self.raise_on_http_errors = raise_on_http_errors
+            return
         self._records_attempted += 1
         if response.status_code == requests.codes.ok:
             yield response.json()
         elif response.status_code == 400:
             self._track_skipped_record(response)
-        elif response.status_code == requests.codes.not_found:
-            # `should_retry` accepted this response because the record no longer exists.
-            # The next 404 of another kind must still fail the sync.
-            self.raise_on_http_errors = raise_on_http_errors
 
     def parse_response(
         self,

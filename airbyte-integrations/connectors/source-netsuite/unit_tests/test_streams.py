@@ -960,6 +960,23 @@ def test_record_deleted_during_the_read_hides_no_other_record(requests_mock, str
     assert [record["id"] for record in records] == expected
 
 
+def test_deleted_records_do_not_hide_the_share_of_locked_records(requests_mock):
+    """2 of the 3 records that still exist are locked. With the deleted ones in the total, the share is 2 of 5."""
+    stream = _make_real_stream()
+    requests_mock.get(
+        f"{stream.url_base}{RECORD_PATH}journalentry",
+        json={"items": [{"links": [{"href": _record_url(record_id)}]} for record_id in (1, 2, 3, 4, 5)], "hasMore": False},
+    )
+    requests_mock.get(_record_url(1), json={"id": "1"})
+    for record_id in (2, 4):
+        requests_mock.get(_record_url(record_id), status_code=404, json=_NONEXISTENT_ID_JSON)
+    for record_id in (3, 5):
+        requests_mock.get(_record_url(record_id), status_code=400, json=_USER_ERROR_JSON)
+
+    with pytest.raises(AirbyteTracedException, match="2 of 3 records inaccessible"):
+        list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
+
+
 def test_other_errors_still_fail_after_a_deleted_record(requests_mock):
     stream = _make_real_stream()
     requests_mock.get(
