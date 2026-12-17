@@ -6,6 +6,7 @@ from datetime import datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
+import requests
 from source_commcare.source import CommcareStream, Form, SourceCommcare
 
 from airbyte_cdk.models import (
@@ -148,6 +149,30 @@ def test_incremental_read_without_state(requests_mock):
         "limit": ["1000"],
         "xmlns": ["http://x/abcde"],
     }
+
+
+@pytest.mark.parametrize("path", ["application/app1/", "form", "case"])
+@pytest.mark.parametrize(
+    "error, expected_wait",
+    [
+        pytest.param({"status_code": 429, "headers": {"Retry-After": "42.5"}}, 43.5, id="rate_limit_with_wait_time"),
+        pytest.param({"status_code": 429}, 61, id="rate_limit_without_wait_time"),
+        pytest.param({"status_code": 503}, 1, id="server_error_keeps_default_wait"),
+        pytest.param({"exc": requests.exceptions.ConnectionError}, 1, id="connection_error_keeps_default_wait"),
+    ],
+)
+def test_retry_waits_for_the_rate_limit_window(requests_mock, mocker, path, error, expected_wait):
+    sleep = mocker.patch("time.sleep")
+    _mock_api(requests_mock)
+    success = requests.get(f"{BASE_URL}{path}").json()
+    requests_mock.get(f"{BASE_URL}{path}", [error, {"json": success}])
+    catalog = CatalogBuilder().with_stream("Survey", SyncMode.incremental).with_stream("zzz_case", SyncMode.incremental).build()
+
+    output = read(SourceCommcare(), CONFIG, catalog)
+
+    output.raise_if_errors()
+    assert [message.record.data["id"] for message in output.records] == ["f1", "c1"]
+    assert [call.args[0] for call in sleep.call_args_list if call.args[0]] == [expected_wait]
 
 
 def test_incremental_read_with_state(requests_mock):
