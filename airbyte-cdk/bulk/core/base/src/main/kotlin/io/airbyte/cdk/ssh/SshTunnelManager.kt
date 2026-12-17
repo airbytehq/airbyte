@@ -81,6 +81,10 @@ data class SshTunnelEndpoint(
  *   seconds for as long as it takes, until the tunnel is back or the manager is closed. Every
  *   reconnect verifies the identity of the bastion with the same trust settings as the first
  *   connection and uses the keys that were parsed for it.
+ * - A session that is lost within [SshTunnelReconnectPolicy.stableAfter] (30 seconds) of being
+ *   established counts as short-lived. From the second short-lived session in a row, the first
+ *   attempt waits as well, for 1, 2, 4, 8 and then 16 seconds: a bastion that takes the login and
+ *   then ends the session is not dialled in a tight loop.
  * - Failures of a reconnect: an unreachable bastion, a timeout, a login that is refused (the same
  *   login worked for the first connection; it is repeated every 16 seconds only) and a local port
  *   that something else holds (the tunnel never moves to another port) are repeated. A bastion
@@ -177,7 +181,8 @@ internal constructor(
      * Returns the endpoint to connect to. Without a tunnel that is the database, and nothing else
      * happens. With a tunnel:
      * - the first call opens it, in one attempt of at most about 30 seconds (15 to connect, 15 for
-     *   the key exchange and the login);
+     *   the key exchange and the login) once the name of the bastion is resolved, which is as slow
+     *   as the resolver of the machine;
      * - later calls return at once while the SSH session is open;
      * - a call that finds the session lost waits until the background reconnect has brought the
      *   tunnel back on the same local port, for at most 60 seconds.
