@@ -17775,6 +17775,93 @@ streams:
           type:
           - "null"
           - string
+- type: DeclarativeStream
+  name: profit_and_loss
+  retriever:
+    type: SimpleRetriever
+    paginator:
+      type: NoPagination
+    partition_router:
+      type: ListPartitionRouter
+      values:
+      - Cash
+      - Accrual
+      cursor_field: accounting_method
+      request_option:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: accounting_method
+    requester:
+      type: HttpRequester
+      url_base: '{{ ''https://sandbox-quickbooks.api.intuit.com'' if config[''credentials''].get(''sandbox'')
+        and config[''credentials''].get(''auth_type'') == ''client_credentials'' else
+        ''https://quickbooks.api.intuit.com'' }}'
+      authenticator:
+        type: OAuthAuthenticator
+        client_id: '{{ config[''credentials''][''client_id''] }}'
+        client_secret: '{{ config[''credentials''][''client_secret''] }}'
+        refresh_token: '{{ config[''credentials''][''refresh_token''] }}'
+        expires_in_name: expires_in
+        access_token_name: access_token
+        refresh_token_updater:
+          refresh_token_name: refresh_token
+          access_token_config_path:
+          - credentials
+          - access_token
+          token_expiry_date_config_path:
+          - credentials
+          - token_expiry_date
+          refresh_token_config_path:
+          - credentials
+          - refresh_token
+        token_refresh_endpoint: https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer
+        refresh_token_error_status_codes:
+        - 400
+        - 401
+        refresh_token_error_key: error
+        refresh_token_error_values:
+        - invalid_grant
+        - invalid_client
+      path: /v3/company/{{ config['credentials']['realm_id'] }}/reports/ProfitAndLoss
+      http_method: GET
+      request_parameters:
+        start_date: '{{ config.get(''pnl_start_date'') or (''MISSING_START_DATE''
+          if config.get(''pnl_end_date'') else (now_utc().replace(day=1) - duration(''P1D'')).replace(day=1).strftime(''%Y-%m-%d''))
+          }}'
+        end_date: '{{ config.get(''pnl_end_date'') or (''MISSING_END_DATE'' if config.get(''pnl_start_date'')
+          else (now_utc().replace(day=1) - duration(''P1D'')).strftime(''%Y-%m-%d''))
+          }}'
+      request_headers:
+        Accept: application/json
+        User-Agent: airbyte-connector
+      error_handler:
+        $ref: '#/definitions/error_handler'
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path: []
+  schema_loader:
+    type: InlineSchemaLoader
+    schema:
+      type: object
+      properties:
+        Header:
+          type:
+          - 'null'
+          - object
+          additionalProperties: true
+        Columns:
+          type:
+          - 'null'
+          - object
+          additionalProperties: true
+        Rows:
+          type:
+          - 'null'
+          - object
+          additionalProperties: true
+      additionalProperties: true
 spec:
   type: Spec
   config_normalization_rules:
@@ -17815,6 +17902,18 @@ spec:
     required:
       - credentials
     properties:
+      pnl_start_date:
+        type: string
+        format: date
+        title: P&L report start date
+        description: Set both report dates for a historical range of at most six months.
+          Leave both blank for the previous calendar month.
+      pnl_end_date:
+        type: string
+        format: date
+        title: P&L report end date
+        description: Set both report dates in YYYY-MM-DD. The end date must be after the
+          start date.
       start_date:
         type: string
         order: 1

@@ -96,7 +96,7 @@ REFERENCE_STREAMS = {
     "terms": "Term",
 }
 
-FULL_REFRESH_STREAMS = {"company_info", "preferences"}
+FULL_REFRESH_STREAMS = {"company_info", "preferences", "profit_and_loss"}
 
 
 def _credentials_config(auth_type: str = "client_credentials", sandbox: bool = True) -> dict:
