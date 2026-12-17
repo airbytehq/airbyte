@@ -42,14 +42,23 @@ Create the following IAM policy in AWS for IAM role authentication. The policy l
                 "secretsmanager:ListSecrets",
                 "secretsmanager:DescribeSecret",
                 "secretsmanager:TagResource",
-                "secretsmanager:UpdateSecret",
-                "secretsmanager:DeleteSecret"
+                "secretsmanager:UpdateSecret"
             ],
             "Resource": [
                 "*"
             ],
             "Condition": {
                 "ForAllValues:StringEquals": {
+                    "secretsmanager:ResourceTag/AirbyteManaged": "true"
+                }
+            }
+        },
+        {
+            "Effect": "Allow",
+            "Action": "secretsmanager:DeleteSecret",
+            "Resource": "*",
+            "Condition": {
+                "StringEquals": {
                     "secretsmanager:ResourceTag/AirbyteManaged": "true"
                 }
             }
