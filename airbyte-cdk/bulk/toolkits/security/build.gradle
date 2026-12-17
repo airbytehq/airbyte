@@ -28,6 +28,16 @@ dependencies {
     implementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
     // Fixtures that build on the base fixtures declare them the same way:
     // testFixturesApi testFixtures(base)
+
+    // Tests only. CloudHostCheckEquivalenceTest runs one case table against the host check of
+    // this toolkit and against the one in extract-jdbc. Only the classes of extract-jdbc are
+    // added, not its dependencies, so the tests still run against the base declared above.
+    testImplementation(project(':airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-extract-jdbc')) {
+        transitive = false
+    }
+    // Tests only. CloudConnectionPolicyTest reads the log events; the base brings log4j-core at
+    // run time, at the version of the log4j platform.
+    testImplementation 'org.apache.logging.log4j:log4j-core'
 }
 
 // SecurityToolkit.version reads the version from this resource.
