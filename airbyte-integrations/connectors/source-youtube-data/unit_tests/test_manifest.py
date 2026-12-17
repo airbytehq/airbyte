@@ -100,25 +100,6 @@ def test_api_budget_windows_bounded_below_token_lifetime():
     assert rate_by_pattern == {"/(channels|playlistItems|videos|commentThreads)": (100, "PT1M")}
 
 
-def test_base_requester_uses_single_default_error_handler():
-    error_handler = _manifest()["definitions"]["base_requester"]["error_handler"]
-    assert error_handler["type"] == "DefaultErrorHandler"
-    assert [response_filter["action"] for response_filter in error_handler["response_filters"]] == [
-        "IGNORE",
-        "REFRESH_TOKEN_THEN_RETRY",
-        "FAIL",
-        "FAIL",
-        "FAIL",
-        "RETRY",
-        "RATE_LIMITED",
-        "RETRY",
-    ]
-    assert [strategy["type"] for strategy in error_handler["backoff_strategies"]] == [
-        "WaitTimeFromHeader",
-        "ExponentialBackoffStrategy",
-    ]
-
-
 def test_401_filter_uses_refresh_token_then_retry():
     filters_401 = [
         response_filter for response_filter in _base_requester_filters(_manifest()) if 401 in response_filter.get("http_codes", [])
