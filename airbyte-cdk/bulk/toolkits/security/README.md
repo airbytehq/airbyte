@@ -1,23 +1,35 @@
 # Security toolkit
 
-`io.airbyte.bulk-cdk:bulk-cdk-toolkit-security` is the place for security code that Bulk CDK sources and destinations share, such as TLS certificate handling, host checks and the connection rules for Airbyte Cloud, together with the test fixtures for that code.
+`io.airbyte.bulk-cdk:bulk-cdk-toolkit-security` is the place for security code that Bulk CDK sources and destinations share, together with the test fixtures for that code.
 
 The toolkit depends on `bulk-cdk-core-base` only. It does not depend on `bulk-cdk-core-extract` or `bulk-cdk-core-load`, so a source and a destination can use the same release. It has its own version, in [`version.properties`](version.properties), and its own [changelog](changelog.md).
 
-Version 0.1.0 contains the module and its release process. Its code is `SecurityToolkit.version`, which tells which release of the toolkit is on the classpath, and the test fixture `SecurityToolkitAssertions.assertVersionAtLeast`.
+Version 0.1.0 contains these components:
+
+| Component | Package | What it does |
+| --- | --- | --- |
+| [Certificate material](#certificate-material) | `io.airbyte.cdk.security.pem`, `io.airbyte.cdk.security.material` | Turns pasted PEM certificates and keys into what a driver takes: a key store in memory, or an owner-only file |
+| [Host check](#host-check) | `io.airbyte.cdk.security.host` | On Airbyte Cloud, gives a clear message for a local address or a URL in the `Host` setting |
+| [Cloud connection policy](#cloud-connection-policy) | `io.airbyte.cdk.security.policy` | On Airbyte Cloud, requires an encrypted connection or an SSH tunnel |
+| [Test fixtures](#test-fixtures) | `io.airbyte.cdk.security.certs`, `io.airbyte.cdk.security.fixtures` | A certificate authority for tests, and database servers with TLS settings that a test can change |
+
+The toolkit contains functions that a connector calls. It contains no specification classes, no mapping from an encryption mode to driver properties, no driver and no SSH code. Those stay in the connector or in the base.
 
 ## Connectors opt in
 
-A connector uses this toolkit only if the build file of that connector lists it. A release of the toolkit changes nothing for a connector that does not list it, and nothing for a connector that lists an older version.
+A connector uses this toolkit only if the build file of that connector lists it. A release of the toolkit changes nothing for a connector that does not list it, and nothing for a connector that lists an older version. A connector that lists it gets a behavior only from the functions that it calls.
 
-Three rules keep it that way:
+These rules keep it that way:
 
 1. **No other CDK module depends on the toolkit.** The cores and the other toolkits must not declare it in a configuration that their consumers see. `airbyte-cdk/bulk/build.gradle` fails the build if one does.
-2. **Nothing in the toolkit acts only because the jar is on the classpath.** A Micronaut bean is allowed if nothing uses it until the code of the connector injects it or refers to it. Do not add any of these:
-   - a bean that Micronaut creates or selects without such a reference: `@Context` and other eager beans, `@Replaces` or `@Primary` beans, event listeners, and beans of a type that the cores inject as a list or as an optional value;
-   - a `META-INF/services` provider, for example a JDBC driver or a `java.security.Provider`;
-   - code that changes the state of the JVM when a class loads, for example the default `SSLContext`, the list of security providers or a system property.
-3. **A connector asks for one version.** The version is part of the `toolkits` entry, and only a change to the build file of the connector moves it.
+2. **Nothing in the toolkit acts because the jar is on the classpath.** The tests `NoAmbientBehaviourTest` and `SshBoundaryTest` read the compiled classes and the resources of the main code and of the test fixtures, and fail if one of these is present:
+   - a dependency injection annotation or type, from `jakarta.inject`, `javax.inject` or the Micronaut packages `io.micronaut.context.annotation`, `io.micronaut.runtime.event.annotation` and `io.micronaut.inject`. The toolkit has no bean, no `@Singleton` and no `@Factory`, and no bean definition is generated for it;
+   - a `META-INF/services` entry or a `META-INF/micronaut` resource;
+   - a change to the state of the JVM: a system property, a security property, a registered security provider, a default `SSLContext`, socket factory or host name verifier;
+   - a process that the toolkit starts, or a file that it leaves for `File.deleteOnExit`;
+   - a reference to the SSH client library, or a reference to the SSH package of the base other than `isTunnel()`.
+3. **The toolkit has no driver.** Its dependencies are `bulk-cdk-core-base` and BouncyCastle. It has no JDBC driver and no database client, and it returns values, never a connection or a data source. The fixtures start their servers with Testcontainers `GenericContainer` only; the test connects with the driver of the connector.
+4. **A connector asks for one version.** The version is part of the `toolkits` entry, and only a change to the build file of the connector moves it.
 
 ## Add the toolkit to a connector
 
@@ -48,6 +60,8 @@ Gradle selects the newest version that any dependency of the connector asks for.
 
 The toolkit also exports the same platforms (BOMs) as the other CDK modules: Kotlin, kotlinx-coroutines, Jackson, Micronaut, JUnit, SLF4J, Log4j and Testcontainers. A connector on a core that was built with Kotlin 2.0.x must upgrade its core before it adds the toolkit.
 
+At run time the toolkit needs `bcprov-jdk18on` and `bcpkix-jdk18on` 1.86, the BouncyCastle version that the base constrains. It uses BouncyCastle as an object and does not register it as a security provider.
+
 ### Upgrade the toolkit in a connector
 
 `./gradlew :airbyte-integrations:connectors:<connector>:upgradeCdk`, without `--cdkVersion`, sets `cdkVersion` to the core version in the checkout and also rewrites each `'name:version'` entry in `toolkits` to the toolkit version in the checkout. With `--cdkVersion=<version>`, the task changes `cdkVersion` only; change the toolkit version by hand.
@@ -55,6 +69,183 @@ The toolkit also exports the same platforms (BOMs) as the other CDK modules: Kot
 ### Build a connector against the toolkit in the checkout
 
 Set `cdkVersion=local` in the `gradle.properties` file of the connector. The connector then builds against every CDK module in the checkout: the core, the base and each toolkit, also a toolkit with a version in its entry. The version in `'security:0.1.0'` has no effect in this mode. Do not merge `cdkVersion=local`.
+
+## Components
+
+A source and a destination call the toolkit in the same way. The examples below show a source that uses the PostgreSQL JDBC driver and a destination that uses the Microsoft JDBC driver for SQL Server; the property names are those of the drivers. The connector decides which settings it has, what they are called, and which driver properties it sets.
+
+### Certificate material
+
+A setting for a certificate or a key takes pasted PEM content. No setting names a file. The toolkit reads the content and gives it to the connector in the form that the driver takes.
+
+- `TrustMaterial.fromPem(pem, setting)` reads the certificates to trust. It uses every certificate of the content. `fromPemOrNull` returns `null` for a setting that is not filled in.
+- `ClientIdentity.fromPem(certificatePem, certificateSetting, keyPem, keySetting, keyPassphrase, keyPassphraseSetting)` reads a client certificate chain and its private key. The key can be PKCS#8, PKCS#1 or SEC1, encrypted or not, of the algorithms RSA, EC, Ed25519 or DSA. The key must belong to the first certificate.
+- `toKeyStore()` gives a PKCS12 `KeyStore` in memory. `toPemFile()` and `toKeyStoreFile()` write a file for a driver that only takes a path. `toKeyStoreFile()` returns a `KeyStoreFile`: the path, the type `PKCS12`, and the password as a `GeneratedSecret`.
+- `PrivateMaterialFiles` owns the files. It has one directory for each process, below `java.io.tmpdir`, with mode 0700; each file has mode 0600. `close()` removes the files and the directory, and a shutdown hook does the same when the JVM exits. The same content gives the same file again, so a configuration that is built twice does not create two files. `PrivateMaterialFiles.process` is the instance that the functions use by default.
+- `PemCertificates.parse` and `PemPrivateKeys.parse` are the readers below these classes, for a connector that needs the certificates or the key as objects.
+
+Rules:
+
+- The `setting` arguments are the titles of the settings as the user sees them. Each error is a `ConfigErrorException` whose message starts with such a title and says what the setting expects.
+- No message, log line or `toString()` contains pasted content, a passphrase, a generated password or the content of a file. Only the error for a file that cannot be written has a cause: the `IOException` of the file system.
+- The key passphrase decrypts the pasted key and has no other use. The password of a key store file is always generated. `GeneratedSecret.reveal()` returns it; call `reveal()` where the value goes to the driver and do not keep the result.
+- A private key leaves memory only inside a key store file with a generated password. `PrivateMaterialFiles.writePrivate` writes other bytes as they are, for a driver that needs the key file itself; the connector owns that decision.
+- Content after the last certificate that is not a certificate is refused. `TrailingContent.IGNORE_AND_WARN` accepts it with one warning, for a setting that must continue to accept such values.
+
+A source, with the PostgreSQL JDBC driver:
+
+```kotlin
+val trust: TrustMaterial? = TrustMaterial.fromPemOrNull(pojo.caCertificate, "CA certificate")
+trust?.let { jdbcProperties["sslrootcert"] = it.toPemFile().toString() }
+
+if (!pojo.clientCertificate.isNullOrBlank() && !pojo.clientKey.isNullOrBlank()) {
+    val identity: ClientIdentity =
+        ClientIdentity.fromPem(
+            certificatePem = pojo.clientCertificate,
+            certificateSetting = "Client certificate",
+            keyPem = pojo.clientKey,
+            keySetting = "Client key",
+            keyPassphrase = pojo.clientKeyPassword?.toCharArray(),
+            keyPassphraseSetting = "Client key password",
+        )
+    // This driver reads a PKCS12 file with the suffix .p12 and the alias "user".
+    val store: KeyStoreFile = identity.toKeyStoreFile(alias = "user", suffix = ".p12")
+    jdbcProperties["sslkey"] = store.path.toString()
+    jdbcProperties["sslpassword"] = store.password.reveal()
+}
+```
+
+A destination, with the Microsoft JDBC driver for SQL Server:
+
+```kotlin
+TrustMaterial.fromPemOrNull(spec.caCertificate, "CA certificate")?.toKeyStoreFile()?.let { store ->
+    connectionProperties["trustStore"] = store.path.toString()
+    connectionProperties["trustStoreType"] = store.type
+    connectionProperties["trustStorePassword"] = store.password.reveal()
+}
+```
+
+### Host check
+
+`CloudHostCheck.validate(host, tunnelled, featureFlags)` checks the `Host` setting before the connector opens a connection. On Airbyte Cloud (`FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT`) it throws a `ConfigErrorException` in two cases:
+
+- the host is more than a host name: a URL, a path, credentials or a `host:port` pair (`CloudHostCheck.HOST_SYNTAX_MESSAGE`);
+- the host is a loopback or unspecified address, such as `localhost`, `127.0.0.1` or `::1`, and the connection has no SSH tunnel (`CloudHostCheck.LOCAL_HOST_MESSAGE`).
+
+In other deployments it does nothing. It does not resolve a host name and does not open a connection. Pass the host as the user typed it. `tunnelled` is `sshTunnel.isTunnel()` for a connector with an SSH tunnel setting, and `false` for a connector without one.
+
+`CloudHostCheck.validateHostSyntax(host, featureFlags, message)` is the first check alone, with a message from the connector, for a connector without a `Port` setting.
+
+```kotlin
+CloudHostCheck.validate(pojo.host, tunnelled = sshTunnel.isTunnel(), featureFlags)
+```
+
+### Cloud connection policy
+
+On Airbyte Cloud a connection to a database is encrypted, or it goes through an SSH tunnel. `CloudConnectionPolicy.enforce(security, featureFlags)` applies this rule. The connector states the facts in a `ConnectionSecurity`; the toolkit does not read the configuration or the driver properties.
+
+- `encrypted` is `true` when the configuration cannot give an unencrypted connection. Compute it from the driver properties that the connector uses in the end, after the parameters of the user are merged into them. A mode in which the driver can fall back to an unencrypted connection is not encrypted.
+- `tunnelled` is `sshTunnel.isTunnel()`. `isTunnel()` is `false` for `null` and for `SshNoTunnelMethod`.
+- `tunnelAvailable` is `false` for a connector without an SSH tunnel setting. It selects the message: `CloudConnectionPolicy.MESSAGE` or `CloudConnectionPolicy.MESSAGE_NO_TUNNEL`.
+- `encryptedModes` are the names of the encrypting modes of the connector. The message lists them. Pass constants, not values from the configuration.
+
+Nothing calls `enforce` for the connector. Call it as the last statement of `makeWithoutExceptionHandling` in the configuration factory, before the configuration is returned. The CDK builds the configuration for each operation that has one: check, discover and read in a source, check and write in a destination. The rule thus applies to each operation, not only to check.
+
+In deployments other than Airbyte Cloud, `enforce` does nothing.
+
+A source:
+
+```kotlin
+class MySourceConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
+    SourceConfigurationFactory<MySourceConfigurationSpecification, MySourceConfiguration> {
+
+    override fun makeWithoutExceptionHandling(
+        pojo: MySourceConfigurationSpecification,
+    ): MySourceConfiguration {
+        val sshTunnel: SshTunnelMethodConfiguration? = pojo.tunnelMethod
+        CloudHostCheck.validate(pojo.host, sshTunnel.isTunnel(), featureFlags)
+
+        val jdbcProperties: Map<String, String> = buildJdbcProperties(pojo)
+        val configuration = MySourceConfiguration(pojo.host, pojo.port, jdbcProperties, sshTunnel)
+
+        CloudConnectionPolicy.enforce(
+            ConnectionSecurity(
+                // The connector knows its driver: these values of sslmode always encrypt.
+                encrypted = jdbcProperties["sslmode"] in setOf("require", "verify-ca", "verify-full"),
+                tunnelled = sshTunnel.isTunnel(),
+                encryptedModes = listOf("require", "verify-ca", "verify-full"),
+            ),
+            featureFlags,
+        )
+        return configuration
+    }
+}
+```
+
+A destination calls the same function at the same place, in its `DestinationConfigurationFactory`. This destination has no SSH tunnel setting, and it starts with a warning:
+
+```kotlin
+override fun makeWithoutExceptionHandling(pojo: MySpecification): MyConfiguration {
+    CloudHostCheck.validate(pojo.host, tunnelled = false, featureFlags)
+
+    val configuration = MyConfiguration(pojo.host, pojo.port, connectionProperties(pojo))
+
+    CloudConnectionPolicy.enforce(
+        ConnectionSecurity(
+            encrypted = configuration.connectionProperties["encrypt"] == "true",
+            tunnelled = false,
+            tunnelAvailable = false,
+        ),
+        featureFlags,
+        CloudConnectionPolicy.Enforcement.WARN,
+    )
+    return configuration
+}
+```
+
+#### Start with a warning
+
+`Enforcement.FAIL`, the default, refuses a configuration that does not satisfy the rule. For a connector with saved configurations that the rule would refuse, release the call with `Enforcement.WARN` first. `WARN` logs one warning for each call and continues. The warning starts with `CloudConnectionPolicy.WARNING_PREFIX`, `Cloud connection policy not satisfied:`, so that the occurrences can be counted in the logs. Change to `FAIL` in a later release of the connector, and flag that release as a breaking change.
+
+### Test fixtures
+
+The test fixtures are for the tests of a connector. They create all keys and certificates in the JVM when a test runs. They do not read a file from the repository and they do not use programs of the machine such as `openssl`.
+
+`io.airbyte.cdk.security.certs`:
+
+- `TestCertificateAuthority(name, algorithm)` is a certificate authority. `server(dnsNames, ipAddresses, notBefore, notAfter, algorithm)` and `client(commonName, algorithm)` issue a `TestIdentity`. `intermediate(name)` gives an authority below it.
+- `TestIdentity` has `certificatePem`, `chainPem` (the certificate, then its intermediates, without the root) and `keyPem(format, passphrase)`.
+- `KeyAlgorithm` is `RSA_2048`, `EC_P256` or `ED25519`. `KeyFormat` is `PKCS8`, `PKCS1`, `SEC1`, `PKCS8_ENCRYPTED` or `LEGACY_ENCRYPTED`.
+
+`io.airbyte.cdk.security.fixtures`:
+
+- `TlsDatabaseFixture` is a database server in a container. It gives the connection values (`host`, `port`, `database`, `username`, `password`), the CA to trust (`trustedCaPem`), a client identity (`clientIdentity`) and a query that tells whether a session is encrypted (`sessionEncryptedQuery`).
+- `present(ServerCertificate)` makes the server present a certificate that is `VALID`, for a `WRONG_HOST`, `EXPIRED`, or from an `OTHER_CA`. `tls(ServerTls)` sets the server to `OFF`, `OFFERED` or `REQUIRED`. `requireClientCertificate(true)` makes the server ask for a client certificate.
+- `runSql(sql)` runs statements in the database with the client program in the container, to create tables and rows or to enable change data capture. The statements do not go through the TLS settings of the test.
+- `PostgresTlsFixture.start()` and `SqlServerTlsFixture.start()` are the two implementations. The PostgreSQL server changes a setting with a configuration reload. The SQL Server restarts for each change, which takes some seconds; it has no `ServerTls.OFF` and no client certificates.
+
+The fixtures have no driver. The test connects with the driver of the connector:
+
+```kotlin
+PostgresTlsFixture.start().use { server ->
+    server.runSql("CREATE TABLE users (id INT PRIMARY KEY, name TEXT)")
+    server.tls(ServerTls.REQUIRED)
+    server.present(ServerCertificate.WRONG_HOST)
+
+    val config = myConnectorConfig(
+        host = server.host,
+        port = server.port,
+        database = server.database,
+        username = server.username,
+        password = server.password,
+        sslMode = "verify-full",
+        caCertificate = server.trustedCaPem,
+    )
+    // A check with this configuration must fail: the certificate is for another host name.
+}
+```
+
+The fixtures need Docker. The SQL Server image is an amd64 image of about 2.2 GB, and its server needs about 2 GB of memory.
 
 ## The base version
 
@@ -77,7 +268,7 @@ A change to the base can break the toolkit before a base release exists. This co
 
 The workflow [`java-bulk-cdk-security-tests.yml`](../../../../.github/workflows/java-bulk-cdk-security-tests.yml) runs it on each pull request that changes the toolkit or `core/base`, after the build against the pinned base. Publish tasks fail when this property is set.
 
-## Build
+## Build and test
 
 ```bash
 # Compile, run the tests and SpotBugs, and check the published metadata.
@@ -85,6 +276,19 @@ The workflow [`java-bulk-cdk-security-tests.yml`](../../../../.github/workflows/
 
 # The same with warnings as errors, as in CI.
 CI=true ./gradlew :airbyte-cdk:bulk:securityCdkBuild --rerun-tasks
+
+# Without the tests that start a database container.
+./gradlew :airbyte-cdk:bulk:securityCdkBuild -DskipSlowTests=true
+```
+
+The tests of the two database fixtures start containers. They have the JUnit tag `slow`. `-DskipSlowTests=true`, the switch of the connector builds, leaves them out; the other tests run in some seconds and need no Docker. The workflows do not set the switch, so CI runs all tests.
+
+The build of the toolkit compiles `core/base` and the toolkit only. A test that compares the toolkit with code of another module uses recorded outcomes: `CloudHostCheckRecordedOutcomesTest` reads the outcomes that the host check of the `extract-jdbc` toolkit gave for the same hosts. Record them again when that host check changes; the comment at the start of the test resource says from which file they come.
+
+To see what a release declares to its consumers, publish to a directory and read the files there:
+
+```bash
+./gradlew :airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-security:publishCdkPublicationToMavenLocal -Dmaven.repo.local=/tmp/security-toolkit-repository
 ```
 
 ## Release
