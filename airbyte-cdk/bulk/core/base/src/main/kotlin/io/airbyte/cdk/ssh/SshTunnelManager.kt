@@ -49,13 +49,24 @@ data class SshTunnelEndpoint(
  * // A source: its configuration.
  * val endpoint: SshTunnelEndpoint = SshTunnelManager.of(sourceConfiguration).endpoint()
  * ```
- * - ONE call is enough for a client that keeps the address, such as a connection pool or a CDC
- *   engine. The endpoint of a tunnel never changes: a lost SSH session is re-established in the
- *   background on the SAME loopback port, without anybody asking.
+ * - ONE call is enough to learn the address: the endpoint of a tunnel never changes. A lost SSH
+ *   session is re-established in the background on the SAME loopback port, without anybody asking.
+ * - A re-established tunnel carries NEW connections only. Every connection that was open through
+ *   the tunnel when the SSH session was lost has ended, and is not carried over.
+ * - What goes on after a loss: everything that opens a new connection. A connection pool replaces
+ *   the connections that ended, and a connector that was between two queries opens a connection for
+ *   the next one.
+ * - What fails: a statement that is running, and a replication stream that is being read, when the
+ *   session is lost. The driver reports that its connection ended (a reset, an end of stream, an
+ *   I/O error), and the query or the change data capture read fails with that error. The change
+ *   data capture engines do not connect again, by design: the sync fails, and the next sync resumes
+ *   from the saved state.
+ * - A connector classifies that driver error as transient (a [TransientErrorException], or a
+ *   transient rule of its exception classifier): trying the sync again is what resolves it.
  * - While the tunnel is being re-established, nothing listens on the local port: a pool or a driver
- *   gets "connection refused" there, and connections that were open end. With a bastion that is
- *   reachable this lasts well under a second; otherwise it lasts until the bastion is back. A loss
- *   that the network does not report (no FIN, no RST) is noticed after about 30 seconds.
+ *   that connects then gets "connection refused". With a bastion that is reachable this lasts well
+ *   under a second; otherwise it lasts until the bastion is back. A loss that the network does not
+ *   report (no FIN, no RST) is noticed after about 30 seconds.
  * - The reason why a tunnel is down (the bastion cannot be reached, its host key changed, the local
  *   port was taken) is in the exception of [endpoint], and in the log. A database driver only sees
  *   the refused connection. A connector that wants to report the reason calls [endpoint] again
@@ -197,8 +208,11 @@ internal constructor(
      *   tunnel back on the same local port, for at most 60 seconds.
      *
      * The returned endpoint is the same for the life of the manager, so a caller that keeps it does
-     * not have to call again. Calling again is how a connector learns WHY a tunnel is down: see the
-     * exceptions.
+     * not have to call again to learn the address. A tunnel that is re-established carries new
+     * connections only: a connection that was open through it when the SSH session was lost has
+     * ended, and a statement or a replication stream that was running on it fails in the driver;
+     * see the class documentation. Calling again is how a connector learns WHY a tunnel is down:
+     * see the exceptions.
      *
      * @throws ConfigErrorException when the tunnel settings are wrong: the bastion's identity is
      *   not trusted (first connection or reconnect), the login is refused or the connection timed
