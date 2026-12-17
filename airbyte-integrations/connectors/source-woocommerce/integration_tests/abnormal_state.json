@@ -66,7 +66,11 @@
           "date_modified_gmt": "2100-01-01T00:00:00"
         },
         "lookback_window": 0,
-        "parent_state": {}
+        "parent_state": {
+          "products": {
+            "date_modified_gmt": "2100-01-01T00:00:00"
+          }
+        }
       }
     }
   },

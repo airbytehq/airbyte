@@ -25,8 +25,8 @@ The WooCommerce REST API supports `modified_after` filtering on high-volume endp
 | tax_rates | small | top-level parent | none | none | deferred_no_api_support | Config-style lookup |
 | order_notes | medium | child | none | none | deferred_child |  |
 | product_attribute_terms | medium | child | none | none | deferred_child |  |
-| product_variations | medium | child | date_modified_gmt | modified_after | incremental | global substream cursor; parent products read fully each sync (variation edits don't reliably bump parent date_modified) |
-| refunds | medium | child | date_created_gmt | none | incremental | incremental_dependency on orders; refund creation bumps order date_modified |
+| product_variations | medium | child | date_modified_gmt | modified_after (not sent) | incremental | WooCommerce saves the parent product when it saves a variation. Re-read all variations of changed products to include inherited values and older variations of products listed for the first time. |
+| refunds | medium | child | date_created_gmt | after (creation date, not sent) | incremental | Full refunds update the order's modified date; partial refunds do so starting in WooCommerce 7.6.0. Re-read all refunds of changed orders to include older refunds that may not have synced. |
 | shipping_zone_locations | medium | child | none | none | deferred_child |  |
 | shipping_zone_methods | medium | child | none | none | deferred_child |  |
 
