@@ -17,6 +17,10 @@ If you're upgrading to version 1.7 or later, update your ingress rules to reflec
 
 ## Deploying with Helm
 
+:::note
+The `airbyte-connector-builder-server-svc` route below applies only to older Helm V1 deployments that still run a separate Connector Builder server service. Current Helm V2 deployments don't deploy that service—route all traffic to `airbyte-server-svc` on `/` instead, as shown in [Ingress](./ingress.md#manual-ingress-examples).
+:::
+
 Update ingress rules on your deployment to handle `airbyte-server-svc` and `airbyte-connector-builder-server-svc`. Once you do this, the Connector Builder functions normally again.
 
 Review the following examples and use them as a guide to update your own ingress settings.
