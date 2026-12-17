@@ -150,6 +150,7 @@ PERMISSION_ERROR = {"error": {"message": "(#10) This endpoint requires the 'page
         ("rating", "https://graph.facebook.com/v26.0/1/ratings"),
         ("video_insights", "https://graph.facebook.com/v26.0/1/videos"),
         ("reel_insights", "https://graph.facebook.com/v26.0/1/video_reels"),
+        ("reels", "https://graph.facebook.com/v26.0/1/video_reels"),
     ],
 )
 def test_new_streams_skip_missing_permission(stream, url):

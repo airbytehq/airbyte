@@ -208,6 +208,8 @@ class AirbyteBulkConnectorPlugin implements Plugin<Project> {
 
                 // Always re-run integration tests no matter what.
                 outputs.upToDateWhen { false }
+                // Test output can hold secrets: never store it in the Gradle build cache, which CI caches save.
+                outputs.cacheIf { false }
             }
 
             // For historical reasons, this task is called integrationTestJava.
@@ -266,6 +268,8 @@ class AirbyteBulkConnectorPlugin implements Plugin<Project> {
 
                 // Always re-run integration tests no matter what.
                 outputs.upToDateWhen { false }
+                // Test output can hold secrets: never store it in the Gradle build cache, which CI caches save.
+                outputs.cacheIf { false }
             }
 
             project.dependencies {

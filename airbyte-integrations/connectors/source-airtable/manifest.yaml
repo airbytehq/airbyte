@@ -549,23 +549,26 @@ definitions:
         api_key: "#/definitions/bearer_authenticator"
 
     error_handler:
-      type: DefaultErrorHandler
+      type: CustomErrorHandler
+      class_name: source_declarative_manifest.components.AirtableErrorHandler
       max_retries: 10
       backoff_strategies:
         - type: ConstantBackoffStrategy
           backoff_time_in_seconds: 30
       response_filters:
-        - predicate: "{{ response.status_code == 403 and response.get('error', {}).get('type') == 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND' }}"
+        - type: HttpResponseFilter
+          predicate: "{{ response.status_code == 403 and response.get('error', {}).get('type') == 'INVALID_PERMISSIONS_OR_MODEL_NOT_FOUND' }}"
           action: FAIL
           failure_type: config_error
           error_message: "{{ 'Personal Access Token does not have required permissions, please add all required permissions to existed one or create new PAT, see docs for more info: https://docs.airbyte.com/integrations/sources/airtable#step-1-set-up-airtable' if config.get('credentials', {}). get('auth_method', '') == 'api_key' else 'Access Token does not have required permissions, please reauthenticate.' }}"
-        - http_codes: [403, 422]
+        - type: HttpResponseFilter
+          http_codes: [403, 422]
           action: FAIL
           failure_type: config_error
           error_message: "Permission denied or entity is unprocessable."
-        - http_codes: [401]
-          action: FAIL
-          failure_type: config_error
+        - type: HttpResponseFilter
+          http_codes: [401]
+          action: REFRESH_TOKEN_THEN_RETRY
           error_message: "Invalid credentials were provided. Please re-authenticate to restore access to Airtable."
 
 dynamic_streams:

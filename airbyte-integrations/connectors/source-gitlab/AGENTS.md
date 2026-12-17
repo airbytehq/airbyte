@@ -8,6 +8,14 @@ GitLab's OAuth implementation issues single-use refresh tokens. Every time an ac
 
 **Why this matters:** If a token refresh succeeds but the new refresh token fails to persist (e.g., due to a crash or network issue between the exchange and the config update), the connection becomes permanently broken and requires re-authentication. Standard OAuth connectors can retry with the same refresh token, but GitLab cannot.
 
+## 2. OAuth Sign-In Works With gitlab.com Only
+
+With OAuth (`credentials.auth_type: oauth2.0`), the connector accepts only gitlab.com as the API URL (`api_url`): `gitlab.com` or `https://gitlab.com` in any letter case, or no value. Any other value fails `check`, `discover` and `read` with a configuration error before the connector sends a request. A personal access token works with any host. OAuth with a self-hosted GitLab instance isn't supported currently; it could be considered in the future.
+
+A `DpathValidator` checks a single field, so a `ConfigAddFields` transformation in `spec.config_normalization_rules` first adds the in-memory field `oauth_api_url`. It holds `api_url` when the connection uses OAuth and `gitlab.com` otherwise. The `ValidateOAuthApiUrl` strategy in `components.py` then accepts only the gitlab.com values. The OAuth authenticator's `token_refresh_endpoint` is the constant `https://gitlab.com/oauth/token` and doesn't depend on `api_url`.
+
+**Why this matters:** Keep the constant token endpoint and the validation together unless self-hosted OAuth is designed as a whole; between them they make sure OAuth credentials are only sent to gitlab.com. `DpathValidator` skips validation when its field is missing, so the transformation must keep adding `oauth_api_url` to every config. The connector saves its whole in-memory config when it stores a rotated refresh token (section 1), so stored OAuth configs can contain `oauth_api_url`; the transformation recomputes it on every run.
+
 ## Incremental Stream Considerations
 
 The GitLab API supports `updated_after` filtering on many endpoints. The connector uses Python custom components (`GroupStreamsPartitionRouter`, `ProjectStreamsPartitionRouter`) referenced from the manifest to partition its declarative streams by group/project.

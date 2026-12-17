@@ -82,7 +82,7 @@ Amazon Ads refresh tokens issued on or after July 30, 2026 expire **365 days** a
 
 ## Supported sync modes
 
-The Amazon Ads source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Amazon Ads source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
