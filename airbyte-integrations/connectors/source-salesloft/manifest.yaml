@@ -845,6 +845,8 @@ definitions:
             type: CompositeErrorHandler
             error_handlers:
               - type: DefaultErrorHandler
+                backoff_strategies:
+                  - $ref: "#/definitions/rate_limit_backoff"
                 response_filters:
                   - type: HttpResponseFilter
                     action: FAIL
@@ -1622,6 +1624,14 @@ definitions:
         api_key:
           type: BearerAuthenticator
           api_token: "{{ config['credentials']['api_key'] }}"
+    error_handler:
+      type: DefaultErrorHandler
+      backoff_strategies:
+        - $ref: "#/definitions/rate_limit_backoff"
+  # Salesloft limits the request cost per minute and documents no header with the wait time. The CDK default stops after 31 seconds.
+  rate_limit_backoff:
+    type: ExponentialBackoffStrategy
+    factor: 5
 
 streams:
   - $ref: "#/definitions/streams/users"
