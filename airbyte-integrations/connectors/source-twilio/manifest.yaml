@@ -33,45 +33,49 @@ definitions:
             - 404
           error_message: >-
             Skipping this slice—data may be available in later slices or for other accounts/subaccounts.
+  rfc2822_to_utc_template: >-
+    {{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ')
+    if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex)
+    else false }}
   # Twilio returns some datetimes as RFC2822 ("Fri, 11 Dec 2020 04:28:40 +0000"); rewrite those to UTC ISO8601.
   # Covers every `format: date-time` field name used by the stream schemas; values that are not RFC2822 pass through.
   rfc2822_datetime_fields_to_utc:
     type: AddFields
-    condition: "{{ value != '' }}"
+    condition: "{{ value }}"
     fields:
       - type: AddedFieldDefinition
         path: [date_created]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: date_created
       - type: AddedFieldDefinition
         path: [date_updated]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: date_updated
       - type: AddedFieldDefinition
         path: [date_generated]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: date_generated
       - type: AddedFieldDefinition
         path: [date_sent]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: date_sent
       - type: AddedFieldDefinition
         path: [date_fired]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: date_fired
       - type: AddedFieldDefinition
         path: [start_time]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: start_time
       - type: AddedFieldDefinition
         path: [end_time]
-        value: "{{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ') if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex) else '' }}"
+        value: "#/definitions/rfc2822_to_utc_template"
         $parameters:
           rfc2822_field: end_time
     $parameters:

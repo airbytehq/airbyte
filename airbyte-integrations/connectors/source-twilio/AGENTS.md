@@ -18,7 +18,7 @@ None identified yet.
 
 ## RFC2822 datetime normalization
 
-The `rfc2822_datetime_fields_to_utc` AddFields transformation on `base_stream` rewrites the seven datetime field names by name, not by schema format. Add any new date-time field name there. Streams whose date fields lack `format: date-time` must set `transformations: []`. ParentStreamConfig copies that override `transformations` must keep the `$ref` first.
+The `rfc2822_datetime_fields_to_utc` AddFields transformation on `base_stream` rewrites the seven datetime field names by name, not by schema format. Add any new date-time field name there. Streams whose date fields lack `format: date-time` must set `transformations: []`. Any other stream or ParentStreamConfig copy that sets its own `transformations` replaces the inherited list, so it must keep the `$ref` first; without it, dates stay RFC2822 and a date cursor stops advancing with only a warning. `usage_records` omits the `$ref` because it has none of the seven fields.
 
 ## Alerts request window splitting
 

@@ -191,6 +191,26 @@ class TestTwilioStream:
         assert records[0].record.data["price"] == 1.25
         assert not isinstance(records[0].record.data["price"], str)
 
+    @freeze_time("2022-11-16 12:03:11+00:00")
+    @pytest.mark.parametrize(
+        "stream_name,path,date_fields",
+        [
+            ("calls", "Calls.json", ["date_created", "date_updated", "start_time", "end_time"]),
+            ("recordings", "Recordings.json", ["date_created", "date_updated", "start_time"]),
+            ("usage_triggers", "Usage/Triggers.json", ["date_created", "date_updated", "date_fired"]),
+        ],
+    )
+    def test_each_rfc2822_field_is_converted_from_its_own_value(self, stream_name, path, date_fields, requests_mock):
+        raw = {field: f"Tue, 15 Nov 2022 {hour:02d}:28:40 +0000" for hour, field in enumerate(date_fields)}
+        expected = {field: f"2022-11-15T{hour:02d}:28:40Z" for hour, field in enumerate(date_fields)}
+        requests_mock.get(f"{BASE}/Accounts.json", json=ACCOUNTS_JSON, status_code=200)
+        requests_mock.get(f"{BASE}/Accounts/AC123/{path}", json={stream_name: [{"sid": "X1", **raw}]}, status_code=200)
+
+        config = {**TEST_CONFIG, "start_date": "2022-11-15T00:00:00Z"}
+        records = read_from_stream(config, stream_name, SyncMode.full_refresh).records
+
+        assert [record.record.data for record in records] == [{"sid": "X1", **expected}]
+
     def test_users_stream_skips_rfc2822_rewrite(self, requests_mock):
         requests_mock.get(
             "https://conversations.twilio.com/v1/Users",
@@ -231,7 +251,7 @@ class TestIncrementalTwilioStream:
                 "2022-11-15T02:28:40Z",
                 "2022-11-15 02:28:40Z",
                 "DateSent>",
-                "2022-11-15 00:00:00Z",
+                "2022-11-14 00:00:00Z",
                 "DateSent<",
                 "2022-11-16 12:03:11Z",
             ),
@@ -243,7 +263,7 @@ class TestIncrementalTwilioStream:
                 "2022-11-15T09:28:40Z",
                 "2022-11-15",
                 "EndTime>",
-                "2022-11-15",
+                "2022-11-14",
                 "EndTime<",
                 "2022-11-16",
             ),
@@ -272,7 +292,7 @@ class TestIncrementalTwilioStream:
             status_code=200,
         )
 
-        config = {**TEST_CONFIG, "start_date": "2022-11-15T00:00:00Z"}
+        config = {**TEST_CONFIG, "start_date": "2022-11-14T00:00:00Z"}
         output = read_from_stream(config, stream_name, SyncMode.incremental)
 
         assert child_matcher.call_count == 1
@@ -302,12 +322,10 @@ class TestIncrementalTwilioStream:
                 {
                     "states": [
                         {
-                            "partition": {"parent_slice": {}, "subresource_uri": "/2010-04-01/Accounts/AC123/Messages.json"},
+                            "partition": {"subresource_uri": "/2010-04-01/Accounts/AC123/Messages.json"},
                             "cursor": {"date_sent": saved_cursor},
                         }
-                    ],
-                    "state": {"date_sent": saved_cursor},
-                    "use_global_cursor": False,
+                    ]
                 },
             )
             .build()
@@ -909,7 +927,7 @@ class TestTwilioNestedStream:
         assert len(records) == 1, f"Expected 1 media record (only from SM1), got {len(records)}"
 
     @freeze_time("2022-11-16 12:03:11+00:00")
-    def test_message_media_normalizes_rfc2822_parent_and_media_dates(self, requests_mock):
+    def test_message_media_normalizes_rfc2822_media_dates(self, requests_mock):
         requests_mock.get(
             f"{BASE}/Accounts.json",
             json={
