@@ -7,6 +7,7 @@ package io.airbyte.integrations.destination.bigquery.write.bulk_loader
 import com.google.cloud.storage.BlobId
 import com.google.cloud.storage.BlobInfo
 import com.google.cloud.storage.Storage
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
 import io.airbyte.cdk.load.command.gcs.GcsClientConfiguration
 import io.airbyte.cdk.load.file.gcs.GcsBlob
 import io.airbyte.cdk.load.file.gcs.GcsClient
@@ -25,6 +26,11 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.withContext
 
+@SuppressFBWarnings(
+    value = ["NP_NONNULL_PARAM_VIOLATION", "RV_RETURN_VALUE_IGNORED_NO_SIDE_EFFECT"],
+    justification =
+        "Kotlin coroutine resume stubs pass null placeholders; Storage.create uploads the object even when its return value is unused",
+)
 class BigqueryAdcGcsClient(
     private val storage: Storage,
     private val config: GcsClientConfiguration,
