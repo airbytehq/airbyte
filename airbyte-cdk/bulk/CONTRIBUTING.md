@@ -70,6 +70,8 @@ The known trigger is a Kotlin constructor that combines a default value with a p
 ./gradlew :airbyte-cdk:bulk:test
 ```
 
+Each independently versioned package also has its own build task: `baseCdkBuild`, `extractCdkBuild`, `loadCdkBuild` and `securityCdkBuild`. See [Publishing](README.md#publishing) for the packages, and the [security toolkit README](toolkits/security/README.md) for the rules of that toolkit: connectors opt in to it, and it is built against a published base version.
+
 CI compiles with `-Werror` (`allWarningsAsErrors = isInCi()` in the root `build.gradle`), for Java and for the `main`, `test` and `testFixtures` Kotlin source sets. A local build does not, so a new warning only shows up after the push. Set `CI=true` to get the same result locally:
 
 ```bash
