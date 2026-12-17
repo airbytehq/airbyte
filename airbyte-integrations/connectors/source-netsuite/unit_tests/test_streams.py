@@ -988,3 +988,23 @@ def test_other_errors_still_fail_after_a_deleted_record(requests_mock):
 
     with pytest.raises(AirbyteTracedException):
         list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
+def test_missing_record_type_fails_the_read(requests_mock):
+    """NetSuite gives the error code of a deleted record also for a list of records of an unknown type."""
+    stream = _make_real_stream()
+    missing_type = {
+        "title": "Not Found",
+        "status": 404,
+        "o:errorDetails": [{"detail": "Record type 'journalentry' does not exist.", "o:errorCode": "NONEXISTENT_ID"}],
+    }
+    listed = {"items": [{"links": [{"href": _record_url(1)}]}], "hasMore": False}
+    requests_mock.get(
+        f"{stream.url_base}{RECORD_PATH}journalentry",
+        response_list=[{"json": listed}, {"status_code": 404, "json": missing_type}],
+    )
+    requests_mock.get(_record_url(1), status_code=404, json=_NONEXISTENT_ID_JSON)
+
+    assert list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None)) == []
+    with pytest.raises(AirbyteTracedException):
+        list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
+
+

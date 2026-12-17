@@ -60,6 +60,9 @@ class NetsuiteStream(HttpStream, ABC):
 
     raise_on_http_errors = True
 
+    # True only while `fetch_record` requests one record
+    _is_record_request = False
+
     @property
     def is_resumable(self) -> bool:
         # CDK 7 treats every HttpStream as resumable, but it attaches a resumable full refresh
@@ -162,12 +165,16 @@ class NetsuiteStream(HttpStream, ABC):
     def fetch_record(self, record: Mapping[str, Any], request_kwargs: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
         url = record["links"][0]["href"]
         raise_on_http_errors = self.raise_on_http_errors
-        _, response = self._http_client.send_request(
-            http_method="GET",
-            url=url,
-            request_kwargs=request_kwargs,
-            params={"expandSubResources": True},
-        )
+        self._is_record_request = True
+        try:
+            _, response = self._http_client.send_request(
+                http_method="GET",
+                url=url,
+                request_kwargs=request_kwargs,
+                params={"expandSubResources": True},
+            )
+        finally:
+            self._is_record_request = False
         if response.status_code == requests.codes.not_found:
             # `should_retry` accepted this response because the record no longer exists.
             # The next 404 of another kind must still fail the sync. The record is not counted,
@@ -202,6 +209,10 @@ class NetsuiteStream(HttpStream, ABC):
             yield from self.fetch_record(record, request_kwargs)
 
     def should_retry(self, response: requests.Response) -> bool:
+        if response.status_code == requests.codes.not_found and not self._is_record_request:
+            # For a list of records, NetSuite gives the code of a deleted record when the record type
+            # does not exist. Accepting it would turn a missing record type into an empty stream.
+            return self._default_should_retry(response)
         if response.status_code in NETSUITE_ERRORS_MAPPING.keys():
             message = response.json().get("o:errorDetails")
             if isinstance(message, list):
