@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.BeforeEach
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.params.ParameterizedTest
@@ -37,7 +38,10 @@ import org.testcontainers.images.builder.Transferable
  * Proves the PostgreSQL fixture without a database driver: from inside the container with `psql`,
  * which verifies the server the way a driver does, and from the host with the TLS client of the JDK
  * behind the first messages of the protocol.
+ *
+ * The test starts a container, so it has the tag `slow`: `-DskipSlowTests=true` leaves it out.
  */
+@Tag("slow")
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
 class PostgresTlsFixtureTest {
     @BeforeEach

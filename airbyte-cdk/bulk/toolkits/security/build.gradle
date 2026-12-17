@@ -41,6 +41,18 @@ dependencies {
     testImplementation 'org.apache.logging.log4j:log4j-core'
 }
 
+// -DskipSlowTests=true, the switch that the connector builds read, leaves out the tests of this
+// module that start a database container. They carry the JUnit tag `slow`. The workflows do not
+// set the switch for this module, so CI runs every test.
+def withSlowTests = System.getProperty('skipSlowTests', 'false') == 'false'
+test {
+    if (!withSlowTests) {
+        options {
+            excludeTags 'slow'
+        }
+    }
+}
+
 def toolkitVersion = project.version.toString()
 
 // Fails unless every dependency on bulk-cdk-core-base in the metadata that is about to be

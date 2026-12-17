@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import org.junit.jupiter.api.Timeout
@@ -36,7 +37,10 @@ import org.testcontainers.containers.ExecConfig
  *
  * The cases run in an order that changes one server setting at a time, because every change
  * restarts the server.
+ *
+ * The test starts a container, so it has the tag `slow`: `-DskipSlowTests=true` leaves it out.
  */
+@Tag("slow")
 @Timeout(value = 10, unit = TimeUnit.MINUTES)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class SqlServerTlsFixtureTest {
