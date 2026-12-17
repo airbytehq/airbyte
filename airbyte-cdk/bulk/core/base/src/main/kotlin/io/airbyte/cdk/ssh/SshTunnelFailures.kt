@@ -3,6 +3,7 @@ package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
 import java.io.InterruptedIOException
+import java.util.concurrent.TimeoutException
 import org.apache.sshd.common.SshConstants
 import org.apache.sshd.common.SshException
 
@@ -65,7 +66,7 @@ internal fun classifySshTunnelFailure(
     authentication: String,
 ): SshTunnelAttemptFailure {
     val message: String = e.message.orEmpty()
-    if (message.lowercase().contains("failed to get operation result within specified timeout")) {
+    if (isTimeout(e)) {
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.TIMEOUT,
             ConfigErrorException(SSH_TIMEOUT_DISPLAY_MESSAGE, e),
@@ -136,6 +137,18 @@ internal fun mapSshTunnelFailure(
     authentication: String,
 ): RuntimeException =
     classifySshTunnelFailure(e, verifier, user, authentication).failure as RuntimeException
+
+/**
+ * True when a wait for the bastion ran out. The library raises an [SshException] whose cause is a
+ * [TimeoutException]; the wording of its message, which was all that was looked at before, still
+ * counts.
+ */
+private fun isTimeout(e: SshException): Boolean =
+    e.cause is TimeoutException ||
+        e.message
+            .orEmpty()
+            .lowercase()
+            .contains("failed to get operation result within specified timeout")
 
 /** True when [e] says that the thread was interrupted: the failure of that thread alone. */
 internal fun isInterruption(e: Throwable): Boolean =

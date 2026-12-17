@@ -22,6 +22,7 @@ import java.net.ServerSocket
 import java.security.KeyPair
 import java.security.PublicKey
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.TimeoutException
 import org.apache.sshd.client.SshClient
 import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier
 import org.apache.sshd.common.SshConstants
@@ -332,6 +333,21 @@ class SshTunnelAuthenticationTest {
         assertInstanceOf(ConfigErrorException::class.java, mapped)
         assertEquals(SSH_TIMEOUT_DISPLAY_MESSAGE, mapped.message)
         assertSame(timeout, mapped.cause)
+        // What the library raises has a TimeoutException as its cause: that tells a timeout,
+        // whatever the message says, and classifies it for a reconnect.
+        val reworded = SshException("The operation took too long", TimeoutException("15000 msec"))
+        val classified: SshTunnelAttemptFailure =
+            classifySshTunnelFailure(reworded, verifier, USER, "password")
+        assertEquals(SshTunnelFailureKind.TIMEOUT, classified.kind)
+        assertEquals("the bastion did not answer in time", classified.reason)
+        assertInstanceOf(ConfigErrorException::class.java, classified.failure)
+        assertEquals(SSH_TIMEOUT_DISPLAY_MESSAGE, classified.failure.message)
+        // Any other failure with the same words elsewhere is not a timeout.
+        val other = SshException("Connection reset")
+        assertEquals(
+            SshTunnelFailureKind.NETWORK,
+            classifySshTunnelFailure(other, verifier, USER, "password").kind,
+        )
     }
 
     @Test
