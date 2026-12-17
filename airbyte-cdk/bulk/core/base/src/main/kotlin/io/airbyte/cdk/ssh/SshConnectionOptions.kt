@@ -44,6 +44,20 @@ data class SshConnectionOptions(
         val DEFAULT: SshConnectionOptions = SshConnectionOptions(1.seconds, 2.seconds, ZERO)
 
         /**
+         * Below this, a value that is not 0 is taken and a warning says that the unit is
+         * milliseconds: `5` is more likely meant as 5 seconds than as 200 keep-alives a second.
+         */
+        const val SMALL_MILLIS: Long = 100
+
+        /**
+         * What a value that is not valid does in [fromAdditionalProperties]. A configuration that
+         * is saved with such a value worked before the values were checked, so this version warns;
+         * [SshInvalidKeepAliveValue.REFUSE] here is all that a later version needs to refuse it.
+         */
+        internal val INVALID_VALUE: SshInvalidKeepAliveValue =
+            SshInvalidKeepAliveValue.WARN_AND_USE_DEFAULT
+
+        /**
          * Reads the keep-alive settings from the keys of a configuration that its specification
          * does not declare: [SESSION_HEARTBEAT_INTERVAL_KEY], [GLOBAL_HEARTBEAT_INTERVAL_KEY] and
          * [IDLE_TIMEOUT_KEY], at the top level of the configuration. A key that is absent keeps its
@@ -54,20 +68,17 @@ data class SshConnectionOptions(
          * `BigDecimal` of a JSON number, by its size and notation. `5000`, `5000.0` and `5e3` are
          * the same value.
          *
-         * @throws ConfigErrorException that names the key, for a value that is no number (text in
-         *   quotes included), has a fraction, is negative or is larger than [MAX_MILLIS]
+         * Any other value (text in quotes included, a negative number, a number with a fraction, a
+         * larger number) is ignored: the key keeps its value of [DEFAULT], and one warning per key
+         * says so and that a later version will refuse the value. A value from 1 to below
+         * [SMALL_MILLIS] is taken, with a warning. Settings other than [DEFAULT] are logged.
          */
         fun fromAdditionalProperties(map: Map<String, Any>): SshConnectionOptions {
-            val options =
-                SshConnectionOptions(
-                    sessionHeartbeatInterval =
-                        map.millis(SESSION_HEARTBEAT_INTERVAL_KEY)
-                            ?: DEFAULT.sessionHeartbeatInterval,
-                    globalHeartbeatInterval =
-                        map.millis(GLOBAL_HEARTBEAT_INTERVAL_KEY)
-                            ?: DEFAULT.globalHeartbeatInterval,
-                    idleTimeout = map.millis(IDLE_TIMEOUT_KEY) ?: DEFAULT.idleTimeout,
-                )
+            val settings: SshKeepAliveSettings = readAdditionalProperties(map, INVALID_VALUE)
+            for (warning in settings.warnings) {
+                log.warn { warning }
+            }
+            val options: SshConnectionOptions = settings.options
             if (options != DEFAULT) {
                 log.info {
                     "SSH keep-alive settings of the configuration: session heartbeat interval " +
@@ -78,47 +89,108 @@ data class SshConnectionOptions(
             return options
         }
 
-        /** The value of [key] as a duration; null when the key is absent. */
-        private fun Map<String, Any>.millis(key: String): Duration? {
-            val value: Any = this[key] ?: return null
-            if (value !is Number) {
-                val found: String =
-                    when (value) {
-                        is CharSequence -> "text"
-                        is Boolean -> "true or false"
-                        is Map<*, *> -> "an object"
-                        is Collection<*>,
-                        is Array<*> -> "a list"
-                        else -> "a value that is not a number"
+        /**
+         * The settings of [fromAdditionalProperties] and its warnings, in the order of the keys;
+         * nothing is logged.
+         *
+         * @throws ConfigErrorException that names the key, for a value that is not valid when
+         *   [invalidValue] is [SshInvalidKeepAliveValue.REFUSE]
+         */
+        internal fun readAdditionalProperties(
+            map: Map<String, Any>,
+            invalidValue: SshInvalidKeepAliveValue,
+        ): SshKeepAliveSettings {
+            val warnings = mutableListOf<String>()
+            fun read(key: String, default: Duration): Duration {
+                val value: Any = map[key] ?: return default
+                val kind: String? = invalidKind(value)
+                if (kind != null) {
+                    when (invalidValue) {
+                        SshInvalidKeepAliveValue.REFUSE ->
+                            throw ConfigErrorException(
+                                "The SSH tunnel setting '$key' $MUST_BE; the configuration has $kind.",
+                            )
+                        SshInvalidKeepAliveValue.WARN_AND_USE_DEFAULT ->
+                            warnings.add(
+                                "The SSH tunnel setting '$key' is ignored and its default of " +
+                                    "${default.inWholeMilliseconds} milliseconds is used: the " +
+                                    "value $MUST_BE, and the configuration has $kind. A later " +
+                                    "version will refuse such a value.",
+                            )
                     }
-                throw invalid(key, found)
-            }
-            // The text of a number is the one form that every number type has, NaN included.
-            val text: String = value.toString()
-            val shown: String = if (text.length <= MAX_SHOWN_LENGTH) text else "a longer number"
-            val number: BigDecimal =
-                try {
-                    BigDecimal(text)
-                } catch (e: NumberFormatException) {
-                    throw invalid(key, shown)
+                    return default
                 }
-            // The range first: a number with a huge exponent is refused, not written out.
-            if (number.signum() < 0 || number > BigDecimal.valueOf(MAX_MILLIS)) {
-                throw invalid(key, shown)
+                // Valid, so in range and without a fraction, whatever its number type is.
+                val millis: Long = BigDecimal(value.toString()).longValueExact()
+                if (millis in 1 until SMALL_MILLIS) {
+                    warnings.add(
+                        "The SSH tunnel setting '$key' is $millis, which is used. The unit is " +
+                            "milliseconds: 1000 is one second.",
+                    )
+                }
+                return millis.milliseconds
             }
-            if (number.stripTrailingZeros().scale() > 0) {
-                throw invalid(key, shown)
-            }
-            return number.longValueExact().milliseconds
+            val options =
+                SshConnectionOptions(
+                    sessionHeartbeatInterval =
+                        read(SESSION_HEARTBEAT_INTERVAL_KEY, DEFAULT.sessionHeartbeatInterval),
+                    globalHeartbeatInterval =
+                        read(GLOBAL_HEARTBEAT_INTERVAL_KEY, DEFAULT.globalHeartbeatInterval),
+                    idleTimeout = read(IDLE_TIMEOUT_KEY, DEFAULT.idleTimeout),
+                )
+            return SshKeepAliveSettings(options, warnings)
         }
 
-        private fun invalid(key: String, found: String) =
-            ConfigErrorException(
-                "The SSH tunnel setting '$key' must be a whole number of milliseconds from 0 to " +
-                    "$MAX_MILLIS (365 days), written as a number without quotes; " +
-                    "the configuration has $found.",
-            )
+        /**
+         * What kind of value [value] is when it is no whole number of milliseconds from 0 to
+         * [MAX_MILLIS], and null when it is one. The value itself is never part of the answer: it
+         * comes from the configuration and goes to the log.
+         */
+        private fun invalidKind(value: Any): String? {
+            if (value !is Number) {
+                return when (value) {
+                    is CharSequence -> "text"
+                    is Boolean -> "true or false"
+                    is Map<*, *> -> "an object"
+                    is Collection<*>,
+                    is Array<*> -> "a list"
+                    else -> NOT_A_NUMBER
+                }
+            }
+            // The text of a number is the one form that every number type has, NaN included.
+            val number: BigDecimal =
+                try {
+                    BigDecimal(value.toString())
+                } catch (e: NumberFormatException) {
+                    return NOT_A_NUMBER
+                }
+            // The range first: a number with a huge exponent is never written out.
+            return when {
+                number.signum() < 0 -> "a negative number"
+                number > BigDecimal.valueOf(MAX_MILLIS) -> "a number that is too large"
+                number.stripTrailingZeros().scale() > 0 -> "a number with a fraction"
+                else -> null
+            }
+        }
 
-        private const val MAX_SHOWN_LENGTH = 30
+        private const val NOT_A_NUMBER = "a value that is not a number"
+        private const val MUST_BE =
+            "must be a whole number of milliseconds from 0 to $MAX_MILLIS (365 days), written " +
+                "as a number without quotes"
     }
 }
+
+/** What [SshConnectionOptions.fromAdditionalProperties] does with a value that is not valid. */
+internal enum class SshInvalidKeepAliveValue {
+    /** The key keeps its default and a warning is logged, once per key. */
+    WARN_AND_USE_DEFAULT,
+
+    /** A [ConfigErrorException] that names the key. */
+    REFUSE,
+}
+
+/** The keep-alive settings of a configuration, with what there is to warn about. */
+internal class SshKeepAliveSettings(
+    val options: SshConnectionOptions,
+    val warnings: List<String>,
+)

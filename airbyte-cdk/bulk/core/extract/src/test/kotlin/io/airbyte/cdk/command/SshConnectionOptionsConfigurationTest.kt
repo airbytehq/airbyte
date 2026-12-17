@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.command
 
-import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.fakesource.FakeSourceConfigurationFactory
 import io.airbyte.cdk.fakesource.FakeSourceConfigurationSpecification
 import io.airbyte.cdk.ssh.SshConnectionOptions
@@ -10,7 +9,6 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Test
 
 /**
@@ -58,19 +56,16 @@ class SshConnectionOptionsConfigurationTest {
     }
 
     @Test
-    fun `a value that is refused is a config error with its own message`() {
-        for (value in listOf("\"5000\"", "-5000", "5000.5", "31536000001", "true")) {
-            val e: ConfigErrorException =
-                assertThrows(ConfigErrorException::class.java) {
-                    configuration(""","global_heartbeat_interval":$value""")
-                }
+    fun `a value that is not valid does not fail the configuration and keeps its default`() {
+        for (value in listOf("\"5000\"", "-5000", "-3000000000", "5000.5", "31536000001", "true")) {
             assertEquals(
-                true,
-                e.message!!.startsWith(
-                    "The SSH tunnel setting 'global_heartbeat_interval' must be a whole number " +
-                        "of milliseconds from 0 to 31536000000 (365 days)",
-                ),
-                e.message,
+                SshConnectionOptions(5.seconds, 2.seconds, 10.minutes),
+                configuration(
+                        ""","session_heartbeat_interval":5000,"global_heartbeat_interval":""" +
+                            """$value,"idle_timeout":600000""",
+                    )
+                    .sshConnectionOptions,
+                value,
             )
         }
     }
