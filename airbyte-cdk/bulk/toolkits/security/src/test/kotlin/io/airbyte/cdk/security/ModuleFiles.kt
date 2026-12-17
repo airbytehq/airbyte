@@ -1,6 +1,8 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security
 
+import io.airbyte.cdk.security.certs.TestCertificateAuthority
+import io.airbyte.cdk.security.policy.CloudConnectionPolicy
 import java.io.File
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -43,13 +45,15 @@ internal class OutputFile(val name: String, val bytes: ByteArray) {
  * fails when it finds nothing, so that a check cannot pass over an empty set.
  */
 internal object ModuleFiles {
-    private const val ANCHOR_SOURCE = "src/main/kotlin/io/airbyte/cdk/security/SecurityToolkit.kt"
+    private const val ANCHOR_SOURCE =
+        "src/main/kotlin/io/airbyte/cdk/security/policy/CloudConnectionPolicy.kt"
 
     /** The directory of the module. */
     val moduleDirectory: Path by lazy {
         val candidates: List<Path> =
             generateSequence(Paths.get("").toAbsolutePath()) { it.parent }.toList() +
-                generateSequence(codeSource(SecurityToolkit::class.java)) { it.parent }.toList()
+                generateSequence(codeSource(CloudConnectionPolicy::class.java)) { it.parent }
+                    .toList()
         candidates.firstOrNull { it.resolve(ANCHOR_SOURCE).isRegularFile() }
             ?: throw IllegalStateException("Cannot find the module directory from $candidates")
     }
@@ -61,11 +65,11 @@ internal object ModuleFiles {
     fun testFixturesSources(): List<SourceFile> = sources("testFixtures")
 
     /** Classes and resources of the main source set. */
-    fun mainOutput(): List<OutputFile> = output("main", SecurityToolkit::class.java)
+    fun mainOutput(): List<OutputFile> = output("main", CloudConnectionPolicy::class.java)
 
     /** Classes and resources of the testFixtures source set. */
     fun testFixturesOutput(): List<OutputFile> =
-        output("testFixtures", SecurityToolkitAssertions::class.java)
+        output("testFixtures", TestCertificateAuthority::class.java)
 
     private fun sources(sourceSet: String): List<SourceFile> {
         val root: Path = moduleDirectory.resolve("src").resolve(sourceSet)

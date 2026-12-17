@@ -41,17 +41,7 @@ dependencies {
     testImplementation 'org.apache.logging.log4j:log4j-core'
 }
 
-// SecurityToolkit.version reads the version from this resource.
 def toolkitVersion = project.version.toString()
-processResources {
-    inputs.property('toolkitVersion', toolkitVersion)
-    filesMatching('io/airbyte/cdk/security/toolkit.properties') {
-        expand(toolkitVersion: toolkitVersion)
-    }
-}
-test {
-    systemProperty 'securityToolkit.expectedVersion', toolkitVersion
-}
 
 // Fails unless every dependency on bulk-cdk-core-base in the metadata that is about to be
 // published carries the pinned version. Publishing depends on it, and so does `check`.
