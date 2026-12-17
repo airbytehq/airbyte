@@ -94,15 +94,21 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
         const val NUM_IDS = 300
         const val NUM_SUBS = 100
 
-        // 100 KiB/s with the 3s test checkpoint interval yields a ~300 KiB target partition size,
-        // which is far below the DATA_LENGTH of the table created below (several MiB), so the
-        // partitions creator splits the table into a few dozen partitions.
+        // 100 KiB/s with the 3s checkpoint interval set in config() yields a ~300 KiB target
+        // partition size, which is far below the DATA_LENGTH of the table created below (several
+        // MiB), so the partitions creator splits the table into a few dozen partitions.
+        private const val CHECKPOINT_TARGET_INTERVAL_SECONDS = 3
         private const val THROUGHPUT_PROPERTY =
             "airbyte.connector.extract.jdbc.expected-throughput-bytes-per-second"
         private const val THROUGHPUT_BYTES_PER_SECOND = "100000"
 
         fun config(): MySqlSourceConfigurationSpecification =
-            MySqlContainerFactory.config(dbContainer).apply { setIncrementalValue(Cdc()) }
+            MySqlContainerFactory.config(dbContainer).apply {
+                setIncrementalValue(Cdc())
+                // MySqlContainerFactory.config() uses a 60s interval; the partition target size
+                // is throughput x interval, so pin the interval this test's arithmetic relies on.
+                checkpointTargetIntervalSeconds = CHECKPOINT_TARGET_INTERVAL_SECONDS
+            }
 
         val connectionFactory: JdbcConnectionFactory by lazy {
             JdbcConnectionFactory(MySqlSourceConfigurationFactory().make(config()))

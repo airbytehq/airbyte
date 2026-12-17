@@ -595,6 +595,78 @@ class MySqlSourceJdbcPartitionFactoryTest {
         )
     }
 
+    // Full refresh (RFR) split partitions, cursor-based and CDC alike, are
+    // MySqlSourceJdbcRfrSnapshotPartition instances. Adjacent splits share their boundary value
+    // and the upper bound is inclusive, so only the first split may include its lower bound;
+    // otherwise every row of the boundary group is read by two partitions.
+    @Test
+    fun testRfrSplitPartitionCompositePkFirstPartitionIncludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1)),
+                upperBound = listOf(Jsons.numberNode(10)),
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testRfrSplitPartitionCompositePkLaterPartitionExcludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+                isLowerBoundIncluded = false,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE (`id` > ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testRfrSplitPartitionSingleColumnPkLaterPartitionExcludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(stream)),
+                primaryKey = listOf(fieldId),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+                isLowerBoundIncluded = false,
+            )
+        assertEquals(
+            "SELECT `id` FROM `test`.`stream1` WHERE (`id` > ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    // An unsplit RFR partition resuming from a checkpoint keeps its inclusive lower bound.
+    @Test
+    fun testRfrResumedPartitionDefaultsToInclusiveLowerBound() {
+        val partition =
+            MySqlSourceJdbcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(stream)),
+                primaryKey = listOf(fieldId),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+            )
+        assertEquals(
+            "SELECT `id` FROM `test`.`stream1` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
     // The cursor-based (non-CDC) initial snapshot uses the same split machinery.
     @Test
     fun testCursorBasedSplitPartitionCompositePkFirstPartitionIncludesLowerBound() {
