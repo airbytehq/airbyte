@@ -1,0 +1,214 @@
+/* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
+package io.airbyte.cdk.security.pem
+
+import io.airbyte.cdk.ConfigErrorException
+import java.math.BigInteger
+import java.nio.charset.StandardCharsets
+import java.security.KeyFactory
+import java.security.PrivateKey
+import java.security.PublicKey
+import java.security.Signature
+import java.security.spec.InvalidKeySpecException
+import java.security.spec.PKCS8EncodedKeySpec
+import java.util.Base64
+import org.bouncycastle.asn1.ASN1EncodableVector
+import org.bouncycastle.asn1.ASN1Integer
+import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.ASN1Sequence
+import org.bouncycastle.asn1.DERSequence
+import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
+import org.bouncycastle.asn1.sec.ECPrivateKey
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.jce.provider.BouncyCastleProvider
+import org.bouncycastle.openssl.PKCS8Generator
+import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8EncryptorBuilder
+import org.bouncycastle.openssl.jcajce.JcePEMEncryptorBuilder
+import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfoBuilder
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.assertThrows
+
+/**
+ * What the tests of pasted key and certificate content share: PEM text in the forms that tools
+ * write, built from DER bytes, and the assertions on errors. Nothing here uses the code under test.
+ */
+object PemTestSupport {
+    /** Used as an instance by the tests too, so that no test registers a security provider. */
+    val bouncyCastle = BouncyCastleProvider()
+
+    private const val LINE_LENGTH = 64
+    private const val MIN_SECRET_LINE = 8
+    private const val P256_ORDER_BITS = 256
+
+    /** A PEM block of [der] with 64 characters per line. */
+    fun pem(label: String, der: ByteArray, headers: List<String> = emptyList()): String =
+        buildString {
+            append("-----BEGIN $label-----\n")
+            headers.forEach { append(it).append('\n') }
+            if (headers.isNotEmpty()) append('\n')
+            Base64.getEncoder().encodeToString(der).chunked(LINE_LENGTH).forEach {
+                append(it).append('\n')
+            }
+            append("-----END $label-----\n")
+        }
+
+    /** The bytes of the first block of [pem]. The block must have no header lines. */
+    fun der(pem: String): ByteArray =
+        Base64.getMimeDecoder()
+            .decode(
+                pem.substringAfter("-----BEGIN ")
+                    .substringAfter("-----")
+                    .substringBefore("-----END "),
+            )
+
+    /** The lines of [pem] that carry content: not blank and not a marker line. */
+    fun bodyLines(pem: String): List<String> =
+        pem.lines().map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("-----") }
+
+    /** The key of an unencrypted `PRIVATE KEY` block, from the key factories of the JDK. */
+    fun privateKey(pkcs8Pem: String): PrivateKey {
+        val encoded = der(pkcs8Pem)
+        for (algorithm in listOf("RSA", "EC", "Ed25519", "DSA")) {
+            try {
+                return KeyFactory.getInstance(algorithm)
+                    .generatePrivate(PKCS8EncodedKeySpec(encoded))
+            } catch (_: InvalidKeySpecException) {
+                // Not this algorithm.
+            }
+        }
+        throw IllegalArgumentException("not a PKCS#8 key of a known algorithm")
+    }
+
+    /** The PKCS#1 structure inside an RSA key in PKCS#8. */
+    fun pkcs1(pkcs8: ByteArray): ByteArray =
+        PrivateKeyInfo.getInstance(pkcs8).parsePrivateKey().toASN1Primitive().encoded
+
+    /** The SEC1 structure of a P-256 key in PKCS#8, with the curve inside as OpenSSL writes it. */
+    fun sec1(pkcs8: ByteArray, withCurve: Boolean = true): ByteArray {
+        val info = PrivateKeyInfo.getInstance(pkcs8)
+        val key = ECPrivateKey.getInstance(info.parsePrivateKey())
+        val curve = if (withCurve) info.privateKeyAlgorithm.parameters else null
+        return ECPrivateKey(P256_ORDER_BITS, key.key, key.publicKey, curve).encoded
+    }
+
+    /** The content of the `EC PARAMETERS` block that goes with an EC key in PKCS#8. */
+    fun ecParameters(pkcs8: ByteArray): ByteArray =
+        PrivateKeyInfo.getInstance(pkcs8).privateKeyAlgorithm.parameters.toASN1Primitive().encoded
+
+    /** The traditional structure of a DSA key in PKCS#8: version, p, q, g, y, x. */
+    fun traditionalDsa(pkcs8: ByteArray, y: BigInteger): ByteArray {
+        val info = PrivateKeyInfo.getInstance(pkcs8)
+        val parameters = ASN1Sequence.getInstance(info.privateKeyAlgorithm.parameters)
+        val vector = ASN1EncodableVector()
+        vector.add(ASN1Integer(0))
+        parameters.forEach { vector.add(it) }
+        vector.add(ASN1Integer(y))
+        vector.add(ASN1Integer.getInstance(info.parsePrivateKey()))
+        return DERSequence(vector).encoded
+    }
+
+    /** An `ENCRYPTED PRIVATE KEY` block: PBES2 with AES-256-CBC and the given PBKDF2 function. */
+    fun encryptPkcs8(
+        pkcs8: ByteArray,
+        passphrase: CharArray,
+        prf: AlgorithmIdentifier = PKCS8Generator.PRF_HMACSHA256,
+        cipher: ASN1ObjectIdentifier = PKCS8Generator.AES_256_CBC,
+    ): String {
+        val builder =
+            JceOpenSSLPKCS8EncryptorBuilder(cipher)
+                .setProvider(bouncyCastle)
+                .setPassword(passphrase)
+        // The PKCS#12 schemes have no PBKDF2 function to choose.
+        if (cipher == PKCS8Generator.AES_256_CBC) builder.setPRF(prf)
+        val encrypted =
+            PKCS8EncryptedPrivateKeyInfoBuilder(PrivateKeyInfo.getInstance(pkcs8))
+                .build(builder.build())
+        return pem("ENCRYPTED PRIVATE KEY", encrypted.encoded)
+    }
+
+    /** A block encrypted the way `openssl rsa -aes256 -traditional` does it. */
+    fun encryptLegacy(label: String, der: ByteArray, passphrase: CharArray): String {
+        val encryptor =
+            JcePEMEncryptorBuilder("AES-256-CBC").setProvider(bouncyCastle).build(passphrase)
+        val encrypted = encryptor.encrypt(der)
+        val iv = encryptor.iv.joinToString("") { "%02X".format(it) }
+        return pem(
+            label,
+            encrypted,
+            listOf("Proc-Type: 4,ENCRYPTED", "DEK-Info: ${encryptor.algorithm},$iv"),
+        )
+    }
+
+    /**
+     * The passphrase as OpenSSL uses it: the UTF-8 bytes of the text, one char per byte, for the
+     * schemes in which BouncyCastle takes the low byte of each char.
+     */
+    fun utf8Passphrase(passphrase: String): CharArray =
+        passphrase
+            .toByteArray(StandardCharsets.UTF_8)
+            .map { (it.toInt() and 0xFF).toChar() }
+            .toCharArray()
+
+    /** True when [key] makes signatures that [publicKey] verifies. */
+    fun isPair(key: PrivateKey, publicKey: PublicKey): Boolean {
+        val algorithm =
+            when (key.algorithm) {
+                "RSA" -> "SHA256withRSA"
+                "EC" -> "SHA256withECDSA"
+                "DSA" -> "SHA256withDSA"
+                else -> "Ed25519"
+            }
+        val message = "message".toByteArray(StandardCharsets.UTF_8)
+        val signature =
+            Signature.getInstance(algorithm).run {
+                initSign(key)
+                update(message)
+                sign()
+            }
+        return Signature.getInstance(algorithm).run {
+            initVerify(publicKey)
+            update(message)
+            verify(signature)
+        }
+    }
+
+    /**
+     * Runs [block], which must end with a configuration error with exactly [message]. The error
+     * must have no cause, and must not show any content line of [inputs] or any of [secrets].
+     */
+    fun assertConfigError(
+        message: String,
+        inputs: List<String> = emptyList(),
+        secrets: List<String> = emptyList(),
+        block: () -> Unit,
+    ): ConfigErrorException {
+        val error = assertThrows<ConfigErrorException> { block() }
+        assertEquals(message, error.message)
+        assertNull(error.cause, "the error must not carry the exception of a parser")
+        assertNothingShown(error.message!!, inputs, secrets)
+        assertNothingShown(error.toString(), inputs, secrets)
+        assertNothingShown(error.stackTraceToString(), inputs, secrets)
+        return error
+    }
+
+    /** Fails when [text] shows a content line of [inputs] or one of [secrets]. */
+    fun assertNothingShown(
+        text: String,
+        inputs: List<String>,
+        secrets: List<String> = emptyList(),
+    ) {
+        for (input in inputs) {
+            val lines = bodyLines(input)
+            assertTrue(lines.isNotEmpty(), "an input without content lines proves nothing")
+            for (line in lines) {
+                if (line.length < MIN_SECRET_LINE) continue
+                assertFalse(text.contains(line), "the text shows a line of the pasted content")
+            }
+        }
+        for (secret in secrets) {
+            assertFalse(text.contains(secret), "the text shows a passphrase or a password")
+        }
+    }
+}
