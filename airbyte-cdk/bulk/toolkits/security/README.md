@@ -12,6 +12,7 @@ Version 0.1.0 contains these components:
 | [Host check](#host-check) | `io.airbyte.cdk.security.host` | On Airbyte Cloud, gives a clear message for a local address or a URL in the `Host` setting |
 | [Cloud connection policy](#cloud-connection-policy) | `io.airbyte.cdk.security.policy` | On Airbyte Cloud, requires an encrypted connection or an SSH tunnel |
 | [Test fixtures](#test-fixtures) | `io.airbyte.cdk.security.certs`, `io.airbyte.cdk.security.fixtures` | A certificate authority for tests, and database servers with TLS settings that a test can change |
+| [Conformance suite](#conformance-suite) | `io.airbyte.cdk.security.conformance` | One test suite for the encryption modes of a database, which its source and its destination both run |
 
 The toolkit contains functions that a connector calls. It contains no specification classes, no mapping from an encryption mode to driver properties, no driver and no SSH code. Those stay in the connector or in the base.
 
@@ -28,7 +29,7 @@ These rules keep it that way:
    - a change to the state of the JVM: a system property, a security property, a registered security provider, a default `SSLContext`, socket factory or host name verifier;
    - a process that the toolkit starts, or a file that it leaves for `File.deleteOnExit`;
    - a reference to the SSH client library, or a reference to the SSH package of the base other than `isTunnel()`.
-3. **The toolkit has no driver.** Its dependencies are `bulk-cdk-core-base` and BouncyCastle. It has no JDBC driver and no database client, and it returns values, never a connection or a data source. The fixtures start their servers with Testcontainers `GenericContainer` only; the test connects with the driver of the connector.
+3. **The toolkit has no driver.** Its dependencies are `bulk-cdk-core-base` and BouncyCastle. It has no JDBC driver and no database client, and it returns values, never a connection or a data source. The fixtures start their servers with Testcontainers `GenericContainer` only; the test connects with the driver of the connector. The tests of the toolkit itself use two JDBC drivers. They are test dependencies and are not part of what is published.
 4. **A connector asks for one version.** The version is part of the `toolkits` entry, and only a change to the build file of the connector moves it.
 
 ## Add the toolkit to a connector
@@ -221,6 +222,7 @@ The test fixtures are for the tests of a connector. They create all keys and cer
 
 - `TlsDatabaseFixture` is a database server in a container. It gives the connection values (`host`, `port`, `database`, `username`, `password`), the CA to trust (`trustedCaPem`), a client identity (`clientIdentity`) and a query that tells whether a session is encrypted (`sessionEncryptedQuery`).
 - `present(ServerCertificate)` makes the server present a certificate that is `VALID`, for a `WRONG_HOST`, `EXPIRED`, or from an `OTHER_CA`. `tls(ServerTls)` sets the server to `OFF`, `OFFERED` or `REQUIRED`. `requireClientCertificate(true)` makes the server ask for a client certificate.
+- The `VALID` certificate has names for `localhost`, `127.0.0.1`, `::1`, the host of the fixture, and the IPv4 addresses of the machine that are not loopback addresses. A test of the Airbyte Cloud deployment, where a connector refuses a loopback host, connects to one of those addresses.
 - `runSql(sql)` runs statements in the database with the client program in the container, to create tables and rows or to enable change data capture. The statements do not go through the TLS settings of the test.
 - `PostgresTlsFixture.start()` and `SqlServerTlsFixture.start()` are the two implementations. The PostgreSQL server changes a setting with a configuration reload. The SQL Server restarts for each change, which takes some seconds; it has no `ServerTls.OFF` and no client certificates.
 
@@ -246,6 +248,96 @@ PostgresTlsFixture.start().use { server ->
 ```
 
 The fixtures need Docker. The SQL Server image is an amd64 image of about 2.2 GB, and its server needs about 2 GB of memory.
+
+### Conformance suite
+
+The conformance suite is one set of test cases for the encryption modes of a database. The source and the destination of the database both run it, each against a server that the suite reconfigures. It shows that each mode of a connector does what the mode promises, and it writes a result file for each connector. The two files of a pair show whether the pair has parity.
+
+A connector writes one test class and one harness:
+
+```kotlin
+class MySourceTlsConformanceTest :
+    TlsConformanceTest(PostgresTlsContract, MySourceTlsHarness())
+
+class MySourceTlsHarness : TlsConformanceHarness {
+    override val side = Side.SOURCE
+    override val operations = listOf("check", "discover", "read")
+    override val hasCdc = true
+    override val downgradeParameter = "sslmode" to "disable"
+    override val knownGaps = emptySet<KnownGap>()
+
+    override fun startDatabase(authority: TestCertificateAuthority): TlsDatabaseFixture =
+        PostgresTlsFixture.start(authority).also {
+            it.runSql("CREATE TABLE users (id INT PRIMARY KEY, name TEXT)")
+        }
+
+    // The configuration JSON of the connector, with its own keys.
+    override fun config(mode: String, fixture: TlsDatabaseFixture, inputs: TlsInputs): String =
+        myConfigJson(mode, fixture, inputs)
+
+    // The operation, through the command line entry point of the connector.
+    override fun run(operation: String, config: String, cloud: Boolean): OperationResult =
+        ConnectorOperations.source(operation, config, cloud, myCatalog.takeIf { operation == "read" })
+
+    // A statement, through the code with which the connector opens its connections.
+    override fun query(config: String, sql: String, cloud: Boolean): String =
+        myConnectionFactory(config, cloud).use { it.queryFirstValue(sql) }
+
+    override fun secretsIn(config: String): List<String> = listOf(myPassword(config))
+}
+```
+
+- **The contract.** A `TlsContract` lists the modes of a database, and a `TlsModeContract` says what one mode does: whether it always encrypts (`encrypts`), whether it encrypts with a server that offers TLS or that requires TLS (`encryptsWhenOffered`, `encryptsWhenRequired`), whether it verifies the chain and the host name, and whether it takes a CA certificate and a client certificate. The values are what the driver of the database documents. `PostgresTlsContract` and `SqlServerTlsContract` are in the toolkit. The source and the destination pass the same object. A database with one connector has its contract, and its `TlsDatabaseFixture`, in the connector.
+- **The harness.** A `TlsConformanceHarness` is what the suite calls. `config` builds the configuration from a mode, the fixture and a `TlsInputs` (certificates, an SSH tunnel marker, user parameters, change data capture). `run` runs one operation, with the feature flag of Airbyte Cloud when `cloud` is `true`, and returns an `OperationResult`: success or not, the message of the configuration error, and everything the operation wrote. `query` returns the first value of a statement. `operations`, `hasCdc` and `downgradeParameter` say which cases the connector has.
+- **`ConnectorOperations`** runs an operation of a connector on the CDK in the JVM of the test, through `CliRunner` of the base test fixtures: `ConnectorOperations.source(operation, config, cloud, catalog, state)` and `ConnectorOperations.destination(operation, config, cloud, catalog, messages)`. The output of the result is each message as a JSON line and then the log lines, which `ConnectorLogs` collects. A harness is free to run the connector another way.
+- **Known gaps.** `knownGaps` lists the cases that a connector does not pass yet: `KnownGap(caseId, reason, trackingUrl)`. A listed case that fails is reported as a gap and does not fail the build. A listed case that passes fails the build, and so does a gap that names no case. The list can thus only become shorter.
+
+The suite generates these cases for each mode. The id of a case is `<mode>/<case>`, and each case is one JUnit dynamic test with that name.
+
+| Case | What it checks |
+| --- | --- |
+| `connects` | With a server that offers TLS and has a valid certificate, `check` succeeds, and the server reports the session as encrypted exactly when the contract says so |
+| `tls-required` | A mode that always encrypts fails with a server without TLS. Another mode, with a server that refuses plain connections, fails or gets an encrypted session, as the contract says |
+| `verify-chain`, `verify-expired` | A mode that verifies the chain refuses a certificate of an unknown authority and an expired certificate. Another mode connects |
+| `verify-host` | A mode that verifies the host name refuses a certificate for another name. Another mode connects |
+| `client-certificate` | For a mode that takes one: a server that requires a client certificate accepts the key in each PEM form, with and without a passphrase, and refuses a configuration without a client certificate |
+| `cloud-rule/<operation>` | For each operation: on Airbyte Cloud, a mode that does not always encrypt ends with a configuration error that starts with `CloudConnectionPolicy.MESSAGE` or `MESSAGE_NO_TUNNEL`, and not when the configuration has an SSH tunnel. A mode that always encrypts succeeds. In other deployments no operation ends with that message |
+| `cloud-downgrade` | For a mode that always encrypts and a connector with a `downgradeParameter`: on Airbyte Cloud, `check` with that user parameter ends with a configuration error, or the session is still encrypted |
+| `files` | No call for the mode leaves a new file in the working directory. Each file of `PrivateMaterialFiles.process` has mode 0600 in a directory of mode 0700, and none exists after `close()` |
+| `secrets` | No output of an operation contains a value of `secretsIn`, a line of the client key, its passphrase, or a password that the toolkit generated |
+| `cdc` | For a mode that verifies the chain and a connector with `hasCdc`: `read` with change data capture succeeds with a server that refuses plain connections, and fails when that server has a certificate of an unknown authority |
+
+How the suite runs:
+
+- The first dynamic test, `suite/run`, starts the database, runs all cases and stops the database. The steps of the cases run in groups, one group for each server setting, in an order in which one setting changes at a time. A SQL Server, which restarts for each change, thus restarts five times.
+- A case that needs a setting that the server does not have is skipped, with the reason of the fixture. With SQL Server these are the cases that need a server without TLS.
+- A connector on Airbyte Cloud refuses a loopback host. The Cloud cases therefore connect to an address of the machine that is not a loopback address. On a machine without such an address these cases are skipped.
+- After each call of the harness the suite closes `PrivateMaterialFiles.process`, as the end of the process of a connector does. `run` and `query` must build the configuration again on each call.
+- The suite looks for new files in the working directory of the test, without the directory `build` and the directories whose names start with a dot.
+
+Run the suite with the tests of the connector, for example `./gradlew :airbyte-integrations:connectors:source-example:test --tests '*TlsConformanceTest'`. It needs Docker.
+
+The run prints the mode × case table and writes the result to `build/tls-conformance/<database>-<side>.json` in the directory of the connector, for example `build/tls-conformance/postgres-source.json`:
+
+```text
+TLS conformance: postgres source
+case                 disable  allow  prefer  require  verify-ca  verify-full
+connects             pass     pass   pass    pass     pass       pass
+tls-required         pass     pass   pass    pass     pass       pass
+client-certificate   -        -      -       -        pass       gap
+```
+
+An outcome is `pass`, `gap`, `skipped`, `fail` or `stale-gap`. The file also has the known gaps and one line of detail for each case that did not pass.
+
+`TlsParityMatrix.of(sourceFile, destinationFile)` merges the files of the two connectors of a database, and `render()` gives the table of the pair with its verdict. Parity is reached when neither connector has a known gap, both have the same modes, and each case that both have ended the same way on both sides and did not fail. A case that only one side has, such as `cloud-rule/discover` or `cdc`, must not fail.
+
+```kotlin
+val matrix = TlsParityMatrix.of(
+    Path.of("airbyte-integrations/connectors/source-example/build/tls-conformance/example-source.json"),
+    Path.of("airbyte-integrations/connectors/destination-example/build/tls-conformance/example-destination.json"),
+)
+println(matrix.render())   // ends with "Parity reached." or with the list of differences
+```
 
 ## The base version
 
@@ -281,9 +373,30 @@ CI=true ./gradlew :airbyte-cdk:bulk:securityCdkBuild --rerun-tasks
 ./gradlew :airbyte-cdk:bulk:securityCdkBuild -DskipSlowTests=true
 ```
 
-The tests of the two database fixtures start containers. They have the JUnit tag `slow`. `-DskipSlowTests=true`, the switch of the connector builds, leaves them out; the other tests run in some seconds and need no Docker. The workflows do not set the switch, so CI runs all tests.
+The tests of the two database fixtures and the tests that run the conformance suite with a real driver start containers. They have the JUnit tag `slow`. `-DskipSlowTests=true`, the switch of the connector builds, leaves them out; the other tests run in some seconds and need no Docker. The workflows do not set the switch, so CI runs all tests. The test classes run in several JVMs, and the tests let only one SQL Server container run at a time (`SqlServerSlot`).
+
+The conformance suite is tested in two ways. `TlsConformanceSuiteTest` and `TlsConformanceJUnitTest` run it against a connector in miniature and a database that exists in memory only. The tests with the tag `slow` run the same connector with the PostgreSQL JDBC driver and the Microsoft JDBC driver against the two fixtures: `PostgresSourceConformanceSelfTest`, `PostgresDestinationConformanceSelfTest` and `SqlServerConformanceSelfTest` pass every case, and `PostgresConformanceMutationTest` and `SqlServerConformanceMutationTest` break one promise of the connector at a time and assert which cases fail. The two drivers are `testImplementation` dependencies.
 
 The build of the toolkit compiles `core/base` and the toolkit only. A test that compares the toolkit with code of another module uses recorded outcomes: `CloudHostCheckRecordedOutcomesTest` reads the outcomes that the host check of the `extract-jdbc` toolkit gave for the same hosts. Record them again when that host check changes; the comment at the start of the test resource says from which file they come.
+
+### Record the host check outcomes again
+
+The resource `src/test/resources/io/airbyte/cdk/security/host/cloud-host-check-recorded-outcomes.tsv` is written by a recorder that is not in the repository. To record it again:
+
+1. Add this line to `build.gradle` for the time of the recording:
+
+   ```groovy
+   testImplementation(project(':airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-extract-jdbc')) { transitive = false }
+   ```
+
+2. Add a JUnit test in `src/test/kotlin/io/airbyte/cdk/security/host` that calls `io.airbyte.cdk.check.CloudHostCheck` for each host of the table and each call that the `calls` line of the resource names: `validate(host, sshTunnelMethod, featureFlags)` and `validateHostSyntax(host, featureFlags, message)`. The test writes one `calls` line, one `outcome` line for each different pair of exception class and message, and one `host` line for each host.
+   - SSH tunnel methods: `null`, `SshNoTunnelMethod`, `SshKeyAuthTunnelMethod("bastion.example.com", 22, "airbyte", "not a key")` and `SshPasswordAuthTunnelMethod("bastion.example.com", 22, "airbyte", "not a password")`.
+   - Deployments: `setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)` and `emptySet()`.
+   - The message for `validateHostSyntax`: `"Enter only the host domain in Host."`, and the call without a message.
+3. Run the test. Put the comment header of the resource in front of its output, with the new commit and the new `git hash-object` value of `CloudHostCheck.kt`.
+4. Delete the test and remove the line from `build.gradle`.
+
+The outcomes in the repository were recorded at commit `e5795820c09`, blob `3df0868a50018caf74e1f679d8e87be50a40f060`.
 
 To see what a release declares to its consumers, publish to a directory and read the files there:
 
