@@ -1,0 +1,56 @@
+# Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+
+name: Bulk CDK Security Toolkit Tests
+
+# The security toolkit declares a published version of bulk-cdk-core-base. This workflow builds
+# and tests it twice: against that published base, which is what a release is built from, and
+# against core/base as it is in the pull request, so that a base change that breaks the toolkit
+# is found before the base is released.
+on:
+  pull_request:
+    paths:
+      - "airbyte-cdk/bulk/toolkits/security/**"
+      - "airbyte-cdk/bulk/core/base/**"
+      - "airbyte-cdk/bulk/build.gradle"
+      - "airbyte-cdk/bulk/gradle.properties"
+      - ".github/workflows/java-bulk-cdk-security-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security-toolkit-check:
+    name: Security Toolkit Check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout Airbyte
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          gradle-version: wrapper
+
+      - name: Build and test against the pinned base
+        env:
+          CI: true
+        run: ./gradlew :airbyte-cdk:bulk:securityCdkBuild
+
+      - name: Build and test against the base in this checkout
+        env:
+          CI: true
+        run: ./gradlew :airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-security:check -PsecurityToolkitBaseFromSource

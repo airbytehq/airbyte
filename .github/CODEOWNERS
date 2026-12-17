@@ -18,6 +18,7 @@
 /airbyte-cdk/bulk/toolkits/extract-*/ @airbytehq/dbsources
 /airbyte-cdk/bulk/toolkits/load-*/ @airbytehq/destinations
 /airbyte-cdk/bulk/toolkits/legacy-task-*/ @airbytehq/destinations
+/airbyte-cdk/bulk/toolkits/security/ @airbytehq/dbsources @airbytehq/destinations
 
 # -----------------------------------------------------------------------------
 # JAVA CDK

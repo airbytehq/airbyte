@@ -5,6 +5,8 @@ on:
     paths:
       - "airbyte-cdk/bulk/core/base/version.properties"
       - "airbyte-cdk/bulk/core/load/version.properties"
+      # Used by sources and destinations: a connector that lists it builds it from source here
+      - "airbyte-cdk/bulk/toolkits/security/version.properties"
       # Shared JVM build configuration: also run the local-CDK matrix when the toolchain changes
       - "build.gradle"
       - "settings.gradle"
