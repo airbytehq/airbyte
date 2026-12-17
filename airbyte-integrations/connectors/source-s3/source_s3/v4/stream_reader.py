@@ -109,12 +109,12 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
         AWS credential chain and can optionally supply an external ID.
         """
         role_arn = self.config.credentials.role_arn
-        external_id = getenv("AWS_ASSUME_ROLE_EXTERNAL_ID")
+        external_id = (getenv("AWS_ASSUME_ROLE_EXTERNAL_ID") or "").strip()
         bootstrap_credentials = {}
         if is_cloud_environment():
-            access_key = getenv("AWS_ACCESS_KEY_ID")
-            secret_key = getenv("AWS_SECRET_ACCESS_KEY")
-            if not (access_key and access_key.strip() and secret_key and secret_key.strip() and external_id and external_id.strip()):
+            access_key = (getenv("AWS_ACCESS_KEY_ID") or "").strip()
+            secret_key = (getenv("AWS_SECRET_ACCESS_KEY") or "").strip()
+            if not (access_key and secret_key and external_id):
                 raise AirbyteTracedException(
                     message=(
                         "S3 IAM Role authentication is unavailable because role assumption is not enabled for this Airbyte Cloud workspace. "
@@ -123,8 +123,8 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
                     failure_type=FailureType.config_error,
                 )
             bootstrap_credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}
-            session_token = getenv("AWS_SESSION_TOKEN")
-            if session_token and session_token.strip():
+            session_token = (getenv("AWS_SESSION_TOKEN") or "").strip()
+            if session_token:
                 bootstrap_credentials["aws_session_token"] = session_token
 
         def refresh():

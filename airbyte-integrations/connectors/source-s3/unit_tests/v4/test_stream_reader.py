@@ -391,7 +391,13 @@ def test_cloud_iam_role_rejects_incomplete_bootstrap_before_creating_clients(
 
 @pytest.mark.parametrize(
     "cloud_signal, external_id",
-    [("AIRBYTE_EDITION", "workspace-id"), ("DEPLOYMENT_MODE", "workspace-id"), (None, "custom-external-id"), (None, None)],
+    [
+        ("AIRBYTE_EDITION", "workspace-id"),
+        ("DEPLOYMENT_MODE", "workspace-id"),
+        (None, "custom-external-id"),
+        (None, None),
+        (None, " \t"),
+    ],
 )
 @pytest.mark.parametrize("session_token", [None, " \t", "bootstrap-token"], ids=["without-token", "blank-token", "with-token"])
 def test_iam_role_bootstrap_credentials_are_used_for_initial_assumption_and_refresh(
@@ -427,10 +433,11 @@ def test_iam_role_bootstrap_credentials_are_used_for_initial_assumption_and_refr
     if cloud_signal and session_token and session_token.strip():
         bootstrap_keys["aws_session_token"] = session_token
     assert client.call_args_list == [call("sts", **bootstrap_keys)] * 2
+    normalized_external_id = (external_id or "").strip()
     assume_role = call(
         RoleArn="arn:aws:iam::123456789012:role/my-role",
         RoleSessionName="airbyte-source-s3",
-        **({"ExternalId": external_id} if external_id else {}),
+        **({"ExternalId": normalized_external_id} if normalized_external_id else {}),
     )
     assert client.return_value.assume_role.call_args_list == [assume_role] * 2
 
