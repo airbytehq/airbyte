@@ -111,6 +111,15 @@ data class SshTunnelEndpoint(
  * verified" warning is logged once per manager, not per caller and not per reconnect, unless the
  * bastion later presents a different key. [toString] and the log lines of this class name hosts and
  * ports only.
+ *
+ * A lost tunnel is re-established first and logged afterwards. A connector logs to its standard
+ * output, and a log call does not return while nobody reads that output; a tunnel that waited for
+ * one would stay down for as long. The lines about the loss, about what the first attempt did and
+ * about its outcome are therefore written when that attempt is over, in that order, and they carry
+ * the time at which they are written. Later attempts log as they go: each comes after a pause and
+ * after the line about the attempt before it. The lock of the manager is not held while a log call
+ * is made, so a caller of [endpoint] never waits for one. The SSH library logs its own warnings on
+ * its own threads as they happen; they are not held back.
  */
 class SshTunnelManager
 internal constructor(
@@ -382,13 +391,35 @@ internal constructor(
     /**
      * The background reconnect: attempts until the tunnel listens on its port again, the manager is
      * closed, or the bastion is refused for its host key.
+     *
+     * Nothing is logged between the loss and the end of the first attempt. A log call does not
+     * return while the standard output of the connector is not read, and until the tunnel is back
+     * nothing listens on its local port: the first attempt is made first, and then the loss, what
+     * the attempt did and its outcome are logged, in that order. Later attempts come after a pause
+     * and after the log line of the attempt before them, and log as they go. The lock is never held
+     * while a log call is made.
      */
     private fun reestablish() {
         val endpoint: SshTunnelEndpoint = checkNotNull(localEndpoint)
         val connector: SshTunnelConnector = checkNotNull(connector)
         val bastion: String = connector.bastionAddress
+        // Keeps the log lines of the first attempt until reportLoss().
+        val firstAttemptLog = SshHeldLog()
+        var lost: SshTunnelConnection? = null
+        var lossReported = false
+        // Call without the lock, once the first attempt is over or will not be made.
+        fun reportLoss() {
+            if (lost != null && !lossReported) {
+                lossReported = true
+                log.warn {
+                    "The SSH session of the tunnel through the bastion $bastion was lost. " +
+                        "Re-establishing the tunnel on $endpoint."
+                }
+            }
+            firstAttemptLog.release()
+        }
         try {
-            val lost: SshTunnelConnection? = lock.withLock {
+            lost = lock.withLock {
                 connection.also {
                     connection = null
                     if (it != null) {
@@ -398,14 +429,8 @@ internal constructor(
                     }
                 }
             }
-            if (lost != null) {
-                log.warn {
-                    "The SSH session of the tunnel through the bastion $bastion was lost. " +
-                        "Re-establishing the tunnel on $endpoint."
-                }
-                // Stopping the client of the lost connection is what frees the local port.
-                closeQuietly(lost)
-            }
+            // Stopping the client of the lost connection is what frees the local port.
+            lost?.let { closeQuietly(it, firstAttemptLog) }
             // A bastion that takes the login and then ends the session, over and over, is not
             // dialled in a tight loop: the first attempt waits as well, up to the maximum pause.
             var pause: Duration = policy.pauseBefore(lock.withLock { shortLivedConnections })
@@ -420,7 +445,8 @@ internal constructor(
                 attempt++
                 val failure: SshTunnelAttemptFailure =
                     try {
-                        val opened: SshTunnelConnection = connect(connector, endpoint.port)
+                        val opened: SshTunnelConnection =
+                            connect(connector, endpoint.port, firstAttemptLog)
                         val seconds: Long? = lock.withLock {
                             // close() sets the flag before it takes the lock to drop the
                             // connection: a connection that is adopted here is one it drops.
@@ -437,9 +463,12 @@ internal constructor(
                             }
                         }
                         if (seconds == null) {
-                            closeQuietly(opened)
+                            closeQuietly(opened, firstAttemptLog)
                             return
                         }
+                        // The tunnel is up and the callers of endpoint() are released: from here
+                        // on a log call that does not return holds up nobody.
+                        reportLoss()
                         log.info {
                             "The SSH tunnel through the bastion $bastion is re-established on " +
                                 "$endpoint, after $attempt attempts in $seconds seconds."
@@ -467,6 +496,7 @@ internal constructor(
                         refusal = RememberedFailure(failure.failure)
                         changed.signalAll()
                     }
+                    reportLoss()
                     log.warn {
                         "The SSH tunnel on $endpoint is down and is not re-established in the " +
                             "background: ${failure.reason}"
@@ -479,6 +509,7 @@ internal constructor(
                     if (failure.kind == SshTunnelFailureKind.LOGIN_REFUSED) policy.maxPause
                     else policy.pauseBefore(attempt + 1)
                 lock.withLock { outage?.failed(attempt, failure) }
+                reportLoss()
                 if (attempt <= ATTEMPTS_LOGGED || attempt % ATTEMPTS_LOGGED_EVERY == 0) {
                     log.warn {
                         "Attempt $attempt to re-establish the SSH tunnel through the bastion " +
@@ -494,6 +525,8 @@ internal constructor(
                 }
                 changed.signalAll()
             }
+            // For the ways out before the first attempt was over: the manager was closed.
+            reportLoss()
         }
     }
 
@@ -526,17 +559,21 @@ internal constructor(
     }
 
     /** One connection attempt that [close] can end from another thread. Call without the lock. */
-    private fun connect(connector: SshTunnelConnector, localPort: Int): SshTunnelConnection {
+    private fun connect(
+        connector: SshTunnelConnector,
+        localPort: Int,
+        logLines: SshHeldLog = SshHeldLog.NONE,
+    ): SshTunnelConnection {
         try {
             val opened: SshTunnelConnection =
-                connector.connect(localPort) { client ->
+                connector.connect(localPort, logLines) { client ->
                     connecting = client
                     clientObserver(client)
                     // close() either saw the client above and stops it, or is seen here.
                     checkNotClosed()
                 }
             if (isClosed) {
-                opened.close()
+                opened.close(logLines)
             }
             checkNotClosed()
             return opened
@@ -568,11 +605,16 @@ internal constructor(
         }
     }
 
-    private fun closeQuietly(dropped: SshTunnelConnection) {
+    private fun closeQuietly(
+        dropped: SshTunnelConnection,
+        logLines: SshHeldLog = SshHeldLog.NONE,
+    ) {
         try {
-            dropped.close()
+            dropped.close(logLines)
         } catch (e: Exception) {
-            log.warn { "The SSH client did not stop cleanly: ${describeRootCause(e)}" }
+            logLines.log {
+                log.warn { "The SSH client did not stop cleanly: ${describeRootCause(e)}" }
+            }
         }
     }
 

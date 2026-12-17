@@ -184,14 +184,62 @@ internal class SshTunnelConnection(
      * Both waits are bounded. Calling it twice is harmless.
      */
     override fun close() {
-        log.info { "Closing SSH client session." }
+        close(SshHeldLog.NONE)
+    }
+
+    /** [close], with its log lines going through [logLines]. */
+    fun close(logLines: SshHeldLog) {
+        logLines.log { log.info { "Closing SSH client session." } }
         try {
             session.close(true).await(closeTimeout)
         } catch (e: Exception) {
-            log.debug { "The SSH client session was not closed cleanly: ${e.javaClass.name}." }
+            logLines.log {
+                log.debug { "The SSH client session was not closed cleanly: ${e.javaClass.name}." }
+            }
         }
-        log.info { "Closing SSH client." }
+        logLines.log { log.info { "Closing SSH client." } }
         client.stop()
+    }
+}
+
+/**
+ * Log lines that are written later, once the work that they describe is done.
+ *
+ * A connector logs to its standard output, and a log call does not return for as long as nobody
+ * reads that output. [SshTunnelManager] therefore re-establishes a lost tunnel first and describes
+ * it afterwards: the log calls of the first attempt are kept here and made by [release], in the
+ * order in which they were handed in. From then on [log] makes a log call at once.
+ *
+ * Safe to use from any thread. No lock is held while a log call is made.
+ */
+internal class SshHeldLog {
+    private val held = ArrayList<() -> Unit>()
+    private var released = false
+
+    /** Runs [line], which makes one log call: on [release], or now when that is over. */
+    fun log(line: () -> Unit) {
+        synchronized(this) {
+            if (!released) {
+                held.add(line)
+                return
+            }
+        }
+        line()
+    }
+
+    /** Makes the log calls that were kept. Calling it twice is harmless. */
+    fun release() {
+        val lines: List<() -> Unit> =
+            synchronized(this) {
+                released = true
+                held.toList().also { held.clear() }
+            }
+        lines.forEach { it() }
+    }
+
+    companion object {
+        /** Keeps nothing: every log call is made at once. */
+        val NONE: SshHeldLog = SshHeldLog().also { it.release() }
     }
 }
 
@@ -213,6 +261,9 @@ internal class SshTunnelConnection(
  *   method or by the `password` method, see [SshSessionPassword].
  * - A session whose keep-alive requests stay unanswered for about [silentAfter] is closed by the
  *   client, see [createClient].
+ * - What a [connect] logs, the warnings of its [SshHostKeyVerifier] included, goes through the
+ *   [SshHeldLog] it is given: the caller decides whether a log call may come before the bastion is
+ *   dialled.
  */
 internal class SshTunnelConnector(
     private val remote: SshdSocketAddress,
@@ -252,25 +303,28 @@ internal class SshTunnelConnector(
      * @param localPort the loopback port on which the forwarder must listen; 0 for any free port.
      *   The forwarder never listens on another port than the one asked for: a port that something
      *   else holds is a failure of the kind [SshTunnelFailureKind.LOCAL_PORT_IN_USE].
+     * @param logLines what the log lines of this attempt go through: [SshHeldLog.NONE] to log as
+     *   things happen, or a log that the caller releases when the attempt is over
      * @param onClientStarted called with the client once it is started and before it connects. The
      *   caller may keep it to stop a connection attempt from another thread, and may throw to end
      *   the attempt; what it throws is thrown as it is.
      */
     fun connect(
         localPort: Int = 0,
+        logLines: SshHeldLog = SshHeldLog.NONE,
         onClientStarted: (SshClient) -> Unit = {},
     ): SshTunnelConnection {
-        log.info { "Creating SSH client." }
+        logLines.log { log.info { "Creating SSH client." } }
         val client: SshClient = createClient(connectionOptions, silentAfter)
         val verifier: SshHostKeyVerifier =
-            client.trustBastion(trust, bastion.host, unverifiedWarnings)
+            client.trustBastion(trust, bastion.host, unverifiedWarnings, logLines)
         var clientStarted = false
         try {
             client.start()
             onClientStarted(client)
             clientStarted = true
             // Create session.
-            log.info { "Creating SSH client session." }
+            logLines.log { log.info { "Creating SSH client session." } }
             val connectFuture: ConnectFuture =
                 client.connect(bastion.user, bastion.host, bastion.port)
             val session: ClientSession = connectFuture.verify(timeout).session
@@ -280,12 +334,12 @@ internal class SshTunnelConnector(
                     session.passwordIdentityProvider = SshSessionPassword(method.password)
             }
             session.auth().verify(timeout)
-            log.info { "Established tunneling session to $remote." }
+            logLines.log { log.info { "Established tunneling session to $remote." } }
             // Start port forwarding.
             val localhost: String = SshdSocketAddress.LOCALHOST_ADDRESS.hostName
             val local = SshdSocketAddress(InetSocketAddress.createUnresolved(localhost, localPort))
             val address: SshdSocketAddress = session.startLocalPortForwarding(local, remote)
-            log.info { "Port forwarding started on $address." }
+            logLines.log { log.info { "Port forwarding started on $address." } }
             return SshTunnelConnection(client, session, address)
         } catch (e: Throwable) {
             // Whatever failed, the started client must not outlive this call.

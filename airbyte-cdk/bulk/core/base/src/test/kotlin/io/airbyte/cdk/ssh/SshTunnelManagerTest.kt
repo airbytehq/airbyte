@@ -629,6 +629,99 @@ class SshTunnelManagerTest {
     }
 
     @Test
+    fun `a lost session is re-established before anything about it is logged`() {
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                LogCapture().use { logs ->
+                    val manager: SshTunnelManager =
+                        registry.get(tunnelKey(server, echo.address, trusting(server, host)))
+                    val endpoint: SshTunnelEndpoint = manager.endpoint()
+                    val bastion = "localhost:${server.port}"
+                    assertEquals("before", roundTrip(endpoint, "before"))
+                    val linesOfTheOpening: List<String> = logs.all()
+
+                    // Nobody reads the output of the connector from here on: no log call of the
+                    // tunnel code returns.
+                    logs.blockOutput()
+                    server.killSessions()
+                    await("a new SSH session is established") { server.sessions.get() == 2 }
+                    await("data flows through $endpoint again") {
+                        roundTrip(endpoint, "after") == "after"
+                    }
+                    // Only then does the reconnect say that the session was lost, and that log
+                    // call does not return.
+                    val lostLine =
+                        "The SSH session of the tunnel through the bastion $bastion was lost. " +
+                            "Re-establishing the tunnel on $endpoint."
+                    await("the reconnect logs that the session was lost") {
+                        logs.blockedCalls().isNotEmpty()
+                    }
+                    assertEquals(listOf(lostLine), logs.blockedCalls())
+                    assertEquals(1, reconnectThreads().size)
+                    assertEquals(linesOfTheOpening, logs.all())
+                    // The tunnel works meanwhile, also for a caller that asks the manager: the
+                    // lock is not held by the thread whose log call does not return.
+                    val asked: Future<SshTunnelEndpoint> =
+                        executor.submit(Callable { manager.endpoint() })
+                    assertEquals(endpoint, asked.get(15, TimeUnit.SECONDS))
+                    assertEquals("still", roundTrip(endpoint, "still"))
+                    assertEquals(2, server.sessions.get())
+                    assertEquals(listOf(lostLine), logs.blockedCalls())
+
+                    // The output is read again: the loss, what the attempt did and its outcome
+                    // are logged, in that order.
+                    logs.unblockOutput()
+                    await("the reconnect is over") { reconnectThreads().isEmpty() }
+                    val lines: List<String> = logs.all().drop(linesOfTheOpening.size)
+                    assertEquals(8, lines.size, lines.toString())
+                    assertEquals(
+                        listOf(
+                            lostLine,
+                            "Closing SSH client session.",
+                            "Closing SSH client.",
+                            "Creating SSH client.",
+                            "Creating SSH client session.",
+                            "Established tunneling session to ${echo.address}.",
+                        ),
+                        lines.take(6),
+                    )
+                    assertTrue(
+                        lines[6].startsWith("Port forwarding started on ") &&
+                            lines[6].endsWith(":${endpoint.port}."),
+                        lines[6],
+                    )
+                    assertTrue(
+                        Regex(
+                                Regex.escape(
+                                    "The SSH tunnel through the bastion $bastion is " +
+                                        "re-established on $endpoint, after 1 attempts in ",
+                                ) + "\\d+ seconds\\.",
+                            )
+                            .matches(lines[7]),
+                        lines[7],
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `held log lines are written on release, in order, and at once from then on`() {
+        val written = CopyOnWriteArrayList<String>()
+        val held = SshHeldLog()
+        held.log { written.add("first") }
+        held.log { written.add("second") }
+        assertEquals(emptyList<String>(), written)
+        held.release()
+        assertEquals(listOf("first", "second"), written)
+        held.log { written.add("third") }
+        held.release()
+        assertEquals(listOf("first", "second", "third"), written)
+        SshHeldLog.NONE.log { written.add("at once") }
+        assertEquals("at once", written.last())
+    }
+
+    @Test
     fun `a tunnel whose bastion is verified by a host certificate is re-established`() {
         val ca: KeyPair = key("manager-ca")
         val otherCa: KeyPair = key("manager-other-ca")
@@ -678,6 +771,16 @@ class SshTunnelManagerTest {
                             logs.warnings().filter { it.contains("to re-establish the SSH tunnel") }
                         assertTrue(logged.size in 5..7, logged.toString())
                         assertTrue(logged.first().startsWith("Attempt 1 to re-establish"))
+                        // The loss is logged when the first attempt is over, right before it.
+                        val warnings: List<String> = logs.warnings()
+                        val lostAt: Int =
+                            warnings.indexOf(
+                                "The SSH session of the tunnel through the bastion " +
+                                    "localhost:${network.port} was lost. Re-establishing the " +
+                                    "tunnel on $endpoint.",
+                            )
+                        assertTrue(lostAt >= 0, warnings.toString())
+                        assertEquals(logged.first(), warnings[lostAt + 1])
 
                         // Nobody calls endpoint(): a pool only knows the address.
                         network.mode = Network.Mode.UP

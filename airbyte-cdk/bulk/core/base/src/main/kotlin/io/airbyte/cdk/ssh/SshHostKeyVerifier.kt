@@ -94,6 +94,8 @@ internal class SshHostKeyVerifier(
      */
     bastionHost: String,
     private val unverifiedWarnings: SshUnverifiedHostKeyWarnings = SshUnverifiedHostKeyWarnings(),
+    /** What the warnings go through; the library calls the verifier while a connection is made. */
+    private val logLines: SshHeldLog = SshHeldLog.NONE,
 ) : ServerKeyVerifier {
     private val bastionHost: String = bastionHost.lowercase()
 
@@ -142,7 +144,7 @@ internal class SshHostKeyVerifier(
                 decide(serverKey, clientSession)
             } catch (e: Exception) {
                 // Never reached with a healthy library; a failed check must not accept a key.
-                log.warn(e) { "The SSH bastion host key could not be checked." }
+                logLines.log { log.warn(e) { "The SSH bastion host key could not be checked." } }
                 SshHostKeyDecision(
                     // Without a trust setting a plain key needs no check, and is accepted as ever.
                     accepted = trust.isEmpty && serverKey !is OpenSshCertificate,
@@ -156,20 +158,24 @@ internal class SshHostKeyVerifier(
             val reportedBefore: List<String>? =
                 unverifiedWarnings.firstReport(decision.presentedKey)
             if (reportedBefore != null) {
-                log.warn {
-                    "The identity of the SSH bastion is not verified: it presented the host key " +
-                        "${decision.presentedKey} and no trusted host key is configured. " +
-                        if (reportedBefore.isEmpty()) {
-                            ""
-                        } else {
-                            "This is not the host key it presented before " +
-                                "(${reportedBefore.joinToString()}). "
-                        } +
-                        "Set $TRUSTED_HOST_KEYS_SETTING to pin it."
+                logLines.log {
+                    log.warn {
+                        "The identity of the SSH bastion is not verified: it presented the host " +
+                            "key ${decision.presentedKey} and no trusted host key is configured. " +
+                            if (reportedBefore.isEmpty()) {
+                                ""
+                            } else {
+                                "This is not the host key it presented before " +
+                                    "(${reportedBefore.joinToString()}). "
+                            } +
+                            "Set $TRUSTED_HOST_KEYS_SETTING to pin it."
+                    }
                 }
             }
         } else if (!decision.accepted) {
-            log.warn { describeSshHostKeyRefusal(decision, trustedHostKeys, trustedCaKeys) }
+            logLines.log {
+                log.warn { describeSshHostKeyRefusal(decision, trustedHostKeys, trustedCaKeys) }
+            }
         }
         return decision.accepted
     }
@@ -338,7 +344,9 @@ internal class SshHostKeyVerifier(
                     verifier.verify(session, certificate.signature)
                 }
         } catch (e: Exception) {
-            log.warn(e) { "The CA signature of the SSH host certificate could not be checked." }
+            logLines.log {
+                log.warn(e) { "The CA signature of the SSH host certificate could not be checked." }
+            }
             false
         }
 
@@ -547,8 +555,9 @@ internal fun SshClient.trustBastion(
     trust: SshTrustedHostMaterial,
     bastionHost: String,
     unverifiedWarnings: SshUnverifiedHostKeyWarnings = SshUnverifiedHostKeyWarnings(),
+    logLines: SshHeldLog = SshHeldLog.NONE,
 ): SshHostKeyVerifier {
-    val verifier = SshHostKeyVerifier(trust, bastionHost, unverifiedWarnings)
+    val verifier = SshHostKeyVerifier(trust, bastionHost, unverifiedWarnings, logLines)
     serverKeyVerifier = verifier
     signatureFactories = orderSshHostKeyAlgorithms(trust, signatureFactories)
     keyExchangeFactories = certificateBlindKeyExchanges(keyExchangeFactories)

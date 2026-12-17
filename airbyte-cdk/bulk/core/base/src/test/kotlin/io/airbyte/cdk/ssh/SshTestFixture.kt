@@ -22,6 +22,7 @@ import java.time.Instant
 import java.util.Base64
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.atomic.AtomicInteger
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -696,9 +697,18 @@ internal object SshTestFixture {
 
     // ---- logs -----------------------------------------------------------------------------
 
-    /** Collects the log events of the SSH tunnel code while it is open. */
+    /**
+     * Collects the log events of the SSH tunnel code while it is open.
+     *
+     * It can also stand in for a standard output that nobody reads: from [blockOutput] to
+     * [unblockOutput], a log call of the SSH tunnel code does not return, as a log call of a
+     * connector does not while its output is not read. Such a call is listed by [blockedCalls] at
+     * once, and by [all] only when it has returned.
+     */
     class LogCapture : AutoCloseable {
         private val events = CopyOnWriteArrayList<Pair<Level, String>>()
+        private val blocked = CopyOnWriteArrayList<String>()
+        @Volatile private var outputBlock: CountDownLatch? = null
         private val context = LogManager.getContext(false) as LoggerContext
         private val appender =
             object :
@@ -711,7 +721,13 @@ internal object SshTestFixture {
                 ) {
                 override fun append(event: LogEvent) {
                     if (event.loggerName.startsWith("io.airbyte.cdk.ssh")) {
-                        events.add(event.level to event.message.formattedMessage)
+                        val level: Level = event.level
+                        val message: String = event.message.formattedMessage
+                        outputBlock?.let {
+                            blocked.add(message)
+                            awaitUnblocked(it)
+                        }
+                        events.add(level to message)
                     }
                 }
             }
@@ -724,9 +740,39 @@ internal object SshTestFixture {
 
         fun warnings(): List<String> = events.filter { it.first == Level.WARN }.map { it.second }
 
+        /** The messages of the log calls that have returned, in order. */
         fun all(): List<String> = events.map { it.second }
 
+        /** The messages of the log calls that were made since [blockOutput], returned or not. */
+        fun blockedCalls(): List<String> = blocked.toList()
+
+        /** From here on, a log call of the SSH tunnel code does not return. */
+        fun blockOutput() {
+            outputBlock = CountDownLatch(1)
+        }
+
+        /** The log calls that did not return do so now, and log calls return at once again. */
+        fun unblockOutput() {
+            outputBlock?.countDown()
+            outputBlock = null
+        }
+
+        /** A thread that is interrupted goes on waiting, and is interrupted when it returns. */
+        private fun awaitUnblocked(block: CountDownLatch) {
+            var interrupted = false
+            while (true) {
+                try {
+                    block.await()
+                    break
+                } catch (_: InterruptedException) {
+                    interrupted = true
+                }
+            }
+            if (interrupted) Thread.currentThread().interrupt()
+        }
+
         override fun close() {
+            unblockOutput()
             context.configuration.rootLogger.removeAppender(appender.name)
             context.updateLoggers()
             appender.stop()
