@@ -83,7 +83,8 @@ This page guides you through setting up the [Snapchat Marketing](https://develop
 10. (Optional) Choose the **View Attribution Window**. Options: `none`, `1_HOUR`, `3_HOUR`, `6_HOUR`, `1_DAY` (default), `7_DAY`.
 11. (Optional) Enter **Organization IDs** to limit syncing to specific organizations. If left blank, all organizations accessible to the authenticated user are synced.
 12. (Optional) Enter **Ad Account IDs** to limit syncing to specific ad accounts. If left blank, all ad accounts under the synced organizations are included.
-13. Click **Set up source**.
+13. (Optional) Enter the **Stats Lookback Window (Days)**: how many days before the last synced stats day each incremental sync of the hourly and daily stats streams re-reads. Defaults to `2`. See [Stats lookback window](#stats-lookback-window).
+14. Click **Set up source**.
 
 <!-- /env:cloud -->
 
@@ -103,7 +104,8 @@ This page guides you through setting up the [Snapchat Marketing](https://develop
 9. (Optional) Choose the **View Attribution Window**. Options: `none`, `1_HOUR`, `3_HOUR`, `6_HOUR`, `1_DAY` (default), `7_DAY`.
 10. (Optional) Enter **Organization IDs** to limit syncing to specific organizations. If left blank, all organizations accessible to the authenticated user are synced.
 11. (Optional) Enter **Ad Account IDs** to limit syncing to specific ad accounts. If left blank, all ad accounts under the synced organizations are included.
-12. Click **Set up source**.
+12. (Optional) Enter the **Stats Lookback Window (Days)**: how many days before the last synced stats day each incremental sync of the hourly and daily stats streams re-reads. Defaults to `2`. See [Stats lookback window](#stats-lookback-window).
+13. Click **Set up source**.
 
 <!-- /env:oss -->
 
@@ -142,6 +144,16 @@ Spend metrics are reported in [micro-currency](https://developers.snap.com/api/m
 
 The coupon fields are only available in the Ads, AdSquads, and Campaigns stats streams. They were added in version 1.6.0-rc.1, the release candidate for 1.6.0. The three AdAccounts stats streams return `spend` only, because Snapchat's ad account stats endpoint rejects requests for any other metric.
 
+### Stats lookback window
+
+Each incremental sync of the hourly and daily stats streams re-reads the days inside the **Stats Lookback Window (Days)** before the last synced stats day. A re-read record has the same primary key as the record it restates. A deduped sync mode keeps the latest record per key; an append sync mode adds one more record per key on every re-read.
+
+With **Action Report Time** set to `impression`, Snapchat reports a conversion on the day of the ad impression, so a stats day keeps gaining conversions until the attribution windows close: up to 28 days with the default **Swipe Up Attribution Window**. The default lookback of 2 days misses the conversions that arrive later. Set the lookback to at least the longer of the **Swipe Up Attribution Window** and the **View Attribution Window**, plus 2 days as a buffer: 30 or more for a `28_DAY` swipe-up window. The maximum is 90.
+
+A longer lookback re-reads more days on every sync, which means more API requests and more emitted records. The connector slices requests by month on the daily streams and by week on the hourly streams.
+
+A change to the lookback or to **Action Report Time** applies to the days inside the lookback window of the next sync. Refresh the stats streams to restate older days.
+
 ## Performance considerations
 
 The Snapchat Marketing API enforces rate limits of 20 requests per second at the app level and 10 requests per second per access token. The connector handles HTTP 429 responses with automatic retries and backoff.
@@ -161,6 +173,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version    | Date       | Pull Request                                             | Subject                                                                        |
 |:-----------|:-----------|:---------------------------------------------------------|:-------------------------------------------------------------------------------|
+| 1.7.0 | 2026-12-16 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Add the Stats Lookback Window (Days) option, so the stats streams can re-read late-attributed conversions |
 | 1.6.12 | 2026-11-10 | [91723](https://github.com/airbytehq/airbyte/pull/91723) | Update dependencies |
 | 1.6.11 | 2026-11-05 | [89027](https://github.com/airbytehq/airbyte/pull/89027) | Read every organization and ad account as a parent, so Start Date and End Date no longer empty the streams under them |
 | 1.6.10 | 2026-11-04 | [90345](https://github.com/airbytehq/airbyte/pull/90345) | Simplify error handler configuration with no change in behavior |

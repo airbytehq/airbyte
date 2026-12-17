@@ -6,11 +6,14 @@ from http import HTTPStatus
 from typing import List, Optional
 from unittest import TestCase
 
+import yaml
+
 from airbyte_cdk.models import AirbyteStateMessage, SyncMode
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
 from airbyte_cdk.test.mock_http import HttpMocker
 from airbyte_cdk.test.state_builder import StateBuilder
 
+from ..conftest import _YAML_FILE_PATH
 from .config import AD_ACCOUNT_ID, CAMPAIGN_ID, ORGANIZATION_ID, ConfigBuilder
 from .request_builder import OAuthRequestBuilder, RequestBuilder
 from .response_builder import (
@@ -20,6 +23,7 @@ from .response_builder import (
     error_response,
     oauth_response,
     organizations_response,
+    stats_daily_response,
     stats_lifetime_response,
     stats_timeseries_response,
 )
@@ -78,6 +82,21 @@ def _setup_parent_mocks_multiple_campaigns(http_mocker: HttpMocker, campaign_ids
     http_mocker.get(
         RequestBuilder.campaigns_endpoint(AD_ACCOUNT_ID).build(),
         create_multiple_records_response("campaigns", campaign_ids),
+    )
+
+
+def _daily_stats_request(start_time: str, end_time: str, action_report_time: str = "conversion") -> RequestBuilder:
+    manifest = yaml.safe_load(_YAML_FILE_PATH.read_text())
+    request_parameters = manifest["definitions"]["streams"]["campaigns_stats_daily"]["retriever"]["requester"]["request_parameters"]
+    return (
+        RequestBuilder.campaigns_stats_endpoint(CAMPAIGN_ID)
+        .with_fields(request_parameters["fields"])
+        .with_granularity("DAY")
+        .with_action_report_time(action_report_time)
+        .with_view_attribution_window("1_DAY")
+        .with_swipe_up_attribution_window("28_DAY")
+        .with_start_time(start_time)
+        .with_end_time(end_time)
     )
 
 
@@ -285,3 +304,58 @@ class TestCampaignsStatsIncremental(TestCase):
         assert state_cursor_value == record_cursor_value or state_cursor_value.startswith(
             record_cursor_value[:10]
         ), f"Expected state to match latest record. State: {state_cursor_value}, Record: {record_cursor_value}"
+
+    @HttpMocker()
+    def test_incremental_sync_rereads_two_days_by_default(self, http_mocker: HttpMocker) -> None:
+        state = StateBuilder().with_stream_state("campaigns_stats_daily", {"start_time": "2024-01-20T00:00:00.000000Z"}).build()
+        request = _daily_stats_request(start_time="2024-01-18T00:00:00", end_time="2024-01-31T00:00:00").build()
+
+        _setup_parent_mocks(http_mocker)
+        http_mocker.get(
+            request,
+            stats_daily_response(
+                entity_id=CAMPAIGN_ID,
+                start_time="2024-01-19T00:00:00.000-0800",
+                end_time="2024-01-20T00:00:00.000-0800",
+                stats={"impressions": 1000, "conversion_purchases": 3},
+            ),
+        )
+
+        output = _read(config_builder=config(), stream_name="campaigns_stats_daily", sync_mode=SyncMode.incremental, state=state)
+
+        http_mocker.assert_number_of_calls(request, 1)
+        assert len(output.records) == 1
+        record = output.records[0].record.data
+        assert record["start_time"] == "2024-01-19T00:00:00.000-0800"
+        assert record["conversion_purchases"] == 3
+
+    @HttpMocker()
+    def test_incremental_sync_rereads_configured_stats_lookback_window(self, http_mocker: HttpMocker) -> None:
+        state = StateBuilder().with_stream_state("campaigns_stats_daily", {"start_time": "2024-01-20T00:00:00.000000Z"}).build()
+        request = _daily_stats_request(
+            start_time="2024-01-10T00:00:00", end_time="2024-01-31T00:00:00", action_report_time="impression"
+        ).build()
+
+        _setup_parent_mocks(http_mocker)
+        http_mocker.get(
+            request,
+            stats_daily_response(
+                entity_id=CAMPAIGN_ID,
+                start_time="2024-01-12T00:00:00.000-0800",
+                end_time="2024-01-13T00:00:00.000-0800",
+                stats={"impressions": 1000, "conversion_purchases": 3},
+            ),
+        )
+
+        output = _read(
+            config_builder=config().with_action_report_time("impression").with_stats_lookback_window_days(10),
+            stream_name="campaigns_stats_daily",
+            sync_mode=SyncMode.incremental,
+            state=state,
+        )
+
+        http_mocker.assert_number_of_calls(request, 1)
+        assert len(output.records) == 1
+        record = output.records[0].record.data
+        assert record["start_time"] == "2024-01-12T00:00:00.000-0800"
+        assert record["conversion_purchases"] == 3
