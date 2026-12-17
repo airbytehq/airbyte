@@ -22,6 +22,10 @@ def base = baseFromSource
 
 dependencies {
     api base
+    // PEM and key handling. The BouncyCastle jars must share one version; 1.86 is the version the
+    // base constrains the family to.
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
     // Fixtures that build on the base fixtures declare them the same way:
     // testFixturesApi testFixtures(base)
 }
