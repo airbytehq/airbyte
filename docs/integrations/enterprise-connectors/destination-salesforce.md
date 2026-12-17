@@ -145,6 +145,7 @@ For each lookup or master-detail field, the field mapping also offers one `<rela
 
 - These fields appear only for parents that have an external ID field, are visible to the authenticated user, and are objects the connector can write to.
 - Fields that can point at more than one object type, like `WhatId` on Task, don't get these fields.
+- In each row, set a parent by its record ID or by one external ID, not both. Salesforce rejects a row that fills in both, even when they point to the same parent. An empty value leaves the parent unchanged.
 - Upsert offers a master-detail field even when it doesn't allow reparenting, so that new records can be created with their parent. For existing records, Salesforce accepts the value only when it matches the current parent. A row that would move an existing record to a different parent is rejected.
 - Other fields that can be set only when a record is created aren't offered for upsert, because Salesforce rejects them on existing records even when the value doesn't change. Use insert to set them.
 
