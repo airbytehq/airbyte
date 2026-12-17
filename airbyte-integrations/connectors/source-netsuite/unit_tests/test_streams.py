@@ -1047,3 +1047,20 @@ def test_other_errors_still_fail_after_a_deleted_record(requests_mock):
 
     with pytest.raises(AirbyteTracedException):
         list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
+
+
+@pytest.mark.parametrize("failure", [{"status_code": 429}, {"status_code": 500}, {"exc": requests.exceptions.ConnectionError}])
+def test_retries_wait_with_growing_delays(requests_mock, failure):
+    stream = _make_real_stream()
+    requests_mock.get(
+        f"{stream.url_base}{RECORD_PATH}journalentry",
+        response_list=[failure] * 5 + [{"json": {"items": [{"links": [{"href": _record_url(1)}]}], "hasMore": False}}],
+    )
+    requests_mock.get(_record_url(1), response_list=[failure, {"json": {"id": "1"}}])
+
+    with patch("time.sleep") as sleep:
+        records = list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
+
+    assert records == [{"id": "1"}]
+    delays = [call.args[0] for call in sleep.call_args_list if call.args[0]]
+    assert delays == [6, 11, 21, 41, 81, 6], "each request starts again with the shortest delay"

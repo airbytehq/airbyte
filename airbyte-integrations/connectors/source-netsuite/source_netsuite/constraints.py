@@ -66,3 +66,7 @@ MAX_NETSUITE_AHEAD_OF_UTC_HOURS: int = 14
 # How far before the start of the sync the saved state stays. NetSuite returns dates with whole
 # minutes, and its clock can differ from the clock of this process.
 STATE_SAFETY_MARGIN_MINUTES: int = 5
+
+# The delay before the first retry of a request. It doubles with each retry, because NetSuite shares its
+# concurrency limit between all integrations of the account.
+RETRY_FACTOR_SECONDS: int = 5

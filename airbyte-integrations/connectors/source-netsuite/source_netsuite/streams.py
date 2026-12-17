@@ -14,6 +14,7 @@ from requests_oauthlib import OAuth1
 from airbyte_cdk import AirbyteTracedException
 from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from source_netsuite.constraints import (
     CUSTOM_INCREMENTAL_CURSOR,
     INCREMENTAL_CURSOR,
@@ -25,12 +26,23 @@ from source_netsuite.constraints import (
     RECORD_PATH,
     REFERAL_SCHEMA,
     REFERAL_SCHEMA_URL,
+    RETRY_FACTOR_SECONDS,
     SCHEMA_HEADERS,
     SLICE_DATE_FORMAT,
     STATE_SAFETY_MARGIN_MINUTES,
     USLESS_SCHEMA_ELEMENTS,
 )
 from source_netsuite.errors import NETSUITE_ERRORS_MAPPING, DateFormatExeption
+
+
+class NetsuiteBackoffStrategy(BackoffStrategy):
+    def backoff_time(
+        self,
+        response_or_exception: Optional[Union[requests.Response, requests.RequestException]],
+        attempt_count: int,
+    ) -> Optional[float]:
+        # The CDK adds one second to each of these delays.
+        return RETRY_FACTOR_SECONDS * 2 ** (attempt_count - 1)
 
 
 class NetsuiteStream(HttpStream, ABC):
@@ -155,6 +167,10 @@ class NetsuiteStream(HttpStream, ABC):
         # the date format returned is differnet than what we need to use in the query
         lmd_datetime = datetime.strptime(last_modified_date, NETSUITE_OUTPUT_DATETIME_FORMAT)
         return lmd_datetime.strftime(self.default_datetime_format)
+
+    def get_backoff_strategy(self) -> BackoffStrategy:
+        # CDK 7 does not read `retry_factor`: its default delays are five times shorter.
+        return NetsuiteBackoffStrategy()
 
     def request_params(self, next_page_token: Mapping[str, Any] = None, **kwargs) -> MutableMapping[str, Any]:
         params = {}
