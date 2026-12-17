@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2026 Airbyte, Inc., all rights reserved.
  */
-
 package io.airbyte.integrations.destination.bigquery.spec
 
+import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.airbyte.cdk.command.FeatureFlag
@@ -13,15 +13,6 @@ import io.airbyte.protocol.models.v0.ConnectorSpecification
 import io.micronaut.context.annotation.Primary
 import jakarta.inject.Singleton
 
-internal const val CREDENTIALS_JSON_PROPERTY = "credentials_json"
-
-/**
- * Marks `credentials_json` as required in the specification that Airbyte Cloud shows.
- *
- * The field is optional in [BigquerySpecification] because a self-managed deployment can give the
- * connector Google application default credentials. [BigqueryConfigurationFactory] also rejects a
- * Cloud configuration without a key, for configurations that do not go through the form.
- */
 @Singleton
 @Primary
 class BigqueryCloudSpecificationExtender(
@@ -34,10 +25,29 @@ class BigqueryCloudSpecificationExtender(
             return extended
         }
         val schema = extended.connectionSpecification.deepCopy<ObjectNode>()
-        val required = schema["required"] as? ArrayNode ?: schema.putArray("required")
-        if (required.none { it.asText() == CREDENTIALS_JSON_PROPERTY }) {
-            required.add(CREDENTIALS_JSON_PROPERTY)
+        val properties = schema.path("properties")
+        removeAdc(properties.path("authentication"), "auth_type")
+        properties.path("loading_method").path("oneOf").forEach { method ->
+            removeAdc(method.path("properties").path("credential"), "credential_type")
+        }
+        schema.putArray("anyOf").apply {
+            addObject().putArray("required").add("authentication")
+            addObject().putArray("required").add("credentials_json")
         }
         return extended.withConnectionSpecification(schema)
+    }
+
+    private fun removeAdc(choice: JsonNode, discriminator: String) {
+        val options = choice.path("oneOf") as? ArrayNode ?: return
+        val adcIndex = options.indexOfFirst {
+            it.path("properties").path(discriminator).path("const").asText() ==
+                BigqueryGcsAdcSpecification.TYPE ||
+                it.path("properties").path(discriminator).path("enum").any { value ->
+                    value.asText() == BigqueryGcsAdcSpecification.TYPE
+                }
+        }
+        if (adcIndex >= 0) {
+            options.remove(adcIndex)
+        }
     }
 }
