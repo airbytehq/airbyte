@@ -69,6 +69,8 @@ interface TlsDatabaseFixture : AutoCloseable {
     /**
      * OFF: the server has no TLS. OFFERED: TLS and plain connections. REQUIRED: plain connections
      * are refused. Default OFFERED.
+     *
+     * @throws UnsupportedOperationException when the database cannot run in [mode].
      */
     fun tls(mode: ServerTls)
 
@@ -76,7 +78,8 @@ interface TlsDatabaseFixture : AutoCloseable {
      * Makes the server refuse a TLS connection without a client certificate that [trustedCaPem]
      * signed.
      *
-     * @throws UnsupportedOperationException when the database has no client certificates.
+     * @throws UnsupportedOperationException for `true` when the database has no client
+     *   certificates.
      */
     fun requireClientCertificate(required: Boolean)
 

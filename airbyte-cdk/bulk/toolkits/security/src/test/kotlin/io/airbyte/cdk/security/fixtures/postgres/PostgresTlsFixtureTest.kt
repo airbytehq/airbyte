@@ -9,9 +9,8 @@ import io.airbyte.cdk.security.fixtures.ServerCertificate
 import io.airbyte.cdk.security.fixtures.ServerTls
 import io.airbyte.cdk.security.fixtures.TlsProbe
 import io.airbyte.cdk.security.fixtures.Verification
+import io.airbyte.cdk.security.fixtures.assertPresents
 import java.io.IOException
-import java.security.SignatureException
-import java.time.Instant
 import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
 import javax.net.ssl.SSLHandshakeException
@@ -291,40 +290,8 @@ class PostgresTlsFixtureTest {
     private fun startPlain(): PostgresWire.Reply =
         wire.startPlain(fixture.username, fixture.database)
 
-    /** Checks that the certificate [probe] received is the one [expected] stands for. */
-    private fun assertIs(expected: ServerCertificate, probe: TlsProbe) {
-        val certificate = probe.serverCertificate
-        val names = certificate.subjectAlternativeNames.map { it[1] as String }.toSet()
-        val signedByTrustedCa =
-            try {
-                certificate.verify(authority.certificate.publicKey)
-                true
-            } catch (e: SignatureException) {
-                false
-            }
-        val expired = certificate.notAfter.toInstant().isBefore(Instant.now())
-        val actual =
-            when {
-                !signedByTrustedCa -> ServerCertificate.OTHER_CA
-                expired -> ServerCertificate.EXPIRED
-                names == setOf("other.invalid") -> ServerCertificate.WRONG_HOST
-                else -> ServerCertificate.VALID
-            }
-        assertEquals(expected, actual)
-        if (expected != ServerCertificate.WRONG_HOST) {
-            assertTrue(
-                names.containsAll(setOf("localhost", "127.0.0.1", "0:0:0:0:0:0:0:1")),
-                "$names",
-            )
-            assertTrue(fixture.host in names, "$names")
-        }
-        if (expected == ServerCertificate.EXPIRED) {
-            val ended = certificate.notAfter.toInstant()
-            assertTrue(ended.isAfter(Instant.now().minusSeconds(2 * 3600)), "ended $ended")
-        } else {
-            certificate.checkValidity()
-        }
-    }
+    private fun assertIs(expected: ServerCertificate, probe: TlsProbe) =
+        assertPresents(expected, probe.serverCertificate, authority, fixture.host)
 
     /** Puts [identity] where psql in the container reads it; returns the connection keywords. */
     private fun installClient(
