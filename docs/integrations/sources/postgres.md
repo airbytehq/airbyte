@@ -299,6 +299,21 @@ To configure the Airbyte Postgres source with Entra authentication:
 3. Enable the **Entra service principal authentication** toggle.
 4. Provide the **Entra tenant ID** and **Entra client (or app) ID** of the service principal.
 
+## JDBC URL Params
+
+**JDBC URL Params** takes `name=value` pairs separated by `&`, for example `socketTimeout=600&ApplicationName=airbyte`. Each pair must have a name and a value. A name can't appear twice with different capitalization. The PostgreSQL JDBC driver matches names exactly, so write them as shown below.
+
+On Airbyte Cloud, the connector accepts the following parameter names. Starting with version 3.8.17, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. Self-managed Airbyte accepts any name.
+
+| Purpose | Parameters |
+| :--- | :--- |
+| Timeouts and keep-alive | `connectTimeout`, `loginTimeout`, `socketTimeout`, `cancelSignalTimeout`, `sslResponseTimeout`, `tcpKeepAlive` |
+| Network buffers | `tcpNoDelay`, `receiveBufferSize`, `sendBufferSize`, `maxSendBufferSize` |
+| Fetching and caching | `defaultRowFetchSize`, `adaptiveFetch`, `adaptiveFetchMaximum`, `adaptiveFetchMinimum`, `maxResultBuffer`, `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB` |
+| Logging and labels | `logServerErrorDetail`, `ApplicationName` |
+
+Set the SSL mode, certificates and credentials in their own fields. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, including `sslmode`.
+
 ## Limitations & Troubleshooting
 
 To see connector limitations, or troubleshoot your Postgres connector, see more [in our Postgres troubleshooting guide](/integrations/sources/postgres/postgres-troubleshooting).
@@ -369,6 +384,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.8.17 | 2026-12-17 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. Malformed parameters, and a name repeated with different capitalization, are now refused instead of ignored. On self-managed Airbyte, a JDBC URL parameter now replaces the connector's own setting of the same name, including `sslmode`. |
 | 3.8.16 | 2026-12-14 | [94459](https://github.com/airbytehq/airbyte/pull/94459) | Give the CDC replication connection the same driver properties as regular connections, including the SSL settings. It previously did not verify the server certificate or present a client certificate. |
 | 3.8.15 | 2026-12-09 | [94340](https://github.com/airbytehq/airbyte/pull/94340) | Classify connection timeouts (connect timeout and loginTimeout) as transient errors to allow sync retries. Fix an error-matching pattern to correctly classify backend I/O errors as transient. |
 | 3.8.14 | 2026-12-02 | [94009](https://github.com/airbytehq/airbyte/pull/94009) | Update base image to java-connector-base 2.0.6. |
