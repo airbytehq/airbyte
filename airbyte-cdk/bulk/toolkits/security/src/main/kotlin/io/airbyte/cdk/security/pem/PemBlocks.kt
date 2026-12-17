@@ -52,11 +52,24 @@ internal class PemText(val blocks: List<PemBlock>, val textAfter: String)
  *
  * The scanner looks for the `BEGIN` and `END` marker lines and does not depend on how the content
  * is broken into lines: Windows line ends, indented lines, blank lines, and content whose line
- * breaks were replaced by spaces all give the same blocks.
+ * breaks were replaced by spaces all give the same blocks. For the header lines of a block this
+ * holds for the two headers of a key that OpenSSL encrypted, `Proc-Type` and `DEK-Info`: they are
+ * found wherever they stand in a line. A line with another `Name: value` header is a header as a
+ * whole.
  */
 internal object PemBlocks {
     private val BEGIN = Regex("-----BEGIN ([A-Z0-9][A-Z0-9 ]*)-----")
+
+    /** A marker line as the scanner reads it. */
     private val MARKER = Regex("-----(BEGIN|END)\\b")
+
+    /**
+     * What a person sees as a marker line: also with a dash too few or too many and in any case.
+     */
+    private val MARKER_LIKE = Regex("-{4,}(BEGIN|END)\\b", RegexOption.IGNORE_CASE)
+
+    /** A header of an encrypted key with its value, which has no white space. */
+    private val KNOWN_HEADER = Regex("(Proc-Type|DEK-Info):[ \\t]*(\\S+)")
 
     fun scan(content: String): PemText {
         val blocks = mutableListOf<PemBlock>()
@@ -69,8 +82,20 @@ internal object PemBlocks {
             val end = content.indexOf(endMarker, bodyStart)
             val complete = end >= 0
             val body = content.substring(bodyStart, if (complete) end else content.length)
-            val lines = body.lines().map { it.trim() }.filter { it.isNotEmpty() }
-            val (headers, base64Lines) = lines.partition { ':' in it }
+            val headers = mutableListOf<String>()
+            val base64Lines = mutableListOf<String>()
+            for (line in body.lines().map { it.trim() }.filter { it.isNotEmpty() }) {
+                when {
+                    ':' !in line -> base64Lines += line
+                    KNOWN_HEADER.containsMatchIn(line) -> {
+                        KNOWN_HEADER.findAll(line).forEach {
+                            headers += "${it.groupValues[1]}: ${it.groupValues[2]}"
+                        }
+                        base64Lines += KNOWN_HEADER.replace(line, " ")
+                    }
+                    else -> headers += line
+                }
+            }
             blocks +=
                 PemBlock(
                     label = label,
@@ -86,4 +111,11 @@ internal object PemBlocks {
 
     /** True when [text] has a `BEGIN` or `END` marker, so it is more than a comment. */
     fun hasMarker(text: String): Boolean = MARKER.containsMatchIn(text)
+
+    /**
+     * True when [text] has a `BEGIN` or `END` marker or what is left of one: with four dashes or
+     * more in front of the word, in upper or lower case. Such text is a block that the scanner
+     * cannot read, not a comment.
+     */
+    fun hasMarkerLike(text: String): Boolean = MARKER_LIKE.containsMatchIn(text)
 }

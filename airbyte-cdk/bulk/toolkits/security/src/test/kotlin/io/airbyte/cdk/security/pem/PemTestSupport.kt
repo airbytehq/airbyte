@@ -2,6 +2,7 @@
 package io.airbyte.cdk.security.pem
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.SystemErrorException
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
@@ -15,10 +16,13 @@ import org.bouncycastle.asn1.ASN1EncodableVector
 import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.ASN1Sequence
+import org.bouncycastle.asn1.DERBitString
 import org.bouncycastle.asn1.DERSequence
+import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
 import org.bouncycastle.asn1.sec.ECPrivateKey
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.PKCS8Generator
 import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8EncryptorBuilder
@@ -91,6 +95,38 @@ object PemTestSupport {
         val key = ECPrivateKey.getInstance(info.parsePrivateKey())
         val curve = if (withCurve) info.privateKeyAlgorithm.parameters else null
         return ECPrivateKey(P256_ORDER_BITS, key.key, key.publicKey, curve).encoded
+    }
+
+    /**
+     * The SEC1 structure of an EC key without its curve.
+     *
+     * @param publicKey the public key whose point goes into the structure, as the tools write it,
+     *   or null for a structure without a public point.
+     * @param orderBits the size of the curve, which is the length of the private value.
+     */
+    fun sec1WithoutCurve(private: PrivateKey, publicKey: PublicKey?, orderBits: Int): ByteArray {
+        val info = PrivateKeyInfo.getInstance(private.encoded)
+        val key = ECPrivateKey.getInstance(info.parsePrivateKey())
+        val point: DERBitString? = publicKey?.let {
+            DERBitString(SubjectPublicKeyInfo.getInstance(it.encoded).publicKeyData.bytes)
+        }
+        return ECPrivateKey(orderBits, key.key, point, null).encoded
+    }
+
+    /**
+     * The `ENCRYPTED PRIVATE KEY` block of [pem] with another description of its encryption. The
+     * encrypted bytes stay as they are.
+     */
+    fun withEncryptionAlgorithm(
+        pem: String,
+        change: (AlgorithmIdentifier) -> AlgorithmIdentifier,
+    ): String {
+        val encrypted = EncryptedPrivateKeyInfo.getInstance(der(pem))
+        return pem(
+            "ENCRYPTED PRIVATE KEY",
+            EncryptedPrivateKeyInfo(change(encrypted.encryptionAlgorithm), encrypted.encryptedData)
+                .encoded,
+        )
     }
 
     /** The content of the `EC PARAMETERS` block that goes with an EC key in PKCS#8. */
@@ -177,28 +213,42 @@ object PemTestSupport {
     /**
      * Runs [block], which must end with a configuration error with exactly [message]. The error
      * must have no cause, and must not show any content line of [inputs] or any of [secrets].
-     *
-     * @param cause the type of the cause, for the one error that has a cause: a file that cannot be
-     *   written. The cause is then printed with the error and must show nothing either.
      */
     fun assertConfigError(
         message: String,
         inputs: List<String> = emptyList(),
         secrets: List<String> = emptyList(),
-        cause: Class<out Throwable>? = null,
         block: () -> Unit,
     ): ConfigErrorException {
         val error = assertThrows<ConfigErrorException> { block() }
         assertEquals(message, error.message)
+        assertNull(error.cause, "the error must not carry the exception of a parser")
+        assertNothingShown(error.message!!, inputs, secrets)
+        assertNothingShown(error.toString(), inputs, secrets)
+        assertNothingShown(error.stackTraceToString(), inputs, secrets)
+        return error
+    }
+
+    /**
+     * Runs [block], which must end with a system error with exactly [message]. Its cause, when
+     * [cause] is given, is of that type and has no cause itself; without [cause] the error has no
+     * cause. Nothing that the error prints shows a content line of [inputs].
+     */
+    fun assertSystemError(
+        message: String,
+        inputs: List<String> = emptyList(),
+        cause: Class<out Throwable>? = null,
+        block: () -> Unit,
+    ): SystemErrorException {
+        val error = assertThrows<SystemErrorException> { block() }
+        assertEquals(message, error.message)
         if (cause == null) {
-            assertNull(error.cause, "the error must not carry the exception of a parser")
+            assertNull(error.cause)
         } else {
             assertTrue(cause.isInstance(error.cause), "the cause is ${error.cause}")
             assertNull(error.cause!!.cause, "the cause must not carry another exception")
         }
-        assertNothingShown(error.message!!, inputs, secrets)
-        assertNothingShown(error.toString(), inputs, secrets)
-        assertNothingShown(error.stackTraceToString(), inputs, secrets)
+        assertNothingShown(error.stackTraceToString(), inputs)
         return error
     }
 

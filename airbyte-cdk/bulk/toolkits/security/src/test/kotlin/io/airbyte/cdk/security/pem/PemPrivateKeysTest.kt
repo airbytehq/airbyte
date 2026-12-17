@@ -12,6 +12,14 @@ import java.security.Security
 import java.security.interfaces.DSAPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.util.stream.Stream
+import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.DERNull
+import org.bouncycastle.asn1.pkcs.EncryptionScheme
+import org.bouncycastle.asn1.pkcs.KeyDerivationFunc
+import org.bouncycastle.asn1.pkcs.PBES2Parameters
+import org.bouncycastle.asn1.pkcs.PBKDF2Params
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
+import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.openssl.PKCS8Generator
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -69,11 +77,19 @@ class PemPrivateKeysTest {
         }
     }
 
-    @Test
-    fun `reads an unencrypted key whose line breaks became spaces`() {
-        for (identity in IDENTITIES.values) {
-            val pem = identity.keyPem().trim().replace("\n", " ")
-            val key = PemPrivateKeys.parse(pem, KEY_SETTING)
+    @ParameterizedTest(name = "{0} {1}")
+    @MethodSource("formats")
+    fun `reads each format when its line breaks became spaces`(
+        algorithm: KeyAlgorithm,
+        format: KeyFormat,
+    ) {
+        val identity = IDENTITIES.getValue(algorithm)
+        val passphrase = PASSPHRASE.takeIf { format.encrypted }
+        val pem = identity.keyPem(format, passphrase)
+        for (separator in listOf(" ", "  ", "\t")) {
+            val oneLine = pem.trim().replace("\n", separator)
+            assertFalse('\n' in oneLine)
+            val key = PemPrivateKeys.parse(oneLine, KEY_SETTING, passphrase?.toCharArray())
             assertTrue(PemTestSupport.isPair(key, identity.certificate.publicKey))
         }
     }
@@ -103,6 +119,84 @@ class PemPrivateKeysTest {
         assertConfigError(UNSUPPORTED_ALGORITHM, inputs = listOf(withoutCurve)) {
             PemPrivateKeys.parse(withoutCurve, KEY_SETTING)
         }
+    }
+
+    @Test
+    fun `a parameters block of another curve is refused`() {
+        val p256 = ecPair("secp256r1")
+        val p384 = ecPair("secp384r1")
+        val parameters256 =
+            PemTestSupport.pem("EC PARAMETERS", PemTestSupport.ecParameters(p256.private.encoded))
+        val parameters384 =
+            PemTestSupport.pem("EC PARAMETERS", PemTestSupport.ecParameters(p384.private.encoded))
+        fun key(pair: java.security.KeyPair, bits: Int, withPoint: Boolean): String =
+            PemTestSupport.pem(
+                "EC PRIVATE KEY",
+                PemTestSupport.sec1WithoutCurve(
+                    pair.private,
+                    pair.public.takeIf { withPoint },
+                    bits,
+                ),
+            )
+
+        // The controls: each key with its own block, with and without the public point.
+        for (withPoint in listOf(true, false)) {
+            val on256 = PemPrivateKeys.parse(parameters256 + key(p256, 256, withPoint), KEY_SETTING)
+            assertTrue(PemTestSupport.isPair(on256, p256.public))
+            val on384 = PemPrivateKeys.parse(parameters384 + key(p384, 384, withPoint), KEY_SETTING)
+            assertTrue(PemTestSupport.isPair(on384, p384.public))
+        }
+
+        val wrong =
+            listOf(
+                // The public point of the key is not a point of the curve of the block.
+                parameters384 + key(p256, 256, withPoint = true),
+                parameters256 + key(p384, 384, withPoint = true),
+                // Without a public point: the private value is too large for the curve.
+                parameters256 + key(p384, 384, withPoint = false),
+            )
+        for (content in wrong) {
+            assertConfigError(
+                "Client key: the EC PARAMETERS block does not belong to the private key. " +
+                    "Paste the key with the parameters block that was created with it.",
+                inputs = listOf(content),
+            ) {
+                PemPrivateKeys.parse(content, KEY_SETTING)
+            }
+        }
+
+        // A point of the same curve that belongs to another private value.
+        val other256 = ecPair("secp256r1")
+        val otherPoint =
+            PemTestSupport.pem(
+                "EC PRIVATE KEY",
+                PemTestSupport.sec1WithoutCurve(p256.private, other256.public, 256),
+            )
+        assertConfigError(
+            "Client key: the EC PARAMETERS block does not belong to the private key. " +
+                "Paste the key with the parameters block that was created with it.",
+            inputs = listOf(otherPoint),
+        ) {
+            PemPrivateKeys.parse(parameters256 + otherPoint, KEY_SETTING)
+        }
+    }
+
+    @Test
+    fun `a key without its public point takes a larger curve of the parameters block`() {
+        // Nothing in such a key depends on the curve but the size of the private value, so the
+        // reader cannot tell that the block is of another key. The key it returns is not the
+        // pair of the public key, and ClientIdentity refuses it for that reason.
+        val p256 = ecPair("secp256r1")
+        val p384 = ecPair("secp384r1")
+        val parameters384 =
+            PemTestSupport.pem("EC PARAMETERS", PemTestSupport.ecParameters(p384.private.encoded))
+        val withoutPoint =
+            PemTestSupport.pem(
+                "EC PRIVATE KEY",
+                PemTestSupport.sec1WithoutCurve(p256.private, null, 256),
+            )
+        val key = PemPrivateKeys.parse(parameters384 + withoutPoint, KEY_SETTING)
+        assertEquals(384, (key as java.security.interfaces.ECPrivateKey).params.order.bitLength())
     }
 
     @Test
@@ -175,6 +269,134 @@ class PemPrivateKeysTest {
                     PASSPHRASE_SETTING,
                 )
             }
+        }
+    }
+
+    @Test
+    fun `the UTF-8 bytes of a passphrase are tried only where the first way is not UTF-8`() {
+        val passphrase = "pässwörd-ключ-鍵"
+        val pkcs8 = PemTestSupport.der(RSA.keyPem())
+        // One char for each UTF-8 byte: what a tool that takes the bytes of the terminal uses.
+        val utf8 = PemTestSupport.utf8Passphrase(passphrase)
+
+        // PBES2 with HMAC-SHA256 reads the passphrase as UTF-8 in the first place. A key that
+        // was encrypted with the chars of the UTF-8 bytes has another passphrase.
+        val sha256 = PemTestSupport.encryptPkcs8(pkcs8, utf8)
+        assertConfigError(WRONG_PASSPHRASE, listOf(sha256), listOf(passphrase)) {
+            PemPrivateKeys.parse(sha256, KEY_SETTING, passphrase.toCharArray(), PASSPHRASE_SETTING)
+        }
+        // The control: that key opens with the passphrase it was encrypted with.
+        assertTrue(
+            PemTestSupport.isPair(
+                PemPrivateKeys.parse(sha256, KEY_SETTING, utf8.copyOf(), PASSPHRASE_SETTING),
+                RSA.certificate.publicKey,
+            ),
+        )
+
+        // The schemes that do not read UTF-8 get the second way.
+        val others =
+            listOf(
+                PemTestSupport.encryptPkcs8(pkcs8, utf8, PKCS8Generator.PRF_HMACSHA1),
+                PemTestSupport.encryptPkcs8(pkcs8, utf8, cipher = PKCS8Generator.PBE_SHA1_3DES),
+                PemTestSupport.encryptLegacy(
+                    "RSA PRIVATE KEY",
+                    PemTestSupport.pkcs1(pkcs8),
+                    utf8,
+                ),
+            )
+        for (content in others) {
+            val key =
+                PemPrivateKeys.parse(
+                    content,
+                    KEY_SETTING,
+                    passphrase.toCharArray(),
+                    PASSPHRASE_SETTING,
+                )
+            assertTrue(PemTestSupport.isPair(key, RSA.certificate.publicKey))
+        }
+    }
+
+    @Test
+    fun `an encryption that the reader does not have is not a wrong passphrase`() {
+        val pkcs8 = PemTestSupport.der(RSA.keyPem())
+        val encrypted = PemTestSupport.encryptPkcs8(pkcs8, PASSPHRASE.toCharArray())
+        val unknown = ASN1ObjectIdentifier("1.2.3.4.5")
+        fun pbes2(change: (PBES2Parameters, PBKDF2Params) -> PBES2Parameters): String =
+            PemTestSupport.withEncryptionAlgorithm(encrypted) { algorithm ->
+                val parameters = PBES2Parameters.getInstance(algorithm.parameters)
+                val derivation = PBKDF2Params.getInstance(parameters.keyDerivationFunc.parameters)
+                AlgorithmIdentifier(algorithm.algorithm, change(parameters, derivation))
+            }
+        val legacy =
+            PemTestSupport.encryptLegacy(
+                "RSA PRIVATE KEY",
+                PemTestSupport.pkcs1(pkcs8),
+                PASSPHRASE.toCharArray(),
+            )
+        val contents =
+            mapOf(
+                "a scheme without a name" to
+                    PemTestSupport.withEncryptionAlgorithm(encrypted) {
+                        AlgorithmIdentifier(unknown, it.parameters)
+                    },
+                "a cipher without a name" to
+                    pbes2 { parameters, _ ->
+                        PBES2Parameters(
+                            parameters.keyDerivationFunc,
+                            EncryptionScheme(unknown, parameters.encryptionScheme.parameters),
+                        )
+                    },
+                "a key derivation without a name" to
+                    pbes2 { parameters, derivation ->
+                        PBES2Parameters(
+                            KeyDerivationFunc(unknown, derivation),
+                            parameters.encryptionScheme,
+                        )
+                    },
+                "a function of the key derivation without a name" to
+                    pbes2 { parameters, derivation ->
+                        PBES2Parameters(
+                            KeyDerivationFunc(
+                                PKCSObjectIdentifiers.id_PBKDF2,
+                                PBKDF2Params(
+                                    derivation.salt,
+                                    derivation.iterationCount.toInt(),
+                                    AlgorithmIdentifier(unknown, DERNull.INSTANCE),
+                                ),
+                            ),
+                            parameters.encryptionScheme,
+                        )
+                    },
+                "a cipher name of OpenSSL that the reader does not have" to
+                    legacy.replace("DEK-Info: AES-256-CBC", "DEK-Info: CAMELLIA-256-CBC"),
+                "a key size that the cipher does not have" to
+                    legacy.replace("DEK-Info: AES-256-CBC", "DEK-Info: AES-512-CBC"),
+            )
+        for ((what, content) in contents) {
+            // The message is the same with the right passphrase and with a wrong one.
+            for (passphrase in listOf(PASSPHRASE, "not-the-passphrase")) {
+                val error =
+                    assertConfigError(
+                        "Client key: the private key is encrypted with a cipher or a key " +
+                            "derivation that is not supported. Use a key in PKCS#8 format that " +
+                            "is encrypted with AES-256, or a key that is not encrypted.",
+                        listOf(content),
+                        listOf(passphrase),
+                    ) {
+                        PemPrivateKeys.parse(
+                            content,
+                            KEY_SETTING,
+                            passphrase.toCharArray(),
+                            PASSPHRASE_SETTING,
+                        )
+                    }
+                assertTrue(error.message!!.isNotEmpty(), what)
+            }
+        }
+        // The control: the keys that the changed ones were made from open.
+        for (content in listOf(encrypted, legacy)) {
+            val key = PemPrivateKeys.parse(content, KEY_SETTING, PASSPHRASE.toCharArray())
+            assertTrue(PemTestSupport.isPair(key, RSA.certificate.publicKey))
         }
     }
 
@@ -355,6 +577,12 @@ class PemPrivateKeysTest {
         private val AUTHORITY = TestCertificateAuthority()
         private val IDENTITIES: Map<KeyAlgorithm, TestIdentity> =
             KeyAlgorithm.entries.associateWith { AUTHORITY.client("client-$it", it) }
+
+        private fun ecPair(curve: String): java.security.KeyPair =
+            KeyPairGenerator.getInstance("EC")
+                .apply { initialize(ECGenParameterSpec(curve)) }
+                .generateKeyPair()
+
         private val RSA = IDENTITIES.getValue(KeyAlgorithm.RSA_2048)
         private val EC = IDENTITIES.getValue(KeyAlgorithm.EC_P256)
 

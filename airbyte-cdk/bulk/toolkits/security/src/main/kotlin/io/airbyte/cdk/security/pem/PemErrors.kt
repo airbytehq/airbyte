@@ -2,17 +2,13 @@
 package io.airbyte.cdk.security.pem
 
 import io.airbyte.cdk.ConfigErrorException
-import java.io.IOException
 
 /**
  * The configuration errors for pasted certificates and keys.
  *
  * Every message starts with the title of a setting and says what is expected there. No message
- * contains a part of the pasted content, a passphrase or a generated password, and no error carries
- * the exception of a parser as its cause: such an exception can quote a line of its input.
- *
- * [cannotWrite] is the one error with a cause. Its cause is the I/O error of the file system, which
- * names a path and never the content of a file.
+ * contains a part of the pasted content, a passphrase or a generated password, and no error has a
+ * cause: the exception of a parser can quote a line of its input.
  */
 internal object PemErrors {
     private const val KEY_FORMATS = "Use a PEM key in PKCS#8, PKCS#1 or SEC1 format."
@@ -21,6 +17,13 @@ internal object PemErrors {
         ConfigErrorException(
             "$setting: no certificate found. " +
                 "Paste one or more PEM certificates (-----BEGIN CERTIFICATE-----).",
+        )
+
+    fun contentBeforeCertificate(setting: String) =
+        ConfigErrorException(
+            "$setting: content before the first certificate is not a certificate. Paste only " +
+                "PEM certificates, each with its -----BEGIN CERTIFICATE----- and " +
+                "-----END CERTIFICATE----- line.",
         )
 
     /** [number] is the 1-based position of the last certificate that was read. */
@@ -68,6 +71,19 @@ internal object PemErrors {
             "${passphraseSetting ?: setting}: the passphrase does not open the private key.",
         )
 
+    fun unsupportedKeyEncryption(setting: String) =
+        ConfigErrorException(
+            "$setting: the private key is encrypted with a cipher or a key derivation that is " +
+                "not supported. Use a key in PKCS#8 format that is encrypted with AES-256, or a " +
+                "key that is not encrypted.",
+        )
+
+    fun ecParametersDoNotFit(setting: String) =
+        ConfigErrorException(
+            "$setting: the EC PARAMETERS block does not belong to the private key. Paste the " +
+                "key with the parameters block that was created with it.",
+        )
+
     fun keyDoesNotBelong(keySetting: String, certificateSetting: String) =
         ConfigErrorException(
             "$keySetting: the private key does not belong to the certificate in " +
@@ -79,8 +95,4 @@ internal object PemErrors {
             "$certificateSetting: the certificates are not a chain. Paste the client " +
                 "certificate first, then the certificate of its issuer, and so on.",
         )
-
-    /** The message has no path; [cause] says which path could not be written, and why. */
-    fun cannotWrite(setting: String, cause: IOException) =
-        ConfigErrorException("Cannot write a temporary file for $setting.", cause)
 }
