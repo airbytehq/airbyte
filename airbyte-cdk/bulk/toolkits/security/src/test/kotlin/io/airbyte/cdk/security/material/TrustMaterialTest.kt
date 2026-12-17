@@ -1,8 +1,8 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.material
 
+import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.material.MaterialTestSupport.subjects
-import io.airbyte.cdk.security.material.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.pem.PemTestSupport
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
 import io.airbyte.cdk.security.pem.TrailingContent
