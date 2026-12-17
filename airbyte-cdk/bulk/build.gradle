@@ -215,6 +215,12 @@ def checkVersionExists(String artifactName, String versionToCheck) {
         connection.setDoInput(true)
         var responseCode = connection.getResponseCode()
 
+        if (responseCode == 404) {
+            // No maven-metadata.xml: the artifact was never published, so no version of it exists.
+            // Without this, the first release of a new artifact cannot pass its own check.
+            logger.lifecycle("${artifactName} has no published version yet")
+            return
+        }
         if (responseCode != 200) {
             throw new GradleException("Unexpected HTTP response code ${responseCode} from ${metadataXmlUrl} : expected 200.")
         }
