@@ -67,7 +67,16 @@ The Datadog source connector supports the following [sync modes](https://docs.ai
 - [ServiceLevelObjectives](https://docs.datadoghq.com/api/latest/service-level-objectives/#get-all-slos)
 - [SyntheticTests](https://docs.datadoghq.com/api/latest/synthetics/#get-the-list-of-all-tests)
 - [Users](https://docs.datadoghq.com/api/latest/users/#list-all-users)
-- [Series](https://docs.datadoghq.com/api/latest/metrics/?code-lang=curl#query-timeseries-data-across-multiple-products)
+- [Metric queries](https://docs.datadoghq.com/api/latest/metrics/#query-timeseries-points): one `metric_timeseries_<name>` stream for each query in **Metric Queries**
+
+### Metric queries
+
+To sync the values of your metrics, add an entry to **Metric Queries** with a name and a Datadog metric query, such as `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`. Each entry becomes a stream with one record for each point of each series. The application key needs the `timeseries_query` permission.
+
+- The streams read complete UTC days. Today's values arrive with the first sync after midnight UTC.
+- End the query with a rollup that fits evenly into a day, such as 3600 (hourly) or 86400 (daily) seconds. Without a rollup, Datadog chooses the interval.
+- Each incremental sync reads the last two days again to pick up late points. Use a deduping sync mode to keep one record for each point.
+- If you change a query but keep its name, refresh the stream to load the history of the new query.
 
 ## IP allow list
 
@@ -80,6 +89,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :-------- | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| 2.2.0 | 2026-12-17 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Add the `metric_queries` option: each metric query becomes a stream with the values of the metric |
 | 2.1.1 | 2026-11-17 | [78670](https://github.com/airbytehq/airbyte/pull/78670) | Update dependencies |
 | 2.1.0 | 2026-11-16 | [92985](https://github.com/airbytehq/airbyte/pull/92985) | The `logs` cursor now advances between syncs; `audit_logs` is incremental and now follows `start_date` and `end_date`; every list stream is paged at the vendor's page size, and `max_records_per_request` now sets the page size of `logs`; `metrics` covers the last 60 days; `dashboards` and `service_level_objectives` include deleted records, with a `deleted` flag; errors on keys, permissions and the log query say what to fix; new `num_workers` option |
 | 2.0.25 | 2026-11-10 | [91324](https://github.com/airbytehq/airbyte/pull/91324) | Upgrade base image to `source-declarative-manifest:7.47.0` |

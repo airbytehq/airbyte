@@ -39,7 +39,7 @@ DATADOG_SITES = [
     "uk1.datadoghq.com",
 ]
 
-# The limit and period Datadog reported in its X-RateLimit headers on 2026-11-12, and on 2026-11-13 for the audit events.
+# The limit and period Datadog reported in its X-RateLimit headers on 2026-11-12, on 2026-11-13 for the audit events, and on 2026-12-17 for the query.
 RATE_LIMITS = {
     "/api/v2/audit/events": {"limit": 100, "interval": "PT60S"},
     "/api/v1/dashboard": {"limit": 60, "interval": "PT60S"},
@@ -48,6 +48,7 @@ RATE_LIMITS = {
     "/api/v2/logs/events": {"limit": 300, "interval": "PT60S"},
     "/api/v2/metrics": {"limit": 50, "interval": "PT10S"},
     "/api/v1/monitor": {"limit": 1000, "interval": "PT10S"},
+    "/api/v1/query": {"limit": 600, "interval": "PT10S"},
     "/api/v1/slo": {"limit": 1000, "interval": "PT10S"},
     "/api/v1/synthetics/tests": {"limit": 12000, "interval": "PT60S"},
 }

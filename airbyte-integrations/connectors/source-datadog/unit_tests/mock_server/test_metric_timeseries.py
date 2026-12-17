@@ -1,0 +1,236 @@
+# Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+
+import datetime
+import json
+from typing import Any
+from unittest import TestCase
+
+from airbyte_cdk.models import FailureType, SyncMode
+from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
+from unit_tests.conftest import get_source, now_is, read_stream, saved_state, state_of, stream_errors
+from unit_tests.mock_server.config import ConfigBuilder
+from unit_tests.mock_server.request_builder import DatadogRequestBuilder
+from unit_tests.mock_server.response_builder import datadog_error
+
+
+_STREAM = "metric_timeseries_jobs"
+_JOBS = "sum:jobs.finished{env:prod} by {team}.as_count().rollup(sum, 3600)"
+_CPU = "avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)"
+_NOW = datetime.datetime(2026, 1, 4, 9, 30, tzinfo=datetime.timezone.utc)
+
+
+def _epoch(moment: str) -> int:
+    return int(datetime.datetime.fromisoformat(moment).replace(tzinfo=datetime.timezone.utc).timestamp())
+
+
+def _day(day: str, query: str = _JOBS) -> HttpRequest:
+    start = _epoch(day)
+    return (
+        DatadogRequestBuilder.metric_timeseries_endpoint()
+        .with_query_param("query", query)
+        .with_query_param("from", start)
+        .with_query_param("to", start + 86400)
+        .build()
+    )
+
+
+def _series(tag: str, points: list[tuple[str, float | None]], metric: str = "jobs.finished") -> dict[str, Any]:
+    return {
+        "metric": metric,
+        "display_name": metric,
+        "expression": f"sum:{metric}{{env:prod,{tag}}}.as_count().rollup(sum, 3600)",
+        "scope": f"env:prod,{tag}",
+        "tag_set": [tag],
+        "aggr": "sum",
+        "interval": 3600,
+        "unit": None,
+        "query_index": 0,
+        "pointlist": [[_epoch(moment) * 1000.0, value] for moment, value in points],
+    }
+
+
+def _answer(*series: dict[str, Any], **fields: Any) -> HttpResponse:
+    body = {"status": "ok", "res_type": "time_series", "series": list(series), **fields}
+    return HttpResponse(body=json.dumps(body), status_code=200)
+
+
+def _config(*queries: tuple[str, str], start_date: str = "2026-01-02T00:00:00Z") -> dict[str, Any]:
+    config = ConfigBuilder().with_start_date(start_date)
+    for name, query in queries or [("jobs", _JOBS)]:
+        config = config.with_metric_query(name, query)
+    return config.build()
+
+
+def _rows(output: Any) -> list[tuple[str, str, float]]:
+    return sorted((r.record.data["scope"], r.record.data["timestamp"], r.record.data["value"]) for r in output.records)
+
+
+class TestMetricTimeseriesStream(TestCase):
+    @HttpMocker()
+    def test_emits_one_record_for_each_point_of_each_series(self, http_mocker: HttpMocker) -> None:
+        http_mocker.get(
+            _day("2026-01-02"),
+            _answer(
+                _series("team:a", [("2026-01-02T00:00", 3.0), ("2026-01-02T23:00", 0.0)]), _series("team:b", [("2026-01-02T05:00", 1.5)])
+            ),
+        )
+        http_mocker.get(_day("2026-01-03"), _answer())
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config())
+
+        assert output.errors == []
+        assert _rows(output) == [
+            ("env:prod,team:a", "2026-01-02T00:00:00Z", 3.0),
+            ("env:prod,team:a", "2026-01-02T23:00:00Z", 0.0),
+            ("env:prod,team:b", "2026-01-02T05:00:00Z", 1.5),
+        ]
+        first = next(r.record.data for r in output.records if r.record.data["scope"] == "env:prod,team:b")
+        assert first == {
+            "query": _JOBS,
+            "query_index": 0,
+            "metric": "jobs.finished",
+            "display_name": "jobs.finished",
+            "expression": "sum:jobs.finished{env:prod,team:b}.as_count().rollup(sum, 3600)",
+            "scope": "env:prod,team:b",
+            "tag_set": ["team:b"],
+            "aggr": "sum",
+            "interval": 3600,
+            "timestamp": "2026-01-02T05:00:00Z",
+            "value": 1.5,
+        }
+
+    @HttpMocker()
+    def test_values_stay_numbers(self, http_mocker: HttpMocker) -> None:
+        points = [("2026-01-02T00:00", 7), ("2026-01-02T01:00", 1e-09), ("2026-01-02T02:00", 1e22), ("2026-01-02T03:00", -4.25)]
+        http_mocker.get(_day("2026-01-02"), _answer(_series("team:a", points)))
+        http_mocker.get(_day("2026-01-03"), _answer())
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config())
+
+        values = [record.record.data["value"] for record in output.records]
+        assert sorted(values) == sorted(value for _, value in points)
+        assert all(isinstance(value, int | float) for value in values)
+
+    @HttpMocker()
+    def test_drops_empty_points_and_points_outside_the_day(self, http_mocker: HttpMocker) -> None:
+        # A rollup bucket that starts outside the requested day is only partly covered by it.
+        points = [("2026-01-01T23:00", 9.0), ("2026-01-02T00:00", 1.0), ("2026-01-02T01:00", None), ("2026-01-03T00:00", 9.0)]
+        http_mocker.get(_day("2026-01-02"), _answer(_series("team:a", points)))
+        http_mocker.get(_day("2026-01-03"), _answer(_series("team:a", [("2026-01-03T00:00", 2.0)])))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config())
+
+        assert _rows(output) == [
+            ("env:prod,team:a", "2026-01-02T00:00:00Z", 1.0),
+            ("env:prod,team:a", "2026-01-03T00:00:00Z", 2.0),
+        ]
+
+    @HttpMocker()
+    def test_reads_whole_days_only(self, http_mocker: HttpMocker) -> None:
+        # The start date is in the middle of January 1 and the sync runs on January 4: only January 2 and 3 are whole.
+        days = [_day("2026-01-02"), _day("2026-01-03")]
+        for request in days:
+            http_mocker.get(request, _answer())
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-01T05:00:00Z"))
+
+        assert output.errors == []
+        for request in days:
+            http_mocker.assert_number_of_calls(request, 1)
+
+    @HttpMocker()
+    def test_saves_the_newest_point(self, http_mocker: HttpMocker) -> None:
+        http_mocker.get(_day("2026-01-02"), _answer(_series("team:a", [("2026-01-02T04:00", 1.0)])))
+        http_mocker.get(_day("2026-01-03"), _answer(_series("team:a", [("2026-01-03T04:00", 2.0)])))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, SyncMode.incremental, config=_config())
+
+        assert saved_state(output) == {"timestamp": "2026-01-03T04:00:00Z"}
+
+    @HttpMocker()
+    def test_the_next_sync_reads_the_last_two_days_again(self, http_mocker: HttpMocker) -> None:
+        days = [_day("2026-01-02"), _day("2026-01-03"), _day("2026-01-04")]
+        for request in days:
+            http_mocker.get(request, _answer())
+
+        for saved in ("2026-01-03T00:00:00Z", "2026-01-03T23:00:00Z"):
+            first = days if saved.endswith("T23:00:00Z") else [_day("2026-01-01"), *days]
+            if first is not days:
+                http_mocker.get(first[0], _answer())
+            with now_is(_NOW + datetime.timedelta(days=1)):
+                output = read_stream(
+                    _STREAM,
+                    SyncMode.incremental,
+                    config=_config(start_date="2025-12-01T00:00:00Z"),
+                    state=state_of(_STREAM, {"timestamp": saved}),
+                )
+            assert output.errors == []
+
+        for request in days:
+            http_mocker.assert_number_of_calls(request, 2)
+
+    @HttpMocker()
+    def test_each_query_is_a_stream_with_its_own_cursor(self, http_mocker: HttpMocker) -> None:
+        # The other query was read up to January 3 before this one was added. This one still starts at the start date.
+        config = _config(("jobs", _JOBS), ("cpu", _CPU), start_date="2026-01-01T00:00:00Z")
+        days = [_day(day, _CPU) for day in ("2026-01-01", "2026-01-02", "2026-01-03")]
+        http_mocker.get(days[0], _answer(_series("host:x", [("2026-01-01T04:00", 50.5)], "system.cpu.user")))
+        http_mocker.get(days[1], _answer())
+        http_mocker.get(days[2], _answer())
+
+        with now_is(_NOW):
+            output = read_stream(
+                "metric_timeseries_cpu",
+                SyncMode.incremental,
+                config=config,
+                state=state_of(_STREAM, {"timestamp": "2026-01-03T23:00:00Z"}),
+            )
+
+        assert output.errors == []
+        assert _rows(output) == [("env:prod,host:x", "2026-01-01T04:00:00Z", 50.5)]
+        assert output.records[0].record.data["query"] == _CPU
+
+    def test_there_is_no_stream_without_queries(self) -> None:
+        for config in (ConfigBuilder().build(), {**ConfigBuilder().build(), "metric_queries": []}):
+            names = [stream.name for stream in get_source(config).streams(config)]
+            assert not [name for name in names if name.startswith("metric_timeseries")]
+
+    @HttpMocker()
+    def test_a_rejected_query_names_the_field(self, http_mocker: HttpMocker) -> None:
+        config = _config(start_date="2026-01-03T00:00:00Z")
+        http_mocker.get(_day("2026-01-03"), datadog_error(400, ["Error parsing query: unable to parse"]))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=config, expecting_error=True)
+
+        assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
+            (
+                FailureType.config_error,
+                "Datadog rejected a metric query: Error parsing query: unable to parse. Check the Metric Queries field.",
+            )
+        ]
+
+    @HttpMocker()
+    def test_an_error_in_a_200_answer_fails_the_stream(self, http_mocker: HttpMocker) -> None:
+        http_mocker.get(_day("2026-01-03"), _answer(status="error", error="query timed out"))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
+            (FailureType.system_error, "Datadog could not run a metric query: query timed out")
+        ]
+
+    @HttpMocker()
+    def test_a_missing_permission_is_named(self, http_mocker: HttpMocker) -> None:
+        http_mocker.get(_day("2026-01-03"), datadog_error(403, ["Forbidden", "Failed permission authorization checks"]))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        assert "lacks the timeseries_query permission" in stream_errors(output, _STREAM)[0].message

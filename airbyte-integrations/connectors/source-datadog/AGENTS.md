@@ -24,6 +24,7 @@ An application key can be scoped: "Scoped application keys are granted only the 
 | `service_level_objectives` | `ListSLOs` | `slos_read` |
 | `synthetic_tests` | `ListTests` | `synthetics_read` |
 | `users` | `ListUsers` | `user_access_read` |
+| `metric_timeseries_<name>` | `QueryMetrics` (v1) | `timeseries_query` |
 | `incident_teams` | none: `GET /api/v2/teams` is no longer in the spec | none declared |
 
 **Why this matters:** The connection check reads `dashboards` only, so a scoped key can pass the check and still fail on another stream. A new stream must declare `required_permission`, or its 403 message can only say "a permission that this stream requires".
@@ -55,7 +56,7 @@ The first request is the one Datadog's own client sends ([datadog-api-client-pyt
 
 ## 3. `logs` and `audit_logs` Windows Share Their Boundary Because the End Bound Is Exclusive
 
-Both streams share one `DatetimeBasedCursor` (`definitions.timestamp_cursor`) on `sync_date`, a copy of `attributes.timestamp` made by `definitions.sync_date_from_timestamp`. They are the only incremental streams: `ListLogsGet` and `ListAuditLogs` are the only list operations the connector calls that take a time bound (`filter[from]`, `filter[to]`). The window applies to full refresh syncs as well. Before 2.1.0 `audit_logs` sent no time bound and ignored `start_date` and `end_date`. It follows both now, so a connection with an `end_date` in the past gets audit events only up to that date.
+Both streams share one `DatetimeBasedCursor` (`definitions.timestamp_cursor`) on `sync_date`, a copy of `attributes.timestamp` made by `definitions.sync_date_from_timestamp`. Among the list streams only these two are incremental: `ListLogsGet` and `ListAuditLogs` are the only list operations the connector calls that take a time bound (`filter[from]`, `filter[to]`). The metric query streams have a cursor of their own (section 10). The window applies to full refresh syncs as well. Before 2.1.0 `audit_logs` sent no time bound and ignored `start_date` and `end_date`. It follows both now, so a connection with an `end_date` in the past gets audit events only up to that date.
 
 Datadog reads `filter[from]` as inclusive and `filter[to]` as exclusive, and it cuts both bounds down to the millisecond before it compares. The spec only says "Minimum timestamp" and "Maximum timestamp". Read live on 2026-11-13 on both endpoints: a `filter[to]` equal to a record's timestamp does not return the record, and neither does one 999 microseconds after it; one millisecond after it does. A `filter[from]` 999 microseconds after the timestamp still returns the record; one millisecond after it does not.
 
@@ -96,6 +97,8 @@ Every stream uses `definitions.error_handler`: a `DefaultErrorHandler` with `max
 | 403 whose `errors` hold "Failed permission authorization checks" | all | the application key lacks the permission of the endpoint (live, 2026-11-13) | FAIL, `config_error` | "The Application Key lacks the `<permission>` permission: `<Datadog's text>`. Grant `<permission>` to the Application Key in Datadog." |
 | 401, any other 403 | all | 401: a key that is too short, not hexadecimal or empty, or an application key of 40 zeros. 403: a well-formed key that is wrong, or valid keys sent to another site (live, 2026-11-13) | FAIL, `config_error` | "Datadog rejected the API Key or the Application Key: `<Datadog's text>`. Check that both keys are complete and valid and belong to the selected Site." |
 | 400 | `logs` | the log search query does not parse (live, 2026-11-13) | FAIL, `config_error` | "Datadog rejected the log search query: `<Datadog's text>`. Check the Query field." |
+| 400 | `metric_timeseries_<name>` | the metric query does not parse (mock test only) | FAIL, `config_error` | "Datadog rejected a metric query: `<Datadog's text>`. Check the Metric Queries field." |
+| 200 whose `status` is not `ok` | `metric_timeseries_<name>` | `MetricsQueryResponse` reports a failed query in `status` and `error` (mock test only) | FAIL, `system_error` | "Datadog could not run a metric query: `<Datadog's text>`" |
 | 404 | `synthetic_tests` | "Synthetic Monitoring is not activated for the user." (`ListTests`) | FAIL, `config_error` | "Synthetic Monitoring is not active for this Datadog account. Deselect the synthetic_tests stream or activate Synthetic Monitoring in Datadog." |
 | 410 | `metrics` | "An expired cursor returns `410 Gone`; restart from the first page without `page[cursor]`." (`ListTagConfigurations`) | FAIL, `transient_error` | "The page cursor of the Datadog metrics list is expired. The next sync reads the list from the first page." |
 | 429 | all | rate limit | CDK default: retry, after the wait `X-RateLimit-Reset` gives | |
@@ -106,9 +109,9 @@ The missing-permission filter matches on a `predicate` over the response body an
 
 The templates that read the body accept a body that is not JSON, a JSON body that is not an object, a body without `errors`, and an `errors` value that is not a list of strings. The messages cut Datadog's text at 300 characters.
 
-`logs`, `metrics` and `synthetic_tests` have a handler of their own that lists the stream's filter first and then the two shared filters by `$ref`.
+`logs`, `metrics`, `synthetic_tests` and the metric query streams have a handler of their own that lists the stream's filters first and then the two shared filters by `$ref`.
 
-**Why this matters:** A `config_error` stops the retries and shows its message to the user, so each one must name a cause the user can fix. A filter added to `definitions.error_handler` has to be added to the three stream handlers as well. A retry of the `metrics` 410 cannot succeed: without its filter the CDK repeats the request five times and then fails with a system error.
+**Why this matters:** A `config_error` stops the retries and shows its message to the user, so each one must name a cause the user can fix. A filter added to `definitions.error_handler` has to be added to the four stream handlers as well. A retry of the `metrics` 410 cannot succeed: without its filter the CDK repeats the request five times and then fails with a system error.
 
 ## 6. Rate Limits Are per Endpoint and Read From Headers
 
@@ -123,6 +126,7 @@ Datadog publishes no table of limits: "The rate limits for endpoints vary and ar
 | `/api/v2/logs/events` | 300 | 60 s | `logs_public_search_api` | 2026-11-12 |
 | `/api/v2/metrics` | 50 | 10 s | `metrics_list_v2_api` | 2026-11-12 |
 | `/api/v1/monitor` | 1000 | 10 s | `get_all_monitors` | 2026-11-12 |
+| `/api/v1/query` | 600 | 10 s | `batch_query` | 2026-12-17 |
 | `/api/v1/slo` | 1000 | 10 s | `slo_get_all` | 2026-11-12 |
 | `/api/v1/synthetics/tests` | 12000 | 60 s | `synthetics_get_all_tests` | 2026-11-12 |
 | `/api/v2/users` | no rate-limit header | | | 2026-11-12 |
@@ -182,3 +186,23 @@ These are known and deliberately untouched, because fixing them changes a key, a
 - The spec field `queries` is read by no stream.
 
 **Why this matters:** Each of these is a breaking change for existing connections. Do not fold one into a minor release.
+
+## 10. Each Metric Query Is a Stream That Reads Whole UTC Days
+
+Every entry of the `metric_queries` spec field becomes a stream named `metric_timeseries_` plus the entry's `name` (`dynamic_streams` with a `ConfigComponentsResolver`). With no entry there is no such stream, so a connection that does not set the field discovers the same catalog as before. The older `queries` field stays unread (section 9): a connection may hold values there that this version never ran, and a new stream from each could fail its sync.
+
+One stream with a partition for each query looks simpler and loses data. In the CDK a partition without a saved state starts from the stream's global cursor, so a query added to a connection that already synced would skip everything before the last sync, without an error.
+
+The streams call `GET /api/v1/query` (`QueryMetrics`) and not `POST /api/v2/query/timeseries`, which Datadog recommends. The v2 answer holds `times`, `series` and `values` as parallel arrays, which the declarative extractors cannot join. The v1 answer holds the points inside each series, so a `RecordExpander` emits one record for each point.
+
+Each request covers one UTC day (`step: P1D` with `clamping: DAY`), and the day of the sync is never read. A rollup bucket that is only partly inside the window has a wrong value, not a missing one, so a rollup has to divide a day. The `record_filter` drops null points and any bucket that starts outside the window. `lookback_window` is `P2D`: each sync reads the last two days again, because points can arrive late.
+
+Read live on 2026-12-17:
+
+- `to` is exclusive: a request that ends at midnight does not return the bucket that starts there.
+- `interval` is in seconds (3600 for an hourly rollup), although the spec says milliseconds.
+- An answer with more than 5,000 series came back complete: the number of points equaled the sum of a separate count metric. Datadog states no maximum, so this proves the size that was seen and nothing larger.
+
+`request_parameters.to` is computed from the epoch of the window end. `format_datetime` with `%s` on a datetime object uses the time zone of the machine, so it must be given the string.
+
+**Why this matters:** A change of the step, the clamping or the filter can store the value of a partial day under the timestamp of a whole one, and nothing fails. Renaming an entry starts a new stream; changing the query under the same name keeps the old cursor, so the new query needs a refresh to fill its history.
