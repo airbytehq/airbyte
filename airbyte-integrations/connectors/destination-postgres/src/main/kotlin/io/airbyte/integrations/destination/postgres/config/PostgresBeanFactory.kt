@@ -27,6 +27,7 @@ import io.micronaut.context.annotation.Requires
 import jakarta.inject.Named
 import jakarta.inject.Singleton
 import java.io.PrintWriter
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.sql.Connection
 import java.util.logging.Logger
@@ -129,8 +130,9 @@ class PostgresBeanFactory {
         @Named("resolvedHost") resolvedHost: String,
         @Named("resolvedPort") resolvedPort: Int,
     ): HikariDataSource {
-        val postgresJdbcUrl =
-            "jdbc:postgresql://$resolvedHost:$resolvedPort/${postgresConfiguration.database}"
+        val encodedDatabase =
+            URLEncoder.encode(postgresConfiguration.database, StandardCharsets.UTF_8)
+        val postgresJdbcUrl = "jdbc:postgresql://$resolvedHost:$resolvedPort/$encodedDatabase"
 
         val datasourceConfig =
             HikariConfig().apply {

@@ -10,6 +10,8 @@ import io.airbyte.cdk.load.util.Jsons
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 internal class PostgresConfigurationFactoryTest {
 
@@ -49,21 +51,61 @@ internal class PostgresConfigurationFactoryTest {
         }
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "db.example.com/d",
+                "db.example.com?ssl=false",
+                "db.example.com#x",
+                "a&b",
+                "a,b",
+                "u@db.example.com",
+                "db example.com",
+            ],
+    )
+    fun hostWithUrlSyntaxIsRefused(host: String) {
+        assertThrows<ConfigErrorException> { configuration(host = host) }
+    }
+
+    @Test
+    fun hostNameAndIpAddressesAreAccepted() {
+        for (host in listOf("db.example.com", "10.0.0.1", "::1", "[::1]")) {
+            assertEquals(host, configuration(host = host).host)
+        }
+    }
+
     private fun jdbcProperties(
         jdbcUrlParams: String?,
         featureFlags: Set<FeatureFlag>,
-    ): Map<String, String> {
-        val params = jdbcUrlParams?.let { """, "jdbc_url_params": "$it"""" } ?: ""
-        val json =
-            """{"host": "db.example.com", "port": 5432, "database": "d", "schema": "public", """ +
-                """"username": "u", "password": "p"$params}"""
-        val spec = Jsons.readValue(json, PostgresSpecificationOss::class.java)
-        return PostgresConfigurationFactory(featureFlags)
-            .makeWithoutExceptionHandling(spec)
-            .jdbcProperties
-    }
+    ): Map<String, String> =
+        configuration(jdbcUrlParams = jdbcUrlParams, featureFlags = featureFlags).jdbcProperties
 
     companion object {
         private val CLOUD = setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)
+
+        fun configuration(
+            host: String = "db.example.com",
+            database: String = "d",
+            jdbcUrlParams: String? = null,
+            featureFlags: Set<FeatureFlag> = emptySet(),
+        ): PostgresConfiguration {
+            val spec =
+                Jsons.readValue(
+                    Jsons.writeValueAsString(
+                        mapOf(
+                            "host" to host,
+                            "port" to 5432,
+                            "database" to database,
+                            "schema" to "public",
+                            "username" to "u",
+                            "password" to "p",
+                            "jdbc_url_params" to jdbcUrlParams,
+                        ),
+                    ),
+                    PostgresSpecificationOss::class.java,
+                )
+            return PostgresConfigurationFactory(featureFlags).makeWithoutExceptionHandling(spec)
+        }
     }
 }
