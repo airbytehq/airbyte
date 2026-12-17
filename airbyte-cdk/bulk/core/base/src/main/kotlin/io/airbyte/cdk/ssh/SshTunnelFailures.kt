@@ -46,7 +46,11 @@ internal class SshTunnelAttemptFailure(
  * - the bastion's host key or host certificate was refused by the [SshHostKeyVerifier]. The library
  *   reports that as "Server key did not validate" with disconnect code 9, from
  *   `session.auth().verify(...)`, because the key exchange only starts after `connect` returned;
- * - the library refused the bastion's host certificate itself, see [certificateRefusedByLibrary];
+ * - the library refused the bastion's host certificate itself, see [certificateRefusedByLibrary].
+ *   The key exchanges of the client leave that check to the verifier, see
+ *   [certificateBlindKeyExchanges], so this is a second line only;
+ * - with a trust setting, the bastion did not prove that it holds the host key it presented, see
+ *   [hostKeyNotProven];
  * - the bastion refused the login: wrong user, key or password, or an authentication method that
  *   the bastion does not allow. All of them are the same "No more authentication methods available"
  *   to the client.
@@ -81,14 +85,24 @@ internal fun classifySshTunnelFailure(
     val libraryRefusal: String? = if (decision == null) certificateRefusedByLibrary(e) else null
     if (libraryRefusal != null) {
         val refusal: String =
-            "The SSH bastion presented a host certificate that was refused: $libraryRefusal. " +
+            describeSshInvalidCertificate(
+                libraryRefusal,
+                verifier.trustedHostKeys,
+                verifier.trustedCaKeys,
+            )
+        return SshTunnelAttemptFailure(
+            SshTunnelFailureKind.HOST_KEY_REFUSED,
+            ConfigErrorException(refusal, e),
+            refusal,
+        )
+    }
+    if (decision == null && !verifier.trustIsEmpty && hostKeyNotProven(e)) {
+        val refusal: String =
+            "The SSH bastion could not prove that it holds the host key that it presented: " +
+                "its signature of the key exchange does not verify. " +
                 describeSshExpectedKeys(verifier.trustedHostKeys, verifier.trustedCaKeys) +
-                if (verifier.trustedHostKeys.isEmpty()) {
-                    " To verify the bastion by its plain host key instead, set " +
-                        "$TRUSTED_HOST_KEYS_SETTING."
-                } else {
-                    ""
-                }
+                " " +
+                SSH_UNEXPECTED_HOST_KEY_ADVICE
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.HOST_KEY_REFUSED,
             ConfigErrorException(refusal, e),
@@ -153,6 +167,17 @@ private fun certificateRefusedByLibrary(e: SshException): String? {
 }
 
 private const val LIBRARY_CHECK_FAILED = "KeyExchange signature verification failed"
+
+/**
+ * True when the key exchange ended because the server's signature of the exchange did not verify
+ * with the host key, or the host key of the certificate, that the server presented: whoever
+ * answered knows the public key and does not hold the private key. The library reports it with
+ * disconnect code 3 and the fixed beginning below, before the server key verifier is called, and
+ * only the key type after it varies.
+ */
+private fun hostKeyNotProven(e: SshException): Boolean =
+    e.disconnectCode == SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED &&
+        e.message.orEmpty().startsWith("$LIBRARY_CHECK_FAILED for key type=")
 
 /** Fixed beginnings of the messages of `DHGClient.verifyCertificate`, and what they mean. */
 private val LIBRARY_CERTIFICATE_REFUSALS: List<Pair<String, String>> =

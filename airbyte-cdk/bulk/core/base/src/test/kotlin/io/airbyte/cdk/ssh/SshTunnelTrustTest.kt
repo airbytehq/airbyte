@@ -5,6 +5,7 @@ import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.ssh.SshTestFixture.ECDSA
 import io.airbyte.cdk.ssh.SshTestFixture.ED25519
 import io.airbyte.cdk.ssh.SshTestFixture.LogCapture
+import io.airbyte.cdk.ssh.SshTestFixture.NOT_TRUSTED_ADVICE
 import io.airbyte.cdk.ssh.SshTestFixture.RSA
 import io.airbyte.cdk.ssh.SshTestFixture.Server
 import io.airbyte.cdk.ssh.SshTestFixture.certificate
@@ -16,6 +17,7 @@ import io.airbyte.cdk.ssh.SshTestFixture.publicKeyLine
 import io.airbyte.cdk.ssh.SshTestFixture.startServer
 import io.airbyte.cdk.ssh.SshTestFixture.withTunnelSession
 import java.security.KeyPair
+import java.time.Duration
 import java.time.Instant
 import org.apache.sshd.client.SshClient
 import org.apache.sshd.common.SshConstants
@@ -27,6 +29,7 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertThrows
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -198,9 +201,9 @@ class SshTunnelTrustTest {
     }
 
     @Test
-    fun `with nothing configured a host certificate that the library refuses is a config error`() {
-        // As before, such a bastion cannot be reached without a trust setting: the library asks
-        // for the certificate first and refuses it. The failure now says what to do.
+    fun `with nothing configured a host certificate that is not valid is a config error`() {
+        // As before, such a bastion cannot be reached without a trust setting: the certificate
+        // is asked for first, and it is refused. The failure says what to do.
         val certificate: OpenSshCertificate = hostCertificate(principals = listOf("elsewhere"))
         startServer(listOf(host), listOf(certificate)).use { server ->
             val message: String = configError(server, SshTrustSettings.NONE)
@@ -254,7 +257,8 @@ class SshTunnelTrustTest {
                 "The SSH bastion is not trusted: the host key is not one of the trusted host " +
                     "keys. It presented the host key ssh-ed25519 ${fingerprint(host)}. Expected " +
                     "one of the Trusted Host Keys (ssh-ed25519 ${fingerprint(key("stranger"))}, " +
-                    "ssh-rsa ${fingerprint(key("stranger", RSA))}).",
+                    "ssh-rsa ${fingerprint(key("stranger", RSA))})." +
+                    NOT_TRUSTED_ADVICE,
                 configError(server, hostKeys(key("stranger"), key("stranger", RSA))),
             )
         }
@@ -308,7 +312,8 @@ class SshTunnelTrustTest {
 
     @Test
     fun `a trusted host key works when the bastion also has a host certificate`() {
-        // The certificate is for another name, so the library refuses it when it is asked for.
+        // The certificate is for another name. It is not asked for: with trusted host keys only
+        // the client does not offer the certificate algorithms.
         val certificate: OpenSshCertificate = hostCertificate(principals = listOf("elsewhere"))
         startServer(listOf(host), listOf(certificate)).use { server ->
             assertOpens(server, hostKeys(host))
@@ -381,7 +386,8 @@ class SshTunnelTrustTest {
                     "not one of the trusted host CA keys. It presented a host certificate for " +
                     "the host key ssh-ed25519 ${fingerprint(host)}, signed by the CA " +
                     "ssh-ed25519 ${fingerprint(key("other-ca"))}. Expected a host certificate " +
-                    "signed by one of the Trusted Host CA Keys (ssh-ed25519 ${fingerprint(ca)}).",
+                    "signed by one of the Trusted Host CA Keys (ssh-ed25519 ${fingerprint(ca)})." +
+                    NOT_TRUSTED_ADVICE,
                 configError(server, caKeys(ca)),
             )
             assertTrue(server.userNames.isEmpty())
@@ -413,14 +419,15 @@ class SshTunnelTrustTest {
                     "host certificate, and only trusted host CA keys are configured. It " +
                     "presented the host key ssh-ed25519 ${fingerprint(host)}. Expected a host " +
                     "certificate signed by one of the Trusted Host CA Keys (ssh-ed25519 " +
-                    "${fingerprint(ca)}).",
+                    "${fingerprint(ca)})." +
+                    NOT_TRUSTED_ADVICE,
                 configError(server, caKeys(ca)),
             )
         }
     }
 
     @Test
-    fun `a host certificate that the library refuses is a config error with its reason`() {
+    fun `a host certificate that is not valid in itself is a config error with its reason`() {
         val now: Instant = Instant.now()
         val cases: List<Pair<OpenSshCertificate, String>> =
             listOf(
@@ -453,10 +460,11 @@ class SshTunnelTrustTest {
                     ),
                     message,
                 )
-                // What the certificate says about itself is the server's text: it is in the
-                // library's message, and not in ours.
+                // What the certificate says about itself is the server's text, and is not in
+                // the message.
                 assertFalse(message.contains("AAAA"), message)
-                assertTrue(error.cause!!.message!!.contains("key ID="), error.cause!!.message)
+                assertFalse(message.contains("elsewhere"), message)
+                assertFalse(message.contains("force-command"), message)
                 assertTrue(
                     message.contains(
                         "Expected a host certificate signed by one of the Trusted Host CA Keys " +
@@ -464,9 +472,10 @@ class SshTunnelTrustTest {
                     ),
                     message,
                 )
-                // The library ended the key exchange itself, before the verifier was asked.
+                // The verifier refused it, as it refuses a key: the library does not check
+                // certificates itself.
                 assertEquals(
-                    SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED,
+                    SshConstants.SSH2_DISCONNECT_HOST_KEY_NOT_VERIFIABLE,
                     assertInstanceOf(SshException::class.java, error.cause).disconnectCode,
                 )
                 assertTrue(server.userNames.isEmpty())
@@ -494,10 +503,10 @@ class SshTunnelTrustTest {
     fun `with both settings a certificate that is not acceptable falls back to a trusted host key`() {
         val notAcceptable: List<OpenSshCertificate> =
             listOf(
-                // Refused by the library, which then hands over the plain key.
+                // Not valid in themselves.
                 hostCertificate(principals = listOf("elsewhere.example.com")),
                 hostCertificate(validBefore = Instant.now().minusSeconds(60)),
-                // Accepted by the library, refused by the verifier.
+                // Valid, and not from a trusted CA or not signed as a trusted CA must sign.
                 hostCertificate(signer = key("other-ca")),
                 hostCertificate(signer = key("ca", RSA), signatureAlgorithm = "ssh-rsa"),
             )
@@ -567,7 +576,8 @@ class SshTunnelTrustTest {
                         "The SSH bastion is not trusted: the host key is not one of the trusted " +
                             "host keys. It presented the host key ssh-ed25519 " +
                             "${fingerprint(key("replaced"))}. Expected one of the Trusted Host " +
-                            "Keys (ssh-ed25519 ${fingerprint(host)}).",
+                            "Keys (ssh-ed25519 ${fingerprint(host)})." +
+                            NOT_TRUSTED_ADVICE,
                     ),
                     logs.warnings(),
                 )
@@ -617,6 +627,91 @@ class SshTunnelTrustTest {
                 assertOpens(server, hostKeys(host))
                 assertTrue(configError(server, hostKeys(key("stranger"))).contains("not trusted"))
             }
+        }
+    }
+
+    // ---- principals are matched as patterns of * and ?, in bounded time -------------------
+
+    @Test
+    fun `principals are matched in bounded time, whatever is configured`() {
+        // A pattern of one `?` and some other characters, which stand for themselves: it does
+        // not match the tunnel host.
+        val literal = "?\\E.+\\Q"
+        // A long pattern: many `*?` pairs before an ending that never matches.
+        val longPattern: String = "*?".repeat(2_000) + "!"
+        for (principal in listOf(literal, longPattern)) {
+            val unknownCa: KeyPair = key("unknown-ca")
+            val certificate: OpenSshCertificate =
+                hostCertificate(signer = unknownCa, principals = listOf(principal))
+            startServer(listOf(host), listOf(certificate)).use { server ->
+                assertTimeoutPreemptively(Duration.ofSeconds(10)) {
+                    val noMatch = "none of its principals matches the configured tunnel host"
+                    // Nothing configured: refused for its principals, as a certificate for
+                    // another host is.
+                    assertTrue(configError(server, SshTrustSettings.NONE).contains(noMatch))
+                    // A trusted CA, alone or with a host key that is not the bastion's: refused.
+                    assertTrue(configError(server, caKeys(ca)).contains(noMatch))
+                    assertTrue(configError(server, caKeys(unknownCa)).contains(noMatch))
+                    assertTrue(
+                        configError(server, both(key("stranger"))).contains("not trusted"),
+                    )
+                    // Trusted host keys only: the certificate is not even asked for.
+                    assertOpens(server, hostKeys(host))
+                    assertEquals("ssh-ed25519", server.hostKeyAlgorithms.last())
+                    assertTrue(
+                        configError(server, hostKeys(key("stranger"))).contains("not trusted"),
+                    )
+                    // With both settings the plain key of the certificate is what counts.
+                    assertOpens(server, both(host))
+                }
+                assertTrue(server.userNames.all { it == SshTestFixture.USER })
+                // No thread of the SSH client is left at work on a pattern.
+                val matching: List<String> =
+                    Thread.getAllStackTraces()
+                        .filterValues { stack ->
+                            stack.any { it.className.startsWith("java.util.regex.") } &&
+                                stack.any { it.className.startsWith("org.apache.sshd.") }
+                        }
+                        .keys
+                        .map { it.name }
+                assertEquals(emptyList<String>(), matching)
+            }
+        }
+    }
+
+    // ---- a key that the bastion cannot prove ----------------------------------------------
+
+    @Test
+    fun `a bastion that presents a trusted key without holding it is a config error`() {
+        // The public key of the real bastion, and a private key that does not belong to it: what
+        // somebody has who saw the host key and now answers in the bastion's place.
+        val impostor = KeyPair(host.public, key("impostor").private)
+        val expected = "Expected one of the Trusted Host Keys (ssh-ed25519 ${fingerprint(host)})."
+        startServer(listOf(impostor)).use { server ->
+            val error =
+                assertThrows(ConfigErrorException::class.java) {
+                    open(server, hostKeys(host)).close()
+                }
+            assertEquals(
+                "The SSH bastion could not prove that it holds the host key that it presented: " +
+                    "its signature of the key exchange does not verify. $expected" +
+                    NOT_TRUSTED_ADVICE,
+                error.message,
+            )
+            assertEquals(
+                SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED,
+                assertInstanceOf(SshException::class.java, error.cause).disconnectCode,
+            )
+            assertTrue(server.userNames.isEmpty())
+            // Without a trust setting nothing was promised, and the failure is what it was.
+            val unverified = assertThrows(RuntimeException::class.java) { open(server).close() }
+            assertFalse(unverified is ConfigErrorException, unverified.toString())
+        }
+        // The real host certificate, replayed by somebody who does not hold its key.
+        startServer(listOf(impostor), listOf(hostCertificate())).use { server ->
+            val message: String = configError(server, caKeys(ca))
+            assertTrue(message.startsWith("The SSH bastion could not prove that it holds"), message)
+            assertTrue(server.userNames.isEmpty())
         }
     }
 }

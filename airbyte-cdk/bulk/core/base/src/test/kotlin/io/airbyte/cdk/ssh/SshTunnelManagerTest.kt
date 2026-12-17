@@ -806,7 +806,8 @@ class SshTunnelManagerTest {
                     "The SSH bastion is not trusted: the host key is not one of the trusted " +
                         "host keys. It presented the host key ssh-ed25519 " +
                         "${fingerprint(otherHost)}. Expected one of the Trusted Host Keys " +
-                        "(ssh-ed25519 ${fingerprint(host)}).",
+                        "(ssh-ed25519 ${fingerprint(host)})." +
+                        SshTestFixture.NOT_TRUSTED_ADVICE,
                     refused.message,
                 )
                 // Nothing is forwarded to a bastion that is not trusted, on this or another port,
@@ -821,6 +822,18 @@ class SshTunnelManagerTest {
                 server.hostKeys = listOf(host)
                 assertEquals(endpoint, manager.endpoint())
                 assertEquals("ping", roundTrip(endpoint))
+
+                // Somebody who has the public host key and not the private one answers in the
+                // bastion's place: refused as well, and not asked again in the background.
+                server.hostKeys = listOf(KeyPair(host.public, otherHost.private))
+                server.killSessions()
+                val unproven: ConfigErrorException = awaitFailure(manager)
+                assertTrue(
+                    unproven.message!!.startsWith("The SSH bastion could not prove that it holds"),
+                    unproven.message,
+                )
+                await("the reconnect is over") { reconnectThreads().isEmpty() }
+                assertNull(roundTrip(endpoint))
             }
         }
     }

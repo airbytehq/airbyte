@@ -76,6 +76,11 @@ internal object SshTestFixture {
     const val ECDSA = "ecdsa-sha2-nistp256"
 
     val timeout: Duration = Duration.ofSeconds(15)
+
+    /** How every "The SSH bastion is not trusted" message ends. */
+    const val NOT_TRUSTED_ADVICE =
+        " An unexpected host key can mean that the connection is intercepted: confirm the new " +
+            "key with the administrator of the bastion before trusting it."
     val remote = SshdSocketAddress("db.internal", 5432)
     val options: SshConnectionOptions = SshConnectionOptions.fromAdditionalProperties(emptyMap())
 
