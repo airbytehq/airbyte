@@ -94,6 +94,17 @@ class SourceTest(unittest.TestCase):
         spec = self._source.spec()
         assert not spec.connectionSpecification["properties"]["provider"]["required"]
 
+    def test_when_spec_then_default_credentials_description_matches_the_deployment(self) -> None:
+        expected_descriptions = {
+            True: "Use for public buckets. Airbyte Cloud reads them with anonymous requests. To read a private bucket, use IAM User or IAM Role.",
+            False: "Use for public buckets, or to rely on the default AWS credential chain (instance profile, IRSA, or environment variables).",
+        }
+        for is_cloud, expected_description in expected_descriptions.items():
+            with self.subTest(is_cloud=is_cloud), patch("source_s3.v4.source.is_cloud_environment", return_value=is_cloud):
+                options = self._source.spec().connectionSpecification["properties"]["credentials"]["oneOf"]
+                default_credentials = next(o for o in options if o["properties"]["auth_type"]["const"] == "default_credentials")
+                assert default_credentials["description"] == expected_description
+
     def test_when_spec_then_bucket_authentication_and_stream_fields_are_ordered(self) -> None:
         schema = self._source.spec().connectionSpecification
         properties = schema["properties"]

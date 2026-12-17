@@ -60,7 +60,8 @@
         "type" : "integer",
         "description" : "Warning: Tuning this parameter can impact the performances. The maximum number of records that should be written to a batch. The batch size limit is still limited to 70 Mb",
         "title" : "Record Window Size",
-        "order" : 8
+        "order" : 8,
+        "default" : 100000
       },
       "tunnel_method" : {
         "oneOf" : [ {
