@@ -301,7 +301,7 @@ Most users don't need to change these settings.
 
 ## Supported sync modes
 
-The Facebook Marketing source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Facebook Marketing source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -533,6 +533,9 @@ Facebook’s Ads Insights API dynamically aggregates and filters metrics. Purcha
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                                                                           |
 |:-----------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 7.0.1 | 2026-12-14 | [94384](https://github.com/airbytehq/airbyte/pull/94384) | Fixed custom insights syncs so a start date outside Facebook’s retention window no longer causes every sync to reload the entire available history. Already affected connections reload the available history once more before resuming incremental syncs. A custom insights start date in the future now starts the sync from today, the same as the main start date. |
+| 7.0.0 | 2026-12-04 | [94167](https://github.com/airbytehq/airbyte/pull/94167) | Emit `campaigns.source_campaign_id` as a string so large IDs are no longer rounded (breaking: column type changes from number to string) |
+| 6.1.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 6.1.12 | 2026-11-04 | [90852](https://github.com/airbytehq/airbyte/pull/90852) | Build the insights stream schema once per stream instead of for every record, which speeds up insights syncs, most of all custom insights |
 | 6.1.11 | 2026-11-04 | [90896](https://github.com/airbytehq/airbyte/pull/90896) | Raise minimum supported Python version to 3.11 |
 | 6.1.10 | 2026-11-04 | [90974](https://github.com/airbytehq/airbyte/pull/90974) | Update CDK to 7.45 |

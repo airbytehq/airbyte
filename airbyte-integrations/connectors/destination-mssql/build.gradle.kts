@@ -48,6 +48,7 @@ configurations.configureEach {
 //}
 
 dependencies {
+    implementation("com.google.guava:guava:33.3.1-android")
     implementation("com.microsoft.sqlserver:mssql-jdbc:12.10.2.jre11")
     implementation("io.github.oshai:kotlin-logging-jvm:7.0.0")
     implementation("jakarta.inject:jakarta.inject-api:2.0.1")

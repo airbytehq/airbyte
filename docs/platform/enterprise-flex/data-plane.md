@@ -47,10 +47,9 @@ Before you begin, make sure you've completed the following:
 
 ### Secrets manager requirements {#secrets-manager-requirements}
 
-Enterprise Flex data planes require an external secrets manager for connector credentials. The same secrets manager must be configured on both the control plane and any data planes you deploy.
+Enterprise Flex data planes require an external secrets manager for connector credentials. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
 
 - Use one of Airbyte's supported secrets managers: AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault. For Kubernetes secret manifests and `values.yaml` examples, see [Secret Management](/platform/deploying-airbyte/integrations/secrets).
-- The secrets manager configuration on a data plane must match the configuration on the control plane. Mismatched configuration prevents the data plane from reading credentials written by the control plane.
 - Only access key authentication is supported on data planes at this time.
 - Modifying the configuration of connector secret storage causes existing connectors to fail. Use newly created workspaces with the new data plane whenever possible.
 
@@ -225,10 +224,9 @@ json
 
 Your data plane relies on Kubernetes secrets to identify itself with the control plane.
 
-In step 5, you create a values.yaml file that references this Kubernetes secret store and these secret keys. Configure all required secrets before deploying your data plane.
+Create the required Kubernetes secrets before deploying your data plane. In [step 4](#step-4), you reference the secrets by name and key in `values.yaml`.
 
-
-You may apply your Kubernetes secrets by applying the example manifests below to your cluster, or using kubectl directly. Ensure that the secrets manager configuration on your data plane matches the configuration on the control plane. At this time, only access key authentication is supported. 
+See [Secrets manager requirements](#secrets-manager-requirements) for the two ways to configure access to your secrets manager. Only access key authentication is supported.
 
 While you can set the name of the secret to whatever you prefer, you need to set that name in your values.yaml file. For this reason it's easiest to keep the name of airbyte-config-secrets unless you have a reason to change it.
 
@@ -249,9 +247,10 @@ stringData:
   DATA_PLANE_CLIENT_ID: your-data-plane-client-id
   DATA_PLANE_CLIENT_SECRET: your-data-plane-client-secret
   
-  # Only set these values if they are also set on your control plane
+  # Set these keys if your data plane Helm values reference them.
   AWS_SECRET_MANAGER_ACCESS_KEY_ID: your-aws-secret-manager-access-key
   AWS_SECRET_MANAGER_SECRET_ACCESS_KEY: your-aws-secret-manager-secret-key
+  # Set these keys if you configure a self-managed S3 bucket.
   S3_ACCESS_KEY_ID: your-s3-access-key
   S3_SECRET_ACCESS_KEY: your-s3-secret-key
 ```
@@ -275,13 +274,17 @@ kubectl create secret generic airbyte-config-secrets \
 
 <TabItem value="Azure" label="Azure" default>
 
+Create the Kubernetes Secret separately with the name and keys referenced below. Add these settings to your Helm values in [step 4](#step-4). This example isn't a Kubernetes Secret manifest.
+
 ```yaml title="values.yaml"
 airbyteUrl: https://cloud.airbyte.com # Base URL for the control plane so Airbyte knows where to authenticate
 
 dataPlane:
   # Used to render the data plane creds secret into the Helm chart.
   secretName: airbyte-config-secrets
-  id: "preview-data-plane"
+  # Optional: the dataplaneId from step 2. If the client ID is wrong, Airbyte uses it
+  # to report the failed login against this data plane. Values that aren't UUIDs are ignored.
+  id: ""
 
   # Describe secret name and key where each of the client ID and secret are stored
   clientIdSecretName: airbyte-config-secrets
@@ -290,7 +293,6 @@ dataPlane:
   clientSecretSecretKey: DATA_PLANE_CLIENT_SECRET
 
 # Secret manager secrets/config
-# Must be set to the same secrets manager as the control plane
 secretsManager:
   secretName: airbyte-config-secrets
   type: AZURE_KEY_VAULT
@@ -318,7 +320,9 @@ airbyteUrl: https://cloud.airbyte.com # Base URL for the control plane so Airbyt
 dataPlane:
   # Used to render the data plane creds secret into the Helm chart.
   secretName: airbyte-config-secrets
-  id: "preview-data-plane"
+  # Optional: the dataplaneId from step 2. If the client ID is wrong, Airbyte uses it
+  # to report the failed login against this data plane. Values that aren't UUIDs are ignored.
+  id: ""
 
   # Describe secret name and key where each of the client ID and secret are stored
   clientIdSecretName: airbyte-config-secrets
@@ -343,7 +347,6 @@ storage:
     secretAccessKeySecretKey: S3_SECRET_ACCESS_KEY
 
 # Secret manager secrets/config
-# Must be set to the same secrets manager as the control plane
 secretsManager:
   secretName: airbyte-config-secrets
   type: AWS_SECRET_MANAGER
