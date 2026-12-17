@@ -779,7 +779,10 @@ class SshTunnelManagerTest {
                             server.sessions.get() == 2 && roundTrip(endpoint) == "ping"
                         }
                         val noticedIn: Duration = Duration.ofNanos(System.nanoTime() - lostAt)
-                        assertTrue(noticedIn >= Duration.ofMillis(500), noticedIn.toString())
+                        // Not at the first request that goes unanswered: the client ends the
+                        // session at the eleventh request after the last reply, a second after
+                        // the loss. The bound leaves 100 ms for a timer that runs late.
+                        assertTrue(noticedIn >= Duration.ofMillis(900), noticedIn.toString())
                         assertEquals(endpoint, manager.endpoint())
                         assertStopped(clients.first())
                     } finally {
@@ -972,7 +975,8 @@ class SshTunnelManagerTest {
                         }
                     }
                     val elapsed: Duration = Duration.ofNanos(System.nanoTime() - startedAt)
-                    assertTrue(elapsed >= Duration.ofMillis(700), elapsed.toString())
+                    // The sum of the pauses, each of which is waited out to the nanosecond.
+                    assertTrue(elapsed >= Duration.ofMillis(750), elapsed.toString())
                     assertEquals(endpoint, manager.endpoint())
                 } finally {
                     flapping.closeAll()
@@ -1245,10 +1249,9 @@ class SshTunnelManagerTest {
         closeInParallel(closeables, Duration.ofMillis(500))
         val waited: Duration = Duration.ofNanos(System.nanoTime() - startedAt)
         // The others are closed although one hangs and one fails, and the call returns at its
-        // limit, give or take what a timed wait is accurate to, instead of waiting for the one
-        // that hangs.
+        // limit, not a millisecond before it, instead of waiting for the one that hangs.
         assertEquals(listOf(1, 3, 4), closed.sorted())
-        assertTrue(waited >= Duration.ofMillis(400), waited.toString())
+        assertTrue(waited >= Duration.ofMillis(500), waited.toString())
         assertTrue(waited < Duration.ofSeconds(10), waited.toString())
         release.countDown()
         await("the slow one is closed in the end") { closed.size == 4 }
