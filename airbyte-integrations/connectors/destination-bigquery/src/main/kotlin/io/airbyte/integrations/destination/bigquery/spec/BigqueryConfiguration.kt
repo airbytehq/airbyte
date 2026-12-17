@@ -52,9 +52,21 @@ class BigqueryConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
 
     override fun makeWithoutExceptionHandling(pojo: BigquerySpecification): BigqueryConfiguration {
         val isAirbyteHosted = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
-        val credentialsJson = pojo.credentialsJson?.takeUnless(String::isBlank)
+        val credentialsJson =
+            when (val authentication = pojo.authentication) {
+                is BigqueryServiceAccountKeySpecification -> authentication.credentialsJson
+                is BigqueryAdcSpecification -> null
+                null -> pojo.credentialsJson
+            }?.takeUnless(String::isBlank)
         if (isAirbyteHosted && credentialsJson == null) {
             throw ConfigErrorException(SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE)
+        }
+        if (
+            pojo.authentication is BigqueryServiceAccountKeySpecification && credentialsJson == null
+        ) {
+            throw ConfigErrorException(
+                "Enter the Service Account Key JSON or select Default Google Credentials.",
+            )
         }
         val loadingMethodConfig =
             when (val loadingMethod = pojo.loadingMethod) {
@@ -62,7 +74,7 @@ class BigqueryConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
                     val credential = loadingMethod.credential
                     if (credential is BigqueryGcsAdcSpecification && isAirbyteHosted) {
                         throw ConfigErrorException(
-                            "Select HMAC key for GCS staging on Airbyte-hosted data planes. Keyless authentication is only available on self-managed or Flex data planes.",
+                            "Select HMAC Key for GCS staging on Airbyte-hosted data planes. Keyless authentication is only available on self-managed or Flex data planes.",
                         )
                     }
                     GcsStagingConfiguration(

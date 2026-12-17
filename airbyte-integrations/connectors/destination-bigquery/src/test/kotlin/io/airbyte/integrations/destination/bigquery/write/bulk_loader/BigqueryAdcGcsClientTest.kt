@@ -15,9 +15,51 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class BigqueryAdcGcsClientTest {
+    @Test
+    fun `part failure and client shutdown remove unfinished objects and stop later writes`() {
+        runBlocking {
+            val storage = mockk<Storage>()
+            val keys = mutableSetOf<String>()
+            val failure = IllegalStateException("part upload failed")
+            every { storage.create(any<BlobInfo>(), any<ByteArray>()) } answers
+                {
+                    keys.add(firstArg<BlobInfo>().name)
+                    if (secondArg<ByteArray>().single() == 2.toByte()) throw failure
+                    mockk<Blob>()
+                }
+            every { storage.delete(any<BlobId>()) } answers { keys.remove(firstArg<BlobId>().name) }
+            val client =
+                BigqueryAdcGcsClient(
+                    storage,
+                    GcsClientConfiguration(
+                        "bucket",
+                        "prefix",
+                        GcsHmacKeyConfiguration("", ""),
+                        null,
+                    ),
+                )
+            val failed = client.startStreamingUpload("prefix/failed")
+            failed.uploadPart(byteArrayOf(1), 1)
+            val error = assertThrows<IllegalStateException> { failed.uploadPart(byteArrayOf(2), 2) }
+            assertEquals(failure.message, error.message)
+            assertTrue(keys.isEmpty())
+            assertThrows<IllegalStateException> { failed.uploadPart(byteArrayOf(3), 3) }
+            assertThrows<IllegalStateException> { failed.complete() }
+
+            val unfinished = client.startStreamingUpload("prefix/unfinished")
+            unfinished.uploadPart(byteArrayOf(1), 1)
+            client.close()
+            assertTrue(keys.isEmpty())
+            assertThrows<IllegalStateException> { unfinished.uploadPart(byteArrayOf(3), 2) }
+            assertTrue(keys.isEmpty())
+        }
+    }
+
     @Test
     fun `a prefixed object with more than 32 parts is composed in order and cleaned up`() =
         runBlocking {

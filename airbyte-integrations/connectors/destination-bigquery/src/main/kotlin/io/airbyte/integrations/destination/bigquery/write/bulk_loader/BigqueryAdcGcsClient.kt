@@ -16,17 +16,22 @@ import java.io.InputStream
 import java.nio.channels.Channels
 import java.util.UUID
 import java.util.concurrent.ConcurrentSkipListMap
+import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.read
+import kotlin.concurrent.write
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
-internal class BigqueryAdcGcsClient(
+class BigqueryAdcGcsClient(
     private val storage: Storage,
     private val config: GcsClientConfiguration,
-) : GcsClient {
+) : GcsClient, AutoCloseable {
+    private val activeUploads = mutableSetOf<Upload>()
+    private var closed = false
+
     override suspend fun list(prefix: String) = flow {
         storage
             .list(config.gcsBucketName, Storage.BlobListOption.prefix(prefix))
@@ -86,7 +91,20 @@ internal class BigqueryAdcGcsClient(
     override suspend fun startStreamingUpload(
         key: String,
         metadata: Map<String, String>,
-    ): StreamingUpload<GcsBlob> = Upload(key, metadata)
+    ): StreamingUpload<GcsBlob> =
+        synchronized(activeUploads) {
+            check(!closed) { "GCS staging client is closed" }
+            Upload(key, metadata).also { activeUploads.add(it) }
+        }
+
+    override fun close() {
+        val unfinished =
+            synchronized(activeUploads) {
+                closed = true
+                activeUploads.toList()
+            }
+        unfinished.forEach { it.abort() }
+    }
 
     private fun blobId(key: String): BlobId = BlobId.of(config.gcsBucketName, key)
 
@@ -94,23 +112,47 @@ internal class BigqueryAdcGcsClient(
         StreamingUpload<GcsBlob> {
         private val temporaryPrefix = "$key.airbyte-upload-${UUID.randomUUID()}"
         private val parts = ConcurrentSkipListMap<Int, String>()
-        private val completionMutex = Mutex()
+        private val lifecycle = ReentrantReadWriteLock(true)
         private var completed = false
+        private var aborted = false
 
         override suspend fun uploadPart(part: ByteArray, index: Int) {
-            withContext(Dispatchers.IO) {
-                val partKey = "$temporaryPrefix-part-$index"
-                storage.create(BlobInfo.newBuilder(blobId(partKey)).build(), part)
-                parts[index] = partKey
+            try {
+                withContext(Dispatchers.IO) {
+                    lifecycle.read {
+                        check(!aborted && !completed) { "GCS staging upload is no longer active" }
+                        val partKey = "$temporaryPrefix-part-$index"
+                        parts[index] = partKey
+                        storage.create(BlobInfo.newBuilder(blobId(partKey)).build(), part)
+                    }
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.IO + NonCancellable) { abort() }
+                throw e
+            }
+        }
+
+        fun abort() {
+            lifecycle.write {
+                if (!completed) {
+                    aborted = true
+                    deleteTemporaryObjects(parts.values)
+                }
+                synchronized(activeUploads) { activeUploads.remove(this) }
             }
         }
 
         override suspend fun complete(): GcsBlob =
             withContext(Dispatchers.IO) {
-                completionMutex.withLock {
-                    if (!completed && parts.isNotEmpty()) {
+                lifecycle.write {
+                    check(!aborted) { "GCS staging upload was aborted" }
+                    if (!completed) {
                         val temporaryObjects = parts.values.toMutableList()
                         try {
+                            if (temporaryObjects.isEmpty()) {
+                                completed = true
+                                return@write GcsBlob(key, config)
+                            }
                             var sources = temporaryObjects.toList()
                             var level = 0
                             while (sources.size > MAX_COMPOSE_SOURCES) {
@@ -128,20 +170,24 @@ internal class BigqueryAdcGcsClient(
                             compose(key, sources, metadata)
                             completed = true
                         } finally {
-                            temporaryObjects.forEach { temporaryKey ->
-                                try {
-                                    storage.delete(blobId(temporaryKey))
-                                } catch (e: Exception) {
-                                    logger.warn(e) {
-                                        "Failed to delete temporary GCS object $temporaryKey"
-                                    }
-                                }
-                            }
+                            aborted = !completed
+                            deleteTemporaryObjects(temporaryObjects)
+                            synchronized(activeUploads) { activeUploads.remove(this@Upload) }
                         }
                     }
                     GcsBlob(key, config)
                 }
             }
+
+        private fun deleteTemporaryObjects(keys: Collection<String>) {
+            keys.forEach { temporaryKey ->
+                try {
+                    storage.delete(blobId(temporaryKey))
+                } catch (e: Exception) {
+                    logger.warn(e) { "Failed to delete temporary GCS object $temporaryKey" }
+                }
+            }
+        }
     }
 
     private fun compose(

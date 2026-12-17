@@ -49,6 +49,7 @@ import io.airbyte.integrations.destination.bigquery.write.typing_deduping.direct
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.legacy_raw_tables.BigqueryRawTableOperations
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.legacy_raw_tables.BigqueryTypingDedupingDatabaseInitialStatusGatherer
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.micronaut.context.annotation.Bean
 import io.micronaut.context.annotation.Factory
 import io.micronaut.context.annotation.Primary
 import io.micronaut.context.annotation.Replaces
@@ -90,7 +91,8 @@ class BigqueryBeansFactory {
     @Primary
     @Replaces(value = GcsClient::class, factory = GcsClientFactory::class)
     @Requires(condition = BigqueryConfiguredForAdcGcs::class)
-    fun getAdcGcsClient(config: BigqueryConfiguration): GcsClient {
+    @Bean(preDestroy = "close")
+    fun getAdcGcsClient(config: BigqueryConfiguration): BigqueryAdcGcsClient {
         val staging = config.loadingMethod as GcsStagingConfiguration
         val storage =
             StorageOptions.newBuilder()

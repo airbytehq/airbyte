@@ -70,13 +70,13 @@ to authenticate to BigQuery and Cloud Storage without storing keys in the destin
    the destination project.
 3. For GCS staging, grant the same account **Storage Object Admin** on the staging bucket. This allows
    the connector to write and compose files, read them for the load job, and delete temporary objects.
-4. Leave **Service Account Key JSON** blank. If you use **GCS Staging**, select
-   **Workload Identity / Application Default Credentials** under **Credential** and enter the bucket name
-   and path. No HMAC keys are needed. Run **Test connection** to verify access.
+4. Select **Default Google Credentials** under **Authentication**. If you use **GCS Staging**,
+   choose its **Credential** separately: select **Default Google Credentials** and enter the bucket
+   name and path to stage without HMAC keys. Run **Test connection** to verify access.
 
-Keyless authentication is available on self-managed and Flex data planes that provide the workload
-identity. Airbyte-hosted data planes still require **Service Account Key JSON** and HMAC keys for
-GCS staging, even though the setup form also shows the keyless option for Flex workspaces.
+Keyless authentication is available in the OSS connector form on self-managed deployments that
+provide the workload identity. The Cloud form requires **Service Account Key JSON** and HMAC keys
+for GCS staging.
 
 #### Using Batched Standard Inserts
 
@@ -101,16 +101,14 @@ A simpler setup with no external staging required. Uses the BigQuery SDK to stre
    [Dataset ID](https://cloud.google.com/bigquery/docs/datasets#create-dataset).
 8. For **Loading Method**, select [**GCS Staging (Recommended)**](#using-a-google-cloud-storage-bucket-recommended) or
    [**Batched Standard Inserts**](#using-batched-standard-inserts). If you select **GCS Staging (Recommended)**:
-   - Under **Credential**, select **HMAC key** and enter the access ID and secret from Step 1, or follow the
+   - Under **Credential**, select **HMAC Key** and enter the access ID and secret from Step 1, or follow the
      [keyless setup](#keyless-authentication) if your deployment provides ADC.
    - For **GCS Bucket Name**, enter the name of the bucket you created.
    - For **GCS Bucket Path**, enter the directory in the bucket where Airbyte should write staging files.
-9. For **Service Account Key JSON**, enter the Google Cloud
+9. Under **Authentication**, select **Service Account Key** and enter the Google Cloud
    [Service Account Key in JSON format](https://cloud.google.com/iam/docs/creating-managing-service-account-keys).
-   The key is required on Airbyte-hosted data planes.
-   On a deployment that supports keyless authentication, you can leave the field empty
-   to use the [Application Default Credentials](https://cloud.google.com/docs/authentication/application-default-credentials)
-   of the environment that runs the connector.
+   The key is required on Airbyte-hosted data planes. On other deployments that support keyless
+   authentication, select **Default Google Credentials** instead.
 
    :::note
    Be sure to copy all contents in the Account Key JSON file including the surrounding braces.
@@ -295,7 +293,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3.4.0 | 2026-12-13 | [94432](https://github.com/airbytehq/airbyte/pull/94432) | Add keyless GCS staging with Application Default Credentials on self-managed and Flex data planes. |
+| 3.4.0 | 2026-12-13 | [94432](https://github.com/airbytehq/airbyte/pull/94432) | Offer Default Google Credentials for BigQuery and GCS staging on self-managed deployments. Keep keys required for Cloud and clean up unfinished keyless staging uploads. |
 | 3.3.0 | 2026-12-09 | [94258](https://github.com/airbytehq/airbyte/pull/94258) | Require **Service Account Key JSON** on Airbyte Cloud. The Cloud connection form marks the field as required, and a configuration without a key is rejected with a configuration error. Self-managed deployments are not affected. |
 | 3.2.9 | 2026-12-09 | [94106](https://github.com/airbytehq/airbyte/pull/94106) | Internal: Write Fusion archive copies to Google Cloud Storage. Customer configuration is unchanged. |
 | 3.2.8 | 2026-12-08 | [94229](https://github.com/airbytehq/airbyte/pull/94229) | Request tokens from Google's token endpoint for every service account key. A key whose `token_uri` or `universe_domain` names another address is rejected with a configuration error. |

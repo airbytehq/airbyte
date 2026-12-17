@@ -178,6 +178,50 @@ class BigqueryConfigurationFactoryTest {
         verify(exactly = 0) { GoogleCredentials.getApplicationDefault() }
     }
 
+    @Test
+    fun `Cloud accepts a nested service account key and still parses a legacy JSON object`() {
+        val nested =
+            spec(
+                null,
+                authentication =
+                    """{"auth_type":"SERVICE_ACCOUNT_KEY","credentials_json":$SERVICE_ACCOUNT_KEY}""",
+            )
+        assertEquals(
+            Jsons.readTree(SERVICE_ACCOUNT_KEY),
+            Jsons.readTree(cloud.make(nested).credentialsJson!!),
+        )
+        val legacy = spec(SERVICE_ACCOUNT_KEY, legacyKeyAsObject = true)
+        assertEquals(
+            Jsons.readTree(SERVICE_ACCOUNT_KEY),
+            Jsons.readTree(cloud.make(legacy).credentialsJson!!),
+        )
+    }
+
+    @Test
+    fun `the explicit default choice takes precedence over a legacy key but is rejected on Cloud`() {
+        val podIdentity =
+            spec(
+                SERVICE_ACCOUNT_KEY,
+                authentication = """{"auth_type":"APPLICATION_DEFAULT_CREDENTIALS"}""",
+            )
+        assertNull(selfManaged.make(podIdentity).credentialsJson)
+        val error = assertThrows<ConfigErrorException> { cloud.make(podIdentity) }
+        assertEquals(SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE, error.message)
+        verify(exactly = 0) { GoogleCredentials.getApplicationDefault() }
+    }
+
+    @Test
+    fun `an explicitly selected blank service account key does not fall back to ADC`() {
+        val blank =
+            spec(
+                null,
+                authentication = """{"auth_type":"SERVICE_ACCOUNT_KEY","credentials_json":" "}""",
+            )
+        assertThrows<ConfigErrorException> { selfManaged.make(blank) }
+        val error = assertThrows<ConfigErrorException> { cloud.make(blank) }
+        assertEquals(SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE, error.message)
+    }
+
     private fun assertGcsClient(config: BigqueryConfiguration, expected: Class<out GcsClient>) {
         ApplicationContext.builder()
             .deduceEnvironment(false)
@@ -194,6 +238,8 @@ class BigqueryConfigurationFactoryTest {
         credentialsJson: String?,
         credential: String? = null,
         staging: Boolean = credential != null,
+        authentication: String? = null,
+        legacyKeyAsObject: Boolean = false,
     ): BigquerySpecification {
         val json =
             Jsons.createObjectNode().apply {
@@ -211,7 +257,14 @@ class BigqueryConfigurationFactoryTest {
                     }
                 }
                 if (credentialsJson != null) {
-                    put("credentials_json", credentialsJson)
+                    if (legacyKeyAsObject) {
+                        set<JsonNode>("credentials_json", Jsons.readTree(credentialsJson))
+                    } else {
+                        put("credentials_json", credentialsJson)
+                    }
+                }
+                if (authentication != null) {
+                    set<JsonNode>("authentication", Jsons.readTree(authentication))
                 }
             }
         return Jsons.treeToValue(json, BigquerySpecification::class.java)

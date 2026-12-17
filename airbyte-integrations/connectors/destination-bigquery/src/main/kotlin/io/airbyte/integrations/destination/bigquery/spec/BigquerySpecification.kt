@@ -58,17 +58,20 @@ class BigquerySpecification : ConfigurationSpecification() {
     @get:JsonSchemaInject(json = """{"group": "connection", "order": 3, "display_type": "radio"}""")
     val loadingMethod: LoadingMethodSpecification? = BatchedStandardInsertSpecification()
 
-    // older versions of the connector represented this field as an actual JSON object,
-    // so we need to use the RawJsonDeserializer.
+    @get:JsonSchemaTitle("Authentication")
+    @get:JsonSchemaInject(json = """{"group": "connection", "order": 4}""")
+    val authentication: BigqueryAuthentication? = null
+
+    // Keep the saved-config field and its secret annotation for old connections.
     @get:JsonDeserialize(using = RawJsonDeserializer::class)
     @get:JsonSchemaTitle("Service Account Key JSON")
     @get:JsonPropertyDescription(
-        """The contents of the JSON service account key. Check out the <a href="https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key">docs</a> if you need help generating this key. Leave this empty to use Application Default Credentials on a deployment that supports keyless authentication.""",
+        "Legacy service account key. Use Authentication when setting up a new connection.",
     )
     @get:JsonProperty("credentials_json")
     @get:JsonSchemaInject(
         json =
-            """{"group": "connection", "order": 4, "airbyte_secret": true, "always_show": true}""",
+            """{"group": "connection", "order": 4, "airbyte_secret": true, "airbyte_hidden": true}""",
     )
     val credentialsJson: String? = null
 
@@ -188,7 +191,7 @@ sealed class BigqueryGcsAuthSpecification(
     @get:JsonProperty("credential_type") val credentialType: String,
 )
 
-@JsonSchemaTitle("HMAC key")
+@JsonSchemaTitle("HMAC Key")
 class BigqueryGcsHmacSpecification(
     @get:JsonSchemaTitle("HMAC Access Key")
     @get:JsonPropertyDescription(
@@ -211,12 +214,42 @@ class BigqueryGcsHmacSpecification(
     val secretAccessKey: String,
 ) : BigqueryGcsAuthSpecification("HMAC_KEY")
 
-@JsonSchemaTitle("Workload Identity / Application Default Credentials")
+@JsonSchemaTitle("Default Google Credentials")
 class BigqueryGcsAdcSpecification : BigqueryGcsAuthSpecification(TYPE) {
     companion object {
         const val TYPE = "APPLICATION_DEFAULT_CREDENTIALS"
     }
 }
+
+@JsonTypeInfo(
+    use = JsonTypeInfo.Id.NAME,
+    include = JsonTypeInfo.As.EXISTING_PROPERTY,
+    property = "auth_type",
+)
+@JsonSubTypes(
+    JsonSubTypes.Type(
+        value = BigqueryServiceAccountKeySpecification::class,
+        name = "SERVICE_ACCOUNT_KEY",
+    ),
+    JsonSubTypes.Type(
+        value = BigqueryAdcSpecification::class,
+        name = BigqueryGcsAdcSpecification.TYPE,
+    ),
+)
+sealed class BigqueryAuthentication(@get:JsonProperty("auth_type") val authType: String)
+
+@JsonSchemaTitle("Service Account Key")
+class BigqueryServiceAccountKeySpecification(
+    @get:JsonDeserialize(using = RawJsonDeserializer::class)
+    @get:JsonSchemaTitle("Service Account Key JSON")
+    @get:JsonPropertyDescription("The JSON key of the service account that writes to BigQuery.")
+    @get:JsonProperty("credentials_json", required = true)
+    @get:JsonSchemaInject(json = """{"airbyte_secret": true}""")
+    val credentialsJson: String,
+) : BigqueryAuthentication("SERVICE_ACCOUNT_KEY")
+
+@JsonSchemaTitle("Default Google Credentials")
+class BigqueryAdcSpecification : BigqueryAuthentication(BigqueryGcsAdcSpecification.TYPE)
 
 // bigquery supports a subset of GCS regions.
 // See https://cloud.google.com/bigquery/docs/locations#supported_locations
