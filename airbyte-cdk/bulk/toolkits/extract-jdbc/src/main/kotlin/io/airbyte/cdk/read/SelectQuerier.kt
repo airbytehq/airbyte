@@ -251,14 +251,14 @@ class JdbcSelectQuerier(
     }
 }
 
-private const val MAX_CAUSE_DEPTH = 32
+private const val MAX_EXAMINED_EXCEPTIONS = 64
 
 /**
  * Returns true if [e], thrown while a value was read from a [ResultSet], means that the connection
  * or the result set can no longer be used, as opposed to a value which cannot be converted.
  *
- * The cause chain of [e] is examined, along with the exceptions chained by
- * [SQLException.getNextException]. Any of the following is unrecoverable:
+ * [e] is examined along with its causes and the exceptions chained by
+ * [SQLException.getNextException], and their causes in turn. Any of the following is unrecoverable:
  * - a [SQLException] with a SQLState of class `08` (connection exception),
  * - the JDBC exception classes for a failed connection or an expired timeout,
  * - an I/O exception of the kinds raised by a socket or a channel,
@@ -269,19 +269,17 @@ private const val MAX_CAUSE_DEPTH = 32
  * example.
  */
 internal fun isUnrecoverableReadFailure(e: Throwable): Boolean {
-    var current: Throwable? = e
-    var depth = 0
-    while (current != null && depth++ < MAX_CAUSE_DEPTH) {
+    val pending = ArrayDeque<Throwable>()
+    pending.add(e)
+    // The number of exceptions examined is bounded, which also guards against cycles.
+    var examined = 0
+    while (pending.isNotEmpty() && examined++ < MAX_EXAMINED_EXCEPTIONS) {
+        val current: Throwable = pending.removeFirst()
         if (current.isUnrecoverable()) return true
+        current.cause?.let { pending.add(it) }
         if (current is SQLException) {
-            var next: SQLException? = current.nextException
-            var nextDepth = 0
-            while (next != null && nextDepth++ < MAX_CAUSE_DEPTH) {
-                if (next.isUnrecoverable()) return true
-                next = next.nextException
-            }
+            current.nextException?.let { pending.add(it) }
         }
-        current = current.cause
     }
     return false
 }

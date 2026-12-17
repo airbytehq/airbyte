@@ -279,6 +279,16 @@ class JdbcSelectQuerierTest {
                 SQLException("Batch failed").apply {
                     nextException = SQLException("Connection failure", "08006")
                 },
+                // The cause of a chained exception.
+                SQLException("Batch failed").apply {
+                    nextException = SQLException("Read failed", SocketException("Connection reset"))
+                },
+                // A chained exception of a cause.
+                RuntimeException(
+                    SQLException("Read failed").apply {
+                        nextException = SQLException("Connection failure", "08006")
+                    },
+                ),
                 InterruptedException(),
                 SQLException("Interrupted", InterruptedException()),
                 CancellationException(),
@@ -301,6 +311,12 @@ class JdbcSelectQuerierTest {
                 NumberFormatException(),
                 NullPointerException(),
                 SQLFeatureNotSupportedException("getObject"),
+                // A cycle of causes and chained exceptions.
+                SQLException("Value out of range", "22003").also { first ->
+                    val second = SQLException("Value out of range", "22003", first)
+                    first.nextException = second
+                    second.nextException = first
+                },
             )
         for (e in valueFailures) {
             Assertions.assertFalse(isUnrecoverableReadFailure(e), e.toString())
