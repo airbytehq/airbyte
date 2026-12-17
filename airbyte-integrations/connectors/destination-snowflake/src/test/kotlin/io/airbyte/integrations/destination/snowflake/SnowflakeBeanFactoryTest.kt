@@ -136,7 +136,7 @@ internal class SnowflakeBeanFactoryTest {
                 (dataSource as HikariConfig).driverClassName,
             )
             assertEquals(
-                "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}",
+                "jdbc:snowflake://${snowflakeConfiguration.host}/?param1=foo%3Bparam2%3Dbar",
                 (dataSource as HikariConfig).jdbcUrl,
             )
             val privateKeyFilePath =
@@ -301,7 +301,7 @@ internal class SnowflakeBeanFactoryTest {
                 (dataSource as HikariConfig).driverClassName,
             )
             assertEquals(
-                "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}",
+                "jdbc:snowflake://${snowflakeConfiguration.host}/?param1=foo%3Bparam2%3Dbar",
                 (dataSource as HikariConfig).jdbcUrl,
             )
             assertEquals(
@@ -388,7 +388,7 @@ internal class SnowflakeBeanFactoryTest {
         try {
             assertEquals(HikariDataSource::class, dataSource::class)
             assertEquals(
-                "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}",
+                "jdbc:snowflake://${snowflakeConfiguration.host}/?param1=foo%3Bparam2%3Dbar",
                 (dataSource as HikariConfig).jdbcUrl,
             )
             // The token is passed to the driver in place of a password.
