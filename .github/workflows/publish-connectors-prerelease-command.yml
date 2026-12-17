@@ -10,6 +10,7 @@ name: Publish Connectors Pre-release
 # Usage:
 #   /publish-connectors-prerelease                    # Auto-detects single modified connector
 #   /publish-connectors-prerelease connector=source-github  # Explicit connector name
+#   /publish-connectors-prerelease dry-run=true       # Build without publishing
 #
 # If no connector is specified, the workflow auto-detects modified connectors.
 # It will fail if 0 or 2+ connectors are modified (only single-connector publishing is supported).
@@ -23,10 +24,6 @@ on:
         required: false
         default: "airbytehq/airbyte"
         type: string
-      gitref:
-        description: "The git reference (branch or tag). NOTE: This input is ignored; the workflow always uses refs/pull/{pr}/head from the PR number."
-        required: false
-        type: string
       comment-id:
         description: "The ID of the comment triggering the workflow"
         required: false
@@ -39,6 +36,11 @@ on:
         description: "Single connector name to publish (e.g., destination-pinecone). If not provided, auto-detects from PR changes (fails if 0 or 2+ connectors modified)."
         required: false
         type: string
+      dry-run:
+        description: "Dry run. Build the pre-release without publishing it."
+        required: false
+        default: false
+        type: boolean
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.inputs.pr || github.run_id }}
@@ -48,6 +50,9 @@ jobs:
   init:
     name: Initialize Pre-release Publish
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: write
     outputs:
       run-url: ${{ steps.job-vars.outputs.run-url }}
       pr-number: ${{ steps.job-vars.outputs.pr-number }}
@@ -56,12 +61,22 @@ jobs:
       connector-name: ${{ steps.resolve-connector.outputs.connector-name }}
       connector-version: ${{ steps.connector-version.outputs.connector-version }}
     steps:
+      - name: Install uv
+        if: inputs.connector == ''
+        uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
+        with:
+          ignore-empty-workdir: true
+
+      - name: Install Ops CLI
+        if: inputs.connector == ''
+        run: uv --no-config tool install --python 3.12 'airbyte-internal-ops==0.149.2'
+
       - name: Checkout to get commit SHA
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           repository: ${{ inputs.repo || github.repository }}
           ref: refs/pull/${{ inputs.pr }}/head
-          fetch-depth: 0
+          persist-credentials: false
 
       - name: Get short SHA
         id: get-sha
@@ -84,8 +99,12 @@ jobs:
 
       - name: Resolve connector name
         id: resolve-connector
+        working-directory: ${{ runner.temp }}
         env:
           IN_CONNECTOR: ${{ inputs.connector }}
+          PR_NUMBER: ${{ inputs.pr }}
+          PR_REPOSITORY: ${{ inputs.repo || github.repository }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [[ -n "${IN_CONNECTOR}" ]]; then
@@ -95,11 +114,19 @@ jobs:
           fi
 
           echo "No connector provided, detecting modified connectors..."
-          MODIFIED_JSON=$(./poe-tasks/get-modified-connectors.sh --json)
-          echo "Modified connectors JSON: $MODIFIED_JSON"
-
-          CONNECTORS=$(echo "$MODIFIED_JSON" | jq -r '.connector | map(select(. != "")) | .[]')
-          CONNECTOR_COUNT=$(echo "$MODIFIED_JSON" | jq -r '.connector | map(select(. != "")) | length')
+          DETECTED_CONNECTORS=$(
+            airbyte-ops gh connector list --modified-only --pr "$PR_NUMBER" \
+              --owner "${PR_REPOSITORY%%/*}" --repo "${PR_REPOSITORY#*/}" \
+              --gh-token "$GITHUB_TOKEN" --output-format json |
+              jq -r '.[] | select(test("^(source|destination)-[a-z0-9_-]+\\z"))'
+          )
+          CONNECTORS=()
+          while IFS= read -r connector; do
+            if [[ -n "$connector" && $(git -C "$GITHUB_WORKSPACE" cat-file -t "HEAD:airbyte-integrations/connectors/$connector" 2>/dev/null) == tree ]]; then
+              CONNECTORS+=("$connector")
+            fi
+          done <<< "$DETECTED_CONNECTORS"
+          CONNECTOR_COUNT=${#CONNECTORS[@]}
 
           echo "Found $CONNECTOR_COUNT modified connector(s)"
 
@@ -107,11 +134,11 @@ jobs:
             echo "::error::No modified connectors found in this PR. Please specify a connector name explicitly."
             exit 1
           elif [[ "$CONNECTOR_COUNT" -gt 1 ]]; then
-            echo "::error::Multiple modified connectors found: $CONNECTORS. This workflow only supports publishing one connector at a time. Please specify a connector name explicitly."
+            echo "::error::Multiple modified connectors found: ${CONNECTORS[*]}. This workflow only supports publishing one connector at a time. Please specify a connector name explicitly."
             exit 1
           fi
 
-          CONNECTOR_NAME=$(echo "$CONNECTORS" | head -n1)
+          CONNECTOR_NAME=${CONNECTORS[0]}
           echo "Auto-detected single modified connector: $CONNECTOR_NAME"
           echo "connector-name=$CONNECTOR_NAME" >> "$GITHUB_OUTPUT"
 
@@ -141,25 +168,29 @@ jobs:
           issue-number: ${{ steps.job-vars.outputs.pr-number }}
           reactions: "+1"
           body: |
-            > **Pre-release Connector Publish Started**
+            > **Pre-release Connector ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} Started**
             >
-            > Publishing pre-release build for connector `${{ steps.resolve-connector.outputs.connector-name }}`.
+            > Connector: `${{ steps.resolve-connector.outputs.connector-name }}`.
             > PR: [#${{ inputs.pr }}](https://github.com/${{ inputs.repo || github.repository }}/pull/${{ inputs.pr }})
             >
-            > Pre-release versions will be tagged as `{version}-preview.${{ steps.get-sha.outputs.short-sha }}`
-            > and are available for version pinning via the scoped_configuration API.
+            > ${{ inputs.dry-run && 'No release artifacts will be published.' || format('Pre-release versions will be tagged as `{{version}}-preview.{0}` and are available for version pinning via the scoped_configuration API.', steps.get-sha.outputs.short-sha) }}
             >
             > [View workflow run](${{ steps.job-vars.outputs.run-url }})
 
   publish:
     name: Publish Pre-release
     needs: [init]
-    uses: ./.github/workflows/publish_connectors.yml
+    # Reusable-workflow callers must grant every permission the called jobs request.
+    permissions:
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: airbytehq/airbyte/.github/workflows/publish_connectors.yml@master
     with:
       connectors: ${{ format('--name={0}', needs.init.outputs.connector-name) }}
       with-semver-suffix: preview
-      gitref: refs/pull/${{ inputs.pr }}/head
       pr: ${{ format('{0}', inputs.pr) }}
+      dry-run: ${{ inputs.dry-run }}
     secrets: inherit
 
   post-completion:
@@ -167,6 +198,8 @@ jobs:
     needs: [init, publish]
     runs-on: ubuntu-24.04
     if: always() && (inputs.comment-id != '' || inputs.pr != '')
+    permissions:
+      pull-requests: write
     steps:
       - name: Determine publish status
         id: status
@@ -187,7 +220,7 @@ jobs:
 
       - name: Prepare message variables
         id: message-vars
-        if: needs.publish.result == 'success'
+        if: needs.publish.result == 'success' && !inputs.dry-run
         env:
           NEEDS_INIT_CONNECTOR_NAME: ${{ needs.init.outputs.connector-name }}
           NEEDS_PUBLISH_DOCKER_IMAGE_TAG: ${{ needs.publish.outputs.docker-image-tag }}
@@ -209,7 +242,7 @@ jobs:
           echo "cloud_registry_url=https://connectors.airbyte.com/files/metadata/airbyte/$CONNECTOR_NAME/$DOCKER_TAG/cloud.json" >> $GITHUB_OUTPUT
 
       - name: Append completion comment (success)
-        if: needs.publish.result == 'success'
+        if: needs.publish.result == 'success' && !inputs.dry-run
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
         with:
           comment-id: ${{ needs.init.outputs.comment-id }}
@@ -226,6 +259,17 @@ jobs:
             > - [OSS Registry](${{ steps.message-vars.outputs.oss_registry_url }})
             > - [Cloud Registry](${{ steps.message-vars.outputs.cloud_registry_url }})
 
+      - name: Append completion comment (dry run)
+        if: needs.publish.result == 'success' && inputs.dry-run
+        uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
+        with:
+          comment-id: ${{ needs.init.outputs.comment-id }}
+          issue-number: ${{ needs.init.outputs.pr-number }}
+          body: |
+            > **Pre-release Dry Run: SUCCESS** ${{ steps.status.outputs.status_emoji }}
+            >
+            > No release artifacts were published for `${{ needs.init.outputs.connector-name }}`.
+
       - name: Append completion comment (failure)
         if: needs.publish.result != 'success'
         uses: peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043 # v4.0.0
@@ -233,4 +277,4 @@ jobs:
           comment-id: ${{ needs.init.outputs.comment-id }}
           issue-number: ${{ needs.init.outputs.pr-number }}
           body: |
-            ${{ steps.status.outputs.status_emoji }} **Pre-release Publish ${{ steps.status.outputs.status_text }}** for `${{ needs.init.outputs.connector-name }}`.
+            ${{ steps.status.outputs.status_emoji }} **Pre-release ${{ inputs.dry-run && 'Dry Run' || 'Publish' }} ${{ steps.status.outputs.status_text }}** for `${{ needs.init.outputs.connector-name }}`.

@@ -102,19 +102,10 @@ class BigqueryCopyWiringTest {
                 .filter { it.startsWith("AIRBYTE_FUSION_") || it.startsWith("AWS_") }
                 .toList()
                 .forEach { remove(it) }
-            put("AIRBYTE_FUSION_ENABLED", enabled)
-            put("AIRBYTE_FUSION_S3_ROLE_ARN", "invalid-enabled-only-field")
-            listOf("ORGANIZATION", "WORKSPACE", "SOURCE", "CONNECTION", "DESTINATION").forEach {
-                put(
-                    "AIRBYTE_${it}_ID",
-                    if (enabled == "true") UUID(0, 42).toString() else "invalid-environment-id",
-                )
-            }
-            if (enabled == "true") {
-                put("AIRBYTE_FUSION_S3_BUCKET", "platform-bucket")
-                put("AIRBYTE_FUSION_S3_REGION", "us-east-2")
-                put("AIRBYTE_FUSION_S3_ROLE_ARN", "arn:aws:iam::123456789012:role/platform")
-            }
+            val token = directory.resolve("token.json")
+            if (scenario == "write") writeFusionToken(token)
+            putAll(fusionEnvironment(token))
+            put("AIRBYTE_FUSION_GCS_ENABLED", enabled)
             put("AWS_EC2_METADATA_DISABLED", "true")
         }
         val process = builder.start()
@@ -149,8 +140,8 @@ object BigqueryCopyWiringProbe {
                         context.start()
                         if (args.single() == "disabled") {
                             assertSame(
-                                DisabledBigqueryS3Copy,
-                                context.getBean(BigqueryS3Copy::class.java),
+                                DisabledBigqueryFusionCopy,
+                                context.getBean(BigqueryFusionCopy::class.java),
                             )
                             assertInstanceOf(
                                 BigqueryCopyCheckpointConsumer::class.java,
@@ -160,12 +151,12 @@ object BigqueryCopyWiringProbe {
                         }
                         val copy =
                             assertInstanceOf(
-                                EnabledBigqueryS3Copy::class.java,
-                                context.getBean(BigqueryS3Copy::class.java),
+                                EnabledBigqueryFusionCopy::class.java,
+                                context.getBean(BigqueryFusionCopy::class.java),
                             )
-                        // Inspect the config held by the actual DI-created service without AWS IO.
+                        // Inspect the DI-created service without making a storage request.
                         val archiveConfig =
-                            EnabledBigqueryS3Copy::class.java.getDeclaredField("config").let {
+                            EnabledBigqueryFusionCopy::class.java.getDeclaredField("config").let {
                                 it.isAccessible = true
                                 it.get(copy) as FusionConfiguration
                             }
@@ -180,7 +171,7 @@ object BigqueryCopyWiringProbe {
                             ),
                         )
                         assertEquals("platform-bucket", archiveConfig.bucket)
-                        assertEquals("us-east-2", archiveConfig.region)
+                        assertEquals("fusion", archiveConfig.prefix)
                         assertInstanceOf(
                             BigqueryCopyWriter::class.java,
                             context.getBean(DestinationWriter::class.java),
@@ -234,7 +225,7 @@ object BigqueryCopyWiringProbe {
             context.registerSingleton(DestinationTaskLauncher::class.java, launcher)
             context.registerSingleton(SyncManager::class.java, sync)
             context.start()
-            assertSame(DisabledBigqueryS3Copy, context.getBean(BigqueryS3Copy::class.java))
+            assertSame(DisabledBigqueryFusionCopy, context.getBean(BigqueryFusionCopy::class.java))
             assertInstanceOf(
                 BigqueryCopyWriter::class.java,
                 context.getBean(DestinationWriter::class.java),
@@ -258,7 +249,7 @@ object BigqueryCopyWiringProbe {
                     as DestinationCheckerSync<BigqueryConfiguration>
             checker.check(config)
             coVerify(exactly = 1) { launcher.run() }
-            assertSame(DisabledBigqueryS3Copy, context.getBean(BigqueryS3Copy::class.java))
+            assertSame(DisabledBigqueryFusionCopy, context.getBean(BigqueryFusionCopy::class.java))
         }
     }
 

@@ -67,8 +67,8 @@ def test_check_connection_ok(requests_mock, config):
 def test_check_connection_empty_config(caplog):
     config = {}
     get_source(config).check(logger, config=config)
-    assert "KeyError: ['credentials', 'credentials_title']" in caplog.records[0].message
-    assert caplog.records[0].levelname == "ERROR"
+    error_record = next(record for record in caplog.records if record.levelname == "ERROR")
+    assert "KeyError: ['credentials', 'credentials_title']" in error_record.message
 
 
 def test_check_connection_exception(config):
@@ -349,7 +349,14 @@ class TestSplittingPropertiesFunctionality:
 
         test_stream = find_stream("products", config)
 
-        property_slices = (fake_properties_list[:686], fake_properties_list[686:1351], fake_properties_list[1351:])
+        property_slices = (
+            fake_properties_list[:368],
+            fake_properties_list[368:731],
+            fake_properties_list[731:1090],
+            fake_properties_list[1090:1437],
+            fake_properties_list[1437:1784],
+            fake_properties_list[1784:],
+        )
 
         for property_slice in property_slices:
             data = {p: "fake_data" for p in property_slice}

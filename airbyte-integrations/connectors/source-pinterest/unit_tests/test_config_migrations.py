@@ -3,7 +3,7 @@
 #
 
 """
-Tests for the config migration that converts window_days fields from array to integer.
+Tests for config migrations that normalize custom report window days and remove retired columns.
 
 Prior versions of source-pinterest incorrectly declared default: [30] (array) for
 engagement_window_days and view_window_days in the custom_reports spec. This caused
@@ -13,24 +13,33 @@ The ConfigMigration in manifest.yaml should automatically convert these array va
 back to integers on config load.
 """
 
+import json
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Mapping
 
+import pytest
 import yaml
 
+from airbyte_cdk.models import OrchestratorType, Type
 from airbyte_cdk.sources.declarative.interpolation.jinja import JinjaInterpolation
+from airbyte_cdk.test.entrypoint_wrapper import discover
+from unit_tests.conftest import get_source
 
 
-def _load_migration_template() -> str:
+_SPEND_CAP_MIGRATION_INDEX = 1
+_SPEND_CAP_COLUMNS = ["CAMPAIGN_DAILY_SPEND_CAP", "CAMPAIGN_LIFETIME_SPEND_CAP"]
+
+
+def _load_migration_template(migration_index: int) -> tuple[str, str]:
     """Load the config migration Jinja template from the manifest."""
     manifest_path = Path(__file__).parent.parent / "manifest.yaml"
     with open(manifest_path, "r") as f:
         manifest = yaml.safe_load(f)
 
     config_migrations = manifest["spec"]["config_normalization_rules"]["config_migrations"]
-    assert len(config_migrations) >= 1, "Expected at least one config migration"
+    assert len(config_migrations) > migration_index, f"Expected a config migration at index {migration_index}"
 
-    migration = config_migrations[0]
+    migration = config_migrations[migration_index]
     assert migration["type"] == "ConfigMigration"
 
     transformations = migration["transformations"]
@@ -46,9 +55,9 @@ def _load_migration_template() -> str:
     return fields[0]["value"], add_fields.get("condition", "")
 
 
-def _evaluate_migration(config: Dict[str, Any]) -> List[Dict[str, Any]]:
+def _evaluate_migration(config: Dict[str, Any], migration_index: int = 0) -> List[Dict[str, Any]]:
     """Evaluate the migration Jinja template against a config and return the migrated custom_reports."""
-    template, condition = _load_migration_template()
+    template, condition = _load_migration_template(migration_index)
     interpolation = JinjaInterpolation()
 
     # Check if the condition evaluates to true
@@ -273,6 +282,69 @@ class TestConfigMigrationWindowDays:
         result = _evaluate_migration(config)
         assert len(result) == 1
         assert result[0]["engagement_window_days"] == 0
+
+
+class TestConfigMigrationSpendCap:
+    @pytest.mark.parametrize(
+        ("columns", "expected_columns"),
+        [
+            pytest.param(
+                ["IMPRESSION_1", _SPEND_CAP_COLUMNS[0], "SPEND_IN_DOLLAR", _SPEND_CAP_COLUMNS[1]],
+                ["IMPRESSION_1", "SPEND_IN_DOLLAR"],
+                id="mixed",
+            ),
+            pytest.param(_SPEND_CAP_COLUMNS, [], id="retired-only"),
+        ],
+    )
+    def test_migration_removes_only_retired_columns(self, columns: list[str], expected_columns: list[str]) -> None:
+        report = {"name": "campaign_report", "columns": columns}
+
+        result = _evaluate_migration({"custom_reports": [report]}, _SPEND_CAP_MIGRATION_INDEX)
+
+        assert result == [{"name": "campaign_report", "columns": expected_columns}]
+
+    def test_migration_preserves_multiple_reports_and_their_other_fields(self) -> None:
+        report = {
+            "name": "campaign_report",
+            "level": "CAMPAIGN",
+            "granularity": "DAY",
+            "campaign_statuses": ["ACTIVE"],
+            "columns": [*_SPEND_CAP_COLUMNS, "SPEND_IN_DOLLAR"],
+        }
+        report_without_columns = {"name": "ad_report", "level": "PIN_PROMOTION", "granularity": "TOTAL", "ad_statuses": ["PAUSED"]}
+        report_with_supported_columns = {"name": "ad_group_report", "level": "AD_GROUP", "granularity": "DAY", "columns": ["IMPRESSION_1"]}
+        config = {"custom_reports": [report, report_without_columns, report_with_supported_columns]}
+
+        result = _evaluate_migration(config, _SPEND_CAP_MIGRATION_INDEX)
+
+        assert result == [{**report, "columns": ["SPEND_IN_DOLLAR"]}, report_without_columns, report_with_supported_columns]
+
+    def test_migration_is_idempotent(self) -> None:
+        config = {"custom_reports": [{"name": "report", "columns": [*_SPEND_CAP_COLUMNS, "SPEND_IN_DOLLAR"]}]}
+        first_result = _evaluate_migration(config, _SPEND_CAP_MIGRATION_INDEX)
+
+        assert _evaluate_migration({"custom_reports": first_result}, _SPEND_CAP_MIGRATION_INDEX) == first_result
+
+    @pytest.mark.parametrize("has_custom_reports", [True, False], ids=["cleaned-columns", "no-custom-reports"])
+    def test_migration_emits_config_update_only_when_config_changes(
+        self, capsys: pytest.CaptureFixture[str], test_config: Mapping[str, str], has_custom_reports: bool
+    ) -> None:
+        config: dict[str, Any] = dict(test_config)
+        report = {"name": "campaign_report", "level": "CAMPAIGN", "granularity": "DAY", "columns": [*_SPEND_CAP_COLUMNS, "SPEND_IN_DOLLAR"]}
+        if has_custom_reports:
+            config["custom_reports"] = [report]
+
+        output = discover(get_source(config), config)
+
+        assert not output.errors
+        messages = [json.loads(line) for line in capsys.readouterr().out.splitlines()]
+        control_messages = [message["control"] for message in messages if message["type"] == Type.CONTROL.value]
+        if has_custom_reports:
+            [message] = control_messages
+            assert message["type"] == OrchestratorType.CONNECTOR_CONFIG.value
+            assert message["connectorConfig"]["config"]["custom_reports"] == [{**report, "columns": ["SPEND_IN_DOLLAR"]}]
+        else:
+            assert not control_messages
 
 
 class TestManifestConfigMigrationExists:

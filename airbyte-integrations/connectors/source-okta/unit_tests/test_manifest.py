@@ -168,7 +168,7 @@ def test_private_key_rejection_is_config_error() -> None:
         assert "invalid_scope" in stream_errors[0].message
 
 
-@pytest.mark.parametrize("domain", ["example", "12345"])
+@pytest.mark.parametrize("domain", ["example", "12345", "tenant-123"])
 def test_legacy_config(domain: str, capsys: pytest.CaptureFixture) -> None:
     settings = {"base_url": f"https://{domain}.okta.com", "token": "legacy", "start_date": START}
     with HttpMocker() as http:
