@@ -4,6 +4,7 @@ package io.airbyte.cdk.security.material
 import java.security.SecureRandom
 import java.util.Base64
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * A secret the toolkit generated. Printing it never shows the value.
@@ -19,15 +20,17 @@ class GeneratedSecret private constructor(private val value: String) {
         // One generator for the process, kept in a field and created on first use.
         private val random: SecureRandom by lazy { SecureRandom() }
 
-        // The recordings that are open now. Empty unless a test opened one.
-        private val recordings = CopyOnWriteArrayList<Recording>()
+        // The recordings that are open now: the empty list unless a test opened one. The list is
+        // replaced, never changed, so that generate() reads it without a lock.
+        private val recordings = AtomicReference<List<Recording>>(emptyList())
 
         /** 32 random bytes from one shared `SecureRandom`, base64url without padding. */
         fun generate(): GeneratedSecret {
             val bytes = ByteArray(SIZE_IN_BYTES).also(random::nextBytes)
             val secret =
                 GeneratedSecret(Base64.getUrlEncoder().withoutPadding().encodeToString(bytes))
-            for (recording in recordings) recording.add(secret)
+            val open: List<Recording> = recordings.get()
+            if (open.isNotEmpty()) open.forEach { it.add(secret) }
             return secret
         }
 
@@ -38,8 +41,13 @@ class GeneratedSecret private constructor(private val value: String) {
          *
          * A secret that was generated before the recording started is not in it, also when a file
          * that it protects is used again later. Start the recording before the first operation.
+         *
+         * While no recording is open, [generate] only reads one field and keeps no reference to the
+         * secret. A recording keeps its secrets until it is collected itself; this class keeps a
+         * recording only while it is open.
          */
-        internal fun record(): Recording = Recording().also { recordings.add(it) }
+        internal fun record(): Recording =
+            Recording().also { recording -> recordings.updateAndGet { it + recording } }
     }
 
     /** The value. The characters are letters, digits, `-` and `_`. */
@@ -60,7 +68,7 @@ class GeneratedSecret private constructor(private val value: String) {
 
         /** Stops collecting. Safe to call twice. */
         override fun close() {
-            recordings.remove(this)
+            recordings.updateAndGet { open -> open.filter { it !== this } }
         }
 
         override fun toString(): String = "Recording(${secrets.size} secrets)"

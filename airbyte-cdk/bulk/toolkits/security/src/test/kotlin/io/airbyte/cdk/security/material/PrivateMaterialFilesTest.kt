@@ -2,12 +2,14 @@
 package io.airbyte.cdk.security.material
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.SystemErrorException
 import io.airbyte.cdk.security.conformance.TlsConformanceTest
-import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
+import io.airbyte.cdk.security.pem.PemTestSupport.assertSystemError
 import java.io.File
 import java.io.IOException
 import java.nio.file.FileSystems
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.concurrent.TimeUnit
@@ -22,6 +24,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertTrue
+import org.junit.jupiter.api.Assertions.fail
 import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -205,10 +208,10 @@ class PrivateMaterialFilesTest {
     }
 
     @Test
-    fun `a file that cannot be written is a configuration error with the path in its cause only`() {
+    fun `a file that cannot be written is a system error with the path in its cause only`() {
         val files = files(parent.resolve("missing").resolve("directory"))
         val error =
-            assertConfigError(
+            assertSystemError(
                 "Cannot write a temporary file for some-kind.",
                 cause = IOException::class.java,
             ) {
@@ -231,7 +234,7 @@ class PrivateMaterialFilesTest {
             // A user that the permissions do not bind, such as root, cannot run this case.
             assumeFalse(Files.isWritable(first.parent))
             val error =
-                assertThrows<ConfigErrorException> { files.writePrivate("other", ".bin", CONTENT) }
+                assertThrows<SystemErrorException> { files.writePrivate("other", ".bin", CONTENT) }
             assertTrue(error.cause is IOException, "${error.cause}")
             assertEquals(listOf(first), files.paths())
         } finally {
@@ -241,6 +244,102 @@ class PrivateMaterialFilesTest {
             )
         }
         assertNotNull(files.writePrivate("other", ".bin", CONTENT))
+    }
+
+    @Test
+    fun `a symbolic link at the path of the directory is not followed`() {
+        val elsewhere = Files.createDirectory(parent.resolve("elsewhere"))
+        val files = files()
+        val first = files.writePrivate("kind", ".bin", CONTENT)
+        val directory = first.parent
+        Files.delete(first)
+        Files.delete(directory)
+        try {
+            Files.createSymbolicLink(directory, elsewhere)
+        } catch (e: Exception) {
+            assumeFalse(true, "this file system has no symbolic links: $e")
+        }
+
+        for (attempt in 1..2) {
+            assertSystemError(
+                "Cannot write a temporary file for kind: the private directory of this " +
+                    "process was replaced or opened to other users.",
+            ) {
+                files.writePrivate("kind", ".bin", CONTENT)
+            }
+        }
+        assertEquals(emptyList<Path>(), elsewhere.listDirectoryEntries())
+        assertEquals(emptyList<Path>(), files.paths())
+
+        // Once the link is gone, the instance starts a new directory.
+        Files.delete(directory)
+        val second = files.writePrivate("kind", ".bin", CONTENT)
+        assertNotEquals(directory, second.parent)
+        assertTrue(Files.isDirectory(second.parent, LinkOption.NOFOLLOW_LINKS))
+    }
+
+    @Test
+    fun `a directory that was opened to other users is not used again`() {
+        MaterialTestSupport.assumePosix()
+        val files = files()
+        val first = files.writePrivate("kind", ".bin", CONTENT)
+        Files.setPosixFilePermissions(first.parent, PosixFilePermissions.fromString("rwxr-x---"))
+
+        // Not for a new file, and not for the file that was written before.
+        for (kind in listOf("other", "kind")) {
+            assertSystemError(
+                "Cannot write a temporary file for $kind: the private directory of this " +
+                    "process was replaced or opened to other users.",
+            ) {
+                files.writePrivate(kind, ".bin", CONTENT)
+            }
+        }
+        assertEquals(listOf(first), first.parent.listDirectoryEntries())
+
+        Files.setPosixFilePermissions(first.parent, PosixFilePermissions.fromString("rwx------"))
+        assertEquals(first, files.writePrivate("kind", ".bin", CONTENT))
+    }
+
+    @Test
+    fun `a file that was replaced by a symbolic link is written again`() {
+        val elsewhere = Files.write(parent.resolve("elsewhere.bin"), byteArrayOf(9))
+        val files = files()
+        val first = files.writePrivate("kind", ".bin", CONTENT)
+        Files.delete(first)
+        try {
+            Files.createSymbolicLink(first, elsewhere)
+        } catch (e: Exception) {
+            assumeFalse(true, "this file system has no symbolic links: $e")
+        }
+
+        val second = files.writePrivate("kind", ".bin", CONTENT)
+        assertNotEquals(first, second)
+        assertArrayEquals(CONTENT, Files.readAllBytes(second))
+        assertArrayEquals(byteArrayOf(9), Files.readAllBytes(elsewhere))
+        assertEquals(listOf(second), files.paths())
+        Files.delete(first)
+    }
+
+    @Test
+    fun `after the shutdown hook ran, nothing is written`() {
+        val files = files()
+        val first = files.writePrivate("kind", ".bin", CONTENT)
+        val hook = files.shutdownHook()!!
+        // What the JVM does at exit, while another thread still builds a configuration.
+        hook.run()
+        assertTrue(Runtime.getRuntime().removeShutdownHook(hook))
+
+        for (kind in listOf("kind", "other")) {
+            assertSystemError(
+                "Cannot write a temporary file for $kind: the process is ending.",
+            ) {
+                files.writePrivate(kind, ".bin", CONTENT)
+            }
+        }
+        assertFalse(Files.exists(first))
+        assertEquals(emptyList<Path>(), files.paths())
+        assertEquals(emptyList<Path>(), parent.listDirectoryEntries())
+        assertSame(hook, files.shutdownHook())
     }
 
     @Test
@@ -266,7 +365,7 @@ class PrivateMaterialFilesTest {
     }
 
     @Test
-    fun `the files of the process are removed when the JVM exits`() {
+    fun `the files of the process are removed when the JVM exits`(@TempDir outputDirectory: Path) {
         val classPath =
             listOf(
                     PrivateMaterialFiles::class.java,
@@ -278,6 +377,7 @@ class PrivateMaterialFilesTest {
                 .distinct()
                 .joinToString(File.pathSeparator)
         val java = Path.of(System.getProperty("java.home"), "bin", "java").toString()
+        val outputFile: Path = outputDirectory.resolve("second-jvm.txt")
         val process =
             ProcessBuilder(
                     java,
@@ -287,9 +387,14 @@ class PrivateMaterialFilesTest {
                     ShutdownHookProbe::class.java.name,
                 )
                 .redirectErrorStream(true)
+                // To a file: a second JVM that hangs must not block this test in a read.
+                .redirectOutput(outputFile.toFile())
                 .start()
-        val output = process.inputStream.bufferedReader().use { it.readText() }
-        assertTrue(process.waitFor(2, TimeUnit.MINUTES), "the second JVM did not end")
+        if (!process.waitFor(2, TimeUnit.MINUTES)) {
+            process.destroyForcibly()
+            fail<Nothing>("the second JVM did not end:\n${Files.readString(outputFile)}")
+        }
+        val output = Files.readString(outputFile)
         assertEquals(0, process.exitValue(), output)
 
         val written = output.lines().filter { it.startsWith("FILE ") }.map { it.substring(5) }

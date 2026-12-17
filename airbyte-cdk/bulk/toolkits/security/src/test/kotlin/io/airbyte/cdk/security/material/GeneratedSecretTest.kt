@@ -91,6 +91,25 @@ class GeneratedSecretTest {
     }
 
     @Test
+    fun `recordings that overlap each hold what was generated while they were open`() {
+        val outer = GeneratedSecret.record()
+        val first = GeneratedSecret.generate().reveal()
+        val inner = GeneratedSecret.record()
+        val second = GeneratedSecret.generate().reveal()
+        outer.close()
+        val third = GeneratedSecret.generate().reveal()
+        inner.close()
+        inner.close()
+        val fourth = GeneratedSecret.generate().reveal()
+
+        assertTrue(outer.values().containsAll(listOf(first, second)))
+        assertFalse(third in outer.values())
+        assertTrue(inner.values().containsAll(listOf(second, third)))
+        assertFalse(first in inner.values())
+        assertFalse(fourth in outer.values() + inner.values())
+    }
+
+    @Test
     fun `printing a recording does not show a value`() {
         GeneratedSecret.record().use { recording ->
             val secret = GeneratedSecret.generate()

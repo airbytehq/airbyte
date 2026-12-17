@@ -163,8 +163,9 @@ class CloudConnectionPolicyTest {
         expected: String,
     ) {
         val featureFlags: Set<FeatureFlag> = if (onCloud) cloud else notCloud
-        // The message variant and the hint do not change the decision.
-        for (tunnelAvailable in listOf(true, false)) {
+        // The message variant and the hint do not change the decision. A connector without a
+        // tunnel setting cannot state a tunnel.
+        for (tunnelAvailable in listOf(true, false).filter { it || !tunnelled }) {
             for (modes in listOf(emptyList(), listOf("require", "verify-full"))) {
                 val security = ConnectionSecurity(encrypted, tunnelled, tunnelAvailable, modes)
                 val observed = observe {
@@ -187,7 +188,7 @@ class CloudConnectionPolicyTest {
         tunnelled: Boolean,
         expected: Boolean,
     ) {
-        for (tunnelAvailable in listOf(true, false)) {
+        for (tunnelAvailable in listOf(true, false).filter { it || !tunnelled }) {
             val security = ConnectionSecurity(encrypted, tunnelled, tunnelAvailable)
             assertEquals(expected, CloudConnectionPolicy.isSatisfied(security))
         }
@@ -312,6 +313,32 @@ class CloudConnectionPolicyTest {
             )
         assertTrue(key.isTunnel())
         assertTrue(password.isTunnel())
+    }
+
+    @Test
+    fun aTunnelWithoutATunnelSettingIsRefusedWhenItIsStated() {
+        // A mistake in the connector, not in a configuration: no configuration error.
+        val error =
+            assertThrows<IllegalArgumentException> {
+                ConnectionSecurity(encrypted = false, tunnelled = true, tunnelAvailable = false)
+            }
+        assertEquals(
+            "tunnelled = true needs tunnelAvailable = true: a connector without an SSH tunnel " +
+                "setting cannot have a tunnel",
+            error.message,
+        )
+        // Also for an encrypted connection, and for a copy.
+        assertThrows<IllegalArgumentException> {
+            ConnectionSecurity(encrypted = true, tunnelled = true, tunnelAvailable = false)
+        }
+        assertThrows<IllegalArgumentException> {
+            ConnectionSecurity(encrypted = false, tunnelled = false, tunnelAvailable = false)
+                .copy(tunnelled = true)
+        }
+        // The three statements that make sense.
+        ConnectionSecurity(encrypted = false, tunnelled = true)
+        ConnectionSecurity(encrypted = false, tunnelled = false)
+        ConnectionSecurity(encrypted = false, tunnelled = false, tunnelAvailable = false)
     }
 
     @Test

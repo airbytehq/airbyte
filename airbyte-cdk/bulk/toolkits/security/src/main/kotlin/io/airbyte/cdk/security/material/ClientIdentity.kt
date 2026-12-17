@@ -2,6 +2,7 @@
 package io.airbyte.cdk.security.material
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.SystemErrorException
 import io.airbyte.cdk.security.pem.PemCertificates
 import io.airbyte.cdk.security.pem.PemErrors
 import io.airbyte.cdk.security.pem.PemPrivateKeys
@@ -22,8 +23,9 @@ import java.security.cert.X509Certificate
  *
  * Rules a caller must know:
  * - The first certificate must be the one of the private key. The certificates after it must be the
- *   chain of its issuers in order, each one the issuer of the certificate before it. The whole
- *   chain is stored.
+ *   chain of its issuers in order: each one has the subject that the certificate before it names as
+ *   its issuer, and the key that made the signature of that certificate. The whole chain is stored.
+ *   Whether a certificate is valid now, and whether a server trusts the chain, is not checked.
  * - The key passphrase decrypts the pasted key and has no other use. The password of a key store
  *   file is always generated, and the key entry has the same password as the store.
  * - The private key leaves memory only inside a key store file that a generated password protects.
@@ -79,11 +81,21 @@ private constructor(
             }
             val ordered =
                 chain.zipWithNext().all { (certificate, issuer) ->
-                    certificate.issuerX500Principal == issuer.subjectX500Principal
+                    certificate.issuerX500Principal == issuer.subjectX500Principal &&
+                        signed(certificate, issuer)
                 }
             if (!ordered) throw PemErrors.notAChain(certificateSetting)
             return ClientIdentity(key, chain, keySetting)
         }
+
+        /** True when the key of [issuer] made the signature of [certificate]. */
+        private fun signed(certificate: X509Certificate, issuer: X509Certificate): Boolean =
+            try {
+                certificate.verify(issuer.publicKey)
+                true
+            } catch (_: GeneralSecurityException) {
+                false
+            }
 
         /** True when a signature made with [key] verifies with [publicKey]. */
         private fun belongsTo(key: PrivateKey, publicKey: PublicKey): Boolean {
@@ -123,7 +135,7 @@ private constructor(
      * drivers select the entry by a fixed alias and the store type by the file suffix; the
      * connector passes what its driver needs.
      *
-     * @throws ConfigErrorException when the file cannot be written.
+     * @throws SystemErrorException when the file cannot be written.
      */
     fun toKeyStoreFile(
         alias: String = "client",

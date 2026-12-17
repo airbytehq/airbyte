@@ -11,6 +11,9 @@ package io.airbyte.cdk.security.policy
  * - A mode in which the driver can fall back to plain text is not encrypted: pass `false` for it.
  * - [encryptedModes] is printed in the message and in the log. Pass constants of the connector,
  *   never a value from the configuration.
+ * - A connector without an SSH tunnel setting has no tunnel: [tunnelled] with [tunnelAvailable]
+ *   `false` is a mistake in the connector, and the constructor refuses it with an
+ *   `IllegalArgumentException`.
  */
 data class ConnectionSecurity(
     /** True when this configuration cannot produce an unencrypted connection to the database. */
@@ -21,4 +24,11 @@ data class ConnectionSecurity(
     val tunnelAvailable: Boolean = true,
     /** Names of the connector's encrypting modes, listed in the hint. May be empty. */
     val encryptedModes: List<String> = emptyList(),
-)
+) {
+    init {
+        require(!tunnelled || tunnelAvailable) {
+            "tunnelled = true needs tunnelAvailable = true: a connector without an SSH tunnel " +
+                "setting cannot have a tunnel"
+        }
+    }
+}

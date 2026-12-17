@@ -1,14 +1,19 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.material
 
-import io.airbyte.cdk.ConfigErrorException
-import io.airbyte.cdk.security.pem.PemErrors
+import io.airbyte.cdk.SystemErrorException
 import java.io.IOException
 import java.nio.file.Files
+import java.nio.file.LinkOption
+import java.nio.file.NoSuchFileException
 import java.nio.file.Path
+import java.nio.file.StandardOpenOption
+import java.nio.file.attribute.BasicFileAttributes
 import java.nio.file.attribute.FileAttribute
+import java.nio.file.attribute.PosixFileAttributes
 import java.nio.file.attribute.PosixFilePermission
 import java.nio.file.attribute.PosixFilePermissions
+import java.nio.file.attribute.UserPrincipal
 import java.security.SecureRandom
 
 /**
@@ -25,9 +30,18 @@ import java.security.SecureRandom
  * - The name of a file is its kind, a random part and the suffix. It never depends on the content.
  * - The same input gives the same file again for the life of the directory, so building a
  *   configuration twice does not create two files.
+ * - The directory and the files are created without following a symbolic link, and a path that
+ *   exists already is never used. Before each later use the directory is looked at again, without
+ *   following a link: when it is gone, a new one is created; when the path is no longer a directory
+ *   of the same owner with access for the owner only, the write fails.
  * - [close] deletes the files and the directory. A JVM shutdown hook, registered when an instance
- *   first creates a directory, does the same when the JVM exits. A process that is killed does not
- *   run the hook, and its files stay until the temporary directory is cleaned.
+ *   first creates a directory, does the same when the JVM exits, and from then on the instance
+ *   refuses to write. A process that is killed does not run the hook, and its files stay until the
+ *   temporary directory is cleaned.
+ * - A file that cannot be written is a [SystemErrorException], not a configuration error: the cause
+ *   is in the file system of the process, not in a setting. Its message has no path; its cause,
+ *   when the file system reported an error, is that `IOException`. A kind or suffix with other
+ *   characters than the allowed ones is an `IllegalArgumentException`.
  * - All functions can be called from several threads.
  */
 class PrivateMaterialFiles
@@ -48,6 +62,8 @@ internal constructor(
         private const val SHUTDOWN_HOOK_NAME = "airbyte-security-files-cleanup"
         private const val RANDOM_NAME_BYTES = 16
         private const val POSIX = "posix"
+        private val NO_FOLLOW = LinkOption.NOFOLLOW_LINKS
+        private val OTHERS: Set<PosixFilePermission> = PosixFilePermissions.fromString("---rwxrwx")
         private val KIND = Regex("[A-Za-z0-9_-]+")
         private val SUFFIX = Regex("[A-Za-z0-9._-]*")
         private val OWNER_ONLY_DIRECTORY: FileAttribute<Set<PosixFilePermission>> =
@@ -72,6 +88,12 @@ internal constructor(
     private val remembered = HashMap<String, Any>()
     private var shutdownHook: Thread? = null
 
+    /** The owner of [directory] when it was created, where the file system has owners. */
+    private var owner: UserPrincipal? = null
+
+    /** True from the moment the shutdown hook runs: the JVM exits, and nothing is written. */
+    private var shuttingDown = false
+
     /**
      * Writes [bytes] to an owner-only file. For a driver that needs a file with these exact bytes.
      * [kind] becomes the file name prefix and must be a constant, never user content.
@@ -84,16 +106,18 @@ internal constructor(
      *
      * @param kind letters, digits, `-` and `_`.
      * @param suffix the end of the file name, with its dot, for example `.pem`. Can be empty.
-     * @throws ConfigErrorException when the file cannot be written. Its message has no path; its
-     *   cause is the `IOException` of the file system.
+     * @throws SystemErrorException when the file cannot be written. Its message names [kind] and
+     *   has no path; its cause is the `IOException` of the file system, when there is one.
+     * @throws IllegalArgumentException when [kind] or [suffix] has another character.
      */
     fun writePrivate(kind: String, suffix: String, bytes: ByteArray): Path {
         val key = MaterialSupport.digest("writePrivate/$kind", "", suffix, listOf(bytes))
         return reuse(key, { it }) { write(kind, suffix, bytes, kind) }
     }
 
-    /** The files that exist now. For tests. */
-    fun paths(): List<Path> = synchronized(lock) { files.filter { Files.exists(it) } }
+    /** The files of this instance that exist now, for a caller that lists or checks them. */
+    fun paths(): List<Path> =
+        synchronized(lock) { files.filter { Files.isRegularFile(it, NO_FOLLOW) } }
 
     /**
      * Deletes every file and the directory. Safe to call twice. A later write starts a new
@@ -116,7 +140,12 @@ internal constructor(
     internal fun <T : Any> reuse(key: String, pathOf: (T) -> Path, create: () -> T): T =
         synchronized(lock) {
             @Suppress("UNCHECKED_CAST") val known = remembered[key] as T?
-            if (known != null && Files.isRegularFile(pathOf(known))) {
+            if (
+                known != null &&
+                    !shuttingDown &&
+                    intact(directory) &&
+                    Files.isRegularFile(pathOf(known), NO_FOLLOW)
+            ) {
                 known
             } else {
                 create().also { remembered[key] = it }
@@ -124,7 +153,10 @@ internal constructor(
         }
 
     /**
-     * Writes a new owner-only file. [setting] is the name that the error message gives to the file.
+     * Writes a new owner-only file. [setting] is the name that the error message gives to the file:
+     * the title of a setting, or the kind of [writePrivate].
+     *
+     * @throws SystemErrorException when the file cannot be written.
      */
     internal fun write(kind: String, suffix: String, bytes: ByteArray, setting: String): Path {
         require(KIND.matches(kind)) { "kind must consist of letters, digits, '-' and '_'" }
@@ -132,11 +164,19 @@ internal constructor(
             "suffix must consist of letters, digits, '.', '-' and '_'"
         }
         synchronized(lock) {
+            if (shuttingDown) {
+                throw SystemErrorException(
+                    "Cannot write a temporary file for $setting: the process is ending.",
+                )
+            }
             var file: Path? = null
             try {
-                file = createOwnerOnly(usableDirectory().resolve("$kind-${randomName()}$suffix"))
+                file =
+                    createOwnerOnly(
+                        usableDirectory(setting).resolve(kind + "-" + randomName() + suffix),
+                    )
                 files.add(file)
-                Files.write(file, bytes)
+                Files.write(file, bytes, StandardOpenOption.WRITE, NO_FOLLOW)
                 return file
             } catch (e: IOException) {
                 file?.let {
@@ -145,7 +185,7 @@ internal constructor(
                 }
                 // The exception names a path and never the bytes, so it is kept as the cause. The
                 // message has no path.
-                throw PemErrors.cannotWrite(setting, e)
+                throw SystemErrorException("Cannot write a temporary file for $setting.", e)
             }
         }
     }
@@ -153,22 +193,86 @@ internal constructor(
     /** The shutdown hook of this instance, once a directory was created. */
     internal fun shutdownHook(): Thread? = synchronized(lock) { shutdownHook }
 
-    /** The directory, created now on first use, after [close], or when it was removed. */
-    private fun usableDirectory(): Path {
-        directory?.let { if (Files.isDirectory(it)) return it }
+    /**
+     * The directory, created now on first use, after [close], or when it was removed.
+     *
+     * @throws SystemErrorException when the path of the directory is now something else.
+     */
+    private fun usableDirectory(setting: String): Path {
+        directory?.let { known ->
+            when (state(known)) {
+                DirectoryState.INTACT -> return known
+                DirectoryState.GONE -> Unit
+                DirectoryState.REPLACED ->
+                    throw SystemErrorException(
+                        "Cannot write a temporary file for $setting: the private directory " +
+                            "of this process was replaced or opened to other users.",
+                    )
+            }
+        }
         files.clear()
         remembered.clear()
+        directory = null
         val path = parent().toAbsolutePath().resolve(DIRECTORY_PREFIX + randomName())
+        // Fails when the path exists, also as a symbolic link: nothing that is there is used.
         if (permissionsAtCreation(path)) {
             Files.createDirectory(path, OWNER_ONLY_DIRECTORY)
         } else {
             Files.createDirectory(path)
             restrictToOwner(path, isDirectory = true)
         }
+        owner = ownerOf(path)
         directory = path
         registerShutdownHook()
         return path
     }
+
+    private enum class DirectoryState {
+        INTACT,
+        GONE,
+        REPLACED,
+    }
+
+    private fun intact(path: Path?): Boolean = path != null && state(path) == DirectoryState.INTACT
+
+    /**
+     * What is at the path of the private directory now, without following a symbolic link. INTACT:
+     * a directory of the owner that created it, with no access for the group and for others where
+     * the file system has permissions.
+     */
+    private fun state(path: Path): DirectoryState =
+        try {
+            if (path.fileSystem.supportedFileAttributeViews().contains(POSIX)) {
+                val attributes =
+                    Files.readAttributes(path, PosixFileAttributes::class.java, NO_FOLLOW)
+                val ownerOnly = attributes.permissions().none { it in OTHERS }
+                if (attributes.isDirectory && ownerOnly && attributes.owner() == owner) {
+                    DirectoryState.INTACT
+                } else {
+                    DirectoryState.REPLACED
+                }
+            } else {
+                val attributes =
+                    Files.readAttributes(path, BasicFileAttributes::class.java, NO_FOLLOW)
+                if (attributes.isDirectory && ownerOf(path) == owner) {
+                    DirectoryState.INTACT
+                } else {
+                    DirectoryState.REPLACED
+                }
+            }
+        } catch (_: NoSuchFileException) {
+            DirectoryState.GONE
+        } catch (_: IOException) {
+            DirectoryState.REPLACED
+        }
+
+    /** Null on a file system without owners. */
+    private fun ownerOf(path: Path): UserPrincipal? =
+        try {
+            Files.getOwner(path, NO_FOLLOW)
+        } catch (_: UnsupportedOperationException) {
+            null
+        }
 
     private fun createOwnerOnly(path: Path): Path {
         if (permissionsAtCreation(path)) {
@@ -207,7 +311,16 @@ internal constructor(
 
     private fun registerShutdownHook() {
         if (shutdownHook != null) return
-        val hook = Thread({ close() }, SHUTDOWN_HOOK_NAME)
+        val hook =
+            Thread(
+                {
+                    synchronized(lock) {
+                        shuttingDown = true
+                        close()
+                    }
+                },
+                SHUTDOWN_HOOK_NAME,
+            )
         try {
             Runtime.getRuntime().addShutdownHook(hook)
             shutdownHook = hook

@@ -2,6 +2,7 @@
 package io.airbyte.cdk.security.material
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.SystemErrorException
 import io.airbyte.cdk.security.pem.PemCertificates
 import io.airbyte.cdk.security.pem.TrailingContent
 import java.nio.file.Path
@@ -62,7 +63,7 @@ private constructor(
     /**
      * PEM file with every certificate, re-encoded. For a driver that takes a PEM path.
      *
-     * @throws ConfigErrorException when the file cannot be written.
+     * @throws SystemErrorException when the file cannot be written.
      */
     fun toPemFile(
         files: PrivateMaterialFiles = PrivateMaterialFiles.process,
@@ -75,7 +76,7 @@ private constructor(
     /**
      * PKCS12 trust store file with a generated password. For a driver that takes a store path.
      *
-     * @throws ConfigErrorException when the file cannot be written.
+     * @throws SystemErrorException when the file cannot be written.
      */
     fun toKeyStoreFile(
         files: PrivateMaterialFiles = PrivateMaterialFiles.process,

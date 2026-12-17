@@ -8,6 +8,7 @@ import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.material.MaterialTestSupport.subjects
 import io.airbyte.cdk.security.pem.PemTestSupport
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
+import io.airbyte.cdk.security.pem.PemTestSupport.assertSystemError
 import java.io.IOException
 import java.math.BigInteger
 import java.nio.file.Files
@@ -221,6 +222,34 @@ class ClientIdentityTest {
     }
 
     @Test
+    fun `an issuer with the right name and another key is refused`() {
+        // Two authorities with one name: the names of the chain fit, the signature does not.
+        val sameName = TestCertificateAuthority("Root CA")
+        val content = EC.certificatePem + sameName.certificatePem
+        assertConfigError(
+            "Client certificate: the certificates are not a chain. Paste the client " +
+                "certificate first, then the certificate of its issuer, and so on.",
+            listOf(content),
+        ) {
+            ClientIdentity.fromPem(content, CERTIFICATE_SETTING, EC.keyPem(), KEY_SETTING)
+        }
+        // The control: the same certificate with the authority that signed it.
+        val chain =
+            ClientIdentity.fromPem(
+                    EC.certificatePem + AUTHORITY.certificatePem,
+                    CERTIFICATE_SETTING,
+                    EC.keyPem(),
+                    KEY_SETTING,
+                )
+                .certificateChain
+        assertEquals(2, chain.size)
+        assertEquals(
+            AUTHORITY.certificate.subjectX500Principal,
+            sameName.certificate.subjectX500Principal,
+        )
+    }
+
+    @Test
     fun `content after the certificates that is not a certificate is refused`() {
         // A file with the certificate and the key together, pasted into the certificate setting.
         val combined = EC.certificatePem + EC.keyPem()
@@ -229,6 +258,16 @@ class ClientIdentityTest {
             listOf(combined),
         ) {
             ClientIdentity.fromPem(combined, CERTIFICATE_SETTING, EC.keyPem(), KEY_SETTING)
+        }
+        // The key first: refused as well.
+        val keyFirst = EC.keyPem() + EC.certificatePem
+        assertConfigError(
+            "Client certificate: content before the first certificate is not a certificate. " +
+                "Paste only PEM certificates, each with its -----BEGIN CERTIFICATE----- and " +
+                "-----END CERTIFICATE----- line.",
+            listOf(keyFirst),
+        ) {
+            ClientIdentity.fromPem(keyFirst, CERTIFICATE_SETTING, EC.keyPem(), KEY_SETTING)
         }
         // The same file in the key setting is read: the key is the first key block in it.
         assertEquals(
@@ -381,10 +420,10 @@ class ClientIdentityTest {
     }
 
     @Test
-    fun `a file that cannot be written is an error that names the key setting`() {
+    fun `a file that cannot be written is a system error that names the key setting`() {
         val nowhere = MaterialTestSupport.files(parent.resolve("missing").resolve("directory"))
         val error =
-            assertConfigError(
+            assertSystemError(
                 "Cannot write a temporary file for Client key.",
                 listOf(EC.keyPem(), EC.chainPem),
                 cause = IOException::class.java,
