@@ -276,7 +276,7 @@ def test_rejected_date_format_re_reads_the_same_slice():
         emitted = list(stream.read_records(stream_slice=stream_slice))
 
     assert emitted == [record], "the record in the rejected slice must still be emitted"
-    fetch_record.assert_called_once_with(listed_record, {})
+    fetch_record.assert_called_once_with(_record_url(1), {})
     assert attempted_slices == [stream_slice, stream_slice], "the same slice must be retried"
     assert attempted_formats == [NETSUITE_INPUT_DATE_FORMATS[0], NETSUITE_INPUT_DATE_FORMATS[1]]
 
@@ -395,7 +395,7 @@ def test_fetch_record_yields_on_200():
     stream._http_client.send_request.return_value = (MagicMock(), ok_resp)
     url = "https://test/record/42"
 
-    results = list(stream.fetch_record({"links": [{"href": url}]}, {}))
+    results = list(stream.fetch_record(url, {}))
 
     assert len(results) == 1
     assert results[0]["id"] == "42"
@@ -415,7 +415,7 @@ def test_fetch_record_skips_and_tracks_user_error():
     stream._http_client.send_request.return_value = (MagicMock(), err_resp)
     url = "https://test/record/99"
 
-    results = list(stream.fetch_record({"links": [{"href": url}]}, {}))
+    results = list(stream.fetch_record(url, {}))
 
     assert results == []
     assert stream._records_attempted == 1
@@ -434,7 +434,7 @@ def test_fetch_record_does_not_track_non_400():
     stream._http_client.send_request.return_value = (MagicMock(), resp_500)
     url = "https://test/record/1"
 
-    results = list(stream.fetch_record({"links": [{"href": url}]}, {}))
+    results = list(stream.fetch_record(url, {}))
 
     assert results == []
     assert stream._records_attempted == 1
@@ -550,7 +550,7 @@ def test_fetch_record_accumulation_mixed_responses():
 
     all_results = []
     for i in range(6):
-        all_results.extend(stream.fetch_record({"links": [{"href": f"https://test/record/{i}"}]}, {}))
+        all_results.extend(stream.fetch_record(f"https://test/record/{i}", {}))
 
     assert stream._records_attempted == 6
     assert stream._user_error_skipped == 3
@@ -1064,3 +1064,21 @@ def test_retries_wait_with_growing_delays(requests_mock, failure):
     assert records == [{"id": "1"}]
     delays = [call.args[0] for call in sleep.call_args_list if call.args[0]]
     assert delays == [6, 11, 21, 41, 81, 6], "each request starts again with the shortest delay"
+
+
+def test_only_the_urls_of_the_listed_records_are_kept(requests_mock):
+    """A full refresh lists the whole record type before the first record is fetched."""
+    stream = _make_real_stream()
+    items = [{"id": str(record_id), "links": [{"rel": "self", "href": _record_url(record_id)}]} for record_id in (1, 2, 3)]
+    requests_mock.get(
+        f"{stream.url_base}{RECORD_PATH}journalentry",
+        response_list=[
+            {"json": {"items": items[:2], "hasMore": True, "offset": 0, "count": 2}},
+            {"json": {"items": items[2:], "hasMore": False, "offset": 2, "count": 1}},
+        ],
+    )
+
+    with patch.object(stream, "fetch_records", return_value=[]) as fetch_records:
+        assert list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None)) == []
+
+    assert fetch_records.call_args.args[0] == [_record_url(1), _record_url(2), _record_url(3)]

@@ -178,8 +178,7 @@ class NetsuiteStream(HttpStream, ABC):
             params.update(**next_page_token)
         return params
 
-    def fetch_record(self, record: Mapping[str, Any], request_kwargs: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
-        url = record["links"][0]["href"]
+    def fetch_record(self, url: str, request_kwargs: Mapping[str, Any]) -> Iterable[Mapping[str, Any]]:
         raise_on_http_errors = self.raise_on_http_errors
         self._is_record_request = True
         try:
@@ -215,14 +214,14 @@ class NetsuiteStream(HttpStream, ABC):
 
     def fetch_records(
         self,
-        listed_records: Iterable[Mapping[str, Any]],
+        record_urls: Iterable[str],
         stream_state: Mapping[str, Any] = None,
         stream_slice: Mapping[str, Any] = None,
     ) -> Iterable[Mapping[str, Any]]:
         request_kwargs = self.request_kwargs(stream_state=stream_state, stream_slice=stream_slice)
-        for record in listed_records:
+        for url in record_urls:
             # make sub-requests for each record listed
-            yield from self.fetch_record(record, request_kwargs)
+            yield from self.fetch_record(url, request_kwargs)
 
     def should_retry(self, response: requests.Response) -> bool:
         if response.status_code == requests.codes.not_found and not self._is_record_request:
@@ -311,8 +310,10 @@ class NetsuiteStream(HttpStream, ABC):
                     # The pages are read by offset. A record that leaves the collection between two page
                     # requests moves the following ones back, and one of them is then on no page. List all
                     # pages before the first record is fetched: fetching takes far longer than listing.
-                    listed_records = list(super().read_records(stream_slice=stream_slice, stream_state=stream_state, **kwargs))
-                    yield from self.fetch_records(listed_records, stream_state, stream_slice)
+                    # Keep only the URLs, because a full refresh lists the whole record type at once.
+                    listed_records = super().read_records(stream_slice=stream_slice, stream_state=stream_state, **kwargs)
+                    record_urls = [record["links"][0]["href"] for record in listed_records]
+                    yield from self.fetch_records(record_urls, stream_state, stream_slice)
                     return
                 except DateFormatExeption:
                     if self.index_datetime_format >= len(NETSUITE_INPUT_DATE_FORMATS):
@@ -360,11 +361,11 @@ class IncrementalNetsuiteStream(NetsuiteStream):
 
     def fetch_records(
         self,
-        listed_records: Iterable[Mapping[str, Any]],
+        record_urls: Iterable[str],
         stream_state: Mapping[str, Any] = None,
         stream_slice: Mapping[str, Any] = None,
     ) -> Iterable[Mapping[str, Any]]:
-        records = super().fetch_records(listed_records, stream_state, stream_slice)
+        records = super().fetch_records(record_urls, stream_state, stream_slice)
         yield from self.filter_records_newer_than_state(stream_state, records)
 
     def get_updated_state(
