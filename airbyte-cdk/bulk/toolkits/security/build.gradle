@@ -33,12 +33,23 @@ dependencies {
     testFixturesApi testFixtures(base)
     testFixturesImplementation 'org.bouncycastle:bcprov-jdk18on:1.86'
     testFixturesImplementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
+    // The conformance suite collects the log lines of an operation with a Log4j appender. The base
+    // brings log4j-core at run time, at the version of the log4j platform.
+    testFixturesImplementation 'org.apache.logging.log4j:log4j-core'
 
     // Tests only. No extract or load module is on any class path of this build: the tests that
     // compare this toolkit with code of another module use recorded outcomes.
     // CloudConnectionPolicyTest reads the log events; the base brings log4j-core at
     // run time, at the version of the log4j platform.
     testImplementation 'org.apache.logging.log4j:log4j-core'
+    // The conformance suite is proven with two real drivers, each behind a miniature connector that
+    // exists in the tests only. The drivers are on the test class path and nowhere else: the main
+    // code and the test fixtures have no driver. The versions are those of connectors in this
+    // repository.
+    testImplementation 'org.postgresql:postgresql:42.7.14'
+    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'
+    // Runs the suite as JUnit runs it and reads the events of its dynamic tests.
+    testImplementation 'org.junit.platform:junit-platform-testkit'
 }
 
 // -DskipSlowTests=true, the switch that the connector builds read, leaves out the tests of this
