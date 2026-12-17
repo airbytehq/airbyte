@@ -1,4 +1,56 @@
+import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
+
 # Facebook Marketing Migration Guide
+
+## Upgrading to 7.0.0
+
+The `source_campaign_id` field in the `campaigns` stream changes type from `number` to `string`.
+
+### What changed
+
+`source_campaign_id` is the ID of the campaign a campaign was copied from, or `"0"` if it was not copied. Facebook returns it as a numeric string, like every other ID. Earlier versions declared it as a number, so the connector converted it to a 64-bit floating-point number before emitting it. Those numbers are exact only up to about 9 quadrillion (2<sup>53</sup>), and campaign IDs are larger than that, so the last digits were rounded. For example, `120237853491710165` was emitted as `120237853491710160`.
+
+From 7.0.0, the field is emitted as a string, exactly as Facebook returns it, and its type matches the `id` field. This means you can join `source_campaign_id` back to `id`.
+
+| Field | Before 7.0.0 | From 7.0.0 |
+| :---- | :----------- | :--------- |
+| `source_campaign_id` | `number` (rounded, for example `120237853491710160`) | `string` (exact, for example `"120237853491710165"`) |
+| `source_campaign_id` for a campaign that was not copied | `0` | `"0"` |
+
+### Who is affected?
+
+Any connection that syncs the `campaigns` stream. Connections that don't sync `campaigns` need no action.
+
+Rows synced before this version can't be corrected in place, because the original digits were lost before the data reached your destination. A row is only corrected when the connector reads that campaign again.
+
+:::danger Risk of permanent data loss
+Don't clear the `campaigns` stream unless you have a copy of its data. Clearing a stream, or refreshing it with **Refresh and remove records**, deletes its existing destination data. The next sync only brings back campaigns that Facebook still returns, and some of your history may not come back:
+
+- If **Campaign Statuses** is empty, Facebook leaves out archived and deleted campaigns. For details, see [Missing records in Campaigns, Ad Sets, or Ads streams](/integrations/sources/facebook-marketing#missing-records-status-filtering).
+- If **Start Date** is set, the connector only reads campaigns updated after that date.
+
+Before you clear or refresh-and-remove `campaigns`, snapshot its destination table.
+:::
+
+### Steps to upgrade
+
+1. Upgrade the Facebook Marketing source connector to version 7.0.0.
+2. For each connection that syncs `campaigns`, open the **Schema** tab, select **Refresh source schema**, and review the change to `source_campaign_id`. When you save the connection, make sure **Clear affected streams** is unchecked unless you've followed the warning above.
+3. Optionally, correct `source_campaign_id` in rows synced before the upgrade. What to do depends on the sync mode of the `campaigns` stream:
+   - **Full Refresh | Overwrite:** no action is needed to correct the values. Every sync replaces the table, so the first sync after the upgrade writes exact values. That sync replaces the table with only the campaigns Facebook returns, so campaigns it doesn't return are removed, such as archived campaigns when **Campaign Statuses** is empty, or campaigns last updated before **Start Date**. If you need those rows, snapshot the `campaigns` table before the first sync after the upgrade.
+   - **Incremental | Append + Deduped:** run [**Refresh stream**](/platform/operator-guides/refreshes) on `campaigns` and choose **Refresh and retain records**. This keeps your existing rows, re-reads campaigns, and the deduplicated table keeps the newest copy of each one. Campaigns that the re-read doesn't return, such as archived campaigns or ones last updated before Start Date, keep their existing row with the rounded value.
+   - **Incremental | Append:** existing rows are never rewritten, so rows written before the upgrade keep their rounded values. Rows written from 7.0.0 onward are exact. You can run **Refresh stream** with **Refresh and retain records** to write a new, exact copy of every campaign Facebook returns, but each refreshed campaign then appears more than once, so query only the latest `_airbyte_generation_id` or deduplicate by `id` downstream.
+   - **Full Refresh | Append:** no action is needed, and refreshes aren't available in this mode. Every sync already appends a new copy of every campaign Facebook returns, so the first sync after the upgrade adds an exact copy of each one. Rows written before the upgrade keep their rounded values, so query only the latest `_airbyte_generation_id` (it increases on every sync in this mode) or deduplicate by `id` downstream. Don't clear the stream to remove the old rows unless you've followed the warning above.
+4. Update anything downstream that uses `source_campaign_id` (see the next section).
+
+### Update downstream queries and dashboards
+
+Check SQL queries, dbt models, and dashboards that use `campaigns.source_campaign_id`:
+
+- **Joins:** a join from `source_campaign_id` to `campaigns.id` (or to campaign IDs in other tables, such as `ad_sets.campaign_id` or `ads_insights.campaign_id`) now matches, because both sides are exact strings. Remove any casts you added to make those joins work, and expect joins that silently matched nothing before to start returning rows.
+- **Type-dependent logic:** comparisons with numeric literals (for example, `source_campaign_id = 0` or `source_campaign_id > 0`), numeric casts, and arithmetic need to change to treat the value as a string (for example, `source_campaign_id = '0'`).
+- **Dashboards:** charts or filters that format `source_campaign_id` as a number, or sum or average it, need to treat it as a text dimension.
+- **Mixed history:** in tables that keep older rows, values written before the upgrade are still rounded. Don't rely on those rows for exact IDs unless you corrected them in step 3.
 
 ## Upgrading to 6.0.0
 
@@ -222,3 +274,7 @@ Any detected schema changes will be listed for your review.
    :::
 
 For more information on resetting your data in Airbyte, see [this page](/platform/operator-guides/clear).
+
+## Connector upgrade guide
+
+<MigrationGuide />

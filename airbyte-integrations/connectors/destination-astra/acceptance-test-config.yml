@@ -3,4 +3,7 @@ acceptance_tests:
   spec:
     tests:
       - spec_path: integration_tests/spec.json
+        backward_compatibility_tests_config:
+          # 0.2.0 anchors astra_db_endpoint.pattern: endpoints with anything after .com are refused with a config error
+          disable_for_version: "0.1.46"
 connector_image: airbyte/destination-astra:dev

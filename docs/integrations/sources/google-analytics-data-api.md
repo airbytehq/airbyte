@@ -122,7 +122,7 @@ To mitigate this, we recommend adjusting the **Data Request Interval (Days)** va
 
 ## Supported sync modes
 
-The Google Analytics 4 (GA4) source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Google Analytics 4 (GA4) source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -236,9 +236,11 @@ By specifying a cohort with a 7-day range and pivoting on the city dimension, th
     "dimensions": ["city"],
     "metrics": ["sessions", "bounceRate"],
     "cohortSpec": {
+      "enabled": "true",
       "cohorts": [
         {
           "name": "Last 7 Days",
+          "dimension": "firstSessionDate",
           "dateRange": {
             "startDate": "2023-07-27",
             "endDate": "2023-08-03"

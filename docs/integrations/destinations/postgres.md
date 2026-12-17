@@ -156,8 +156,10 @@ When using the legacy "Raw tables only" mode, raw table and schema names are low
    - **require** to always require encryption. Note: The connection will fail if the destination doesn't
      support encryption.
    - **verify-ca** to always require encryption and verify that the destination has a valid SSL
-     certificate
-   - **verify-full** to always require encryption and verify the identity of the destination
+     certificate. Enter the **CA Certificate**.
+   - **verify-full** to always require encryption and verify the identity of the destination.
+     Enter the **CA Certificate**, **Client Certificate**, and **Client Key**. If your client key
+     is password-protected, enter its password in **Client Key Password**.
 10. To customize the JDBC connection beyond common options, specify additional supported
     [JDBC URL parameters](https://jdbc.postgresql.org/documentation/head/connect.html) as key-value
     pairs separated by the symbol & in the **JDBC URL Parameters (Advanced)** field.
@@ -172,6 +174,8 @@ When using the legacy "Raw tables only" mode, raw table and schema names are low
 
     **Note:** Do not use the following keys in JDBC URL Params field as they will be overwritten by
     Airbyte: `currentSchema`, `user`, `password`, `ssl`, and `sslmode`.
+    With the **verify-ca** and **verify-full** SSL modes, Airbyte also sets `sslfactory`,
+    `sslrootcert`, `sslpassword`, and `sslkey`.
 
 :::warning
 
@@ -382,6 +386,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                                                                                                               |
 |:--------|:-----------|:-----------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.0.28  | 2026-12-15 | [94486](https://github.com/airbytehq/airbyte/pull/94486)   | Improve handling of SSL modes.                                                                                                                                                                                                                                                                        |
 | 3.0.27 | 2026-12-03 | [94177](https://github.com/airbytehq/airbyte/pull/94177) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 3.0.26 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.0.25 | 2026-11-25 | [94004](https://github.com/airbytehq/airbyte/pull/94004) | Update base image to java-connector-base 2.0.6 |
