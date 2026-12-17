@@ -7,8 +7,16 @@ package io.airbyte.integrations.destination.snowflake.write
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ArrayNode
 import com.fasterxml.jackson.databind.node.ObjectNode
+import io.airbyte.cdk.command.ValidatedJsonUtils
+import io.airbyte.cdk.load.command.Append
+import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.config.DataChannelFormat
 import io.airbyte.cdk.load.config.DataChannelMedium
+import io.airbyte.cdk.load.data.BooleanType
+import io.airbyte.cdk.load.data.FieldType
+import io.airbyte.cdk.load.data.ObjectType
+import io.airbyte.cdk.load.data.TimestampTypeWithTimezone
+import io.airbyte.cdk.load.message.InputRecord
 import io.airbyte.cdk.load.message.Meta
 import io.airbyte.cdk.load.test.util.DestinationDataDumper
 import io.airbyte.cdk.load.test.util.ExpectedRecordMapper
@@ -80,6 +88,119 @@ class SnowflakeInsertAcceptanceTest :
     @Test
     override fun testAppendSchemaEvolution() {
         super.testAppendSchemaEvolution()
+    }
+
+    @Test
+    fun testEmptyStringsLoadedAsNullByDefault() {
+        runEmptyStringsTest(updatedConfig, preserveEmptyStrings = false)
+    }
+
+    @Test
+    fun testEmptyStringsPreservedWhenEnabled() {
+        val config =
+            (Jsons.readTree(updatedConfig) as ObjectNode)
+                .put("preserve_empty_strings", true)
+                .serializeToString()
+        runEmptyStringsTest(config, preserveEmptyStrings = true)
+    }
+
+    /**
+     * Syncs an empty string, a NULL, a missing value and the string `\N` into a string column, and
+     * empty strings into non-string columns, then checks what was loaded.
+     */
+    private fun runEmptyStringsTest(configContents: String, preserveEmptyStrings: Boolean) {
+        val stream =
+            DestinationStream(
+                unmappedNamespace = randomizedNamespace,
+                unmappedName = "test_stream",
+                generationId = 0,
+                minimumGenerationId = 0,
+                syncId = 42,
+                namespaceMapper = namespaceMapperForMedium(),
+                tableSchema =
+                    makeTableSchema(
+                        ObjectType(
+                            linkedMapOf(
+                                "id" to intType,
+                                "string" to stringType,
+                                "integer" to intType,
+                                "boolean" to FieldType(BooleanType, nullable = true),
+                                "timestamp_with_timezone" to
+                                    FieldType(TimestampTypeWithTimezone, nullable = true),
+                            ),
+                        ),
+                        Append,
+                    ),
+            )
+        fun makeRecord(data: String) =
+            InputRecord(
+                stream,
+                data,
+                emittedAtMs = 100,
+                checkpointId = checkpointKeyForMedium()?.checkpointId,
+            )
+        runSync(
+            configContents,
+            stream,
+            listOf(
+                makeRecord("""{"id": 1, "string": ""}"""),
+                makeRecord("""{"id": 2, "string": null}"""),
+                makeRecord("""{"id": 3}"""),
+                makeRecord("""{"id": 4, "string": "\\N"}"""),
+                makeRecord("""{"id": 5, "string": "foo"}"""),
+                makeRecord(
+                    """{"id": 6, "integer": "", "boolean": "", "timestamp_with_timezone": ""}""",
+                ),
+            ),
+        )
+
+        fun makeExpectedRecord(data: Map<String, Any?>, changes: List<Meta.Change> = listOf()) =
+            OutputRecord(
+                extractedAt = 100,
+                generationId = 0,
+                data = data,
+                airbyteMeta = OutputRecord.Meta(changes = changes, syncId = 42),
+            )
+        fun nulled(field: String) =
+            Meta.Change(
+                field = field,
+                change = AirbyteRecordMessageMetaChange.Change.NULLED,
+                reason = AirbyteRecordMessageMetaChange.Reason.DESTINATION_SERIALIZATION_ERROR,
+            )
+        dumpAndDiffRecords(
+            ValidatedJsonUtils.parseOne(configSpecClass, configContents),
+            listOf(
+                makeExpectedRecord(
+                    mapOf("id" to 1, "string" to if (preserveEmptyStrings) "" else null),
+                ),
+                makeExpectedRecord(mapOf("id" to 2, "string" to null)),
+                makeExpectedRecord(mapOf("id" to 3)),
+                // Snowflake's default NULL_IF = ('\\N') loads the string \N as NULL
+                makeExpectedRecord(
+                    mapOf("id" to 4, "string" to if (preserveEmptyStrings) "\\N" else null),
+                ),
+                makeExpectedRecord(mapOf("id" to 5, "string" to "foo")),
+                // An empty string can't be coerced to these types, so it's nulled before it
+                // reaches the COPY
+                makeExpectedRecord(
+                    mapOf(
+                        "id" to 6,
+                        "integer" to null,
+                        "boolean" to null,
+                        "timestamp_with_timezone" to null,
+                    ),
+                    changes =
+                        listOf(
+                            nulled("integer"),
+                            nulled("boolean"),
+                            nulled("timestamp_with_timezone"),
+                        ),
+                ),
+            ),
+            stream,
+            primaryKey = listOf(listOf("id")),
+            cursor = null,
+        )
     }
 }
 

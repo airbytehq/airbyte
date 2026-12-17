@@ -29,6 +29,7 @@ import io.airbyte.cdk.load.component.TestTableOperationsClient
 import io.airbyte.cdk.load.component.toArgs
 import io.airbyte.cdk.load.data.AirbyteValue
 import io.airbyte.cdk.load.data.FieldType
+import io.airbyte.cdk.load.data.NullValue
 import io.airbyte.cdk.load.data.StringType
 import io.airbyte.cdk.load.data.StringValue
 import io.airbyte.cdk.load.dataflow.transform.ValueCoercer
@@ -40,7 +41,7 @@ import io.airbyte.integrations.destination.snowflake.component.config.SnowflakeT
 import io.airbyte.integrations.destination.snowflake.schema.SnowflakeColumnManager
 import io.airbyte.integrations.destination.snowflake.spec.SnowflakeConfiguration
 import io.airbyte.integrations.destination.snowflake.sql.SnowflakeDirectLoadSqlGenerator
-import io.airbyte.integrations.destination.snowflake.write.load.SnowflakeRecordFormatter
+import io.airbyte.integrations.destination.snowflake.write.load.SnowflakeSchemaRecordFormatter
 import io.airbyte.protocol.models.v0.AirbyteRecordMessageMetaChange.Reason
 import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import java.math.BigDecimal
@@ -64,7 +65,6 @@ class SnowflakeDataCoercionTest(
     private val dataSource: DataSource,
     private val snowflakeConfiguration: SnowflakeConfiguration,
     private val columnManager: SnowflakeColumnManager,
-    private val snowflakeRecordFormatter: SnowflakeRecordFormatter,
 ) : DataCoercionSuite {
     override val columnNameMapping = SnowflakeComponentTestFixtures.testMapping
     override val airbyteMetaColumnMapping = SnowflakeComponentTestFixtures.airbyteMetaColumnMapping
@@ -181,47 +181,100 @@ class SnowflakeDataCoercionTest(
     @Test
     fun `preserve leading and trailing whitespace in string values when trim space is disabled`() =
         runTest {
-            val trimSpaceDisabledConfig = snowflakeConfiguration.copy(trimSpace = false)
-            val trimSpaceDisabledSqlGenerator =
-                SnowflakeDirectLoadSqlGenerator(
-                    uuidGenerator = UUIDGenerator(),
-                    config = trimSpaceDisabledConfig,
-                    columnManager = columnManager,
+            harnessWith(snowflakeConfiguration.copy(trimSpace = false))
+                .testValueCoercion(
+                    coercer,
+                    columnNameMapping,
+                    FieldType(StringType, nullable = true),
+                    StringValue(" hello   "),
+                    " hello   ",
+                    null,
                 )
-            val trimSpaceDisabledClient =
-                SnowflakeAirbyteClient(
-                    dataSource = dataSource,
-                    sqlGenerator = trimSpaceDisabledSqlGenerator,
-                    snowflakeConfiguration = trimSpaceDisabledConfig,
-                    columnManager = columnManager,
-                    metaColumnRepairEnabled = false,
-                )
-            val trimSpaceDisabledTestClient =
-                SnowflakeTestTableOperationsClient(
-                    client = trimSpaceDisabledClient,
-                    dataSource = dataSource,
-                    sqlGenerator = trimSpaceDisabledSqlGenerator,
-                    snowflakeConfiguration = trimSpaceDisabledConfig,
-                    columnManager = columnManager,
-                    snowflakeRecordFormatter = snowflakeRecordFormatter,
-                )
-            val trimSpaceDisabledHarness =
-                TableOperationsTestHarness(
-                    trimSpaceDisabledClient,
-                    trimSpaceDisabledTestClient,
-                    schemaFactory,
-                    airbyteMetaColumnMapping,
-                )
+        }
 
-            trimSpaceDisabledHarness.testValueCoercion(
+    @Test
+    fun `load empty string values as null by default`() = runTest {
+        harness.testValueCoercion(
+            coercer,
+            columnNameMapping,
+            FieldType(StringType, nullable = true),
+            StringValue(""),
+            null,
+            null,
+        )
+    }
+
+    @Test
+    fun `preserve empty string values when preserve empty strings is enabled`() = runTest {
+        harnessWith(snowflakeConfiguration.copy(preserveEmptyStrings = true))
+            .testValueCoercion(
                 coercer,
                 columnNameMapping,
                 FieldType(StringType, nullable = true),
-                StringValue(" hello   "),
-                " hello   ",
+                StringValue(""),
+                "",
                 null,
             )
-        }
+    }
+
+    @Test
+    fun `load null values as null when preserve empty strings is enabled`() = runTest {
+        harnessWith(snowflakeConfiguration.copy(preserveEmptyStrings = true))
+            .testValueCoercion(
+                coercer,
+                columnNameMapping,
+                FieldType(StringType, nullable = true),
+                NullValue,
+                null,
+                null,
+            )
+    }
+
+    @Test
+    fun `preserve backslash N string values when preserve empty strings is enabled`() = runTest {
+        harnessWith(snowflakeConfiguration.copy(preserveEmptyStrings = true))
+            .testValueCoercion(
+                coercer,
+                columnNameMapping,
+                FieldType(StringType, nullable = true),
+                StringValue("\\N"),
+                "\\N",
+                null,
+            )
+    }
+
+    private fun harnessWith(config: SnowflakeConfiguration): TableOperationsTestHarness {
+        val sqlGenerator =
+            SnowflakeDirectLoadSqlGenerator(
+                uuidGenerator = UUIDGenerator(),
+                config = config,
+                columnManager = columnManager,
+            )
+        val client =
+            SnowflakeAirbyteClient(
+                dataSource = dataSource,
+                sqlGenerator = sqlGenerator,
+                snowflakeConfiguration = config,
+                columnManager = columnManager,
+                metaColumnRepairEnabled = false,
+            )
+        val testClient =
+            SnowflakeTestTableOperationsClient(
+                client = client,
+                dataSource = dataSource,
+                sqlGenerator = sqlGenerator,
+                snowflakeConfiguration = config,
+                columnManager = columnManager,
+                snowflakeRecordFormatter =
+                    SnowflakeSchemaRecordFormatter(config.preserveEmptyStrings),
+            )
+        return TableOperationsTestHarness(
+            client,
+            testClient,
+            schemaFactory,
+            airbyteMetaColumnMapping,
+        )
+    }
 
     @ParameterizedTest
     @MethodSource("io.airbyte.cdk.load.component.DataCoercionObjectFixtures#objects")

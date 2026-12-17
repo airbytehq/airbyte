@@ -342,6 +342,8 @@ class SnowflakeDirectLoadSqlGenerator(
         val stageName = fullyQualifiedStageName(tableName, true)
         val columnList =
             columnNames?.let { names -> "(${names.joinToString(", ") { it.quote() }})" } ?: ""
+        // The default NULL_IF = ('\\N') would load the string \N as NULL
+        val nullIf = if (config.preserveEmptyStrings) "\n            |    NULL_IF = ()" else ""
 
         return """
             |COPY INTO ${fullyQualifiedName(tableName)}$columnList
@@ -352,7 +354,7 @@ class SnowflakeDirectLoadSqlGenerator(
             |    FIELD_DELIMITER = '$CSV_FIELD_SEPARATOR'
             |    RECORD_DELIMITER = '$CSV_LINE_DELIMITER'
             |    FIELD_OPTIONALLY_ENCLOSED_BY = '"'
-            |    TRIM_SPACE = ${config.trimSpace.toString().uppercase()}
+            |    TRIM_SPACE = ${config.trimSpace.toString().uppercase()}$nullIf
             |    ERROR_ON_COLUMN_COUNT_MISMATCH = FALSE
             |    REPLACE_INVALID_CHARACTERS = TRUE
             |    ESCAPE = NONE

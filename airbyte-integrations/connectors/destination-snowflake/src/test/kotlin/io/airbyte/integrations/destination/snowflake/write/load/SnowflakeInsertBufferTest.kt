@@ -264,6 +264,60 @@ internal class SnowflakeInsertBufferTest {
         }
     }
 
+    @Test
+    fun testCsvFieldsWithEmptyStringsAreUnquotedByDefault() {
+        assertEquals(
+            "raw-id-1,1234567890,meta-data-foo,,,,",
+            writeEmptyStringRecord(SnowflakeSchemaRecordFormatter()),
+        )
+    }
+
+    @Test
+    fun testCsvFieldsWithEmptyStringsAreQuotedWhenPreserved() {
+        assertEquals(
+            "raw-id-1,1234567890,meta-data-foo,,\"\",,",
+            writeEmptyStringRecord(SnowflakeSchemaRecordFormatter(preserveEmptyStrings = true)),
+        )
+    }
+
+    private fun writeEmptyStringRecord(formatter: SnowflakeRecordFormatter): String {
+        columnSchema =
+            ColumnSchema(
+                inputToFinalColumnNames = emptyMap(),
+                finalSchema =
+                    linkedMapOf(
+                        "STRING" to ColumnType("VARCHAR", true),
+                        "STRINGNULL" to ColumnType("VARCHAR", true),
+                        "NUMBER" to ColumnType("NUMBER", true),
+                    ),
+                inputSchema = emptyMap(),
+            )
+        val record =
+            createRecord("STRING") +
+                mapOf<String, AirbyteValue>(
+                    "STRING" to StringValue(""),
+                    "STRINGNULL" to NullValue,
+                    "NUMBER" to StringValue(""),
+                )
+        val buffer =
+            SnowflakeInsertBuffer(
+                tableName = TableName(namespace = "test", name = "table"),
+                snowflakeClient = mockk(relaxed = true),
+                snowflakeConfiguration = snowflakeConfiguration,
+                columnSchema = columnSchema,
+                columnManager = columnManager,
+                snowflakeRecordFormatter = formatter,
+                flushLimit = 1,
+            )
+        buffer.accumulate(record)
+        val file = buffer.csvFilePath!!.toFile()
+        buffer.csvWriter?.close()
+        val lines = GZIPInputStream(file.inputStream()).bufferedReader().readLines()
+        file.delete()
+        assertEquals(1, lines.size)
+        return lines[0]
+    }
+
     private fun createRecord(column: String): Map<String, AirbyteValue> {
         return mapOf(
             column to IntegerValue(value = 42),

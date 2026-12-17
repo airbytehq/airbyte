@@ -50,7 +50,7 @@ private fun createExpected(
             if (columns.keys.indexOf(entry.key) > -1) columns.keys.indexOf(entry.key)
             else Int.MAX_VALUE
         }
-        .map { it.value.toCsvValue() }
+        .map { it.value.toCsvValue().toString() }
 
 internal class SnowflakeRawRecordFormatterTest {
 
@@ -92,11 +92,11 @@ internal class SnowflakeRawRecordFormatterTest {
         // 6. DATA (JSON with remaining columns)
         val expectedValue =
             listOf(
-                record[COLUMN_NAME_AB_RAW_ID]!!.toCsvValue(),
-                record[COLUMN_NAME_AB_EXTRACTED_AT]!!.toCsvValue(),
-                record[COLUMN_NAME_AB_META]!!.toCsvValue(),
-                record[COLUMN_NAME_AB_GENERATION_ID]!!.toCsvValue(),
-                record[COLUMN_NAME_AB_LOADED_AT]!!.toCsvValue(),
+                record[COLUMN_NAME_AB_RAW_ID]!!.toCsvValue().toString(),
+                record[COLUMN_NAME_AB_EXTRACTED_AT]!!.toCsvValue().toString(),
+                record[COLUMN_NAME_AB_META]!!.toCsvValue().toString(),
+                record[COLUMN_NAME_AB_GENERATION_ID]!!.toCsvValue().toString(),
+                record[COLUMN_NAME_AB_LOADED_AT]!!.toCsvValue().toString(),
                 "{\"$columnName\":\"$columnValue\"}",
             )
         assertEquals(expectedValue, formattedValue)
