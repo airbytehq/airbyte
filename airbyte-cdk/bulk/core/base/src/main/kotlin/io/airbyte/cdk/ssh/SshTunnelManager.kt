@@ -259,8 +259,9 @@ internal constructor(
 
     /**
      * Ends the SSH session, stops the SSH client and frees the local port. An attempt to open or
-     * re-establish the tunnel that is under way is ended, and so is the background reconnect.
-     * Calling it twice is harmless.
+     * re-establish the tunnel that is under way is ended, and so is the background reconnect, for
+     * which this waits for at most 5 seconds. A connection that such an attempt established in the
+     * meantime is closed as well. Calling it twice is harmless.
      */
     override fun close() {
         if (bastionMethod == null || !closed.compareAndSet(false, true)) {
@@ -310,37 +311,52 @@ internal constructor(
         } catch (e: Throwable) {
             failure = e
         }
-        lock.withLock {
-            opening = false
-            changed.signalAll()
-            if (opened != null) {
-                val endpoint =
-                    SshTunnelEndpoint(
-                        // The name that the callers of TunnelSession.address.hostName always got.
-                        host = opened.localAddress.toInetSocketAddress().hostName,
-                        port = opened.localAddress.port,
-                    )
-                localEndpoint = endpoint
-                adopt(opened)
-                return endpoint
+        var orphan: SshTunnelConnection? = null
+        try {
+            lock.withLock {
+                opening = false
+                changed.signalAll()
+                if (opened != null && !isClosed) {
+                    val endpoint =
+                        SshTunnelEndpoint(
+                            // The name that the callers of TunnelSession.address.hostName always
+                            // got.
+                            host = opened.localAddress.toInetSocketAddress().hostName,
+                            port = opened.localAddress.port,
+                        )
+                    localEndpoint = endpoint
+                    adopt(opened)
+                    return endpoint
+                }
+                if (opened != null) {
+                    // close() ran after the attempt had succeeded and before the connection was
+                    // the manager's. close() sets its flag before it takes the lock to drop the
+                    // connection, so it found none: the connection is closed below.
+                    orphan = opened
+                    failure = SshTunnelClosedException(closedMessage())
+                }
+                // Nothing was opened: the registry does not keep the manager, and with it the key
+                // or the password, of a tunnel that may never open. Asked again, the manager goes
+                // back.
+                registry?.remove(key, this)
+                val attempt: SshTunnelAttemptFailure? = failure as? SshTunnelAttemptFailure
+                val thrown: Throwable = attempt?.failure ?: checkNotNull(failure)
+                if (thrown is Exception && !isClosed && !isInterruption(thrown)) {
+                    // The outcome of the callers that waited for this attempt, too.
+                    lastOpenFailure = thrown
+                    openFailures++
+                }
+                if (
+                    attempt?.kind == SshTunnelFailureKind.HOST_KEY_REFUSED ||
+                        attempt?.kind == SshTunnelFailureKind.LOGIN_REFUSED
+                ) {
+                    registry?.rememberFailure(key, thrown)
+                }
+                throw thrown
             }
-            // Nothing was opened: the registry does not keep the manager, and with it the key or
-            // the password, of a tunnel that may never open. Asked again, the manager goes back.
-            registry?.remove(key, this)
-            val attempt: SshTunnelAttemptFailure? = failure as? SshTunnelAttemptFailure
-            val thrown: Throwable = attempt?.failure ?: checkNotNull(failure)
-            if (thrown is Exception && !isClosed && !isInterruption(thrown)) {
-                // The outcome of the callers that waited for this attempt, too.
-                lastOpenFailure = thrown
-                openFailures++
-            }
-            if (
-                attempt?.kind == SshTunnelFailureKind.HOST_KEY_REFUSED ||
-                    attempt?.kind == SshTunnelFailureKind.LOGIN_REFUSED
-            ) {
-                registry?.rememberFailure(key, thrown)
-            }
-            throw thrown
+        } finally {
+            // Without the lock: closing a connection waits for the bastion.
+            orphan?.let { closeQuietly(it) }
         }
     }
 
@@ -400,14 +416,24 @@ internal constructor(
                 val failure: SshTunnelAttemptFailure =
                     try {
                         val opened: SshTunnelConnection = connect(connector, endpoint.port)
-                        val seconds: Long = lock.withLock {
-                            val since: Long = checkNotNull(outage).startedAtNanos
-                            outage = null
-                            refusal = null
-                            reconnector = null
-                            adopt(opened)
-                            changed.signalAll()
-                            Duration.ofNanos(System.nanoTime() - since).toSeconds()
+                        val seconds: Long? = lock.withLock {
+                            // close() sets the flag before it takes the lock to drop the
+                            // connection: a connection that is adopted here is one it drops.
+                            if (isClosed) {
+                                null
+                            } else {
+                                val since: Long = checkNotNull(outage).startedAtNanos
+                                outage = null
+                                refusal = null
+                                reconnector = null
+                                adopt(opened)
+                                changed.signalAll()
+                                Duration.ofNanos(System.nanoTime() - since).toSeconds()
+                            }
+                        }
+                        if (seconds == null) {
+                            closeQuietly(opened)
+                            return
                         }
                         log.info {
                             "The SSH tunnel through the bastion $bastion is re-established on " +
