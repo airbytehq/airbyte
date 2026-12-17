@@ -745,12 +745,14 @@ class _FakeNetsuite:
 
     `edits` maps the ID of a record to the edits that happen just before that record is fetched.
     `fail_from` is the start date of the first window whose list request fails.
+    `utc_offset` is the timezone of the account, in which NetSuite resolves the dates of a window.
     """
 
-    def __init__(self, requests_mock, modified, edits=None, fail_from=None):
+    def __init__(self, requests_mock, modified, edits=None, fail_from=None, utc_offset=0):
         self.modified = dict(modified)
         self.edits = edits or {}
         self.fail_from = fail_from
+        self.utc_offset = timedelta(hours=utc_offset)
         base_url = "https://1234.suitetalk.api.netsuite.com"
         requests_mock.get(f"{base_url}{META_PATH}journalentry", json={"type": "object", "properties": {}})
         requests_mock.get(f"{base_url}{RECORD_PATH}journalentry", json=self._list)
@@ -765,7 +767,7 @@ class _FakeNetsuite:
         listed = [
             record_id
             for record_id, modified in self.modified.items()
-            if start <= datetime.strptime(modified, NETSUITE_OUTPUT_DATETIME_FORMAT) < end
+            if start <= datetime.strptime(modified, NETSUITE_OUTPUT_DATETIME_FORMAT) + self.utc_offset < end
         ]
         return {"items": [{"links": [{"href": _record_url(record_id)}]} for record_id in listed], "hasMore": False}
 
@@ -826,6 +828,35 @@ def test_edit_made_during_a_sync_is_read_by_the_next_sync(requests_mock):
     assert second_records == [("1", "2026-03-16T10:10:00Z"), ("2", "2026-03-16T10:12:00Z")]
 
 
+@pytest.mark.parametrize(
+    "utc_offset, window_in_days, state",
+    [
+        pytest.param(10, 1, "2026-03-16T04:00:00Z", id="UTC+10, windows of 1 day"),
+        pytest.param(14, 2, "2026-03-16T04:00:00Z", id="UTC+14, windows of 2 days"),
+        pytest.param(10, 30, "2026-02-15T13:00:00Z", id="UTC+10, default window that ends tomorrow"),
+    ],
+)
+def test_record_changed_after_the_last_window_is_read_by_the_next_sync(requests_mock, utc_offset, window_in_days, state):
+    """
+    The last window ends at midnight in the timezone of the account, before the sync starts. "2" changed
+    after that midnight, so it is not listed. The edit of "1" during the sync must not move the state past it.
+    """
+    _FakeNetsuite(
+        requests_mock,
+        modified={"1": "2026-03-16T05:00:00Z", "2": "2026-03-16T14:30:00Z"},
+        edits={"1": {"1": "2026-03-16T15:10:00Z"}},
+        utc_offset=utc_offset,
+    )
+
+    with freeze_time("2026-03-16T15:00:00Z"):
+        first_records, first_states, _ = _sync({INCREMENTAL_CURSOR: state}, window_in_days=window_in_days)
+    with freeze_time("2026-03-19T12:00:00Z"):
+        second_records, _, _ = _sync(first_states[-1], window_in_days=window_in_days)
+
+    assert first_records == [("1", "2026-03-16T15:10:00Z")]
+    assert ("2", "2026-03-16T14:30:00Z") in second_records
+
+
 def test_sync_resumed_after_a_failure_reads_the_remaining_windows(requests_mock):
     """
     "1" is listed in the first window and edited before it is fetched, so it arrives with today's
@@ -871,8 +902,11 @@ def test_state_never_moves_back():
 @pytest.mark.parametrize(
     "sync_start, slice_end, expected",
     [
-        pytest.param("2026-03-16T10:00:00Z", "2026-03-16", "2026-03-15T10:00:00Z", id="window ends today: one more window follows"),
-        pytest.param("2026-03-16T20:00:00Z", "2026-03-17", "2026-03-16T19:55:00Z", id="window ends tomorrow: last window"),
+        pytest.param("2026-03-16T10:00:00Z", "2026-03-16", "2026-03-15T10:00:00Z", id="window ends today"),
+        pytest.param("2026-03-16T20:00:00Z", "2026-03-17", "2026-03-16T10:00:00Z", id="window ends tomorrow"),
+        pytest.param(
+            "2026-03-16T20:00:00Z", "2026-03-18", "2026-03-16T19:55:00Z", id="window ends after the start of the sync in all timezones"
+        ),
         pytest.param("2026-03-14T10:00:00Z", "2026-03-16", "2026-03-14T09:55:00Z", id="window ends after the start of a long sync"),
     ],
 )
@@ -881,6 +915,11 @@ def test_state_limit_of_a_window(sync_start, slice_end, expected):
         stream = _make_stream()
     with freeze_time("2026-03-16T20:00:00Z"):
         assert stream.get_state_limit({"start": "2026-03-01", "end": slice_end}) == _as_utc(expected)
+
+
+@freeze_time("2026-03-16T10:00:00Z")
+def test_state_limit_without_a_window():
+    assert _make_stream().get_state_limit(None) == _as_utc("2026-03-16T09:55:00Z")
 
 
 @freeze_time("2026-03-16T10:00:00Z")
@@ -977,17 +1016,6 @@ def test_deleted_records_do_not_hide_the_share_of_locked_records(requests_mock):
         list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
 
 
-def test_other_errors_still_fail_after_a_deleted_record(requests_mock):
-    stream = _make_real_stream()
-    requests_mock.get(
-        f"{stream.url_base}{RECORD_PATH}journalentry",
-        json={"items": [{"links": [{"href": _record_url(record_id)}]} for record_id in (1, 2)], "hasMore": False},
-    )
-    requests_mock.get(_record_url(1), status_code=404, json=_NONEXISTENT_ID_JSON)
-    requests_mock.get(_record_url(2), status_code=404, json={"title": "Not Found", "status": 404})
-
-    with pytest.raises(AirbyteTracedException):
-        list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
 def test_missing_record_type_fails_the_read(requests_mock):
     """NetSuite gives the error code of a deleted record also for a list of records of an unknown type."""
     stream = _make_real_stream()
@@ -1008,3 +1036,14 @@ def test_missing_record_type_fails_the_read(requests_mock):
         list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))
 
 
+def test_other_errors_still_fail_after_a_deleted_record(requests_mock):
+    stream = _make_real_stream()
+    requests_mock.get(
+        f"{stream.url_base}{RECORD_PATH}journalentry",
+        json={"items": [{"links": [{"href": _record_url(record_id)}]} for record_id in (1, 2)], "hasMore": False},
+    )
+    requests_mock.get(_record_url(1), status_code=404, json=_NONEXISTENT_ID_JSON)
+    requests_mock.get(_record_url(2), status_code=404, json={"title": "Not Found", "status": 404})
+
+    with pytest.raises(AirbyteTracedException):
+        list(stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=None))

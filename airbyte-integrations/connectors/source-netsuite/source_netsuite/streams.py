@@ -373,10 +373,10 @@ class IncrementalNetsuiteStream(NetsuiteStream):
         record was listed with, so `get_updated_state` saves it unchanged.
         """
         if stream_slice:
+            # The window ends at midnight in the timezone of the account. Ahead of UTC, that can be before
+            # the start of the sync even for the last window, and records changed in between are not listed.
             slice_end = datetime.strptime(stream_slice["end"], SLICE_DATE_FORMAT).replace(tzinfo=timezone.utc)
-            # `stream_slices` yields another window when this one ends today or earlier
-            if slice_end.date() <= datetime.now(timezone.utc).date():
-                return min(self._sync_start_limit, slice_end - timedelta(hours=MAX_NETSUITE_AHEAD_OF_UTC_HOURS))
+            return min(self._sync_start_limit, slice_end - timedelta(hours=MAX_NETSUITE_AHEAD_OF_UTC_HOURS))
         return self._sync_start_limit
 
     def read_records(
