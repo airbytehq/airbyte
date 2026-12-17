@@ -109,7 +109,7 @@ Self-managed data planes count toward your organization's data workers, the same
 
 ### Helm
 
-Deploy data planes with Helm to EKS on EC2, GKE on GCE (including Autopilot), or AKS. EKS on Fargate isn't supported. See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started) and [Deploy a data plane with Helm](/platform/enterprise-flex/data-plane).
+Deploy data planes with Helm to EKS on EC2, GKE on GCE (including Autopilot), or AKS. EKS on Fargate isn't supported. See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started) and [Deploy a data plane for Enterprise Flex](/platform/enterprise-flex/data-plane).
 
 ### Regions
 
