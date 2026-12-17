@@ -387,6 +387,7 @@ class ClientIdentityTest {
             assertConfigError(
                 "Cannot write a temporary file for Client key.",
                 listOf(EC.keyPem(), EC.chainPem),
+                cause = IOException::class.java,
             ) {
                 identity(EC).toKeyStoreFile(files = nowhere)
             }

@@ -4,6 +4,7 @@ package io.airbyte.cdk.security.material
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
 import java.io.File
+import java.io.IOException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
@@ -202,13 +203,18 @@ class PrivateMaterialFilesTest {
     }
 
     @Test
-    fun `a file that cannot be written is a configuration error without a path`() {
+    fun `a file that cannot be written is a configuration error with the path in its cause only`() {
         val files = files(parent.resolve("missing").resolve("directory"))
         val error =
-            assertConfigError("Cannot write a temporary file for some-kind.") {
+            assertConfigError(
+                "Cannot write a temporary file for some-kind.",
+                cause = IOException::class.java,
+            ) {
                 files.writePrivate("some-kind", ".bin", CONTENT)
             }
         assertFalse(error.message!!.contains(parent.toString()))
+        // The cause is the error of the file system; it says which path could not be written.
+        assertTrue(error.cause!!.message!!.contains(parent.toString()), "${error.cause}")
         assertEquals(emptyList<Path>(), files.paths())
     }
 
@@ -222,7 +228,9 @@ class PrivateMaterialFilesTest {
         try {
             // A user that the permissions do not bind, such as root, cannot run this case.
             assumeFalse(Files.isWritable(first.parent))
-            assertThrows<ConfigErrorException> { files.writePrivate("other", ".bin", CONTENT) }
+            val error =
+                assertThrows<ConfigErrorException> { files.writePrivate("other", ".bin", CONTENT) }
+            assertTrue(error.cause is IOException, "${error.cause}")
             assertEquals(listOf(first), files.paths())
         } finally {
             Files.setPosixFilePermissions(

@@ -177,16 +177,25 @@ object PemTestSupport {
     /**
      * Runs [block], which must end with a configuration error with exactly [message]. The error
      * must have no cause, and must not show any content line of [inputs] or any of [secrets].
+     *
+     * @param cause the type of the cause, for the one error that has a cause: a file that cannot be
+     *   written. The cause is then printed with the error and must show nothing either.
      */
     fun assertConfigError(
         message: String,
         inputs: List<String> = emptyList(),
         secrets: List<String> = emptyList(),
+        cause: Class<out Throwable>? = null,
         block: () -> Unit,
     ): ConfigErrorException {
         val error = assertThrows<ConfigErrorException> { block() }
         assertEquals(message, error.message)
-        assertNull(error.cause, "the error must not carry the exception of a parser")
+        if (cause == null) {
+            assertNull(error.cause, "the error must not carry the exception of a parser")
+        } else {
+            assertTrue(cause.isInstance(error.cause), "the cause is ${error.cause}")
+            assertNull(error.cause!!.cause, "the cause must not carry another exception")
+        }
         assertNothingShown(error.message!!, inputs, secrets)
         assertNothingShown(error.toString(), inputs, secrets)
         assertNothingShown(error.stackTraceToString(), inputs, secrets)

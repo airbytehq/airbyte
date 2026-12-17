@@ -2,13 +2,17 @@
 package io.airbyte.cdk.security.pem
 
 import io.airbyte.cdk.ConfigErrorException
+import java.io.IOException
 
 /**
  * The configuration errors for pasted certificates and keys.
  *
  * Every message starts with the title of a setting and says what is expected there. No message
  * contains a part of the pasted content, a passphrase or a generated password, and no error carries
- * the exception of a parser as its cause.
+ * the exception of a parser as its cause: such an exception can quote a line of its input.
+ *
+ * [cannotWrite] is the one error with a cause. Its cause is the I/O error of the file system, which
+ * names a path and never the content of a file.
  */
 internal object PemErrors {
     private const val KEY_FORMATS = "Use a PEM key in PKCS#8, PKCS#1 or SEC1 format."
@@ -76,6 +80,7 @@ internal object PemErrors {
                 "certificate first, then the certificate of its issuer, and so on.",
         )
 
-    fun cannotWrite(setting: String) =
-        ConfigErrorException("Cannot write a temporary file for $setting.")
+    /** The message has no path; [cause] says which path could not be written, and why. */
+    fun cannotWrite(setting: String, cause: IOException) =
+        ConfigErrorException("Cannot write a temporary file for $setting.", cause)
 }

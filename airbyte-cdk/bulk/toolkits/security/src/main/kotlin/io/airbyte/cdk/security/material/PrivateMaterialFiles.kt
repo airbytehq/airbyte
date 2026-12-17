@@ -84,7 +84,8 @@ internal constructor(
      *
      * @param kind letters, digits, `-` and `_`.
      * @param suffix the end of the file name, with its dot, for example `.pem`. Can be empty.
-     * @throws ConfigErrorException when the file cannot be written.
+     * @throws ConfigErrorException when the file cannot be written. Its message has no path; its
+     *   cause is the `IOException` of the file system.
      */
     fun writePrivate(kind: String, suffix: String, bytes: ByteArray): Path {
         val key = MaterialSupport.digest("writePrivate/$kind", "", suffix, listOf(bytes))
@@ -137,13 +138,14 @@ internal constructor(
                 files.add(file)
                 Files.write(file, bytes)
                 return file
-            } catch (_: IOException) {
+            } catch (e: IOException) {
                 file?.let {
                     delete(it)
                     files.remove(it)
                 }
-                // The exception names a path. The message does not.
-                throw PemErrors.cannotWrite(setting)
+                // The exception names a path and never the bytes, so it is kept as the cause. The
+                // message has no path.
+                throw PemErrors.cannotWrite(setting, e)
             }
         }
     }

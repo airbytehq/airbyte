@@ -6,6 +6,7 @@ import io.airbyte.cdk.security.material.MaterialTestSupport.subjects
 import io.airbyte.cdk.security.pem.PemTestSupport
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
 import io.airbyte.cdk.security.pem.TrailingContent
+import java.io.IOException
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -209,8 +210,14 @@ class TrustMaterialTest {
         val nowhere = MaterialTestSupport.files(parent.resolve("missing").resolve("directory"))
         val trust = TrustMaterial.fromPem(BUNDLE, SETTING)
         val message = "Cannot write a temporary file for CA certificate."
-        val pem = assertConfigError(message, listOf(BUNDLE)) { trust.toPemFile(nowhere) }
-        val store = assertConfigError(message, listOf(BUNDLE)) { trust.toKeyStoreFile(nowhere) }
+        val pem =
+            assertConfigError(message, listOf(BUNDLE), cause = IOException::class.java) {
+                trust.toPemFile(nowhere)
+            }
+        val store =
+            assertConfigError(message, listOf(BUNDLE), cause = IOException::class.java) {
+                trust.toKeyStoreFile(nowhere)
+            }
         for (error in listOf(pem, store)) {
             assertFalse(error.message!!.contains(parent.toString()))
         }
