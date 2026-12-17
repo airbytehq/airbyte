@@ -933,10 +933,10 @@ internal fun closeInParallel(closeables: Collection<AutoCloseable>, limit: Durat
     }
     val deadline: Long = System.nanoTime() + limit.toNanos()
     for (closer in closers) {
-        val remainingMillis: Long = (deadline - System.nanoTime()) / 1_000_000
-        if (remainingMillis <= 0) {
+        val remaining: Long = deadline - System.nanoTime()
+        if (remaining <= 0) {
             break
         }
-        closer.join(remainingMillis)
+        closer.join(Duration.ofNanos(remaining))
     }
 }
