@@ -13,9 +13,21 @@ import io.airbyte.cdk.output.sockets.NativeRecordPayload
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.DefaultImplementation
 import jakarta.inject.Singleton
+import java.io.EOFException
+import java.io.InterruptedIOException
+import java.net.SocketException
+import java.nio.channels.ClosedChannelException
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
+import java.sql.SQLException
+import java.sql.SQLFeatureNotSupportedException
+import java.sql.SQLNonTransientConnectionException
+import java.sql.SQLRecoverableException
+import java.sql.SQLTimeoutException
+import java.sql.SQLTransientConnectionException
+import java.util.concurrent.CancellationException
+import javax.net.ssl.SSLException
 
 @DefaultImplementation(JdbcSelectQuerier::class)
 interface SelectQuerier {
@@ -156,6 +168,13 @@ class JdbcSelectQuerier(
                             )
                     }
                 } catch (e: Exception) {
+                    // A value which cannot be converted becomes a null value with a field change.
+                    // A failure of the connection or of the result set is not a conversion
+                    // failure: the remaining columns would fail too, and the row would be
+                    // emitted with null values in them. Fail the read instead.
+                    if (isUnrecoverableReadFailure(e) || isAnyHandleClosed()) {
+                        throw e
+                    }
                     if (!hasLoggedException) {
                         log.warn(e) { "Error deserializing value in column $column." }
                         hasLoggedException = true
@@ -177,6 +196,34 @@ class JdbcSelectQuerier(
             isReady = false
             return resultRow
         }
+
+        /**
+         * Returns true if the [ResultSet], its [PreparedStatement] or its [Connection] report that
+         * they are closed. This is checked after a value of the current row failed to be read, to
+         * catch the failures which [isUnrecoverableReadFailure] cannot recognize: some drivers
+         * report a lost connection or a closed result set without any SQLState.
+         */
+        private fun isAnyHandleClosed(): Boolean =
+            reportsClosed { rs?.isClosed } ||
+                reportsClosed { stmt?.isClosed } ||
+                reportsClosed { conn?.isClosed }
+
+        private inline fun reportsClosed(isClosed: () -> Boolean?): Boolean =
+            try {
+                // A handle which is null has been closed by close().
+                isClosed() ?: true
+            } catch (_: SQLFeatureNotSupportedException) {
+                // The driver cannot tell: rely on the other checks.
+                false
+            } catch (_: UnsupportedOperationException) {
+                false
+            } catch (_: AbstractMethodError) {
+                // Driver which predates JDBC 4.
+                false
+            } catch (_: Exception) {
+                // An object which fails when it is asked whether it is closed is not usable.
+                true
+            }
 
         override fun close() {
             // close() is idempotent
@@ -203,6 +250,58 @@ class JdbcSelectQuerier(
         }
     }
 }
+
+private const val MAX_CAUSE_DEPTH = 32
+
+/**
+ * Returns true if [e], thrown while a value was read from a [ResultSet], means that the connection
+ * or the result set can no longer be used, as opposed to a value which cannot be converted.
+ *
+ * The cause chain of [e] is examined, along with the exceptions chained by
+ * [SQLException.getNextException]. Any of the following is unrecoverable:
+ * - a [SQLException] with a SQLState of class `08` (connection exception),
+ * - the JDBC exception classes for a failed connection or an expired timeout,
+ * - an I/O exception of the kinds raised by a socket or a channel,
+ * - an interruption or a cancellation.
+ *
+ * A plain [java.io.IOException] is deliberately not in this list, because drivers and getters also
+ * use it for values which cannot be decoded: malformed character data or malformed JSON, for
+ * example.
+ */
+internal fun isUnrecoverableReadFailure(e: Throwable): Boolean {
+    var current: Throwable? = e
+    var depth = 0
+    while (current != null && depth++ < MAX_CAUSE_DEPTH) {
+        if (current.isUnrecoverable()) return true
+        if (current is SQLException) {
+            var next: SQLException? = current.nextException
+            var nextDepth = 0
+            while (next != null && nextDepth++ < MAX_CAUSE_DEPTH) {
+                if (next.isUnrecoverable()) return true
+                next = next.nextException
+            }
+        }
+        current = current.cause
+    }
+    return false
+}
+
+private fun Throwable.isUnrecoverable(): Boolean =
+    when (this) {
+        is SQLRecoverableException,
+        is SQLNonTransientConnectionException,
+        is SQLTransientConnectionException,
+        is SQLTimeoutException -> true
+        is SQLException -> sqlState?.startsWith("08") == true
+        is SocketException,
+        is InterruptedIOException,
+        is EOFException,
+        is SSLException,
+        is ClosedChannelException -> true
+        is InterruptedException,
+        is CancellationException -> true
+        else -> false
+    }
 
 private val throwNoResultsIllegalState = {
     throw IllegalStateException("Query unexpectedly produced no results")
