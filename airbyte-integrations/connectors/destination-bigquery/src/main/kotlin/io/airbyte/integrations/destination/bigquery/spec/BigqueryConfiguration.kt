@@ -42,7 +42,7 @@ data class GcsStagingConfiguration(
 
 internal const val SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE =
     "The Service Account Key JSON is required on Airbyte-hosted data planes. " +
-        "Keyless authentication is only available on self-managed or Flex data planes."
+        "Keyless authentication is only available on self-managed deployments."
 
 @Singleton
 class BigqueryConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
@@ -74,7 +74,7 @@ class BigqueryConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
                     val credential = loadingMethod.credential
                     if (credential is BigqueryGcsAdcSpecification && isAirbyteHosted) {
                         throw ConfigErrorException(
-                            "Select HMAC Key for GCS staging on Airbyte-hosted data planes. Keyless authentication is only available on self-managed or Flex data planes.",
+                            "Select HMAC Key for GCS staging on Airbyte Cloud. Keyless authentication is only available on self-managed deployments.",
                         )
                     }
                     GcsStagingConfiguration(

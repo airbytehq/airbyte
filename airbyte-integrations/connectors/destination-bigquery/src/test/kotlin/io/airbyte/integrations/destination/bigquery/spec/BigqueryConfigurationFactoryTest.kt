@@ -27,7 +27,6 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertInstanceOf
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertSame
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -174,7 +173,10 @@ class BigqueryConfigurationFactoryTest {
                     ),
                 )
             }
-        assertTrue(e.message.orEmpty().contains("self-managed or Flex data planes"))
+        assertEquals(
+            "Select HMAC Key for GCS staging on Airbyte Cloud. Keyless authentication is only available on self-managed deployments.",
+            e.message,
+        )
         verify(exactly = 0) { GoogleCredentials.getApplicationDefault() }
     }
 
