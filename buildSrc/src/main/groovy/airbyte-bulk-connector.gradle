@@ -11,7 +11,9 @@ import org.gradle.api.tasks.options.Option
 class AirbyteBulkConnectorExtension {
 
     String core // 'extract' or 'load'
-    List<String> toolkits = []  // 'extract-jdbc', etc...
+    // 'extract-jdbc', etc... A toolkit that has its own version is written 'name:version',
+    // for example 'security:0.1.0'.
+    List<String> toolkits = []
     boolean useLegacyTaskLoader = false // when true, adds legacy-task-loader toolkit and excludes core-load
     private String cdk
     private Project project
@@ -115,18 +117,20 @@ class AirbyteBulkConnectorExtension {
     void setToolkits(List<String> toolkits) {
         this.toolkits = toolkits
         for (toolkit in toolkits) {
+            boolean hasOwnVersion = toolkit.contains(':')
+            String name = hasOwnVersion ? toolkit.substring(0, toolkit.indexOf(':')) : toolkit
             if (cdk == "local") {
-                if (toolkit.contains(':')) {
-                    addDependency("io.airbyte.bulk-cdk:bulk-cdk-toolkit-$toolkit")
-                } else {
-                    addDependency(project.project(":airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-$toolkit"))
-                }
+                // Local mode builds every CDK module from this checkout, also a toolkit written
+                // as 'name:version': the version only selects a published artifact.
+                addDependency(project.project(":airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-$name"))
+            } else if (hasOwnVersion) {
+                addDependency("io.airbyte.bulk-cdk:bulk-cdk-toolkit-$toolkit")
+            } else if (BulkCdkToolkitVersions.versionFile(project, name).exists()) {
+                // Without this, the toolkit would be looked up at the version of the core.
+                throw new IllegalArgumentException(
+                    "Toolkit '$name' has its own version: write it as '$name:<version>' in 'toolkits'")
             } else {
-                if (toolkit.contains(':')) {
-                    addDependency("io.airbyte.bulk-cdk:bulk-cdk-toolkit-$toolkit")
-                } else {
-                    addDependency("io.airbyte.bulk-cdk:bulk-cdk-toolkit-$toolkit:$cdk")
-                }
+                addDependency("io.airbyte.bulk-cdk:bulk-cdk-toolkit-$toolkit:$cdk")
             }
         }
     }
@@ -341,6 +345,29 @@ class AirbyteBulkConnectorPlugin implements Plugin<Project> {
     }
 }
 
+// Most toolkits are released with a core and share its version. A toolkit that is released on its
+// own has a version.properties file in its directory, and connectors pin it as 'name:version'.
+class BulkCdkToolkitVersions {
+    static File versionFile(Project project, String toolkitName) {
+        return new File(project.rootDir, "airbyte-cdk/bulk/toolkits/${toolkitName}/version.properties")
+    }
+
+    // The version in the toolkit's version.properties, or null if the toolkit has no version of its own.
+    static String localVersion(Project project, String toolkitName) {
+        File file = versionFile(project, toolkitName)
+        if (!file.exists()) {
+            return null
+        }
+        Properties props = new Properties()
+        file.withInputStream { stream -> props.load(stream) }
+        String version = props.getProperty('version')?.trim()
+        if (!version) {
+            throw new IllegalStateException("'version' property is missing or empty in ${file.absolutePath}")
+        }
+        return version
+    }
+}
+
 class BumpConnectorCdkVersion extends DefaultTask {
     private String targetVersion = null
 
@@ -349,14 +376,17 @@ class BumpConnectorCdkVersion extends DefaultTask {
         group = 'airbyte-bulk-connector'
     }
 
-    @Option(option = "cdkVersion", description = "The bulk CDK version to use. If not provided, defaults to the latest CDK version.")
+    @Option(option = "cdkVersion", description = "The bulk CDK version to use. If not provided, defaults to the CDK version in this checkout, and toolkits written as 'name:version' are upgraded to their version in this checkout too.")
     void setTargetVersion(String targetVersion) {
         this.targetVersion = targetVersion
     }
 
     @TaskAction
     void bumpVersion() {
-        if (targetVersion == null) {
+        // An explicit --cdkVersion names a core version (or 'local'), which says nothing about a
+        // toolkit that has its own version: those are only moved when upgrading to this checkout.
+        boolean upgradeToCheckout = (targetVersion == null)
+        if (upgradeToCheckout) {
             targetVersion = getLocalCdkVersion(project)
             println "No version specified, upgrading to local CDK version: $targetVersion"
         } else {
@@ -364,6 +394,48 @@ class BumpConnectorCdkVersion extends DefaultTask {
         }
 
         updateCdkVersion(project, targetVersion)
+        if (upgradeToCheckout) {
+            updatePinnedToolkitVersions(project)
+        }
+    }
+
+    // Rewrites every 'name:version' entry of `toolkits` in the connector's build file to the
+    // version in airbyte-cdk/bulk/toolkits/<name>/version.properties.
+    private static void updatePinnedToolkitVersions(Project project) {
+        List<String> pinned = project.extensions.getByType(AirbyteBulkConnectorExtension).toolkits
+                .findAll { it.contains(':') }
+        if (pinned.isEmpty()) {
+            return
+        }
+        File buildFile = project.buildFile
+        String original = buildFile.text
+        String updated = original
+        for (toolkit in pinned) {
+            String name = toolkit.substring(0, toolkit.indexOf(':'))
+            String localVersion = BulkCdkToolkitVersions.localVersion(project, name)
+            if (localVersion == null) {
+                println "Toolkit '$name' has no version.properties in this checkout, leaving '$toolkit' as it is"
+                continue
+            }
+            String replacement = "$name:$localVersion"
+            if (replacement == toolkit) {
+                continue
+            }
+            // The entry as it is written in the build file: a single- or double-quoted literal.
+            def literal = java.util.regex.Pattern.compile("(['\"])" + java.util.regex.Pattern.quote(toolkit) + "\\1")
+            if (!literal.matcher(updated).find()) {
+                throw new IllegalStateException(
+                    "Cannot find the toolkit '$toolkit' as a quoted literal in ${buildFile.absolutePath}: " +
+                        "change it to '$replacement' by hand")
+            }
+            updated = literal.matcher(updated)
+                    .replaceAll('$1' + java.util.regex.Matcher.quoteReplacement(replacement) + '$1')
+            println "Upgrading toolkit '$name' from ${toolkit.substring(name.length() + 1)} to $localVersion"
+        }
+        if (updated != original) {
+            buildFile.text = updated
+            project.logger.info("Updated toolkit versions in ${buildFile.absolutePath}")
+        }
     }
 
     // Sources use the extract CDK, destinations use the load CDK. Each core module is versioned
