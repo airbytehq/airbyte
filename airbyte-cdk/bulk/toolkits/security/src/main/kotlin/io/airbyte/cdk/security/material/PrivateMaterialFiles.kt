@@ -1,0 +1,224 @@
+/* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
+package io.airbyte.cdk.security.material
+
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.security.pem.PemErrors
+import java.io.IOException
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.attribute.FileAttribute
+import java.nio.file.attribute.PosixFilePermission
+import java.nio.file.attribute.PosixFilePermissions
+import java.security.SecureRandom
+
+/**
+ * The private directory that holds the files a driver needs, and their life cycle.
+ *
+ * Some drivers take key and certificate material only as the path of a file. This class is where
+ * the toolkit puts such files.
+ *
+ * Rules a caller must know:
+ * - There is one directory per instance, under `java.io.tmpdir`. It is created on the first write
+ *   with access for the owner only (mode 0700), and every file in it is created with mode 0600. On
+ *   a file system without POSIX permissions, access is restricted to the owner as far as
+ *   `java.io.File` can do it, and the write does not fail when it cannot.
+ * - The name of a file is its kind, a random part and the suffix. It never depends on the content.
+ * - The same input gives the same file again for the life of the directory, so building a
+ *   configuration twice does not create two files.
+ * - [close] deletes the files and the directory. A JVM shutdown hook, registered when an instance
+ *   first creates a directory, does the same when the JVM exits. A process that is killed does not
+ *   run the hook, and its files stay until the temporary directory is cleaned.
+ * - All functions can be called from several threads.
+ */
+class PrivateMaterialFiles
+internal constructor(
+    /** The directory in which the private directory is created. */
+    private val parent: () -> Path,
+    /** Whether permissions are given at creation. Null: when the file system has them. */
+    private val posixPermissions: Boolean?,
+) : AutoCloseable {
+
+    internal constructor() : this({ Path.of(System.getProperty("java.io.tmpdir")) }, null)
+
+    companion object {
+        /** The instance of this process. The directory is created on first use. */
+        val process: PrivateMaterialFiles = PrivateMaterialFiles()
+
+        private const val DIRECTORY_PREFIX = "airbyte-security-"
+        private const val SHUTDOWN_HOOK_NAME = "airbyte-security-files-cleanup"
+        private const val RANDOM_NAME_BYTES = 16
+        private const val POSIX = "posix"
+        private val KIND = Regex("[A-Za-z0-9_-]+")
+        private val SUFFIX = Regex("[A-Za-z0-9._-]*")
+        private val OWNER_ONLY_DIRECTORY: FileAttribute<Set<PosixFilePermission>> =
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rwx------"))
+        private val OWNER_ONLY_FILE: FileAttribute<Set<PosixFilePermission>> =
+            PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------"))
+
+        // One generator for the names, kept in a field and created on first use.
+        private val random: SecureRandom by lazy { SecureRandom() }
+
+        private fun randomName(): String =
+            ByteArray(RANDOM_NAME_BYTES).also(random::nextBytes).joinToString("") {
+                "%02x".format(it)
+            }
+    }
+
+    private val lock = Any()
+
+    // All of the following is read and written under the lock.
+    private var directory: Path? = null
+    private val files = mutableListOf<Path>()
+    private val remembered = HashMap<String, Any>()
+    private var shutdownHook: Thread? = null
+
+    /**
+     * Writes [bytes] to an owner-only file. For a driver that needs a file with these exact bytes.
+     * [kind] becomes the file name prefix and must be a constant, never user content.
+     *
+     * The bytes are written as they are, without a password to protect them. The functions of
+     * [TrustMaterial] and [ClientIdentity] write a private key only inside a key store with a
+     * generated password; a caller that writes one with this function owns that decision.
+     *
+     * The same [kind], [suffix] and [bytes] give the same file again.
+     *
+     * @param kind letters, digits, `-` and `_`.
+     * @param suffix the end of the file name, with its dot, for example `.pem`. Can be empty.
+     * @throws ConfigErrorException when the file cannot be written.
+     */
+    fun writePrivate(kind: String, suffix: String, bytes: ByteArray): Path {
+        val key = MaterialSupport.digest("writePrivate/$kind", "", suffix, listOf(bytes))
+        return reuse(key, { it }) { write(kind, suffix, bytes, kind) }
+    }
+
+    /** The files that exist now. For tests. */
+    fun paths(): List<Path> = synchronized(lock) { files.filter { Files.exists(it) } }
+
+    /**
+     * Deletes every file and the directory. Safe to call twice. A later write starts a new
+     * directory.
+     */
+    override fun close() {
+        synchronized(lock) {
+            files.forEach(::delete)
+            files.clear()
+            remembered.clear()
+            directory?.let(::delete)
+            directory = null
+        }
+    }
+
+    /**
+     * The value that [create] returned for [key] before, or else what it returns now. A value whose
+     * file is gone is created again. [key] comes from [MaterialSupport.digest].
+     */
+    internal fun <T : Any> reuse(key: String, pathOf: (T) -> Path, create: () -> T): T =
+        synchronized(lock) {
+            @Suppress("UNCHECKED_CAST") val known = remembered[key] as T?
+            if (known != null && Files.isRegularFile(pathOf(known))) {
+                known
+            } else {
+                create().also { remembered[key] = it }
+            }
+        }
+
+    /**
+     * Writes a new owner-only file. [setting] is the name that the error message gives to the file.
+     */
+    internal fun write(kind: String, suffix: String, bytes: ByteArray, setting: String): Path {
+        require(KIND.matches(kind)) { "kind must consist of letters, digits, '-' and '_'" }
+        require(SUFFIX.matches(suffix)) {
+            "suffix must consist of letters, digits, '.', '-' and '_'"
+        }
+        synchronized(lock) {
+            var file: Path? = null
+            try {
+                file = createOwnerOnly(usableDirectory().resolve("$kind-${randomName()}$suffix"))
+                files.add(file)
+                Files.write(file, bytes)
+                return file
+            } catch (_: IOException) {
+                file?.let {
+                    delete(it)
+                    files.remove(it)
+                }
+                // The exception names a path. The message does not.
+                throw PemErrors.cannotWrite(setting)
+            }
+        }
+    }
+
+    /** The shutdown hook of this instance, once a directory was created. */
+    internal fun shutdownHook(): Thread? = synchronized(lock) { shutdownHook }
+
+    /** The directory, created now on first use, after [close], or when it was removed. */
+    private fun usableDirectory(): Path {
+        directory?.let { if (Files.isDirectory(it)) return it }
+        files.clear()
+        remembered.clear()
+        val path = parent().toAbsolutePath().resolve(DIRECTORY_PREFIX + randomName())
+        if (permissionsAtCreation(path)) {
+            Files.createDirectory(path, OWNER_ONLY_DIRECTORY)
+        } else {
+            Files.createDirectory(path)
+            restrictToOwner(path, isDirectory = true)
+        }
+        directory = path
+        registerShutdownHook()
+        return path
+    }
+
+    private fun createOwnerOnly(path: Path): Path {
+        if (permissionsAtCreation(path)) {
+            // The permissions are part of the creation: the file never exists with others.
+            Files.createFile(path, OWNER_ONLY_FILE)
+        } else {
+            // Created empty, restricted, and only then written.
+            Files.createFile(path)
+            restrictToOwner(path, isDirectory = false)
+        }
+        return path
+    }
+
+    private fun permissionsAtCreation(path: Path): Boolean =
+        posixPermissions ?: path.fileSystem.supportedFileAttributeViews().contains(POSIX)
+
+    /**
+     * Without POSIX permissions: takes access from everyone, then gives it back to the owner. The
+     * results are not checked, because a file system that cannot do this must not stop the write.
+     */
+    private fun restrictToOwner(path: Path, isDirectory: Boolean) {
+        val file =
+            try {
+                path.toFile()
+            } catch (_: UnsupportedOperationException) {
+                // Not a file of the default file system: java.io.File cannot reach it.
+                return
+            }
+        file.setReadable(false, false)
+        file.setWritable(false, false)
+        if (isDirectory) file.setExecutable(false, false)
+        file.setReadable(true, true)
+        file.setWritable(true, true)
+        if (isDirectory) file.setExecutable(true, true)
+    }
+
+    private fun registerShutdownHook() {
+        if (shutdownHook != null) return
+        val hook = Thread({ close() }, SHUTDOWN_HOOK_NAME)
+        try {
+            Runtime.getRuntime().addShutdownHook(hook)
+            shutdownHook = hook
+        } catch (_: IllegalStateException) {
+            // The JVM is shutting down already; there is nothing to register.
+        }
+    }
+
+    private fun delete(path: Path) {
+        try {
+            Files.deleteIfExists(path)
+        } catch (_: IOException) {
+            // Best effort: the temporary directory is cleaned from outside.
+        }
+    }
+}
