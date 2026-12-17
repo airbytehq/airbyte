@@ -3,17 +3,22 @@ package io.airbyte.cdk.security
 
 import io.airbyte.cdk.ssh.SshTunnelMethodConfiguration
 import jakarta.inject.Named
+import java.io.File
 import java.security.Provider
 import java.security.Security
+import javax.net.ssl.HttpsURLConnection
+import javax.net.ssl.SSLContext
 
 /*
- * Classes that do what the main code of the module must not do. Nothing calls them: the tests of
- * the module rules read their class files to show that each rule finds what it looks for.
+ * Classes that do what the code of the module must not do. Nothing calls them: the tests of the
+ * module rules read their class files to show that each rule finds what it looks for.
  */
 
 internal class SystemPropertySubject {
     fun run() {
         System.setProperty("io.airbyte.cdk.security.test", "value")
+        System.setProperties(System.getProperties())
+        System.clearProperty("io.airbyte.cdk.security.test")
     }
 }
 
@@ -21,12 +26,31 @@ internal class SecurityProviderSubject {
     fun run(provider: Provider) {
         Security.addProvider(provider)
         Security.insertProviderAt(provider, 1)
+        Security.removeProvider(provider.name)
+        Security.setProperty("io.airbyte.cdk.security.test", "value")
+    }
+}
+
+internal class TlsDefaultsSubject {
+    fun run(context: SSLContext) {
+        SSLContext.setDefault(context)
+        HttpsURLConnection.setDefaultSSLSocketFactory(context.socketFactory)
+        HttpsURLConnection.setDefaultHostnameVerifier { _, _ -> false }
     }
 }
 
 internal class ProcessSubject {
-    fun run(): List<Any> =
-        listOf(ProcessBuilder("true"), Runtime.getRuntime().exec(arrayOf("true")))
+    fun run() {
+        ProcessBuilder("true").command()
+        val process: Process = Runtime.getRuntime().exec(arrayOf("true"))
+        process.destroy()
+    }
+}
+
+internal class ExitHookSubject {
+    fun run(file: File) {
+        file.deleteOnExit()
+    }
 }
 
 internal class SshSubject {
@@ -37,8 +61,11 @@ internal class InjectionSubject(@param:Named("subject") val value: String)
 
 /** A class that none of the rules applies to. */
 internal class PlainSubject {
-    fun run(): String =
-        System.getProperty("java.version") + Runtime.getRuntime().availableProcessors()
+    fun run(file: File): String =
+        System.getProperty("java.version") +
+            Runtime.getRuntime().availableProcessors() +
+            Security.getProperty("securerandom.source") +
+            file.name
 }
 
 /** The class file of [type], as the compiler wrote it. */
