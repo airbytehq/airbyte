@@ -9,12 +9,21 @@ from typing import Any, Mapping
 
 import boto3
 from destination_amazon_sqs import DestinationAmazonSqs
+from destination_amazon_sqs.run import run
 
 # from airbyte_cdk.sources.source import Source
 from moto import mock_aws
 from moto.core import set_initial_no_auth_action_count
 
 from airbyte_cdk.models import AirbyteMessage, ConfiguredAirbyteCatalog, Status
+
+
+def test_console_entrypoint_emits_spec(monkeypatch, capsys):
+    monkeypatch.setattr("sys.argv", ["destination-amazon-sqs", "spec"])
+
+    run()
+
+    assert json.loads(capsys.readouterr().out)["type"] == "SPEC"
 
 
 def create_user_with_all_permissions():
