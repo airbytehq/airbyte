@@ -75,7 +75,9 @@ internal class SshTrustedHostMaterial(
  *   host key line and is refused there.
  *
  * The host field is ignored: a setting belongs to exactly one bastion, so every key in it is
- * trusted for that bastion and for nothing else.
+ * trusted for that bastion and for nothing else. The one exception is a host field with a negated
+ * pattern (`!host`), which in a `known_hosts` file says that the line is NOT for that host: such a
+ * line is refused, because trusting its key would turn its meaning around.
  *
  * The parser fails closed. A line that is not understood is a [ConfigErrorException] that names the
  * setting and the line number, never a skipped line. The library readers
@@ -195,6 +197,13 @@ internal object SshTrustedKeyParser {
                     } else {
                         "."
                     },
+            )
+        }
+        if (typeIndex == 1 && tokens.first().split(',').any { it.startsWith("!") }) {
+            refuse(
+                "the host field has a negated pattern ('!'). A line of this setting says which " +
+                    "key is trusted for this jump server, whatever host name it carries, and a " +
+                    "negated host cannot mean that. Remove the line, or the negated pattern.",
             )
         }
         if (typeIndex == 1 && setting == Setting.HOST_CA_KEYS && !hasMarker) {

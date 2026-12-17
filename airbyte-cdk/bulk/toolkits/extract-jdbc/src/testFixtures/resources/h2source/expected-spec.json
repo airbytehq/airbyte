@@ -139,7 +139,7 @@
               },
               "trusted_host_keys": {
                 "type": "string",
-                "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. When empty, the connector accepts any host key and logs its fingerprint.",
+                "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. Every key listed is trusted for this jump server, whatever host name its line carries. When empty, the connector accepts any host key and logs its fingerprint.",
                 "title": "Trusted Host Keys",
                 "order": 6,
                 "multiline": true
@@ -201,7 +201,7 @@
               },
               "trusted_host_keys": {
                 "type": "string",
-                "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. When empty, the connector accepts any host key and logs its fingerprint.",
+                "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. Every key listed is trusted for this jump server, whatever host name its line carries. When empty, the connector accepts any host key and logs its fingerprint.",
                 "title": "Trusted Host Keys",
                 "order": 5,
                 "multiline": true

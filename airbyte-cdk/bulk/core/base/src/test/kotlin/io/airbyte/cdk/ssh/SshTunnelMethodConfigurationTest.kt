@@ -2,6 +2,8 @@
 package io.airbyte.cdk.ssh
 
 import com.fasterxml.jackson.databind.JsonNode
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.ValidatedJsonUtils
 import io.airbyte.cdk.util.Jsons
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
@@ -207,6 +209,100 @@ class SshTunnelMethodConfigurationTest {
     }
 
     /** Parses [json], compares with [expected], then serializes it back to the same JSON. */
+    private fun parse(variant: String, settings: String): SshTunnelMethodConfiguration {
+        val login: String =
+            if (variant == "SSH_KEY_AUTH") """"ssh_key":"key""""
+            else """"tunnel_user_password":"pw""""
+        return ValidatedJsonUtils.parseUnvalidated(
+            """{"tunnel_method":"$variant","tunnel_host":"bastion","tunnel_port":2222,""" +
+                """"tunnel_user":"user",$login,$settings}""",
+            SshTunnelMethodConfiguration::class.java,
+        )
+    }
+
+    @Test
+    fun testAMisspelledTrustOrPassphraseSettingIsRefused() {
+        val either = "'trusted_host_keys' or 'trusted_host_ca_keys'"
+        val misspelled: List<Pair<String, String>> =
+            listOf(
+                "trusted_host_key" to either,
+                "trustedHostKeys" to either,
+                "TRUSTED_HOSTKEYS" to either,
+                "trusted_keys" to either,
+                "trusted_host_ca_key" to "'trusted_host_ca_keys'",
+                "trustedHostCaKeys" to "'trusted_host_ca_keys'",
+                "trusted_ca_keys" to "'trusted_host_ca_keys'",
+                "ssh_key_pass_phrase" to "'ssh_key_passphrase'",
+                "sshKeyPassphrase" to "'ssh_key_passphrase'",
+                "passphrase" to "'ssh_key_passphrase'",
+            )
+        for (variant in listOf("SSH_KEY_AUTH", "SSH_PASSWORD_AUTH")) {
+            for ((name, meant) in misspelled) {
+                val error =
+                    Assertions.assertThrows(
+                        ConfigErrorException::class.java,
+                        {
+                            parse(variant, """"$name":"ssh-ed25519 AAAA"""")
+                        },
+                    ) {
+                        "$variant accepted $name"
+                    }
+                Assertions.assertEquals(
+                    "SSH Tunnel Method: '$name' is not a setting. Did you mean $meant? Settings " +
+                        "that are not known are ignored, and ignoring this one would leave the " +
+                        "jump server unverified or the private key unread.",
+                    error.message,
+                )
+                // The value is not repeated.
+                Assertions.assertFalse(error.message!!.contains("AAAA"))
+            }
+        }
+        // The JSON library itself wraps the refusal; the configuration parser unwraps it.
+        val wrapped =
+            Assertions.assertThrows(Exception::class.java) {
+                Jsons.readValue(
+                    """{"tunnel_method":"SSH_PASSWORD_AUTH","tunnel_host":"b","tunnel_port":1,""" +
+                        """"tunnel_user":"u","tunnel_user_password":"p","trusted_host_key":"k"}""",
+                    SshTunnelMethodConfiguration::class.java,
+                )
+            }
+        Assertions.assertTrue(
+            generateSequence<Throwable>(wrapped) { it.cause }.any { it is ConfigErrorException },
+        )
+    }
+
+    @Test
+    fun testOtherUnknownSettingsAreIgnoredAsBefore() {
+        // A key that an older version wrote, and the settings of the other variant, which a form
+        // may leave behind when the method is switched.
+        val key: SshTunnelMethodConfiguration =
+            parse(
+                "SSH_KEY_AUTH",
+                """"some_old_setting":"x","tunnel_user_password":"old","trusted_host_keys":"k"""",
+            )
+        Assertions.assertEquals(
+            SshKeyAuthTunnelMethod("bastion", 2222, "user", "key", trustedHostKeys = "k"),
+            key,
+        )
+        val password: SshTunnelMethodConfiguration =
+            parse(
+                "SSH_PASSWORD_AUTH",
+                """"some_old_setting":"x","ssh_key":"old","ssh_key_passphrase":"old"""",
+            )
+        Assertions.assertEquals(
+            SshPasswordAuthTunnelMethod("bastion", 2222, "user", "pw"),
+            password,
+        )
+        // No tunnel has nothing to misspell.
+        Assertions.assertEquals(
+            SshNoTunnelMethod,
+            ValidatedJsonUtils.parseUnvalidated(
+                """{"tunnel_method":"NO_TUNNEL","trusted_host_key":"k"}""",
+                SshTunnelMethodConfiguration::class.java,
+            ),
+        )
+    }
+
     private fun assertRoundTrip(json: String, expected: SshTunnelMethodConfiguration) {
         val parsed: SshTunnelMethodConfiguration =
             Jsons.readValue(json, SshTunnelMethodConfiguration::class.java)

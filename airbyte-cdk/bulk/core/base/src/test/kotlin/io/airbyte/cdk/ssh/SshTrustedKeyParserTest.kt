@@ -179,6 +179,25 @@ class SshTrustedKeyParserTest {
     }
 
     @Test
+    fun `a line whose host field has a negated pattern is refused`() {
+        // In a known_hosts file such a line is NOT for that host; here every line is trusted.
+        for (hostField in listOf("!bastion.example.com", "*.example.com,!bastion.example.com")) {
+            val message: String = refused("$ed25519\n$hostField $rsa")
+            assertTrue(message.startsWith("Trusted Host Keys, line 2: "), message)
+            assertTrue(message.contains("negated pattern ('!')"), message)
+            assertFalse(message.contains("bastion.example.com"), message)
+            val caMessage: String =
+                refused("@cert-authority $hostField $ed25519", Setting.HOST_CA_KEYS)
+            assertTrue(caMessage.contains("negated pattern ('!')"), caMessage)
+        }
+        // A bare key and a line for other hosts are what they were.
+        assertEquals(
+            2,
+            SshTrustedKeyParser.parse("$ed25519\n*.example.com $rsa", Setting.HOST_KEYS).size,
+        )
+    }
+
+    @Test
     fun `an unknown marker is refused`() {
         val message: String = refused("@something * $ed25519", Setting.HOST_CA_KEYS)
         assertTrue(message.contains("marker that is not supported"), message)

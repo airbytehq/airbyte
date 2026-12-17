@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.ssh
 
+import com.fasterxml.jackson.annotation.JsonAnySetter
 import com.fasterxml.jackson.annotation.JsonProperty
 import com.fasterxml.jackson.annotation.JsonPropertyDescription
 import com.fasterxml.jackson.annotation.JsonSubTypes
@@ -76,8 +77,9 @@ sealed interface SshBastionTunnelMethod : SshTunnelMethodConfiguration {
     @get:JsonPropertyDescription(
         "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan " +
             "or as found in a known_hosts file. When set, the connector connects only if the " +
-            "jump server presents one of these keys. When empty, the connector accepts any " +
-            "host key and logs its fingerprint.",
+            "jump server presents one of these keys. Every key listed is trusted for this jump " +
+            "server, whatever host name its line carries. When empty, the connector accepts " +
+            "any host key and logs its fingerprint.",
     )
     val trustedHostKeys: String?
 
@@ -133,6 +135,13 @@ constructor(
     @get:JsonSchemaInject(json = """{"order":7,"multiline":true}""")
     override val trustedHostCaKeys: String? = null,
 ) : SshBastionTunnelMethod {
+    /** Called by Jackson for a key that is no setting of this variant, see [refuseMisspelling]. */
+    @JsonAnySetter
+    @Suppress("unused")
+    fun setUnknownSetting(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+        refuseMisspelling(name, settingsOfOtherVariants = setOf("tunnel_user_password"))
+    }
+
     /** Never prints the private key or its passphrase. */
     override fun toString(): String =
         "SshKeyAuthTunnelMethod(host=$host, port=$port, user=$user, " +
@@ -168,12 +177,50 @@ constructor(
     @get:JsonSchemaInject(json = """{"order":6,"multiline":true}""")
     override val trustedHostCaKeys: String? = null,
 ) : SshBastionTunnelMethod {
+    /** Called by Jackson for a key that is no setting of this variant, see [refuseMisspelling]. */
+    @JsonAnySetter
+    @Suppress("unused")
+    fun setUnknownSetting(name: String, @Suppress("UNUSED_PARAMETER") value: Any?) {
+        refuseMisspelling(name, settingsOfOtherVariants = setOf("ssh_key", "ssh_key_passphrase"))
+    }
+
     /** Never prints the password. */
     override fun toString(): String =
         "SshPasswordAuthTunnelMethod(host=$host, port=$port, user=$user, " +
             "password=${describeSetting(password)}, " +
             "trustedHostKeys=${describeSetting(trustedHostKeys)}, " +
             "trustedHostCaKeys=${describeSetting(trustedHostCaKeys)})"
+}
+
+/**
+ * Refuses a key of the `tunnel_method` object that is no setting of the variant and looks like one
+ * of the settings that decide which bastion is trusted or how the private key is read.
+ *
+ * Unknown keys are ignored when a configuration is read, and they stay ignored here in general: a
+ * saved configuration may carry keys that an older version wrote. But `trusted_host_key`, or
+ * `trustedHostKeys`, in place of `trusted_host_keys` would silently mean that no host key is
+ * trusted, that is, that every host key is accepted. So a key whose name, without regard to case
+ * and to `_`, starts with `trusted` or contains `passphrase` is a config error that names the key
+ * and the settings it may stand for. A setting of the other SSH variant, spelled as it is there, is
+ * a leftover and not a misspelling.
+ */
+private fun refuseMisspelling(name: String, settingsOfOtherVariants: Set<String>) {
+    if (name in settingsOfOtherVariants) return
+    val normalized: String = name.lowercase().replace("_", "")
+    val candidates: List<String> =
+        when {
+            normalized.contains("passphrase") -> listOf("ssh_key_passphrase")
+            normalized.startsWith("trusted") && normalized.contains("ca") ->
+                listOf("trusted_host_ca_keys")
+            normalized.startsWith("trusted") -> listOf("trusted_host_keys", "trusted_host_ca_keys")
+            else -> return
+        }
+    throw ConfigErrorException(
+        "SSH Tunnel Method: '$name' is not a setting. Did you mean " +
+            "${candidates.joinToString(" or ") { "'$it'" }}? Settings that are not known are " +
+            "ignored, and ignoring this one would leave the jump server unverified or the " +
+            "private key unread.",
+    )
 }
 
 /** `set` or `unset`: what `toString()` prints in place of the value of a setting. */
