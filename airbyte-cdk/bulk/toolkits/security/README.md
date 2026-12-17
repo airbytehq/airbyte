@@ -324,10 +324,10 @@ TLS conformance: postgres source
 case                 disable  allow  prefer  require  verify-ca  verify-full
 connects             pass     pass   pass    pass     pass       pass
 tls-required         pass     pass   pass    pass     pass       pass
-client-certificate   -        -      -       -        pass       gap
+client-certificate   -        -      -       -        pass       pass
 ```
 
-An outcome is `pass`, `gap`, `skipped`, `fail` or `stale-gap`. The file also has the known gaps and one line of detail for each case that did not pass.
+An outcome is `pass`, `gap`, `skipped`, `fail` or `stale-gap`; `-` means that the mode does not have the case. The file also has the known gaps and one line of detail for each case that did not pass.
 
 `TlsParityMatrix.of(sourceFile, destinationFile)` merges the files of the two connectors of a database, and `render()` gives the table of the pair with its verdict. Parity is reached when neither connector has a known gap, both have the same modes, and each case that both have ended the same way on both sides and did not fail. A case that only one side has, such as `cloud-rule/discover` or `cdc`, must not fail.
 
