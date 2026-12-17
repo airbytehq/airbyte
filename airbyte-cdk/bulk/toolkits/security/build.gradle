@@ -1,0 +1,86 @@
+import groovy.json.JsonSlurper
+
+// Neutral security toolkit: shared security code for sources (extract) and destinations (load).
+// It depends on core/base only and has its own version (version.properties in this directory).
+// A connector gets it only by listing it in its own build; see README.md.
+
+// The base version this toolkit is built against and declares to its consumers.
+// It must be a PUBLISHED version of bulk-cdk-core-base, never the version on master: the
+// dependency is written as module coordinates (not `project(...)`) so that the published metadata
+// records this version whatever core/base/version.properties says when the toolkit is published.
+// `api`, so that a connector whose core needs an older base resolves a base at least this new.
+def pinnedBaseVersion = '1.1.0'
+def baseModule = 'io.airbyte.bulk-cdk:bulk-cdk-core-base'
+
+// -PsecurityToolkitBaseFromSource builds and tests the toolkit against core/base as it is in this
+// checkout instead, to find out before a base release whether that release breaks the toolkit.
+// Nothing can be published in that mode (see the end of this file).
+def baseFromSource = providers.gradleProperty('securityToolkitBaseFromSource').isPresent()
+def base = baseFromSource
+    ? project(':airbyte-cdk:bulk:core:bulk-cdk-core-base')
+    : "$baseModule:$pinnedBaseVersion"
+
+dependencies {
+    api base
+    // Fixtures that build on the base fixtures declare them the same way:
+    // testFixturesApi testFixtures(base)
+}
+
+// SecurityToolkit.version reads the version from this resource.
+def toolkitVersion = project.version.toString()
+processResources {
+    inputs.property('toolkitVersion', toolkitVersion)
+    filesMatching('io/airbyte/cdk/security/toolkit.properties') {
+        expand(toolkitVersion: toolkitVersion)
+    }
+}
+test {
+    systemProperty 'securityToolkit.expectedVersion', toolkitVersion
+}
+
+// Fails unless every dependency on bulk-cdk-core-base in the metadata that is about to be
+// published carries the pinned version. Publishing depends on it, and so does `check`.
+def verifyPublishedBaseVersion = tasks.register('verifyPublishedBaseVersion') {
+    description = 'Checks that the published metadata declares the pinned bulk-cdk-core-base version.'
+    group = 'verification'
+    def pomFile = layout.buildDirectory.file('publications/cdk/pom-default.xml')
+    def moduleFile = layout.buildDirectory.file('publications/cdk/module.json')
+    dependsOn 'generatePomFileForCdkPublication', 'generateMetadataFileForCdkPublication'
+    inputs.files(pomFile, moduleFile)
+    inputs.property('pinnedBaseVersion', pinnedBaseVersion)
+    // With the base built from source, the metadata names whatever version core/base has in this
+    // checkout. That metadata is never published.
+    onlyIf { !baseFromSource }
+    doLast {
+        def found = []
+        def pom = new groovy.xml.XmlSlurper(false, false).parse(pomFile.get().asFile)
+        pom.dependencies.dependency
+            .findAll { it.artifactId.text() == 'bulk-cdk-core-base' }
+            .each { found << ["pom (scope ${it.scope.text()})", it.version.text()] }
+        def module = new JsonSlurper().parse(moduleFile.get().asFile)
+        module.variants.each { variant ->
+            variant.dependencies
+                .findAll { it.module == 'bulk-cdk-core-base' }
+                .each { found << ["module metadata (variant ${variant.name})", (it.version ?: [:]).requires] }
+        }
+        if (found.isEmpty()) {
+            throw new GradleException('The published metadata declares no dependency on bulk-cdk-core-base.')
+        }
+        def wrong = found.findAll { it[1] != pinnedBaseVersion }
+        if (!wrong.isEmpty()) {
+            throw new GradleException(
+                "bulk-cdk-core-base must be published as $pinnedBaseVersion, but: " +
+                    wrong.collect { "${it[0]} declares ${it[1]}" }.join('; '))
+        }
+        logger.lifecycle("bulk-cdk-toolkit-security ${toolkitVersion} declares bulk-cdk-core-base ${pinnedBaseVersion} in ${found.size()} places")
+    }
+}
+tasks.named('check') { dependsOn verifyPublishedBaseVersion }
+tasks.withType(AbstractPublishToMaven).configureEach {
+    dependsOn verifyPublishedBaseVersion
+    doFirst {
+        if (baseFromSource) {
+            throw new GradleException('Do not publish with -PsecurityToolkitBaseFromSource: the toolkit must be built against, and declare, the published bulk-cdk-core-base it pins.')
+        }
+    }
+}
