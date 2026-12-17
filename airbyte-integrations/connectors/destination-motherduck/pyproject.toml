@@ -10,10 +10,10 @@ readme = "README.md"
 include = "destination_motherduck"
 
 [tool.poetry.dependencies]
-python = ">=3.10,<3.14"
+python = ">=3.11,<3.14"
 
 # NOTE: You can toggle between pinned and local CDK version for testing:
-airbyte-cdk = {version = "^7.0.0", extras = ["sql"]}
+airbyte-cdk = {version = "^7.51.3", extras = ["sql"]}
 # airbyte-cdk = { path = "../../../airbyte-cdk/python", extras = ["sql"] }
 duckdb = ">=1.4.2,<2.0"
 duckdb-engine = "^0.17.0"
