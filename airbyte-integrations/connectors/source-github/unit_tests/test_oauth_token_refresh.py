@@ -73,9 +73,7 @@ def read_branches(source):
         pytest.param(oauth_config(client_secret=""), "disabled", id="oauth_without_client_secret"),
         pytest.param(oauth_config(client_id=""), "disabled", id="oauth_without_client_id"),
         pytest.param({**oauth_config(), "access_token": "legacy-token"}, "disabled", id="legacy_root_access_token_wins"),
-        pytest.param(
-            {**oauth_config(), "api_url": "https://github.example.com/api/v3"}, "disabled", id="github_enterprise_server_api_url"
-        ),
+        pytest.param({**oauth_config(), "api_url": "https://github.example.com/api/v3"}, "disabled", id="github_enterprise_server_api_url"),
         pytest.param({**oauth_config(), "api_url": "https://api.octocorp.ghe.com"}, "disabled", id="data_residency_api_url"),
         pytest.param({**oauth_config(), "api_url": "https://api.github.com"}, "enabled", id="github_com_api_url_without_slash"),
         pytest.param(
@@ -226,7 +224,9 @@ def test_given_wrong_client_credentials_when_read_then_config_error_that_names_t
 
 def test_given_rejected_refresh_token_when_check_then_check_fails(requests_mock, capsys):
     mock_repository(requests_mock)
-    mock_refresh(requests_mock, json={"error": "bad_refresh_token", "error_description": "The refresh token passed is incorrect or expired."})
+    mock_refresh(
+        requests_mock, json={"error": "bad_refresh_token", "error_description": "The refresh token passed is incorrect or expired."}
+    )
     config = oauth_config()
     source = make_source(config=config)
     capsys.readouterr()
