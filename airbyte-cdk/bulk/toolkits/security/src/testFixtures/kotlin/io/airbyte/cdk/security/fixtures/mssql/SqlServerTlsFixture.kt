@@ -66,6 +66,7 @@ private constructor(
     private var certificate = ServerCertificate.VALID
     private var mode = ServerTls.OFFERED
     private var starts = 0
+    private var databaseCreated = false
 
     private fun startContainer() {
         val identities = ServerIdentities(authority, container.host, KeyAlgorithm.RSA_2048)
@@ -93,10 +94,12 @@ private constructor(
                 )
             }
         awaitServer()
-        val created = sqlcmd("CREATE DATABASE [$database]")
+        // -b: a statement that the server refuses gives an exit code.
+        val created = sqlcmd("CREATE DATABASE [$database]", "-b")
         check(created.exitCode == 0) {
             "Cannot create the database: ${created.stdout}${created.stderr}"
         }
+        databaseCreated = true
     }
 
     override fun present(certificate: ServerCertificate) {
@@ -150,7 +153,8 @@ private constructor(
 
     /**
      * Starts the container when it never ran, then waits until the server announced one more
-     * start-up in its log and every database is online.
+     * start-up in its log, every database is online, and a session can open the database of the
+     * fixture: after a restart the server takes connections before it has recovered that database.
      */
     private fun awaitServer() {
         starts++
@@ -162,10 +166,12 @@ private constructor(
         } else {
             announced.waitUntilReady(container)
         }
+        // The database of the fixture exists from the end of the first start.
+        val inDatabase = if (databaseCreated) "-d $database" else ""
         val script =
             """
             attempts=0
-            until [ "${'$'}($SQLCMD -S localhost -U $username -C -l 5 -h -1 -W -Q '$ALL_ONLINE' 2>/dev/null)" = "0" ]; do
+            until [ "${'$'}($SQLCMD -S localhost -U $username -C $inDatabase -l 5 -h -1 -W -Q '$ALL_ONLINE' 2>/dev/null)" = "0" ]; do
               attempts=${'$'}((attempts + 1))
               [ "${'$'}attempts" -ge $ONLINE_ATTEMPTS ] && exit 2
               sleep 0.2
