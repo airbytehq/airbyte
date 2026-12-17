@@ -196,7 +196,7 @@ This connector does not support syncing unstructured data files such as raw text
 
 ## Supported sync modes
 
-The File (CSV, JSON, Excel, Feather, Parquet) source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The File (CSV, JSON, Excel, Feather, Parquet) source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                                  | Supported? |
 | ---------------------------------------- | ---------- |
@@ -300,8 +300,11 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                |
-|:-----------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :----------- | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.6.3 | 2026-12-08 | [94236](https://github.com/airbytehq/airbyte/pull/94236) | Restrict Google service account key fields. |
+| 0.6.2      | 2026-11-13 | [83742](https://github.com/airbytehq/airbyte/pull/83742) | Surface S3 credential and permission failures as actionable configuration errors instead of generic system errors.                                                     |
+| 0.6.1      | 2026-11-04 | [91047](https://github.com/airbytehq/airbyte/pull/91047) | Raise minimum supported Python version to 3.11 |
 | 0.6.0      | 2025-11-03 | [69148](https://github.com/airbytehq/airbyte/pull/69148) | Promoting release candidate 0.6.0-rc.1 to a main version.                                                                                                                                             |
 | 0.6.0-rc.1 | 2025-10-22 | [68588](https://github.com/airbytehq/airbyte/pull/68588) | Update to airbyte-cdk ^v7                                                                                                                                              |
 | 0.5.46     | 2025-10-21 | [68484](https://github.com/airbytehq/airbyte/pull/68484) | Update dependencies                                                                                                                                                    |

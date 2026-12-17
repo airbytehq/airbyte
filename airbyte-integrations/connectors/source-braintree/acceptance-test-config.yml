@@ -15,9 +15,6 @@ acceptance_tests:
   basic_read:
     tests:
       - config_path: secrets/config.json
-        empty_streams:
-          - name: subscription_stream
-            bypass_reason: "No subscription in the test account"
   incremental:
     tests:
       - config_path: secrets/config.json

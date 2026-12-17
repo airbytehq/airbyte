@@ -343,18 +343,25 @@ class SourceFacebookMarketing(AbstractSource):
                     message=message,
                     failure_type=FailureType.config_error,
                 )
+            end_date = insight.end_date or config.end_date
+            if insight.start_date is not None:
+                start_date = validate_start_date(AirbyteDateTime.from_datetime(insight.start_date))
+                if end_date is not None:
+                    end_date = validate_end_date(start_date, AirbyteDateTime.from_datetime(end_date))
+            else:
+                start_date = config.start_date or (ab_datetime_now() - timedelta(days=365 * 2))
             stream = AdsInsights(
                 api=api,
                 account_ids=config.account_ids,
                 name=f"Custom{insight.name}",
-                fields=list(insight_fields),
-                breakdowns=list(set(insight.breakdowns)),
-                action_breakdowns=list(set(insight.action_breakdowns)),
+                fields=list(dict.fromkeys(insight.fields)),
+                breakdowns=list(dict.fromkeys(insight.breakdowns)),
+                action_breakdowns=list(dict.fromkeys(insight.action_breakdowns)),
                 action_breakdowns_allow_empty=config.action_breakdowns_allow_empty,
                 time_increment=insight.time_increment,
                 time_increment_period=insight.time_increment_period,
-                start_date=insight.start_date or config.start_date or (ab_datetime_now() - timedelta(days=365 * 2)),
-                end_date=insight.end_date or config.end_date,
+                start_date=start_date,
+                end_date=end_date,
                 insights_lookback_window=insight.insights_lookback_window or config.insights_lookback_window,
                 insights_job_timeout=insight.insights_job_timeout or config.insights_job_timeout,
                 level=insight.level,

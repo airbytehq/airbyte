@@ -112,10 +112,14 @@ aren't affected. To request approval, contact your Pinterest account manager. Fo
 11. Click **Set up source**.
 <!-- /env:oss -->
 
+### Attribution Window
+
+The **Attribution Window** setting controls how many days before the last synced date the connector reads again on each incremental sync of the report and analytics streams. Pinterest updates metrics for past days while conversions are still being attributed, so setting this to match the longest click, engagement, or view window in your reports picks up those late updates. It defaults to `0`, meaning the connector only reads new days, and can be set to at most `60`. If a stream's own date limit is shorter than the lookback, the connector never reads earlier than that stream allows — hourly custom reports can look back 2 days, analytics streams 89 days, and product item reports 91 days. Re-read days are written again, so use the **Append + Deduped** sync mode with a primary key chosen in the connection to keep one row per day.
+
 ## Supported sync modes
 
 The Pinterest source connector supports the following
-[sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+[sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -184,6 +188,8 @@ The Pinterest source connector supports the following
   \(Incremental\)
 - [Keyword Report](https://developers.pinterest.com/docs/api/v5/#operation/analytics/create_report)
   \(Incremental\)
+
+For campaign budgets, use `daily_spend_cap` and `lifetime_spend_cap` from the `campaigns` stream. Pinterest no longer returns spend-cap values in analytics or reports.
 
 ## Custom reports
 
@@ -267,6 +273,13 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 |:------------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.5.0 | 2026-12-07 | [94213](https://github.com/airbytehq/airbyte/pull/94213) | Stop requesting `CAMPAIGN_DAILY_SPEND_CAP` and `CAMPAIGN_LIFETIME_SPEND_CAP`, which have returned no data since [Pinterest API v5.31.0](https://github.com/pinterest/api-description/releases/tag/v5.31.0). The reporting fields remain nullable. For campaign budgets, use `daily_spend_cap` and `lifetime_spend_cap` from the `campaigns` stream. Airbyte removes the retired columns from saved custom reports. Syncing a report with no columns left raises a configuration error; edit the source and select at least one supported column. |
+| 2.4.5 | 2026-11-17 | [93313](https://github.com/airbytehq/airbyte/pull/93313) | Update dependencies |
+| 2.4.4 | 2026-11-11 | [92017](https://github.com/airbytehq/airbyte/pull/92017) | Fixed OAuth re-authentication keeping a stale cached access token, which caused connection checks to fail after re-authenticating. |
+| 2.4.3 | 2026-11-10 | [91197](https://github.com/airbytehq/airbyte/pull/91197) | Declare the refreshed `access_token` and `token_expiry_date` in the spec so the access token is masked as a secret |
+| 2.4.2 | 2026-11-10 | [91673](https://github.com/airbytehq/airbyte/pull/91673) | Update dependencies |
+| 2.4.1 | 2026-11-03 | [89338](https://github.com/airbytehq/airbyte/pull/89338) | Update dependencies |
+| 2.4.0 | 2026-10-15 | [89007](https://github.com/airbytehq/airbyte/pull/89007) | Add `attribution_window` setting to re-read recent report and analytics dates on incremental syncs |
 | 2.3.6 | 2026-10-13 | [88724](https://github.com/airbytehq/airbyte/pull/88724) | Update dependencies |
 | 2.3.5 | 2026-10-06 | [87990](https://github.com/airbytehq/airbyte/pull/87990) | Update dependencies |
 | 2.3.4 | 2026-09-29 | [87273](https://github.com/airbytehq/airbyte/pull/87273) | Update dependencies |
