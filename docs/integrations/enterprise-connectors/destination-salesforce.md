@@ -145,7 +145,8 @@ For each lookup or master-detail field, the field mapping also offers one `<rela
 
 - These fields appear only for parents that have an external ID field, are visible to the authenticated user, and are objects the connector can write to.
 - Fields that can point at more than one object type, like `WhatId` on Task, don't get these fields.
-- Upsert offers fields that can be set only when a record is created, like a master-detail field that doesn't allow reparenting. Salesforce accepts the value for existing records only when it matches the current parent. A row that would move an existing record to a different parent is rejected.
+- Upsert offers a master-detail field even when it doesn't allow reparenting, so that new records can be created with their parent. For existing records, Salesforce accepts the value only when it matches the current parent. A row that would move an existing record to a different parent is rejected.
+- Other fields that can be set only when a record is created aren't offered for upsert, because Salesforce rejects them on existing records even when the value doesn't change. Use insert to set them.
 
 ## Limitations and considerations
 
@@ -214,7 +215,7 @@ Set up and authenticate this destination in the Airbyte UI. The public API's `in
 
 | Version | Date | Pull request | Subject |
 | :--- | :--- | :--- | :--- |
-| 0.0.11 | 2026-12-17 | [542](https://github.com/airbytehq/airbyte-enterprise/pull/542) | Offer `<relationship>.<external ID>` fields to set a parent record by its external ID, and offer fields that can be set only on create (like a master-detail field that doesn't allow reparenting) for upsert. |
+| 0.0.11 | 2026-12-17 | [542](https://github.com/airbytehq/airbyte-enterprise/pull/542) | Offer `<relationship>.<external ID>` fields to set a parent record by its external ID, and offer master-detail fields that don't allow reparenting for upsert. |
 | 0.0.10 | 2026-12-14 | [537](https://github.com/airbytehq/airbyte-enterprise/pull/537) | Avoid discover timeouts: skip objects that cannot be written, describe at most 8 Salesforce objects at a time, wait up to 120 seconds for a response, retry network errors and describe 5xx responses with backoff, and name the object that failed. |
 | 0.0.9 | 2026-12-09 | [529](https://github.com/airbytehq/airbyte-enterprise/pull/529) | On Airbyte Cloud, require an access key pair or a role ARN for S3 object storage. |
 | 0.0.8 | 2025-09-26 | [240](https://github.com/airbytehq/airbyte-enterprise/pull/240) | Pin Salesforce connector dependencies. |
