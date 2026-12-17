@@ -1,3 +1,13 @@
+## Version 1.1.0
+
+[#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `IGNORE_AND_WARN` ignores those names, so they are not in the returned properties, and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.
+
+#### Breaking changes
+
+##### `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` → `parse(jdbcUrlParams, allowed, featureFlags, cloudEnforcement)`
+
+To migrate, pass `JdbcUrlParams.Enforcement.FAIL` to keep the 1.0.9 behavior. To roll an allow list out without failing existing configurations on Airbyte Cloud, pass `IGNORE_AND_WARN`, which ignores names outside the list, and switch to `FAIL` in the connector's next major version.
+
 ## Version 1.0.9
 
 [#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` for the `jdbc_url_params` value. One leading `?` is ignored. A pair without `=` or without a name is refused; values are trimmed and URL-decoded and may contain `=`. On Airbyte Cloud (`FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT`) a name outside both `JdbcUrlParams.GLOBAL_ALLOWED` (empty for now) and the connector's `allowed` list, or a non-ASCII name, is refused; elsewhere every name is accepted. No connector calls it yet.
