@@ -232,6 +232,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:-----------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 9.2.15 | 2026-12-18 | [94525](https://github.com/airbytehq/airbyte/pull/94525) | Clarify that `start_date` sets the lower bound for report lookback and that its default is recalculated on each sync. |
 | 9.2.14 | 2026-11-17 | [90442](https://github.com/airbytehq/airbyte/pull/90442) | Update dependencies |
 | 9.2.13 | 2026-10-30 | [89746](https://github.com/airbytehq/airbyte/pull/89746) | Show Amazon's reason when it rejects a report request with HTTP 400, including a clear message when the report start date is outside Amazon's data retention window. Ad-group recommendation streams now back off longer before retrying when Amazon rate-limits them (HTTP 429). |
 | 9.2.12 | 2026-10-27 | [89801](https://github.com/airbytehq/airbyte/pull/89801) | Update dependencies |
