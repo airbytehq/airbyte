@@ -8,7 +8,6 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.airbyte.cdk.Operation
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
-import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.load.dataflow.config.model.AggregatePublishingConfig
 import io.airbyte.cdk.load.table.DefaultTempTableNameGenerator
 import io.airbyte.cdk.load.table.TempTableNameGenerator
@@ -149,10 +148,8 @@ class PostgresBeanFactory {
                 schema = postgresConfiguration.schema
 
                 // Apply custom JDBC URL parameters first (if provided)
-                postgresConfiguration.jdbcUrlParams?.let { params ->
-                    JdbcUtils.parseJdbcParameters(params).forEach { (key, value) ->
-                        addDataSourceProperty(key, value)
-                    }
+                postgresConfiguration.jdbcProperties.forEach { (key, value) ->
+                    addDataSourceProperty(key, value)
                 }
 
                 // Apply SSL connection parameters as data source properties
