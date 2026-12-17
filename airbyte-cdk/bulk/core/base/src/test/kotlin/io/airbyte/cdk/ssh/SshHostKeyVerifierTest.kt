@@ -311,6 +311,11 @@ class SshHostKeyVerifierTest {
         assertTrue(matches("a.b", "a.b"))
         assertFalse(matches("a.b", "aXb"))
         assertTrue(matches("[a]+(b)|c\\d", "[a]+(b)|c\\d"))
+        // A `*` or a `?` of the pattern is a wildcard also where the other side has the same.
+        assertTrue(matches("*", "*a"))
+        assertTrue(matches("a*", "a*b"))
+        assertTrue(matches("?", "*"))
+        assertFalse(matches("*b", "*a"))
 
         // A long pattern, many `*?` pairs and an ending that never matches, against a long host
         // name, is matched in bounded time; the limit leaves room for a slow machine and nothing

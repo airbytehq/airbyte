@@ -379,13 +379,14 @@ internal class SshHostKeyVerifier(
             var taken = 0
             while (h < host.length) {
                 when {
-                    p < principal.length && (principal[p] == '?' || principal[p] == host[h]) -> {
-                        p++
-                        h++
-                    }
+                    // Before the literal comparison: a `*` is a wildcard whatever the host has.
                     p < principal.length && principal[p] == '*' -> {
                         star = p++
                         taken = h
+                    }
+                    p < principal.length && (principal[p] == '?' || principal[p] == host[h]) -> {
+                        p++
+                        h++
                     }
                     star >= 0 -> {
                         // The latest `*` takes one more character; nothing before it is redone.
