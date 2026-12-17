@@ -29,6 +29,12 @@ dependencies {
     // Fixtures that build on the base fixtures declare them the same way:
     // testFixturesApi testFixtures(base)
 
+    // Test fixtures: JUnit and Testcontainers core come with the base fixtures; BouncyCastle
+    // creates the test certificates and keys (1.86 is the version core/base constrains).
+    testFixturesApi testFixtures(base)
+    testFixturesImplementation 'org.bouncycastle:bcprov-jdk18on:1.86'
+    testFixturesImplementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
+
     // Tests only. CloudHostCheckEquivalenceTest runs one case table against the host check of
     // this toolkit and against the one in extract-jdbc. Only the classes of extract-jdbc are
     // added, not its dependencies, so the tests still run against the base declared above.
