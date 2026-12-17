@@ -21,7 +21,7 @@ import java.security.Security
 import java.util.logging.Level
 import kotlin.time.DurationUnit
 import kotlin.time.toDuration
-import net.snowflake.client.jdbc.SnowflakeDriver
+import net.snowflake.client.api.driver.SnowflakeDriver
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.PKCS8Generator

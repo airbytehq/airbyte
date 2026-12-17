@@ -64,9 +64,24 @@ List of available streams:
 - Opportunity Stages
 - Opportunity Prospect Roles
 - Task Priorities
+- EmailAddresses
+- PhoneNumbers
+- Recipients
+- ComplianceRequests
+- AuditLogs
 - Custom Field Types
 - Prospect Notes
 - Account Notes
+
+:::note
+EmailAddresses, PhoneNumbers, Recipients, ComplianceRequests and AuditLogs need the `emailAddresses.read`, `phoneNumbers.read`, `recipients.read`, `complianceRequests.read` and `auditLogs.read` scopes. Connections authorized before version 1.5.0 must re-authenticate before selecting these streams.
+
+AuditLogs requires an Outreach admin user. Outreach keeps audit-log events for about 90 days, so the first sync returns at most that much history regardless of the start date.
+:::
+
+:::warning Personal data in the ComplianceRequests stream
+ComplianceRequests includes a `pii` field with the personal data Outreach keeps to process each request, such as the email address of the person who asked to be deleted. Outreach keeps this data after the deletion completes, so syncing this stream copies it into your destination. If you only need to audit requests, deselect the `pii` column or the stream.
+:::
 
 The Custom Field Types stream has one record per Outreach object type (for example `Prospect`, `Account` or `Opportunity`). Its `validations` column maps each custom field name, such as `custom1`, to the label, type, required flag and picklist options that your Outreach admin configured. Use it to look up what each `customN` column in the Prospects, Accounts and Opportunities streams holds. The stream supports Full Refresh only.
 
@@ -92,6 +107,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 | Version | Date       | Pull Request | Subject |
 | :------ |:-----------| :----- | :------ |
 | 1.6.0 | 2026-11-16 | [93028](https://github.com/airbytehq/airbyte/pull/93028) | Add the custom_field_types, prospect_notes and account_notes streams |
+| 1.5.1 | 2026-11-17 | [93283](https://github.com/airbytehq/airbyte/pull/93283) | Update dependencies |
+| 1.5.0 | 2026-11-12 | [92564](https://github.com/airbytehq/airbyte/pull/92564) | Add the `email_addresses`, `phone_numbers`, `recipients`, `compliance_requests` and `audit_logs` streams |
 | 1.4.0 | 2026-11-12 | [92567](https://github.com/airbytehq/airbyte/pull/92567) | Add sequence_templates, content_categories, content_category_memberships, content_category_ownerships, opportunity_stages, opportunity_prospect_roles and task_priorities streams |
 | 1.3.0 | 2026-11-12 | [92565](https://github.com/airbytehq/airbyte/pull/92565) | Add the events, teams, roles, profiles, duties, rulesets, favorites and mail_aliases streams |
 | 1.2.0 | 2026-11-11 | [92031](https://github.com/airbytehq/airbyte/pull/92031) | Add rate-limit handling, retries and the `num_workers` option; report a missing OAuth scope as a configuration error; save state for `call_dispositions` and `call_purposes`; declare 39 fields the API returns |

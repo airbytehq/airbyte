@@ -283,7 +283,7 @@ def test_open_gcs_url():
         assert URLFile(url="", provider=provider)._open_gcs_url()
 
     provider.update({"service_account_json": '{"service_account_json": "service_account_json"}'})
-    with pytest.raises(ValueError):
+    with pytest.raises(AirbyteTracedException):
         assert URLFile(url="", provider=provider)._open_gcs_url()
 
     provider.update({"service_account_json": '{service_account_json": "service_account_json"}'})

@@ -104,9 +104,11 @@ object JdbcUtils {
                 if (split.size == 2) {
                     parameters[split[0]] = split[1]
                 } else {
+                    // The message must not contain the value: it can hold credentials, and the
+                    // message is logged.
                     throw ConfigErrorException(
-                        "jdbc_url_params must be formatted as 'key=value' pairs separated by the symbol '&'. (example: key1=value1&key2=value2&key3=value3). Got " +
-                            jdbcPropertiesString,
+                        "jdbc_url_params must be formatted as 'key=value' pairs separated by " +
+                            "'$delimiter'. (example: key1=value1${delimiter}key2=value2)",
                     )
                 }
             }

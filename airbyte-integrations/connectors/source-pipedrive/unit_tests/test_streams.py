@@ -55,6 +55,7 @@ _DEALS_QUERY = {
     "sort_by": "update_time",
     "sort_direction": "asc",
     "status": "open,won,lost,deleted",
+    "include_fields": "source_lead_id",
     "updated_since": "2017-01-25T00:00:00Z",
 }
 
@@ -478,6 +479,7 @@ def test_deals_v2_cursor_pagination_and_deleted_records():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2017-01-25T00:00:00Z",
                 },
             ),
@@ -492,6 +494,7 @@ def test_deals_v2_cursor_pagination_and_deleted_records():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2017-01-25T00:00:00Z",
                     "cursor": "abc",
                 },
@@ -523,6 +526,7 @@ def test_deals_updated_since_is_inclusive():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2023-02-22T08:27:54Z",
                 },
             ),
@@ -546,6 +550,7 @@ def test_deals_legacy_state_is_normalized_to_rfc3339():
                     "sort_by": "update_time",
                     "sort_direction": "asc",
                     "status": "open,won,lost,deleted",
+                    "include_fields": "source_lead_id",
                     "updated_since": "2021-06-01T10:10:10Z",
                 },
             ),
@@ -997,3 +1002,40 @@ def test_leads_re_read_the_hour_before_the_saved_cursor():
         output = _read_stream("leads", SyncMode.incremental, state)
 
     assert _ids(output) == ["lead-1"]
+
+
+def test_activities_request_attendees():
+    attendee = {
+        "email": "guest@example.com",
+        "name": "Guest",
+        "status": "accepted",
+        "is_organizer": False,
+        "person_id": None,
+        "user_id": None,
+    }
+
+    with HttpMocker() as http_mocker:
+        http_mocker.get(
+            _request(
+                "api/v2/activities",
+                {
+                    "api_token": "tok",
+                    "limit": "500",
+                    "sort_by": "update_time",
+                    "sort_direction": "asc",
+                    "include_fields": "attendees",
+                    "updated_since": "2017-01-25T00:00:00Z",
+                },
+            ),
+            _response(
+                {
+                    "data": [{"id": 1, "update_time": "2024-01-01T00:00:00Z", "attendees": [attendee]}],
+                    "additional_data": {"next_cursor": None},
+                }
+            ),
+        )
+
+        output = _read_stream("activities", SyncMode.incremental)
+
+    assert _ids(output) == [1]
+    assert output.records[0].record.data["attendees"] == [attendee]
