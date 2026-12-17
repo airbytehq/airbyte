@@ -1,0 +1,77 @@
+# Recorded outcomes of the Cloud host check of the extract-jdbc toolkit, io.airbyte.cdk.check.CloudHostCheck.
+#
+# Recorded once by running that object, from
+# airbyte-cdk/bulk/toolkits/extract-jdbc/src/main/kotlin/io/airbyte/cdk/check/CloudHostCheck.kt
+# at commit e5795820c09 (git blob 3df0868a50018caf74e1f679d8e87be50a40f060).
+# These lines are not written by hand. Record them again when that file changes.
+#
+# The columns are separated by tabs.
+#   calls    the calls that were made for every host, in the order of the columns of a host line.
+#            "validate: <SSH tunnel method>, <deployment>" and
+#            "validateHostSyntax: <message>, <deployment>".
+#   outcome  a name, then what the call did: the class of the exception and its message, or - - for a
+#            call that returned.
+#   host     the host between double quotes, then the name of the outcome of each call.
+calls	validate: no tunnel setting, cloud	validate: no tunnel setting, not cloud	validate: no tunnel, cloud	validate: no tunnel, not cloud	validate: key tunnel, cloud	validate: key tunnel, not cloud	validate: password tunnel, cloud	validate: password tunnel, not cloud	validateHostSyntax: default message, cloud	validateHostSyntax: default message, not cloud	validateHostSyntax: custom message, cloud	validateHostSyntax: custom message, not cloud
+outcome	returns	-	-
+outcome	local-host	io.airbyte.cdk.ConfigErrorException	Airbyte Cloud cannot reach a database on your own machine. Use a hostname reachable from the internet, or configure an SSH tunnel.
+outcome	host-syntax	io.airbyte.cdk.ConfigErrorException	Enter only the hostname in Host; put the port in the Port field.
+outcome	custom-message	io.airbyte.cdk.ConfigErrorException	Enter only the host domain in Host.
+host	"localhost"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"LOCALHOST"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"LocalHost"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"  localhost  "	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"127.0.0.1"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"127.1.2.3"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"127.255.255.255"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"0.0.0.0"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"::1"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"[::1]"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"0:0:0:0:0:0:0:1"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"::"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"[::]"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"0:0:0:0:0:0:0:0"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"::ffff:127.0.0.1"	local-host	returns	local-host	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"postgres://user@host:5432/db"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"postgres://user@localhost:5432/db"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"jdbc:mysql://host:3306/db"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"jdbc:snowflake://acct.snowflakecomputing.com"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"https://host"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"https://host/"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"https://acct.snowflakecomputing.com"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	" https://acct.snowflakecomputing.com "	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"host/db"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"/host"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"acct.snowflakecomputing.com/console"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"user@host"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"user:password@host"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"user@acct.snowflakecomputing.com"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"host:5432"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"host:"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	" host:5432 "	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"acct.snowflakecomputing.com:443"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"localhost:5432"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"127.0.0.1:5432"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"[::1]:5432"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"[2001:db8::1]:5432"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"[2001:db8::1]:"	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	host-syntax	returns	custom-message	returns
+host	"db.example.com"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	" db.example.com "	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"acct.snowflakecomputing.com"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"my-host"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"localhost.example.com"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"10.0.0.5"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"192.168.1.1"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"128.0.0.1"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"0.0.0.1"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"2001:db8::1"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"[2001:db8::1]"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"fe80::1"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"0:0:0:0:0:0:0:2"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"::ffff:10.0.0.5"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"999.0.0.1"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"xyz:abc:def"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"1:2:3:4:5:6:7:8:9"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"[]"	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	""	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
+host	"   "	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns	returns
