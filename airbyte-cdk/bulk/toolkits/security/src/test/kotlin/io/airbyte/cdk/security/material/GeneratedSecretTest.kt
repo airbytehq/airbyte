@@ -1,12 +1,15 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.material
 
+import io.airbyte.cdk.security.certs.TestCertificateAuthority
+import java.nio.file.Path
 import java.util.Base64
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.io.TempDir
 
 class GeneratedSecretTest {
 
@@ -45,5 +48,53 @@ class GeneratedSecretTest {
         assertEquals(secret, secret)
         assertNotEquals(secret, GeneratedSecret.generate())
         assertEquals(System.identityHashCode(secret), secret.hashCode())
+    }
+
+    @Test
+    fun `a recording holds the secrets generated while it is open`() {
+        val before = GeneratedSecret.generate()
+        val recording = GeneratedSecret.record()
+        val during = recording.use {
+            // Other tests generate secrets at the same time, so the recording can hold more.
+            MaterialTestSupport.together(4) { List(10) { GeneratedSecret.generate() } }
+                .flatten()
+                .map { secret -> secret.reveal() }
+        }
+        val after = GeneratedSecret.generate()
+
+        assertTrue(recording.values().containsAll(during))
+        assertFalse(before.reveal() in recording.values())
+        assertFalse(after.reveal() in recording.values())
+        recording.close()
+        assertTrue(recording.values().containsAll(during))
+    }
+
+    @Test
+    fun `a recording holds the password of a key store file written while it is open`(
+        @TempDir parent: Path,
+    ) {
+        val files = MaterialTestSupport.files(parent)
+        try {
+            val trust =
+                TrustMaterial.fromPem(TestCertificateAuthority().certificatePem, "CA certificate")
+            val (recorded, store) =
+                GeneratedSecret.record().use { recording ->
+                    val store = trust.toKeyStoreFile(files)
+                    recording.values() to store
+                }
+            assertTrue(store.password.reveal() in recorded)
+            // The same file again, after the recording: its password is the recorded one.
+            assertEquals(store.password.reveal(), trust.toKeyStoreFile(files).password.reveal())
+        } finally {
+            MaterialTestSupport.dispose(files)
+        }
+    }
+
+    @Test
+    fun `printing a recording does not show a value`() {
+        GeneratedSecret.record().use { recording ->
+            val secret = GeneratedSecret.generate()
+            assertFalse(recording.toString().contains(secret.reveal()))
+        }
     }
 }
