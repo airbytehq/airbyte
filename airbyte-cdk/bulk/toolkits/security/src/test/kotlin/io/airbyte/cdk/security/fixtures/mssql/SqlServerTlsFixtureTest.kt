@@ -2,6 +2,7 @@
 package io.airbyte.cdk.security.fixtures.mssql
 
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
+import io.airbyte.cdk.security.conformance.SqlServerSlot
 import io.airbyte.cdk.security.fixtures.ServerCertificate
 import io.airbyte.cdk.security.fixtures.ServerTls
 import io.airbyte.cdk.security.fixtures.TlsProbe
@@ -274,10 +275,14 @@ class SqlServerTlsFixtureTest {
         private val authority = TestCertificateAuthority()
         private lateinit var fixture: SqlServerTlsFixture
         private lateinit var wire: TdsWire
+        private var slot: AutoCloseable? = null
 
+        // The wait for the slot is part of this method: another test class may hold it.
         @JvmStatic
         @BeforeAll
+        @Timeout(value = 30, unit = TimeUnit.MINUTES)
         fun startServer() {
+            slot = SqlServerSlot.acquire()
             val started = System.nanoTime()
             fixture = SqlServerTlsFixture.start(authority)
             val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
@@ -288,18 +293,22 @@ class SqlServerTlsFixtureTest {
         @JvmStatic
         @AfterAll
         fun stopServer() {
-            if (::fixture.isInitialized) {
-                val id = fixture.container.containerId
-                fixture.close()
-                fixture.close()
-                val left =
-                    DockerClientFactory.instance()
-                        .client()
-                        .listContainersCmd()
-                        .withShowAll(true)
-                        .withIdFilter(listOf(id))
-                        .exec()
-                assertEquals(0, left.size)
+            try {
+                if (::fixture.isInitialized) {
+                    val id = fixture.container.containerId
+                    fixture.close()
+                    fixture.close()
+                    val left =
+                        DockerClientFactory.instance()
+                            .client()
+                            .listContainersCmd()
+                            .withShowAll(true)
+                            .withIdFilter(listOf(id))
+                            .exec()
+                    assertEquals(0, left.size)
+                }
+            } finally {
+                slot?.close()
             }
         }
 

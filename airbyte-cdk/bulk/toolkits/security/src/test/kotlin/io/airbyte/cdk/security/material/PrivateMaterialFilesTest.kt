@@ -2,6 +2,7 @@
 package io.airbyte.cdk.security.material
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.security.conformance.TlsConformanceTest
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
 import java.io.File
 import java.io.IOException
@@ -25,6 +26,7 @@ import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.ResourceLock
 
 class PrivateMaterialFilesTest {
     @TempDir lateinit var parent: Path
@@ -302,6 +304,7 @@ class PrivateMaterialFilesTest {
     }
 
     @Test
+    @ResourceLock(TlsConformanceTest.PRIVATE_FILES_LOCK)
     fun `the instance of the process uses the temporary directory of the JVM`() {
         val files = PrivateMaterialFiles.process
         assertSame(files, PrivateMaterialFiles.process)

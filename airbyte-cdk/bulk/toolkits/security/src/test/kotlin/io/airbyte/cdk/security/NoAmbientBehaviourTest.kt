@@ -75,6 +75,12 @@ class NoAmbientBehaviourTest {
                     "$prefix/certs/TestIdentity.class",
                     "$prefix/fixtures/postgres/PostgresTlsFixture.class",
                     "$prefix/fixtures/mssql/SqlServerTlsFixture.class",
+                    "$prefix/conformance/TlsConformanceTest.class",
+                    "$prefix/conformance/TlsConformanceSuite.class",
+                    "$prefix/conformance/ConnectorOperations.class",
+                    "$prefix/conformance/LogCollector.class",
+                    "$prefix/conformance/contracts/PostgresTlsContract.class",
+                    "$prefix/conformance/contracts/SqlServerTlsContract.class",
                 )
                 .filter { it !in testFixtures },
         )
