@@ -25,6 +25,9 @@ internal object LoopbackTls {
         val clientChain: List<X509Certificate>,
     )
 
+    /** A key store with one identity, and the password of its key entry. */
+    class IdentityStore(val store: KeyStore, val password: CharArray)
+
     fun certificates(pem: String): List<X509Certificate> =
         CertificateFactory.getInstance("X.509")
             .generateCertificates(ByteArrayInputStream(pem.toByteArray(Charsets.US_ASCII)))
@@ -45,6 +48,8 @@ internal object LoopbackTls {
      * @param clientTrust what the client trusts.
      * @param client the identity the client presents; the server then requires one and verifies it
      *   against [serverTrust].
+     * @param clientStore the identity the client presents, as a key store that the caller made;
+     *   used in place of [client].
      * @throws javax.net.ssl.SSLException when either side refuses the other.
      */
     fun handshake(
@@ -54,13 +59,15 @@ internal object LoopbackTls {
         client: TestIdentity? = null,
         serverTrust: KeyStore? = null,
         protocol: String = "TLSv1.3",
+        clientStore: IdentityStore? = null,
     ): Result {
-        val serverContext = context(server, serverTrust)
-        val clientContext = context(client, clientTrust)
+        val serverContext = context(keyStore(server), serverTrust)
+        val clientContext = context(clientStore ?: keyStore(client), clientTrust)
+        val presentsIdentity = client != null || clientStore != null
         val loopback = InetAddress.getLoopbackAddress()
         (serverContext.serverSocketFactory.createServerSocket(0, 1, loopback) as SSLServerSocket)
             .use { listener ->
-                listener.needClientAuth = client != null
+                listener.needClientAuth = presentsIdentity
                 listener.enabledProtocols = arrayOf(protocol)
                 listener.soTimeout = TIMEOUT_MILLIS
                 val accepted = CompletableFuture.supplyAsync {
@@ -70,7 +77,7 @@ internal object LoopbackTls {
                         check(socket.inputStream.read() == PING) { "Unexpected byte" }
                         socket.outputStream.write(PONG)
                         socket.outputStream.flush()
-                        if (client == null) emptyList()
+                        if (!presentsIdentity) emptyList()
                         else socket.session.peerCertificates.map { it as X509Certificate }
                     }
                 }
@@ -108,18 +115,22 @@ internal object LoopbackTls {
             }
     }
 
-    private fun context(identity: TestIdentity?, trust: KeyStore?): SSLContext {
+    private fun keyStore(identity: TestIdentity?): IdentityStore? = identity?.let {
+        val password = CharArray(0)
+        val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
+        store.setKeyEntry(
+            "identity",
+            JdkKeyReader.read(it.keyPem()),
+            password,
+            certificates(it.chainPem).toTypedArray(),
+        )
+        IdentityStore(store, password)
+    }
+
+    private fun context(identity: IdentityStore?, trust: KeyStore?): SSLContext {
         val keyManagers = identity?.let {
-            val password = CharArray(0)
-            val store = KeyStore.getInstance(KeyStore.getDefaultType()).apply { load(null, null) }
-            store.setKeyEntry(
-                "identity",
-                JdkKeyReader.read(it.keyPem()),
-                password,
-                certificates(it.chainPem).toTypedArray(),
-            )
             KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm())
-                .apply { init(store, password) }
+                .apply { init(it.store, it.password) }
                 .keyManagers
         }
         val trustManagers = trust?.let {
