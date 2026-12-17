@@ -71,7 +71,8 @@ class SnowflakeInsertAcceptanceTest :
         configPath = CONFIG_PATH,
         dataDumper =
             SnowflakeDataDumper { spec ->
-                SnowflakeConfigurationFactory().make(spec as SnowflakeSpecification)
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .make(spec as SnowflakeSpecification)
             },
         recordMapper = SnowflakeExpectedRecordMapper(),
         nameMapper = SnowflakeNameMapper(),
@@ -94,7 +95,8 @@ class SnowflakeInsertIgnoreCasingAcceptanceTest :
         configPath = CONFIG_IGNORE_CASING_PATH,
         dataDumper =
             SnowflakeDataDumper { spec ->
-                SnowflakeConfigurationFactory().make(spec as SnowflakeSpecification)
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .make(spec as SnowflakeSpecification)
             },
         recordMapper = SnowflakeExpectedRecordMapper(),
         nameMapper = SnowflakeNameMapper(),
@@ -172,7 +174,8 @@ class SnowflakeInsertProtoAcceptanceTest :
         configPath = CONFIG_PATH,
         dataDumper =
             SnowflakeDataDumper { spec ->
-                SnowflakeConfigurationFactory().make(spec as SnowflakeSpecification)
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .make(spec as SnowflakeSpecification)
             },
         recordMapper = SnowflakeExpectedRecordMapper(),
         nameMapper = SnowflakeNameMapper(),
@@ -193,7 +196,8 @@ class SnowflakeNumberWithScaleInsertAcceptanceTest :
         configContents = NUMBER_38_9_CONFIG,
         dataDumper =
             SnowflakeDataDumper { spec ->
-                SnowflakeConfigurationFactory().make(spec as SnowflakeSpecification)
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .make(spec as SnowflakeSpecification)
             },
         recordMapper = SnowflakeExpectedRecordMapper(NumberDataType.NUMBER_38_9),
         nameMapper = SnowflakeNameMapper(),
@@ -312,7 +316,8 @@ class SnowflakeRawInsertAcceptanceTest :
         configPath = RAW_CONFIG_PATH,
         dataDumper =
             SnowflakeRawDataDumper { spec ->
-                SnowflakeConfigurationFactory().make(spec as SnowflakeSpecification)
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .make(spec as SnowflakeSpecification)
             },
         recordMapper = SnowflakeExpectedRawRecordMapper,
         nameMapper = NoopNameMapper,
@@ -337,7 +342,8 @@ class SnowflakeRawInsertProtoAcceptanceTest :
         configPath = RAW_CONFIG_PATH,
         dataDumper =
             SnowflakeRawDataDumper { spec ->
-                SnowflakeConfigurationFactory().make(spec as SnowflakeSpecification)
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .make(spec as SnowflakeSpecification)
             },
         recordMapper = SnowflakeExpectedRawRecordMapper,
         nameMapper = NoopNameMapper,
