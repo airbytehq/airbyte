@@ -100,6 +100,12 @@ data:
     - title: incident.io deprecated endpoints (OpenAPI)
       url: https://docs.incident.io/openapi/deprecated-endpoints.json
       type: api_deprecations
+    - title: incident.io OpenAPI specification
+      url: https://api.incident.io/v1/openapiV3.json
+      type: openapi_spec
+    - title: incident.io rate limits
+      url: https://docs.incident.io/api-reference/introduction#rate-limits
+      type: rate_limits
     - title: incident.io Status
       url: https://status.incident.io/
       type: status_page
