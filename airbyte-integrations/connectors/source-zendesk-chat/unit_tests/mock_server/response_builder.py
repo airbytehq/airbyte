@@ -39,17 +39,6 @@ class SinceIdPaginationStrategy(PaginationStrategy):
         pass
 
 
-class NextPagePaginationStrategy(PaginationStrategy):
-    """Pagination strategy for next_page URL-based pagination (chats, agent_timeline)."""
-
-    def __init__(self, next_page_url: Optional[str] = None) -> None:
-        self._next_page_url = next_page_url
-
-    def update(self, response: Dict[str, Any]) -> None:
-        if self._next_page_url:
-            response["next_page"] = self._next_page_url
-
-
 class ZendeskChatRecordBuilder(RecordBuilder):
     """Base record builder for Zendesk Chat records."""
 
@@ -83,21 +72,6 @@ class AgentsRecordBuilder(ZendeskChatRecordBuilder):
         return self
 
 
-class AgentTimelineRecordBuilder(ZendeskChatRecordBuilder):
-    @classmethod
-    def agent_timeline_record(cls) -> "AgentTimelineRecordBuilder":
-        record_template = cls.extract_record("agent_timeline", __file__, NestedPath(["agent_timeline", 0]))
-        return cls(record_template, FieldPath("agent_id"), FieldPath("start_time"))
-
-    def with_agent_id(self, agent_id: int) -> "AgentTimelineRecordBuilder":
-        self._record["agent_id"] = agent_id
-        return self
-
-    def with_start_time(self, start_time: int) -> "AgentTimelineRecordBuilder":
-        self._record["start_time"] = start_time
-        return self
-
-
 class BansRecordBuilder(ZendeskChatRecordBuilder):
     @classmethod
     def ip_address_ban_record(cls) -> "BansRecordBuilder":
@@ -111,21 +85,6 @@ class BansRecordBuilder(ZendeskChatRecordBuilder):
 
     def with_id(self, id: int) -> "BansRecordBuilder":
         self._record["id"] = id
-        return self
-
-
-class ChatsRecordBuilder(ZendeskChatRecordBuilder):
-    @classmethod
-    def chats_record(cls) -> "ChatsRecordBuilder":
-        record_template = cls.extract_record("chats", __file__, NestedPath(["chats", 0]))
-        return cls(record_template, FieldPath("id"), FieldPath("update_timestamp"))
-
-    def with_id(self, id: str) -> "ChatsRecordBuilder":
-        self._record["id"] = id
-        return self
-
-    def with_update_timestamp(self, timestamp: str) -> "ChatsRecordBuilder":
-        self._record["update_timestamp"] = timestamp
         return self
 
 
@@ -237,30 +196,10 @@ class AgentsResponseBuilder(HttpResponseBuilder):
         return cls(find_template("agents", __file__), FieldPath("id"), SinceIdPaginationStrategy())
 
 
-class AgentTimelineResponseBuilder(HttpResponseBuilder):
-    @classmethod
-    def agent_timeline_response(cls, next_page_url: Optional[str] = None) -> "AgentTimelineResponseBuilder":
-        return cls(
-            find_template("agent_timeline", __file__),
-            NestedPath(["agent_timeline"]),
-            NextPagePaginationStrategy(next_page_url),
-        )
-
-
 class BansResponseBuilder(HttpResponseBuilder):
     @classmethod
     def bans_response(cls) -> "BansResponseBuilder":
         return cls(find_template("bans", __file__), FieldPath("ip_address"), SinceIdPaginationStrategy())
-
-
-class ChatsResponseBuilder(HttpResponseBuilder):
-    @classmethod
-    def chats_response(cls, next_page_url: Optional[str] = None) -> "ChatsResponseBuilder":
-        return cls(
-            find_template("chats", __file__),
-            NestedPath(["chats"]),
-            NextPagePaginationStrategy(next_page_url),
-        )
 
 
 class DepartmentsResponseBuilder(HttpResponseBuilder):
