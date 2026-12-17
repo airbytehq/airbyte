@@ -2,9 +2,10 @@
 
 import pytest
 
+from airbyte_cdk.test.entrypoint_wrapper import discover
 from airbyte_cdk.test.mock_http import HttpMocker, HttpResponse
 
-from .helpers import discovered_primary_keys, read_stream, request, response
+from .helpers import CONFIG, _source, discovered_primary_keys, read_stream, request, response
 
 
 FOLIO_IDS = (10, 20)
@@ -85,3 +86,8 @@ def test_folios_logs_keeps_params() -> None:
 
         assert [r.record.data["params"] for r in output.records] == [{"id": 5}, {"id": 5}]
         assert not output.errors
+
+
+def test_folios_logs_declares_params() -> None:
+    streams = discover(_source(), CONFIG).catalog.catalog.streams
+    assert "params" in next(s for s in streams if s.name == "folios_logs").json_schema["properties"]
