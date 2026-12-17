@@ -21,11 +21,15 @@ import java.net.ConnectException
 import java.net.ServerSocket
 import java.security.KeyPair
 import java.security.PublicKey
+import java.util.concurrent.CopyOnWriteArrayList
 import org.apache.sshd.client.SshClient
 import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier
 import org.apache.sshd.common.SshConstants
 import org.apache.sshd.common.SshException
 import org.apache.sshd.common.config.keys.KeyUtils
+import org.apache.sshd.server.auth.keyboard.InteractiveChallenge
+import org.apache.sshd.server.auth.keyboard.KeyboardInteractiveAuthenticator
+import org.apache.sshd.server.session.ServerSession
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -190,6 +194,99 @@ class SshTunnelAuthenticationTest {
             )
         }
     }
+
+    @Test
+    fun `the password logs in when keyboard-interactive asks for something else`() {
+        // A bastion whose keyboard-interactive method does not ask for the password, or not in
+        // words that the library takes for a password prompt (a one-time code, a prompt in
+        // another language), and that takes the password method as well.
+        for (prompt in listOf("Verification code: ", "Mot de passe : ")) {
+            val answers = CopyOnWriteArrayList<List<String>>()
+            startServer(hostKeys) {
+                    keyboardInteractiveAuthenticator = asking(prompt, answers)
+                }
+                .use { server ->
+                    open(server).close()
+                    // Sent once, by the password method; keyboard-interactive answered nothing.
+                    assertEquals(listOf(PASSWORD), server.passwordAttempts, prompt)
+                    assertEquals(emptyList<List<String>>(), answers, prompt)
+
+                    // A wrong password is sent once here, too.
+                    server.passwordAttempts.clear()
+                    configError(server, passwordMethod(server, password = "a-wrong-password"))
+                    assertEquals(listOf("a-wrong-password"), server.passwordAttempts, prompt)
+                    assertEquals(emptyList<List<String>>(), answers, prompt)
+                }
+        }
+    }
+
+    @Test
+    fun `a password that keyboard-interactive sent is not sent again by the password method`() {
+        startServer(hostKeys).use { server ->
+            // The bastion asks "Password: " for keyboard-interactive and takes the password
+            // method as well: a wrong password is sent once.
+            configError(server, passwordMethod(server, password = "a-wrong-password"))
+            assertEquals(listOf("a-wrong-password"), server.passwordAttempts)
+            server.passwordAttempts.clear()
+            open(server).close()
+            assertEquals(listOf(PASSWORD), server.passwordAttempts)
+        }
+        // The methods are the library's, by name and order.
+        assertEquals(
+            SshClient.DEFAULT_USER_AUTH_FACTORIES.map { it.name },
+            sshUserAuthFactories().map { it.name },
+        )
+        assertEquals(
+            listOf("publickey", "keyboard-interactive", "password"),
+            sshUserAuthFactories().map { it.name },
+        )
+    }
+
+    @Test
+    fun `the password is handed out until keyboard-interactive has sent it`() {
+        val password = SshSessionPassword(PASSWORD)
+        // Every authentication method gets it, once each.
+        val first: Iterator<String> = password.loadPasswords(null).iterator()
+        assertEquals(PASSWORD, first.next())
+        assertFalse(first.hasNext())
+        assertEquals(listOf(PASSWORD), password.loadPasswords(null).toList())
+        // Not after keyboard-interactive answered a password prompt with it, whenever the other
+        // method asked for its passwords.
+        val asked: Iterable<String> = password.loadPasswords(null)
+        password.sentByKeyboardInteractive()
+        assertEquals(emptyList<String>(), asked.toList())
+        assertEquals(emptyList<String>(), password.loadPasswords(null).toList())
+        // The bastion took it and wants another method as well: that method gets it.
+        password.acceptedByBastion()
+        assertEquals(listOf(PASSWORD), password.loadPasswords(null).toList())
+        assertFalse(password.toString().contains(PASSWORD))
+    }
+
+    /** A keyboard-interactive method that asks one hidden [prompt] and accepts no answer. */
+    private fun asking(prompt: String, answers: MutableList<List<String>>) =
+        object : KeyboardInteractiveAuthenticator {
+            override fun generateChallenge(
+                session: ServerSession?,
+                username: String?,
+                lang: String?,
+                subMethods: String?,
+            ): InteractiveChallenge =
+                InteractiveChallenge().apply {
+                    interactionName = "Second factor"
+                    interactionInstruction = ""
+                    languageTag = "en"
+                    addPrompt(prompt, false)
+                }
+
+            override fun authenticate(
+                session: ServerSession?,
+                username: String?,
+                responses: List<String>?,
+            ): Boolean {
+                answers.add(responses.orEmpty())
+                return false
+            }
+        }
 
     @Test
     fun `a wrong user is a config error`() {

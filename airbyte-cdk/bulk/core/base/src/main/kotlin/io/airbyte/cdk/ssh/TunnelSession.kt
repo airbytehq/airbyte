@@ -8,9 +8,12 @@ import java.net.InetSocketAddress
 import java.security.KeyPair
 import java.security.Security
 import java.time.Duration
-import java.util.concurrent.atomic.AtomicReference
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.toJavaDuration
 import org.apache.sshd.client.SshClient
+import org.apache.sshd.client.auth.UserAuthFactory
+import org.apache.sshd.client.auth.keyboard.UserAuthKeyboardInteractive
+import org.apache.sshd.client.auth.keyboard.UserAuthKeyboardInteractiveFactory
 import org.apache.sshd.client.auth.password.PasswordIdentityProvider
 import org.apache.sshd.client.config.hosts.HostConfigEntryResolver
 import org.apache.sshd.client.future.ConnectFuture
@@ -19,6 +22,7 @@ import org.apache.sshd.common.SshException
 import org.apache.sshd.common.keyprovider.KeyIdentityProvider
 import org.apache.sshd.common.session.SessionContext
 import org.apache.sshd.common.session.SessionHeartbeatController
+import org.apache.sshd.common.util.buffer.Buffer
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import org.apache.sshd.core.CoreModuleProperties
 import org.apache.sshd.server.forward.AcceptAllForwardingFilter
@@ -205,8 +209,8 @@ internal class SshTunnelConnection(
  *   configuration mistake, see [classifySshTunnelFailure]. An interrupted thread and an [Error] are
  *   thrown as they are.
  * - A [connect] that fails stops the client it started: no thread and no bound port is left.
- * - A password is sent to the bastion once per connection, by the `keyboard-interactive` method or
- *   by the `password` method.
+ * - The password is sent to the bastion at most once per connection, by the `keyboard-interactive`
+ *   method or by the `password` method, see [SshSessionPassword].
  * - A session whose keep-alive requests stay unanswered for about [silentAfter] is closed by the
  *   client, see [createClient].
  */
@@ -273,7 +277,7 @@ internal class SshTunnelConnector(
             when (method) {
                 is SshKeyAuthTunnelMethod -> session.addPublicKeyIdentity(checkNotNull(keyPair))
                 is SshPasswordAuthTunnelMethod ->
-                    session.passwordIdentityProvider = OneTimePassword(method.password)
+                    session.passwordIdentityProvider = SshSessionPassword(method.password)
             }
             session.auth().verify(timeout)
             log.info { "Established tunneling session to $remote." }
@@ -321,21 +325,104 @@ internal class SshTunnelConnector(
 }
 
 /**
- * Hands the configured password to the authentication methods of one session, once. Both the
- * `keyboard-interactive` and the `password` method of the library ask for it, in that order: the
- * one that needs it first gets it, and the other one finds none and sends nothing.
+ * The configured password of one session, for the authentication methods of the library. Both
+ * `keyboard-interactive` and `password` ask for it, in that order, and one of them sends it.
+ * - Every method gets the password, once, as long as `keyboard-interactive` has not sent it.
+ * - Once `keyboard-interactive` has answered a password prompt with it, see [sshUserAuthFactories],
+ *   no method gets it any more: the bastion has its answer.
+ * - A `keyboard-interactive` exchange that asks for something else (a one-time code, a prompt that
+ *   the library does not take for a password prompt) sends nothing, and the `password` method sends
+ *   the password, as it always did.
+ * - When the bastion takes the password and asks for one more method (a partial success), the
+ *   password is handed out again: nothing was refused.
  */
-private class OneTimePassword(password: String) : PasswordIdentityProvider {
-    private val unused = AtomicReference<String?>(password)
+internal class SshSessionPassword(private val password: String) : PasswordIdentityProvider {
+    private val sent = AtomicBoolean()
 
+    /** The `keyboard-interactive` method answered a password prompt with the password. */
+    fun sentByKeyboardInteractive() {
+        sent.set(true)
+    }
+
+    /** The bastion accepted what was sent and asks for another method as well. */
+    fun acceptedByBastion() {
+        sent.set(false)
+    }
+
+    /** Decided when the passwords are read, not when they are asked for. */
     override fun loadPasswords(session: SessionContext?): Iterable<String> = Iterable {
         object : Iterator<String> {
-            override fun hasNext(): Boolean = unused.get() != null
+            private var handedOut = false
 
-            override fun next(): String = unused.getAndSet(null) ?: throw NoSuchElementException()
+            override fun hasNext(): Boolean = !handedOut && !sent.get()
+
+            override fun next(): String {
+                if (!hasNext()) throw NoSuchElementException()
+                handedOut = true
+                return password
+            }
         }
     }
+
+    /** Never prints the password. */
+    override fun toString(): String = "SshSessionPassword(sent=${sent.get()})"
 }
+
+/**
+ * The `keyboard-interactive` method of the library, which also tells the [SshSessionPassword] of
+ * its session when it answers a password prompt with the password, and when the bastion accepts
+ * that as one of several methods. `useCurrentPassword` and `signalAuthMethodFailure` are overrides:
+ * when a library upgrade renames them or changes their parameters, this file stops compiling.
+ */
+private class PasswordOnceKeyboardInteractive : UserAuthKeyboardInteractive() {
+    override fun useCurrentPassword(
+        session: ClientSession,
+        password: String?,
+        name: String?,
+        instruction: String?,
+        lang: String?,
+        prompt: Array<out String>?,
+        echo: BooleanArray?,
+    ): Boolean {
+        val used: Boolean =
+            super.useCurrentPassword(session, password, name, instruction, lang, prompt, echo)
+        if (used) {
+            (session.passwordIdentityProvider as? SshSessionPassword)?.sentByKeyboardInteractive()
+        }
+        return used
+    }
+
+    override fun signalAuthMethodFailure(
+        session: ClientSession,
+        service: String?,
+        partial: Boolean,
+        serverMethods: List<String>?,
+        buffer: Buffer?,
+    ) {
+        if (partial) {
+            (session.passwordIdentityProvider as? SshSessionPassword)?.acceptedByBastion()
+        }
+        super.signalAuthMethodFailure(session, service, partial, serverMethods, buffer)
+    }
+}
+
+private object PasswordOnceKeyboardInteractiveFactory : UserAuthKeyboardInteractiveFactory() {
+    override fun createUserAuth(session: ClientSession): UserAuthKeyboardInteractive =
+        PasswordOnceKeyboardInteractive()
+}
+
+/**
+ * The authentication methods of the client: the library's, by name and order, with its
+ * `keyboard-interactive` method replaced by one that reports to [SshSessionPassword].
+ */
+internal fun sshUserAuthFactories(): List<UserAuthFactory> =
+    SshClient.DEFAULT_USER_AUTH_FACTORIES.map {
+        if (it.name == UserAuthKeyboardInteractiveFactory.NAME) {
+            PasswordOnceKeyboardInteractiveFactory
+        } else {
+            it
+        }
+    }
 
 /**
  * The host name to dial, in lower case as OpenSSH dials it. Host names do not depend on case, but
@@ -377,6 +464,7 @@ private fun createClient(
     val client: SshClient = SshClient.setUpDefaultClient()
     client.hostConfigEntryResolver = HostConfigEntryResolver.EMPTY
     client.keyIdentityProvider = KeyIdentityProvider.EMPTY_KEYS_PROVIDER
+    client.userAuthFactories = sshUserAuthFactories()
     client.forwardingFilter = AcceptAllForwardingFilter.INSTANCE
     // Session level heartbeat using SSH_MSG_IGNORE every second.
     client.setSessionHeartbeat(
