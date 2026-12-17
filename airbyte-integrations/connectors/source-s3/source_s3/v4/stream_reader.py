@@ -116,7 +116,10 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
             secret_key = getenv("AWS_SECRET_ACCESS_KEY")
             if not (access_key and access_key.strip() and secret_key and secret_key.strip() and external_id and external_id.strip()):
                 raise AirbyteTracedException(
-                    message="S3 IAM Role authentication is unavailable without Airbyte Cloud role credentials. Use IAM User authentication or contact Airbyte support.",
+                    message=(
+                        "S3 IAM Role authentication is unavailable because role assumption is not enabled for this Airbyte Cloud workspace. "
+                        "Contact Airbyte support to enable it, or use IAM User authentication."
+                    ),
                     failure_type=FailureType.config_error,
                 )
             bootstrap_credentials = {"aws_access_key_id": access_key, "aws_secret_access_key": secret_key}

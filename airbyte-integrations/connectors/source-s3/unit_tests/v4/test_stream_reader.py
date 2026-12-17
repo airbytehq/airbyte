@@ -383,6 +383,10 @@ def test_cloud_iam_role_rejects_incomplete_bootstrap_before_creating_clients(
         session.assert_not_called()
 
     assert raised.value.failure_type == FailureType.config_error
+    assert raised.value.message == (
+        "S3 IAM Role authentication is unavailable because role assumption is not enabled for this Airbyte Cloud workspace. "
+        "Contact Airbyte support to enable it, or use IAM User authentication."
+    )
 
 
 @pytest.mark.parametrize(
