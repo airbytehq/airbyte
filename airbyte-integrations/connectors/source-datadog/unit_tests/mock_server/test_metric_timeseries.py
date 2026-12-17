@@ -143,6 +143,19 @@ class TestMetricTimeseriesStream(TestCase):
             http_mocker.assert_number_of_calls(request, 1)
 
     @HttpMocker()
+    def test_future_end_date_does_not_read_today(self, http_mocker: HttpMocker) -> None:
+        yesterday = _day("2026-01-03")
+        http_mocker.get(yesterday, _answer(_series("team:a", [("2026-01-03T04:00", 1.0)])))
+        config = {**_config(start_date="2026-01-03T00:00:00Z"), "end_date": "2026-01-05T00:00:00Z"}
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=config)
+
+        assert output.errors == []
+        assert _rows(output) == [("env:prod,team:a", "2026-01-03T04:00:00Z", 1.0)]
+        http_mocker.assert_number_of_calls(yesterday, 1)
+
+    @HttpMocker()
     def test_saves_the_newest_point(self, http_mocker: HttpMocker) -> None:
         http_mocker.get(_day("2026-01-02"), _answer(_series("team:a", [("2026-01-02T04:00", 1.0)])))
         http_mocker.get(_day("2026-01-03"), _answer(_series("team:a", [("2026-01-03T04:00", 2.0)])))

@@ -369,6 +369,7 @@ definitions:
           type: MinMaxDatetime
           datetime: >-
             {{ config['end_date'] or now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}
+          max_datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
         step: P1D
         cursor_granularity: PT1S
