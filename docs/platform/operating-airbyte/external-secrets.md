@@ -28,7 +28,7 @@ First, you'll need to create the appropriate permissions in your cloud provider 
 <Tabs>
 <TabItem value="aws" label="AWS" default>
 
-Create the following IAM policy in AWS. This policy ensures Airbyte can create, read, update, and manage secrets while restricting access to only Airbyte-managed secrets.
+Create the following IAM policy in AWS for IAM role authentication. The policy lets Airbyte manage secrets, including deleting Airbyte-managed secrets that are no longer in use. The example uses the `AirbyteManaged` tag condition. For access-key authentication, grant the same actions, scope access to the secret resources Airbyte needs, and don't rely on Airbyte to add this tag.
 
 ```json
 {
@@ -42,7 +42,8 @@ Create the following IAM policy in AWS. This policy ensures Airbyte can create, 
                 "secretsmanager:ListSecrets",
                 "secretsmanager:DescribeSecret",
                 "secretsmanager:TagResource",
-                "secretsmanager:UpdateSecret"
+                "secretsmanager:UpdateSecret",
+                "secretsmanager:DeleteSecret"
             ],
             "Resource": [
                 "*"
@@ -142,15 +143,15 @@ Choose one of the following authentication methods:
 
 IAM Role (Recommended)
 
-1. Create an IAM role with a trust relationship to your EKS cluster or service account
-    - This requires additional coordination with Airbyte and will enable the use of IAM authentication for some AWS-hosted sources
-2. Attach the `AirbyteSecretsManagerPolicy` (created in Step 1) to this role
-3. Note the Role ARN (e.g., `arn:aws:iam::123456789012:role/AirbyteSecretsRole`)
+1. Work with Airbyte to identify the AWS principal that will assume the role.
+2. Create an IAM role that allows that principal to call `sts:AssumeRole`. In the role's trust policy, add a `StringEquals` condition for `sts:ExternalId`.
+3. Attach the `AirbyteSecretsManagerPolicy` (created in Step 1) to the role.
+4. Save the role ARN and the external ID for Step 4. The `externalId` in your Airbyte configuration must match the `sts:ExternalId` value in the trust policy.
 
 IAM User with Access Keys
 
 1. Create an IAM user
-2. Attach the `AirbyteSecretsManagerPolicy` (created in Step 1) to this user
+2. Attach the IAM policy for access-key authentication from Step 1 to this user
 3. Generate an access key and secret access key for this user
 4. Store these credentials securely in a way they can be safely shared with Airbyte
 
@@ -212,6 +213,7 @@ IAM Role Example:
   "auth_type": "IAM_ROLE",
   "roleArn": "arn:aws:iam::123456789012:role/AirbyteSecretsRole",
   "awsRegion": "us-east-1",
+  "externalId": "YOUR_EXTERNAL_ID",
   "tagKey": "AirbyteManaged"
 }
 ```
@@ -223,10 +225,11 @@ Access Key Example:
   "auth_type": "ACCESS_KEY",
   "awsAccessKey": "AKIAIOSFODNN7EXAMPLE",
   "awsSecretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
-  "awsRegion": "us-west-2",
-  "tagKey": "AirbyteManaged"
+  "awsRegion": "us-west-2"
 }
 ```
+
+Airbyte uses `tagKey` only with IAM role authentication. When you set it to `AirbyteManaged`, Airbyte tags newly created secrets with `AirbyteManaged=true`. Airbyte doesn't add this tag with access-key authentication.
 
 </TabItem>
 <TabItem value="azure" label="Azure">
@@ -348,7 +351,7 @@ The internal `POST /v1/sources/get` and `POST /v1/destinations/get` endpoints al
 ### Limitations
 
 - The secret coordinate you pass after the `secret_coordinate::` prefix must match the key, path, or name of a secret that exists (or will exist) in the secret manager configured for your workspace or organization.
-- If no custom secret storage is configured for your workspace/organization, the `secret_coordinate::` prefix will not resolve correctly at runtime.
+- If you submit a new `secret_coordinate::` reference to a secret in your own secret manager without configuring custom secret storage for your workspace or organization, Airbyte rejects the save with HTTP `400 Bad Request`. Configure custom secret storage before using the reference.
 
 ## Verification Steps
 
@@ -359,7 +362,7 @@ After providing your configuration to Airbyte:
    - **AWS**: Check AWS Secrets Manager in your specified region
    - **Azure**: Check your Azure Key Vault secrets
    - **GCP**: Check Google Cloud Secret Manager
-3. Confirm the secret has the appropriate tags or identifiers (e.g., `AirbyteManaged=true` for AWS)
+3. If you use an AWS IAM role with `"tagKey": "AirbyteManaged"`, confirm the secret has the `AirbyteManaged=true` tag. Skip this tag check if you use AWS access keys.
 4. All future connection credentials will be stored as secrets in your external secrets manager
 
 ## Best Practices
@@ -376,7 +379,7 @@ After providing your configuration to Airbyte:
 
 - **Prefer IAM Roles over Access Keys** for enhanced security
 - **Rotate access keys regularly** if using ACCESS_KEY authentication
-- **Restrict policy conditions** to only allow operations on tagged secrets
+- **Scope access** to the secrets Airbyte manages. If you use IAM role authentication with `tagKey`, you can use the tag in your policy conditions.
 
 ### Azure-Specific Best Practices
 
@@ -391,7 +394,7 @@ After providing your configuration to Airbyte:
 
 **Issue:** "Access Denied" errors when Airbyte tries to access Secrets Manager
 
-**Solution:** Verify the IAM policy is correctly attached and the condition for the `AirbyteManaged` tag is properly configured
+**Solution:** Check that you attached the IAM policy to the role or user. If you use IAM role authentication with `tagKey`, check that the policy's tag condition matches the tag in your configuration.
 
 **Issue:** Secrets not appearing in AWS Console
 
@@ -399,7 +402,7 @@ After providing your configuration to Airbyte:
 
 **Issue:** IAM Role authentication not working
 
-**Solution:** Verify the trust relationship is configured correctly and the service account has the proper annotations
+**Solution:** Check that the trust policy allows Airbyte's AWS principal to assume the role and that `sts:ExternalId` matches the `externalId` in your Airbyte configuration.
 
 </TabItem>
 <TabItem value="azure" label="Azure">
