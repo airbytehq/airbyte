@@ -236,6 +236,51 @@ class PostgresTlsFixtureTest {
     }
 
     @Test
+    fun runSqlPreparesDataWhateverTheServerDemands() {
+        fixture.present(ServerCertificate.OTHER_CA)
+        fixture.tls(ServerTls.REQUIRED)
+        fixture.requireClientCertificate(true)
+
+        assertEquals("", fixture.runSql("CREATE TABLE seeded (id INT PRIMARY KEY, name TEXT)"))
+        assertEquals(
+            "",
+            fixture.runSql(
+                "INSERT INTO seeded VALUES (1, 'one');\nINSERT INTO seeded VALUES (2, 'two');",
+            ),
+        )
+        assertEquals("1|one\n2|two", fixture.runSql("SELECT id, name FROM seeded ORDER BY id"))
+        assertEquals(fixture.database, fixture.runSql("SELECT current_database()"))
+        assertEquals(fixture.username, fixture.runSql("SELECT current_user"))
+
+        // What a read of the changes of a table needs.
+        fixture.runSql("CREATE PUBLICATION seeded_publication FOR TABLE seeded")
+        assertEquals(
+            "seeded_slot",
+            fixture.runSql(
+                "SELECT slot_name FROM pg_create_logical_replication_slot('seeded_slot', 'pgoutput')",
+            ),
+        )
+
+        // The first statement that the server refuses ends the call; the ones before it stay.
+        val error =
+            assertThrows(IllegalStateException::class.java) {
+                fixture.runSql(
+                    "INSERT INTO seeded VALUES (3, 'three');\n" +
+                        "INSERT INTO missing_table VALUES (1);\n" +
+                        "INSERT INTO seeded VALUES (4, 'four');",
+                )
+            }
+        assertTrue(error.message!!.contains("missing_table"), error.message)
+        assertFalse(error.message!!.contains(fixture.password))
+        assertEquals("3", fixture.runSql("SELECT count(*) FROM seeded"))
+
+        fixture.runSql(
+            "SELECT pg_drop_replication_slot('seeded_slot');\n" +
+                "DROP PUBLICATION seeded_publication;\nDROP TABLE seeded;",
+        )
+    }
+
+    @Test
     fun everyChangeAppliesToTheNextConnection() {
         var changes = 0
         var nanos = 0L

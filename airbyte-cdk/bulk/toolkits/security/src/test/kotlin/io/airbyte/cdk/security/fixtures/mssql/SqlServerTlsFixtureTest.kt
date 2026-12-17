@@ -161,6 +161,57 @@ class SqlServerTlsFixtureTest {
         assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < UNCHANGED_MILLIS)
     }
 
+    @Test
+    @Order(5)
+    fun runSqlPreparesDataAndChangeDataCapture() {
+        assertEquals(
+            "",
+            fixture.runSql("CREATE TABLE seeded (id INT PRIMARY KEY, name VARCHAR(10))"),
+        )
+        assertEquals(
+            "",
+            fixture.runSql(
+                "INSERT INTO seeded VALUES (1, 'one')\nINSERT INTO seeded VALUES (2, 'two')",
+            ),
+        )
+        assertEquals("1|one\n2|two", fixture.runSql("SELECT id, name FROM seeded ORDER BY id"))
+        assertEquals(fixture.database, fixture.runSql("SELECT DB_NAME()"))
+        // A statement that has to be the first of its batch, after a line with GO.
+        fixture.runSql("CREATE TABLE first_batch (id INT)\nGO\nCREATE SCHEMA second_batch")
+        assertEquals(
+            "1",
+            fixture.runSql("SELECT COUNT(*) FROM sys.schemas WHERE name = 'second_batch'"),
+        )
+
+        // The first statement that the server refuses ends the call; the batches before it stay.
+        val error =
+            assertThrows(IllegalStateException::class.java) {
+                fixture.runSql(
+                    "INSERT INTO seeded VALUES (3, 'three')\nGO\n" +
+                        "INSERT INTO missing_table VALUES (1)\nGO\n" +
+                        "INSERT INTO seeded VALUES (4, 'four')",
+                )
+            }
+        assertTrue(error.message!!.contains("missing_table"), error.message)
+        assertFalse(error.message!!.contains(fixture.password))
+        assertEquals("3", fixture.runSql("SELECT COUNT(*) FROM seeded"))
+
+        // Change data capture: the agent in the container runs the capture job.
+        fixture.runSql(
+            "EXEC sys.sp_cdc_enable_db\nGO\n" +
+                "EXEC sys.sp_cdc_enable_table @source_schema = 'dbo', " +
+                "@source_name = 'seeded', @role_name = NULL",
+        )
+        fixture.runSql("INSERT INTO seeded VALUES (5, 'five')")
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(CAPTURE_SECONDS)
+        var captured = "0"
+        while (captured == "0" && System.nanoTime() < deadline) {
+            TimeUnit.MILLISECONDS.sleep(CAPTURE_POLL_MILLIS)
+            captured = fixture.runSql("SELECT COUNT(*) FROM cdc.dbo_seeded_CT")
+        }
+        assertEquals("1", captured)
+    }
+
     /** Runs [sql] with the options of the fixture plus [options]; returns the one value. */
     private fun query(sql: String, vararg options: String): String {
         val result = fixture.sqlcmd(NO_COUNT + sql, "-h", "-1", "-W", *options)
@@ -204,6 +255,8 @@ class SqlServerTlsFixtureTest {
     companion object {
         private const val NO_COUNT = "SET NOCOUNT ON; "
         private const val UNCHANGED_MILLIS = 500L
+        private const val CAPTURE_SECONDS = 120L
+        private const val CAPTURE_POLL_MILLIS = 500L
         private val CHAIN_VERIFIES = setOf(ServerCertificate.VALID, ServerCertificate.WRONG_HOST)
 
         /** What the TLS library of sqlcmd reports for a certificate it refuses. */

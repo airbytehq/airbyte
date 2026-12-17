@@ -29,6 +29,9 @@ import org.testcontainers.utility.DockerImageName
  *
  * [username] is a superuser. The server runs with `wal_level = logical` and accepts replication
  * connections under the same rules. Its data directory is in memory and `fsync` is off.
+ *
+ * [runSql] runs `psql` in the container over the local socket of the server, which no setting of
+ * the fixture changes.
  */
 class PostgresTlsFixture
 private constructor(
@@ -112,6 +115,27 @@ private constructor(
         if (required == clientCertificateRequired) return
         clientCertificateRequired = required
         reload()
+    }
+
+    override fun runSql(sql: String): String {
+        container.copyFileToContainer(Transferable.of(sql, PUBLIC_FILE), SCRIPT_FILE)
+        val result =
+            container.execInContainer(
+                "psql",
+                "-qAtX",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-U",
+                username,
+                "-d",
+                database,
+                "-f",
+                SCRIPT_FILE,
+            )
+        check(result.exitCode == 0) {
+            "The server refused a statement: ${result.stdout}${result.stderr}".trim()
+        }
+        return result.stdout.trim()
     }
 
     /** Stops and removes the container. */
@@ -216,6 +240,7 @@ private constructor(
         internal const val CA_FILE = "$DIRECTORY/ca.crt"
         private const val CONFIG_FILE = "$DIRECTORY/postgresql.conf"
         private const val HBA_FILE = "$DIRECTORY/pg_hba.conf"
+        private const val SCRIPT_FILE = "/tmp/tls-fixture-run.sql"
         private const val DATA_DIRECTORY = "/tls-fixture-data"
         private const val GENERATION_SETTING = "tls_fixture.generation"
         private const val PASSWORD_METHOD = "scram-sha-256"

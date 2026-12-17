@@ -38,6 +38,10 @@ import org.testcontainers.utility.DockerImageName
  * [username] is `sa`. [sessionEncryptedQuery] returns the text `TRUE` or `FALSE`. The fixture sets
  * `ACCEPT_EULA=Y` in the container, as the image demands; the image runs the Developer edition
  * unless told otherwise. The server needs about 2 GB of memory.
+ *
+ * SQL Server Agent runs in the container, so that change data capture, once a test enabled it with
+ * [runSql], captures changes. [runSql] runs `sqlcmd` in the container; a line with `GO` alone ends
+ * a batch, as in every `sqlcmd` script.
  */
 class SqlServerTlsFixture
 private constructor(
@@ -68,6 +72,9 @@ private constructor(
     private var starts = 0
     private var databaseCreated = false
 
+    /** How `sqlcmd` in the container reaches the server: over TLS, without verification. */
+    private val login: Array<String> = arrayOf("-S", "localhost", "-U", username, "-C")
+
     private fun startContainer() {
         val identities = ServerIdentities(authority, container.host, KeyAlgorithm.RSA_2048)
         ServerCertificate.entries.forEach {
@@ -87,6 +94,8 @@ private constructor(
             .withCopyToContainer(Transferable.of(configuration(), READABLE_FILE), CONFIG_FILE)
             .withEnv("ACCEPT_EULA", "Y")
             .withEnv("MSSQL_SA_PASSWORD", password)
+            // The capture and cleanup jobs of change data capture are jobs of the agent.
+            .withEnv("MSSQL_AGENT_ENABLED", "true")
             .withExposedPorts(SQL_SERVER_PORT)
             .withCreateContainerCmdModifier {
                 it.hostConfig!!.withPortBindings(
@@ -125,6 +134,18 @@ private constructor(
         }
     }
 
+    override fun runSql(sql: String): String {
+        container.copyFileToContainer(
+            Transferable.of("SET NOCOUNT ON\nGO\n$sql\nGO\n", READABLE_FILE),
+            SCRIPT_FILE,
+        )
+        val result = exec(SQLCMD, *login, "-d", database, *SCRIPT_OPTIONS, "-i", SCRIPT_FILE)
+        check(result.exitCode == 0) {
+            "The server refused a statement: ${result.stdout}${result.stderr}".trim()
+        }
+        return result.stdout.trim()
+    }
+
     /** Stops and removes the container. */
     override fun close() {
         container.stop()
@@ -134,11 +155,13 @@ private constructor(
 
     /** Runs [sql] in the container as [username], over TLS without verification. */
     internal fun sqlcmd(sql: String, vararg options: String): Container.ExecResult =
+        exec(SQLCMD, *login, *options, "-Q", sql)
+
+    /** Runs [command] in the container, with the password where `sqlcmd` reads it. */
+    private fun exec(vararg command: String): Container.ExecResult =
         container.execInContainer(
             ExecConfig.builder()
-                .command(
-                    arrayOf(SQLCMD, "-S", "localhost", "-U", username, "-C", *options, "-Q", sql),
-                )
+                .command(arrayOf(*command))
                 .envVars(mapOf("SQLCMDPASSWORD" to password))
                 .build(),
         )
@@ -178,13 +201,7 @@ private constructor(
             done
             """
                 .trimIndent()
-        val online =
-            container.execInContainer(
-                ExecConfig.builder()
-                    .command(arrayOf("sh", "-c", script))
-                    .envVars(mapOf("SQLCMDPASSWORD" to password))
-                    .build(),
-            )
+        val online = exec("sh", "-c", script)
         check(online.exitCode == 0) {
             "The server did not bring its databases online (exit code ${online.exitCode})"
         }
@@ -229,6 +246,14 @@ private constructor(
         internal const val DIRECTORY = "/var/opt/mssql/tls-fixture"
         internal const val CA_FILE = "$DIRECTORY/ca.pem"
         internal const val SQLCMD = "/opt/mssql-tools18/bin/sqlcmd"
+        private const val SCRIPT_FILE = "/tmp/tls-fixture-run.sql"
+
+        /**
+         * A statement that the server refuses ends the script with an exit code (`-b`); quoted
+         * identifiers as in a driver session (`-I`); rows without column names and without padding,
+         * columns separated by `|`.
+         */
+        private val SCRIPT_OPTIONS = arrayOf("-b", "-I", "-h", "-1", "-W", "-s", "|")
         private const val CONFIG_FILE = "/var/opt/mssql/mssql.conf"
         private const val ALL_ONLINE =
             "SET NOCOUNT ON; SELECT COUNT(*) FROM sys.databases WHERE state <> 0"

@@ -85,4 +85,21 @@ interface TlsDatabaseFixture : AutoCloseable {
 
     /** SQL that returns `true`/`1` when the session that runs it is encrypted. */
     val sessionEncryptedQuery: String
+
+    /**
+     * Runs [sql] in [database] as [username] with the client program inside the container, to
+     * prepare what a test reads or writes: tables, rows, or the change data capture of the
+     * database.
+     *
+     * The statements do not go through the TLS settings under test: they run whatever certificate
+     * the server presents and whether or not it requires TLS or a client certificate. Each
+     * statement is committed when it ends. The connector under test is not involved.
+     *
+     * @param sql one statement or several, in the syntax of the client program of the database.
+     * @return what the statements returned, without column names: one line for each row, the
+     *   columns separated by `|`.
+     * @throws IllegalStateException when the server refuses a statement; the statements before it
+     *   stay committed.
+     */
+    fun runSql(sql: String): String
 }
