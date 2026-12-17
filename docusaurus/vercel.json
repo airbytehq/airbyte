@@ -14,6 +14,11 @@
       "statusCode": 301
     },
     {
+      "source": "/platform/enterprise-flex/data-plane-util",
+      "destination": "/platform/enterprise-flex/data-plane",
+      "statusCode": 301
+    },
+    {
       "source": "/platform/using-airbyte/getting-started/academy",
       "destination": "/platform/using-airbyte/getting-started/oss-quickstart",
       "statusCode": 308

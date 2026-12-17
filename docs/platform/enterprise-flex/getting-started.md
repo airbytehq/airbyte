@@ -35,11 +35,7 @@ Managed data planes need no additional infrastructure. Begin adding sources, des
 
 See the [architecture diagram](/platform/hybrid-deployment#control-plane-and-data-plane) for an overview of a hybrid deployment.
 
-You can deploy a self-managed data plane in Airbyte two ways.
-
-- **Deploy with Helm**: A more traditional Kubernetes deployment using the [Helm](https://helm.sh/) package manager. This method deploys your data plane to a Kubernetes cluster like an Amazon EKS cluster. It's the right choice for teams that have in-house Kubernetes expertise. [**Deploy with Helm >**](data-plane)
-
-- **Deploy with Airbox**: Airbox is Airbyte's utility for simplified, single-node data plane deployments, like on a virtual machine. This utility abstracts away most of the nuance of a Kubernetes deployment. It's the right choice for teams with limited Kubernetes expertise. [**Deploy with Airbox >**](data-plane-util)
+Deploy self-managed data planes to a Kubernetes cluster (such as Amazon EKS, Google Kubernetes Engine, or Azure Kubernetes Service) using the [Helm](https://helm.sh/) package manager. [**Deploy with Helm >**](data-plane)
 
 ### Limitations and considerations
 

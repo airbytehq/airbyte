@@ -20,9 +20,9 @@ export const faqs = [
       'Enterprise Flex lets you run self-managed data planes in your own infrastructure alongside Airbyte-managed data planes. See Airbyte pricing for a full plan comparison.',
   },
   {
-    question: 'Can I run a data plane on EKS, GKE, AKS, or Airbox?',
+    question: 'Can I run a data plane on EKS, GKE, or AKS?',
     answer:
-      'For Helm, use EKS on EC2, GKE on GCE (including Autopilot), or AKS. EKS on Fargate is not supported. Airbox deploys a data plane on a single machine with Docker.',
+      'Deploy data planes with Helm to EKS on EC2, GKE on GCE (including Autopilot), or AKS. EKS on Fargate is not supported.',
   },
   {
     question: 'What is a data plane?',
@@ -101,19 +101,15 @@ Connector Builder sends test data through the control plane during development a
 
 Sizing depends on the type and size of the jobs you run. Your Airbyte Solution Architect works with you to recommend the right resource allocation for your needs.
 
-Use [Scaling Airbyte](/platform/operator-guides/scaling-airbyte) to plan capacity for your data planes. For infrastructure requirements, see the [Helm prerequisites](/platform/enterprise-flex/data-plane#infrastructure-prerequisites) and [Airbox requirements](/platform/enterprise-flex/data-plane-util#infrastructure-requirements).
+Use [Scaling Airbyte](/platform/operator-guides/scaling-airbyte) to plan capacity for your data planes. For infrastructure requirements, see the [Helm prerequisites](/platform/enterprise-flex/data-plane#infrastructure-prerequisites).
 
 Self-managed data planes count toward your organization's data workers, the same as Airbyte-managed data planes. See [Manage and monitor data workers](/platform/cloud/managing-airbyte-cloud/manage-data-workers).
 
-## Deployment options
+## Deployment
 
 ### Helm
 
-Deploy with Helm to EKS on EC2, GKE on GCE (including Autopilot), or AKS. EKS on Fargate isn't supported; Airbyte recommends Helm for production workloads. See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started) and [Deploy a data plane with Helm](/platform/enterprise-flex/data-plane).
-
-### Airbox
-
-Airbox deploys a data plane on a single machine with Docker and is an option for teams with limited Kubernetes expertise. Airbox doesn't support `values.yaml` customization. See [Deploy a data plane with Airbox](/platform/enterprise-flex/data-plane-util).
+Deploy data planes with Helm to EKS on EC2, GKE on GCE (including Autopilot), or AKS. EKS on Fargate isn't supported. See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started) and [Deploy a data plane with Helm](/platform/enterprise-flex/data-plane).
 
 ### Regions
 
