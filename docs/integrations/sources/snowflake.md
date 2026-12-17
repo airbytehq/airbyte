@@ -246,6 +246,22 @@ When using Programmatic Access Token authentication, the Snowflake user's networ
 
 Username and password authentication is deprecated as of version 2.0.0 and will be removed in a future release. Existing sources that use it continue to work until Snowflake enforces strong authentication on your account. Follow the [migration guide](./snowflake-migrations.md) to switch to key pair authentication or a programmatic access token.
 
+### JDBC URL Params on Airbyte Cloud
+
+On Airbyte Cloud, the connector checks the name of each parameter in **JDBC URL Params** before it connects. Names are not case-sensitive.
+
+- Snowflake session parameters, such as `TIMEZONE`, `QUERY_TAG` or `CLIENT_SESSION_KEEP_ALIVE`, are accepted.
+- These driver connection parameters are accepted: `application`, `loginTimeout`, `networkTimeout`, `queryTimeout`, `retryTimeout`, `maxHttpRetries`, `HTTP_CLIENT_CONNECTION_TIMEOUT`, `HTTP_CLIENT_SOCKET_TIMEOUT`, `passcode`, `passcodeInPassword`, `insecureMode`, `disableOCSPChecks`, `ocspFailOpen`, `allowUnderscoresInHost`, `validateDefaultParameters`, `stringsQuotedForColumnDef`, `enablePatternSearch`, `ENABLE_EXACT_SCHEMA_SEARCH_ENABLED`, `ENABLE_WILDCARDS_IN_SHOW_METADATA_COMMANDS`, `JDBC_ARROW_TREAT_DECIMAL_AS_INT`, `JDBC_DEFAULT_FORMAT_DATE_WITH_TIMEZONE`, `JDBC_GET_DATE_USE_NULL_TIMEZONE`, `CLIENT_TREAT_TIME_AS_WALL_CLOCK_TIME`, `IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT`, `CLEAR_BATCH_ONLY_AFTER_SUCCESSFUL_EXECUTION`, `disableQueryContextCache` and `gzipDisabled`.
+- `user` and `password` are accepted but have no effect, because the **Authorization Method** option sets these values.
+- `db`, `database`, `warehouse`, `schema` and `role` are accepted. They replace the JDBC connection property that the connector sets from the matching option, so they change the defaults of the Snowflake session. They do not change which database and schema the connector discovers and reads: those come from the **Database** and **Schema** options.
+- `authenticator` is accepted with the values `snowflake`, `snowflake_jwt`, `username_password_mfa` and `programmatic_access_token`.
+- Every other driver connection parameter gives a configuration error that names the parameter. Use the connector options for the sign-in method, and remove the parameter.
+- **Host** must not contain a query string (`?`) or a fragment (`#`).
+
+Self-managed deployments accept every parameter.
+
+In all deployments, the sign-in values of the **Authorization Method** option replace parameters with the same name in **JDBC URL Params**.
+
 ### Network policies
 
 By default, Snowflake allows users to connect to the service from any computer or device IP address. A security administrator (i.e. users with the SECURITYADMIN role) or higher can create a network policy to allow or deny access to a single IP address or a list of addresses.
@@ -349,6 +365,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                                                                                        | Subject                                                                                                                                                                       |
 |:--------|:-----------|:--------------------------------------------------------------------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.0.10  | 2026-12-08 | [94274](https://github.com/airbytehq/airbyte/pull/94274) | On Airbyte Cloud, accept only supported parameter names in JDBC URL Params. The Authorization Method sign-in values replace JDBC URL Params with the same name. |
 | 2.0.9   | 2026-11-20 | [94007](https://github.com/airbytehq/airbyte/pull/94007) | Update base image to java-connector-base 2.0.6 |
 | 2.0.8   | 2026-10-30 | [90171](https://github.com/airbytehq/airbyte/pull/90171) | Test-only: share one seeded schema across live tests, trim the cursor timezone matrix and run live tests concurrently. No connector runtime change. |
 | 2.0.7   | 2026-10-30 | [89647](https://github.com/airbytehq/airbyte/pull/89647)                                                             | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86.                                                      |

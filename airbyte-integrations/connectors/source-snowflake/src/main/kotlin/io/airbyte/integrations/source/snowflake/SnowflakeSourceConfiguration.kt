@@ -2,6 +2,7 @@
 package io.airbyte.integrations.source.snowflake
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
@@ -9,8 +10,8 @@ import io.airbyte.cdk.ssh.SshConnectionOptions
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.SshTunnelMethodConfiguration
 import io.github.oshai.kotlinlogging.KotlinLogging
+import jakarta.inject.Inject
 import jakarta.inject.Singleton
-import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
@@ -52,11 +53,17 @@ sealed interface IncrementalConfiguration
 data object UserDefinedCursorIncrementalConfiguration : IncrementalConfiguration
 
 @Singleton
-class SnowflakeSourceConfigurationFactory :
+class SnowflakeSourceConfigurationFactory
+@Inject
+constructor(
+    val featureFlags: Set<FeatureFlag>,
+) :
     SourceConfigurationFactory<
         SnowflakeSourceConfigurationSpecification,
         SnowflakeSourceConfiguration,
     > {
+
+    constructor() : this(emptySet())
 
     companion object {
         private val SCHEMES_THE_DRIVER_TOLERATES: List<String> =
@@ -91,29 +98,6 @@ class SnowflakeSourceConfigurationFactory :
         val realHost: String = normalizeHost(pojo.host)
         val jdbcProperties = mutableMapOf<String, String>()
 
-        // Handle credentials based on auth type
-        when (val credentials = pojo.credentials) {
-            is UsernamePasswordCredentialsSpecification -> {
-                jdbcProperties["user"] = credentials.username
-                jdbcProperties["password"] = credentials.password
-            }
-            is KeyPairCredentialsSpecification -> {
-                jdbcProperties["user"] = credentials.username
-                jdbcProperties["private_key_file"] = createPrivateKeyFile(credentials.privateKey)
-                credentials.privateKeyPassword?.let { jdbcProperties["private_key_file_pwd"] = it }
-            }
-            is ProgrammaticAccessTokenCredentialsSpecification -> {
-                // The Snowflake JDBC driver does not require (or use) a username for the
-                // programmatic_access_token authenticator; the token identifies the user.
-                jdbcProperties["token"] = credentials.programmaticAccessToken
-                jdbcProperties["authenticator"] = "programmatic_access_token"
-            }
-            else ->
-                throw ConfigErrorException(
-                    "Unsupported credentials type: ${credentials?.javaClass?.name}",
-                )
-        }
-
         jdbcProperties["db"] = pojo.database
         jdbcProperties["warehouse"] = pojo.warehouse
 
@@ -136,20 +120,50 @@ class SnowflakeSourceConfigurationFactory :
         pojo.schema?.let { jdbcProperties["schema"] = it }
         pojo.role.let { jdbcProperties["role"] = it }
 
-        // Parse URL parameters.
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
+        val userPairs: List<Pair<String, String>> = SnowflakeJdbcUrlParams.parse(pojo.jdbcUrlParams)
+        if (featureFlags.contains(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT)) {
+            if (SnowflakeJdbcUrlParams.hostAddsUrlParts(realHost)) {
+                throw ConfigErrorException(SnowflakeJdbcUrlParams.HOST_SYNTAX_MESSAGE)
             }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
+            SnowflakeJdbcUrlParams.validateForCloud(userPairs)
+        }
+        for ((key, value) in userPairs) {
+            jdbcProperties.setReplacingSameProperty(key, value)
+        }
+
+        // After the JDBC URL params, so that the sign-in of the Authorization Method option is
+        // the one the driver uses.
+        when (val credentials = pojo.credentials) {
+            is UsernamePasswordCredentialsSpecification -> {
+                jdbcProperties.setReplacingSameProperty("user", credentials.username)
+                jdbcProperties.setReplacingSameProperty("password", credentials.password)
             }
+            is KeyPairCredentialsSpecification -> {
+                jdbcProperties.setReplacingSameProperty("user", credentials.username)
+                jdbcProperties.setReplacingSameProperty(
+                    "private_key_file",
+                    createPrivateKeyFile(credentials.privateKey),
+                )
+                credentials.privateKeyPassword?.let {
+                    jdbcProperties.setReplacingSameProperty("private_key_file_pwd", it)
+                }
+            }
+            is ProgrammaticAccessTokenCredentialsSpecification -> {
+                // The Snowflake JDBC driver does not require (or use) a username for the
+                // programmatic_access_token authenticator; the token identifies the user.
+                jdbcProperties.setReplacingSameProperty(
+                    "token",
+                    credentials.programmaticAccessToken,
+                )
+                jdbcProperties.setReplacingSameProperty(
+                    "authenticator",
+                    "programmatic_access_token",
+                )
+            }
+            else ->
+                throw ConfigErrorException(
+                    "Unsupported credentials type: ${credentials?.javaClass?.name}",
+                )
         }
 
         // Load Snowflake JDBC driver
@@ -195,4 +209,15 @@ class SnowflakeSourceConfigurationFactory :
             throw RuntimeException("Failed to create file for private key", e)
         }
     }
+}
+
+/**
+ * Sets a property and removes any entry that the driver reads as the same property: the same name
+ * in another letter case, or its alias. The driver rejects a connection that has both.
+ */
+private fun MutableMap<String, String>.setReplacingSameProperty(name: String, value: String) {
+    keys.removeAll {
+        SnowflakeJdbcUrlParams.canonical(it) == SnowflakeJdbcUrlParams.canonical(name)
+    }
+    this[name] = value
 }
