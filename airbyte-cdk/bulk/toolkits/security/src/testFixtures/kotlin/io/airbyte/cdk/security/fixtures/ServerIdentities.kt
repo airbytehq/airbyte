@@ -1,0 +1,56 @@
+/* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
+package io.airbyte.cdk.security.fixtures
+
+import io.airbyte.cdk.security.certs.KeyAlgorithm
+import io.airbyte.cdk.security.certs.TestCertificateAuthority
+import io.airbyte.cdk.security.certs.TestIdentity
+import java.time.Instant
+import java.time.temporal.ChronoUnit
+
+/** The server identities of a fixture, one for each [ServerCertificate], created up front. */
+internal class ServerIdentities(
+    authority: TestCertificateAuthority,
+    /** The host on which the test reaches the server: a name or an IP address literal. */
+    host: String,
+    algorithm: KeyAlgorithm = KeyAlgorithm.EC_P256,
+) {
+    private val identities: Map<ServerCertificate, TestIdentity>
+
+    init {
+        val literal = host.removeSurrounding("[", "]")
+        val hostIsAddress = IPV4.matches(literal) || ':' in literal
+        val dnsNames = listOfNotNull("localhost", host.takeUnless { hostIsAddress }).distinct()
+        val addresses =
+            listOfNotNull("127.0.0.1", "::1", literal.takeIf { hostIsAddress }).distinct()
+        val otherAuthority = TestCertificateAuthority("Unknown Test CA")
+        identities =
+            mapOf(
+                ServerCertificate.VALID to
+                    authority.server(dnsNames, addresses, algorithm = algorithm),
+                ServerCertificate.WRONG_HOST to
+                    authority.server(listOf(WRONG_HOST_NAME), algorithm = algorithm),
+                ServerCertificate.EXPIRED to
+                    authority.server(
+                        dnsNames,
+                        addresses,
+                        notBefore = Instant.now().minus(2, ChronoUnit.DAYS),
+                        notAfter = Instant.now().minus(1, ChronoUnit.HOURS),
+                        algorithm = algorithm,
+                    ),
+                ServerCertificate.OTHER_CA to
+                    otherAuthority.server(dnsNames, addresses, algorithm = algorithm),
+            )
+    }
+
+    operator fun get(certificate: ServerCertificate): TestIdentity =
+        identities.getValue(certificate)
+
+    companion object {
+        const val WRONG_HOST_NAME = "other.invalid"
+        private val IPV4 = Regex("""\d{1,3}(\.\d{1,3}){3}""")
+
+        /** The directory name of a certificate inside a container. */
+        fun directory(certificate: ServerCertificate): String =
+            certificate.name.lowercase().replace('_', '-')
+    }
+}
