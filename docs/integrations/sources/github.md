@@ -73,6 +73,8 @@ Log into [GitHub](https://github.com) and then generate a [personal access token
    - **For Airbyte Open Source:** Authenticate with **Personal Access Token**. To generate a personal access token, log into [GitHub](https://github.com) and then generate a [personal access token](https://github.com/settings/tokens). Enter your GitHub personal access token. To load balance your API quota consumption across multiple API tokens, input multiple tokens separated with `,`.
    <!-- /env:oss -->
 
+   - **GitHub App:** Authenticate as one or more [GitHub App installations](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/about-authentication-with-a-github-app). For each installation, enter the app's **App ID** (or Client ID), the **Installation ID** and the app's **Private Key** (the full contents of the downloaded `.pem` file). The connector requests a one-hour installation access token for each installation and renews it before it expires. Each installation has its own rate limit, so the connector rotates between installations the same way it rotates between multiple personal access tokens. Every installation must have access to all the repositories you configure, so each one must be a different GitHub App installed on the same organization or account. A GitHub App can be installed only once per organization or account: to sync several organizations with one app, create one connection per organization.
+
 2. For **GitHub Repositories**, add one repository or pattern per item. For example, add `airbytehq/airbyte` and `airbytehq/another-repo` as separate items. To sync all repositories in an organization, use `airbytehq/*`. To match repositories by prefix, use a pattern such as `airbytehq/a*`.
 
    :::caution
@@ -252,6 +254,7 @@ In the event that limits are reached before all streams have been read, it is re
 2. Set a higher sync interval.
 3. Divide the sync into separate connections with a smaller number of streams.
 4. Provide multiple personal access tokens in the **Personal Access Tokens** field, separated by commas. The connector rotates through all tokens and only waits once every token's rate limit is exhausted.
+5. Authenticate with a GitHub App and add installations of other GitHub Apps on the same organization or account. Each installation has its own rate limit, and the connector rotates between them like multiple personal access tokens.
 
 :::
 
@@ -351,6 +354,7 @@ If you use your own OAuth app, do one of the following:
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :------------------------------------------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.9.0 | 2026-11-06 | [91191](https://github.com/airbytehq/airbyte/pull/91191) | Add GitHub App authentication: rotate between one or more app installations, each logging in for its own installation token |
 | 2.8.9 | 2026-12-09 | [94146](https://github.com/airbytehq/airbyte/pull/94146) | Retry responses with an empty or unparseable JSON body instead of ending the stream early or crashing |
 | 2.8.8 | 2026-12-04 | [94183](https://github.com/airbytehq/airbyte/pull/94183) | Send GraphQL requests to `/api/graphql` on GitHub Enterprise Server instead of `/api/v3/graphql`, which GHES answers with 404. The `pull_request_stats`, `reviews`, `releases`, `projects_v2`, `issue_reactions` and `pull_request_comment_reactions` streams now return records on GHES instead of completing with none. REST requests for an organization or repository named `graphql` are no longer counted in the connector's GraphQL quota tracking |
 | 2.8.7 | 2026-11-17 | [93190](https://github.com/airbytehq/airbyte/pull/93190) | Update dependencies |
