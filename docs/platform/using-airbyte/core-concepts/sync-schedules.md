@@ -23,16 +23,17 @@ You can choose between the following scheduled options:
 - Every 3 hours
 - Every 2 hours
 - Every 1 hour
-- Every 15 minutes (Airbyte Cloud Plus)
+- Every 30 minutes
+- Every 15 minutes
 
-When a scheduled connection is first created, a sync is executed immediately after creation. After that, a sync is run once the time since the last sync \(whether it was triggered manually or due to a schedule\) has exceeded the schedule interval. For example:
+The 30-minute and 15-minute options are available on plans that support syncs more than once an hour.
 
-- **October 1st, 2pm**, a user sets up a connection to sync data every 24 hours.
-- **October 1st, 2:01pm**: sync job runs
-- **October 2nd, 2:01pm:** 24 hours have passed since the last sync, so a sync is triggered.
-- **October 2nd, 5pm**: The user manually triggers a sync from the UI
-- **October 3rd, 2:01pm:** since the last sync was less than 24 hours ago, no sync is run
-- **October 3rd, 5:01pm:** It has been more than 24 hours since the last sync, so a sync is run
+When you create a scheduled connection, Airbyte runs the first sync without waiting for the schedule interval. After that, Airbyte measures the interval from when it created the most recent scheduled sync job. A manual sync doesn't change when the next scheduled sync is due. For example, you set a connection to sync every 24 hours:
+
+- **October 1, 2:01 PM**: The first scheduled sync starts.
+- **October 2, 2:01 PM**: The next scheduled sync starts.
+- **October 2, 5 PM**: You start a manual sync.
+- **October 3, 2:01 PM**: The next scheduled sync is due, 24 hours after the previous scheduled sync.
 
 ## Cron Syncs
 
@@ -46,7 +47,7 @@ Airbyte uses the CRON scheduler from [Quartz](http://www.quartz-scheduler.org/do
 | 0 0 15 \* \* ?       | At 15:00 every day                                     |
 | 0 0 15 \* \* MON,TUE | At 15:00, only on Monday and Tuesday                   |
 | 0 0 0,2,4,6 \* \* ?  | At 12:00 AM, 02:00 AM, 04:00 AM and 06:00 AM every day |
-| 0 0 _/15 _ \* ?      | At 0 minutes past the hour, every 15 hours             |
+| `0 0 0,15 * * ?`     | At 00:00 and 15:00 every day                           |
 
 When setting up the cron expression, you will also be asked to choose a time zone the sync will run in.
 
@@ -54,8 +55,7 @@ When setting up the cron expression, you will also be asked to choose a time zon
 
 When the connection is set to replicate with `Manual` frequency, the sync will not automatically run.
 
-It can be triggered by clicking the "Sync Now" button at any time through the UI or be triggered through the API.
-
+To request a manual sync, click **Sync now** or use the API. Depending on your plan, you might need to wait after the most recent successful sync before you can start a manual sync.
 
 ## Sync Considerations
 
