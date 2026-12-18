@@ -42,7 +42,7 @@ This page contains the setup guide and reference information for the Harvest sou
 
 ## Supported sync modes
 
-The Harvest source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Harvest source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -114,6 +114,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:--------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.2.60 | 2026-11-17 | [93226](https://github.com/airbytehq/airbyte/pull/93226) | Update dependencies |
 | 1.2.59 | 2026-11-10 | [91595](https://github.com/airbytehq/airbyte/pull/91595) | Update dependencies |
 | 1.2.58 | 2026-11-03 | [90593](https://github.com/airbytehq/airbyte/pull/90593) | Update dependencies |
 | 1.2.57 | 2026-10-27 | [89929](https://github.com/airbytehq/airbyte/pull/89929) | Update dependencies |
