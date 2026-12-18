@@ -79,8 +79,17 @@ You can use the previous section's authentication flow to authenticate your loca
 If you provisioned your Kubernetes cluster using AWS EKS, GCP GKE, or Azure AKS: it is very likely that you already allowed your cluster to pull images from the respective container registry service of your cloud provider.
 If you want Airbyte to pull images from another private Docker registry, you will have to do the following:
 
-1. Create a `Secret` in Kubernetes that will host your authentication credentials. [This Kubernetes documentation](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/) explains how to proceed.
-2. Set the `JOB_KUBE_MAIN_CONTAINER_IMAGE_PULL_SECRET` environment variable on the `airbyte-worker` pod. The value must be **the name of your previously created Kubernetes Secret**.
+1. [Create a Kubernetes image pull secret](https://kubernetes.io/docs/tasks/configure-pod-container/pull-image-private-registry/) in the namespace where Airbyte runs connector pods.
+2. In your Airbyte Helm values file, set `global.jobs.kube.mainContainerImagePullSecret` to the name of the secret you created. This example uses a secret named `regcred`:
+
+   ```yaml
+   global:
+     jobs:
+       kube:
+         mainContainerImagePullSecret: regcred
+   ```
+
+3. Apply the updated values with `helm upgrade`. If you use the separate `airbyte-data-plane` chart, set `jobs.kube.mainContainerImagePullSecret` in that chart's values instead.
 
 ## 3. Push your connector image to your private Docker registry
 

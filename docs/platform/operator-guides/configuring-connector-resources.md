@@ -13,13 +13,7 @@ There are four types of jobs in Airbyte.
 
 It is possible to configure resources for all four jobs, but this article focuses on Sync jobs as it's the most frequently run job and typically the one you want to configure.
 
-There are three ways to configure connector resource requirements for a sync. The narrower in scope the configuration, the higher the precedence.
-
-| Configuration type   | Description                                                               | Precedence | Overrides                           | Overridden by       |
-| -------------------- | ------------------------------------------------------------------------- | ---------- | ----------------------------------- | ------------------- |
-| Instance-wide        | Applies to all containers.                                                | Lowest     | Nothing                             | All others          |
-| Connector definition | Applies to all connectors of that type (for example, all Stripe sources). | Middle     | Instance-wide                       | Connection-specific |
-| Connection-specific  | Applies to one source and destination combination.                        | Highest    | Instance-wide, connector definition | Nothing             |
+You can configure connector resources for a sync at four levels, from instance-wide defaults to settings for a single connection.
 
 ## Best Practices for Allocating Resources
 
@@ -27,15 +21,16 @@ Follow these best practices to minimize resource issues.
 
 ### Configuration Hierarchy
 
-Start with the lowest-precedence configuration that's appropriate, then override that with more specific configurations as needed.
+Start with the broadest setting that meets your needs. For each resource setting, a more specific value overrides a broader one. From lowest to highest precedence:
 
-- Set instance-wide configurations if Airbyte's default is unsuitable for you
-- Use connector definition configurations when possible
-- Apply connection-specific configurations for exceptional cases
+1. Instance-wide settings apply unless you set a more specific value.
+2. Connector definition settings apply to all sources or destinations of that connector type.
+3. Individual source or destination settings apply to that configured source or destination across its connections. On a self-managed deployment, use **Connector Resource Allocation** in the source or destination settings if that option is available. It sets CPU and memory requests for syncs. You can also use the self-managed configuration API to set a sync override in `resourceAllocation.jobSpecific` when you create or update a source or destination.
+4. Connection settings apply to a single connection.
 
 We recommend that you start with the default resource allocations set by Airbyte. These should be sufficient for most use cases.
 
-If you suspect insufficient resources, confirm the issue in Airbyte's [logs](#debugging). If the logs indicate a CPU or memory issue, increase allocations only for affected connector definitions. Apply connection-specific overrides as a last resort.
+If you suspect insufficient resources, confirm the issue in Airbyte's [logs](#debugging). If the logs show a CPU or memory issue, increase resources only where you need them. Use a connector definition setting if the issue affects the whole connector type. Otherwise, apply the override to the affected source, destination, or connection.
 
 ## Configuring Instance-Wide Requirements
 
