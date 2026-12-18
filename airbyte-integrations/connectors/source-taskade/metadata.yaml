@@ -1,0 +1,47 @@
+metadataSpecVersion: "1.0"
+data:
+  allowedHosts:
+    hosts:
+      - "www.taskade.com"
+  registryOverrides:
+    oss:
+      enabled: true
+    cloud:
+      enabled: true
+  remoteRegistries:
+    pypi:
+      enabled: false
+      packageName: airbyte-source-taskade
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.49.0@sha256:349bbed19f7f62315db4f04d87e2b0b52f9fd4b1131d78d6a981db1681d627ad
+  connectorSubtype: api
+  connectorType: source
+  definitionId: 373254e1-79e3-4196-8232-614b87553b35
+  dockerImageTag: 0.0.1
+  dockerRepository: airbyte/source-taskade
+  githubIssueLabel: source-taskade
+  icon: icon.svg
+  license: ELv2
+  name: Taskade
+  releaseDate: 2026-12-09
+  releaseStage: alpha
+  supportLevel: community
+  documentationUrl: https://docs.airbyte.com/integrations/sources/taskade
+  tags:
+    - language:manifest-only
+    - cdk:low-code
+  connectorTestSuitesOptions:
+    - suite: unitTests
+  ab_internal:
+    ql: 100
+    sl: 100
+  externalDocumentationUrls:
+    - title: Taskade REST API v1 reference
+      url: https://www.taskade.com/api/documentation/v1
+      type: api_reference
+    - title: Taskade API authentication
+      url: https://www.taskade.com/docs/getting-started/authentication
+      type: authentication_guide
+    - title: Taskade API rate limits
+      url: https://www.taskade.com/docs/getting-started/rest-api-guide#rate-limits
+      type: rate_limits

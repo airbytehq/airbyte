@@ -1,0 +1,358 @@
+version: 7.49.0
+
+type: DeclarativeSource
+
+description: >-
+  Syncs the workspaces, folders, projects and tasks that a Taskade personal access token can read, from the
+  Taskade REST API v1.
+
+check:
+  type: CheckStream
+  stream_names:
+    - workspaces
+
+definitions:
+  linked:
+    requester:
+      type: HttpRequester
+      http_method: GET
+      authenticator:
+        type: BearerAuthenticator
+        api_token: "{{ config['api_key'] }}"
+      request_headers:
+        Accept: application/json
+
+    unauthorized_filter:
+      type: HttpResponseFilter
+      http_codes:
+        - 401
+      action: FAIL
+      failure_type: config_error
+      error_message: >-
+        Taskade rejected the personal access token. Check that the token is correct and was not revoked, or create a
+        new one at https://www.taskade.com/settings/api.
+
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 2
+      response_filters:
+        - $ref: "#/definitions/linked/unauthorized_filter"
+
+    # Folders, projects and tasks are read once for each parent record. A parent that the token cannot read (403),
+    # or that was deleted after the parent list was read (404), is skipped instead of failing the sync.
+    child_error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 2
+      response_filters:
+        - $ref: "#/definitions/linked/unauthorized_filter"
+        - type: HttpResponseFilter
+          http_codes:
+            - 403
+            - 404
+          action: IGNORE
+          error_message: Taskade returned 403 or 404 for this parent record. Skipping it.
+
+    # The list endpoints return every record in one response, in `items`. The API schema marks list items as
+    # nullable, so null items are dropped.
+    items_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path:
+          - items
+      record_filter:
+        type: RecordFilter
+        condition: "{{ record is not none }}"
+
+  streams:
+    workspaces:
+      type: DeclarativeStream
+      name: workspaces
+      primary_key:
+        - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/linked/requester"
+          url: https://www.taskade.com/api/v1/workspaces
+          error_handler:
+            $ref: "#/definitions/linked/error_handler"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/workspaces"
+
+    folders:
+      type: DeclarativeStream
+      name: folders
+      primary_key:
+        - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/linked/requester"
+          url: https://www.taskade.com/api/v1/workspaces/{{ stream_partition.workspace_id }}/folders
+          error_handler:
+            $ref: "#/definitions/linked/child_error_handler"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/workspaces"
+              parent_key: id
+              partition_field: workspace_id
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - workspace_id
+              value: "{{ stream_partition.workspace_id }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/folders"
+
+    projects:
+      type: DeclarativeStream
+      name: projects
+      primary_key:
+        - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/linked/requester"
+          url: https://www.taskade.com/api/v1/folders/{{ stream_partition.folder_id }}/projects
+          error_handler:
+            $ref: "#/definitions/linked/child_error_handler"
+        record_selector:
+          $ref: "#/definitions/linked/items_selector"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/folders"
+              parent_key: id
+              partition_field: folder_id
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - folder_id
+              value: "{{ stream_partition.folder_id }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/projects"
+
+    tasks:
+      type: DeclarativeStream
+      name: tasks
+      # Tasks are read one project at a time, so the key pairs the task id with the project id.
+      primary_key:
+        - project_id
+        - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/linked/requester"
+          url: https://www.taskade.com/api/v1/projects/{{ stream_partition.project_id }}/tasks
+          error_handler:
+            $ref: "#/definitions/linked/child_error_handler"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - items
+        # Cursor pagination: while `hasMore` is true, pass `nextCursor` as `after`. `nextCursor` is null on the
+        # last page. 1000 is the largest page size the API accepts.
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: after
+          page_size_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: limit
+          pagination_strategy:
+            type: CursorPagination
+            page_size: 1000
+            cursor_value: "{{ response.get('nextCursor') }}"
+            stop_condition: "{{ not response.get('hasMore') or not response.get('nextCursor') }}"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/projects"
+              parent_key: id
+              partition_field: project_id
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - project_id
+              value: "{{ stream_partition.project_id }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/tasks"
+
+streams:
+  - $ref: "#/definitions/streams/workspaces"
+  - $ref: "#/definitions/streams/folders"
+  - $ref: "#/definitions/streams/projects"
+  - $ref: "#/definitions/streams/tasks"
+
+# Taskade's REST API guide gives each IP address 40 requests per 60 seconds, and some scopes have lower ceilings
+# that the API reports in its RateLimit-* headers. Stay at 25 requests per minute, and wait on Retry-After when a
+# 429 still arrives.
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+    - type: MovingWindowCallRatePolicy
+      rates:
+        - limit: 25
+          interval: PT1M
+      matchers: []
+
+spec:
+  type: Spec
+  documentation_url: https://docs.airbyte.com/integrations/sources/taskade
+  connection_specification:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    required:
+      - api_key
+    properties:
+      api_key:
+        type: string
+        title: Personal Access Token
+        description: >-
+          A Taskade personal access token. Create one at https://www.taskade.com/settings/api. The token starts with
+          tskdp_.
+        airbyte_secret: true
+        order: 0
+    additionalProperties: true
+
+schemas:
+  workspaces:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      id:
+        type: string
+        description: Unique identifier of the workspace.
+      name:
+        type:
+          - "null"
+          - string
+        description: Name of the workspace.
+
+  folders:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      id:
+        type: string
+        description: >-
+          Unique identifier of the folder. The list includes the home folder of the workspace, which has the
+          workspace id.
+      name:
+        type:
+          - "null"
+          - string
+        description: Name of the folder.
+      workspace_id:
+        type: string
+        description: Id of the workspace that holds the folder. Added by the connector.
+
+  projects:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      id:
+        type: string
+        description: Unique identifier of the project.
+      name:
+        type:
+          - "null"
+          - string
+        description: Name of the project.
+      icon:
+        type:
+          - "null"
+          - object
+        description: The emoji icon of the project, or null when the project has no icon.
+        additionalProperties: true
+        properties:
+          type:
+            type:
+              - "null"
+              - string
+          value:
+            type:
+              - "null"
+              - string
+      completed:
+        type:
+          - "null"
+          - boolean
+        description: True when the project itself is marked complete. It does not track task progress.
+      folder_id:
+        type: string
+        description: Id of the folder that holds the project. Added by the connector.
+
+  tasks:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      id:
+        type: string
+        description: Unique identifier of the task.
+      text:
+        type:
+          - "null"
+          - string
+        description: Text of the task.
+      parentId:
+        type:
+          - "null"
+          - string
+        description: Id of the parent task.
+      completed:
+        type:
+          - "null"
+          - boolean
+        description: True when the task is complete.
+      project_id:
+        type: string
+        description: Id of the project that holds the task. Added by the connector.
