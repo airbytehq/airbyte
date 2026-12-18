@@ -182,7 +182,7 @@ This connector outputs the following full refresh streams:
 This connector outputs the following incremental streams:
 
 - [Board issues](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/#api-rest-software-1-0-board-boardid-issue-get)
-- [Issue changelogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-changelog-get)
+- [Issue changelogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-changelog-bulkfetch-post)
 - [Issue comments](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-get)
 - [Issue worklogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/#api-rest-api-3-issue-issueidorkey-worklog-get)
 - [Issues](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-get)
@@ -200,7 +200,6 @@ If you sync the `workflows` stream and upgrade from a version earlier than `5.0.
 
 In the list above, a subset of streams makes one HTTP request per issue. These streams can significantly slow down a sync when you have many issues. If you use one or more of these streams and experience slowness, filter the issue list using the **Projects** configuration field, or remove these streams from the sync.
 
-* Issue changelogs
 * Issue comments
 * Issue properties
 * Issue remote links
@@ -208,6 +207,8 @@ In the list above, a subset of streams makes one HTTP request per issue. These s
 * Issue votes
 * Issue watchers
 * Issue worklogs
+
+The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent. If the issues of one request have more than 10,000 changelog entries, Jira can return an entry two times, and a sync mode without deduplication then writes two rows for it.
 
 ### Entity-Relationship Diagram (ERD)
 <EntityRelationshipDiagram></EntityRelationshipDiagram>
@@ -218,7 +219,7 @@ In the list above, a subset of streams makes one HTTP request per issue. These s
 
 Jira returns only the records the authenticating user or service account can see, so a missing stream is usually a permissions problem rather than a connector problem. Check that the account has Jira app access, the project permissions for the projects you sync, and, for the full `workflows` stream, the **Administer Jira** global permission.
 
-The connector also skips any request that Jira answers with HTTP 400 instead of failing the sync. Jira returns 400 for requests it considers invalid, such as a stream that queries a Jira feature your site doesn't have enabled, so a stream can finish successfully with no records. Check the sync logs for 400 responses if a stream returns less data than you expect. `board_issues` is the exception: it fails the sync on HTTP 400, except for boards that Jira reports as having no columns with a mapped status, which it skips.
+The connector also skips any request that Jira answers with HTTP 400 instead of failing the sync. Jira returns 400 for requests it considers invalid, such as a stream that queries a Jira feature your site doesn't have enabled, so a stream can finish successfully with no records. Check the sync logs for 400 responses if a stream returns less data than you expect. `board_issues` and `issue_changelogs` are the exceptions. `board_issues` fails the sync on HTTP 400, except for boards that Jira reports as having no columns with a mapped status, which it skips. `issue_changelogs` fails the sync on HTTP 400, because one request covers up to 1,000 issues.
 
 ### Recently updated issues are late or missing in `issues`, `board_issues`, or `sprint_issues`
 
@@ -266,6 +267,7 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                                                                |
 |:-----------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.0 | 2026-12-09 | [94349](https://github.com/airbytehq/airbyte/pull/94349) | `issue_changelogs` reads the changelogs of up to 1,000 issues per request through `POST /changelog/bulkfetch`. The connector converts the saved state, so no reset is necessary. The `created` and `updated` values are now in UTC (`+0000`) and no longer in the time zone of the authenticating user; the field types don't change. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is now absent and no longer `null`. The stream now fails on HTTP 400. |
 | 6.1.1 | 2026-11-10 | [91822](https://github.com/airbytehq/airbyte/pull/91822) | Update to source-declarative-manifest 7.47.0 base image |
 | 6.1.0 | 2026-10-20 | [80198](https://github.com/airbytehq/airbyte/pull/80198) | Migrate `board_issues` and `sprint_issues` from the deprecated `/rest/agile/1.0/` issue endpoints to `/rest/software/1.0/` before Atlassian removes them after 2026-11-01. `board_issues` now retries HTTP 500 errors instead of skipping the board; boards with no columns with a mapped status are still skipped |
 | 6.0.4 | 2026-10-13 | [88409](https://github.com/airbytehq/airbyte/pull/88409) | Type rendered comment bodies in `issues` (`renderedFields.comment.comments[].body`) as HTML strings. Avro/Parquet destinations now receive this value (previously null) as a string instead of a struct |

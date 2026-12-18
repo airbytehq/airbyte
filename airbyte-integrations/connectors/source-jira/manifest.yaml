@@ -12276,22 +12276,59 @@ definitions:
             - 'null'
             format: date-time
             readOnly: true
+  # https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-changelog-bulkfetch-post
   issue_changelogs_stream:
     $ref: "#/definitions/incremental_stream"
     name: issue_changelogs
+    state_migrations:
+      - type: CustomStateMigration
+        class_name: source_declarative_manifest.components.PerIssueToGlobalStateMigration
     retriever:
       $ref: "#/definitions/retriever"
+      requester:
+        $ref: "#/definitions/requester"
+        http_method: POST
+        # The shared error handler ignores 400. Here one ignored 400 drops the changelogs of up
+        # to 1000 issues, so this stream fails on 400.
+        error_handler:
+          type: DefaultErrorHandler
+          max_retries: 10
+        request_body_json:
+          # stream_partition.issue_id is a list of up to `group_size` issue IDs.
+          issueIdsOrKeys: "{{ stream_partition.issue_id }}"
+          # 10000 is the documented maximum. It counts changelog entries, not issues.
+          maxResults: 10000
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: CustomRecordExtractor
+          class_name: source_declarative_manifest.components.IssueChangelogsExtractor
+          field_path: ["issueChangeLogs"]
+      paginator:
+        type: DefaultPaginator
+        page_token_option:
+          type: RequestOption
+          inject_into: body_json
+          field_name: nextPageToken
+        pagination_strategy:
+          type: CursorPagination
+          cursor_value: "{{ response.get('nextPageToken') }}"
+          stop_condition: "{{ not response.get('nextPageToken') }}"
       partition_router:
-        type: SubstreamPartitionRouter
-        parent_stream_configs:
-          - type: ParentStreamConfig
-            stream: "#/definitions/issues_stream"
-            parent_key: id
-            partition_field: issue_id
-            incremental_dependency: true
+        # One request reads the changelogs of up to 1000 issues (the documented maximum for
+        # `issueIdsOrKeys`). The CDK keeps one global cursor for a grouped stream.
+        type: GroupingPartitionRouter
+        group_size: 1000
+        underlying_partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream: "#/definitions/issues_stream"
+              parent_key: id
+              partition_field: issue_id
+              incremental_dependency: true
     $parameters:
-      path: issue/{{ stream_slice.issue_id }}/changelog
-      extract_field: values
+      path: changelog/bulkfetch
     primary_key: id
     schema_loader:
       type: InlineSchemaLoader
@@ -12415,10 +12452,6 @@ definitions:
     transformations:
       - type: AddFields
         fields:
-          - path:
-              - issueId
-            value: "{{ stream_slice.issue_id }}"
-            value_type: string
           - path:
               - updated
             value: "{{ record.created }}"
