@@ -3,7 +3,9 @@
 import json
 import logging
 from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional
 from unittest import TestCase
+from urllib.parse import parse_qs, urlparse
 
 import freezegun
 from conftest import get_source
@@ -525,3 +527,83 @@ class TestIssuesStream(TestCase):
         output = read(source, config=config, catalog=catalog, state=state)
 
         assert len(output.records) == 2
+
+
+_DEFAULT_EXPAND = "renderedFields,transitions,changelog"
+
+
+@freezegun.freeze_time(_NOW.isoformat())
+class TestIssuesExpandOption(TestCase):
+    """
+    Tests for the `issues_expand` option, which sets the `expand` query parameter of the `issues` stream.
+
+    A missing or null option sends the expands that the stream sent before the option existed.
+    """
+
+    _ISSUE = {
+        "id": "10001",
+        "key": "PROJ-1",
+        "fields": {
+            "summary": "Test Issue 1",
+            "project": {"id": "10001", "key": "PROJ1"},
+            "created": "2024-01-01T00:00:00.000+0000",
+            "updated": "2024-01-15T00:00:00.000+0000",
+        },
+    }
+
+    def _read_and_get_expand_values(self, http_mocker: HttpMocker, config: Dict[str, Any]) -> List[Optional[List[str]]]:
+        http_mocker.get(
+            JiraRequestBuilder.issues_endpoint(_DOMAIN).with_any_query_params().build(),
+            JiraJqlResponseBuilder().with_records([self._ISSUE]).with_pagination(start_at=0, max_results=50, total=1, is_last=True).build(),
+        )
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        output = read(source, config=config, catalog=catalog)
+
+        assert len(output.records) == 1
+        issues_requests = [request for request in http_mocker._mocker.request_history if request.path.endswith("/search/jql")]
+        assert len(issues_requests) == 1
+        # `keep_blank_values` keeps an `expand=` parameter, so an empty value and a missing parameter stay different.
+        return [parse_qs(urlparse(request.url).query, keep_blank_values=True).get("expand") for request in issues_requests]
+
+    @HttpMocker()
+    def test_missing_option_sends_default_expand(self, http_mocker: HttpMocker):
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        assert "issues_expand" not in config
+
+        assert self._read_and_get_expand_values(http_mocker, config) == [[_DEFAULT_EXPAND]]
+
+    @HttpMocker()
+    def test_null_option_sends_default_expand(self, http_mocker: HttpMocker):
+        config = ConfigBuilder().with_domain(_DOMAIN).with_issues_expand(None).build()
+
+        assert self._read_and_get_expand_values(http_mocker, config) == [[_DEFAULT_EXPAND]]
+
+    @HttpMocker()
+    def test_empty_option_sends_no_expand_parameter(self, http_mocker: HttpMocker):
+        config = ConfigBuilder().with_domain(_DOMAIN).with_issues_expand([]).build()
+
+        assert self._read_and_get_expand_values(http_mocker, config) == [None]
+
+    @HttpMocker()
+    def test_subset_option_sends_only_selected_expand(self, http_mocker: HttpMocker):
+        config = ConfigBuilder().with_domain(_DOMAIN).with_issues_expand(["changelog"]).build()
+
+        assert self._read_and_get_expand_values(http_mocker, config) == [["changelog"]]
+
+    @HttpMocker()
+    def test_option_keeps_the_order_of_selected_expands(self, http_mocker: HttpMocker):
+        config = ConfigBuilder().with_domain(_DOMAIN).with_issues_expand(["changelog", "renderedFields"]).build()
+
+        assert self._read_and_get_expand_values(http_mocker, config) == [["changelog,renderedFields"]]
+
+    @HttpMocker()
+    def test_deprecated_issues_stream_expand_with_is_ignored(self, http_mocker: HttpMocker):
+        """
+        A 2023 config migration wrote `issues_stream_expand_with: []` for some users. The stream must not read
+        that hidden key, or those users would lose all expands.
+        """
+        config = ConfigBuilder().with_domain(_DOMAIN).with_issues_stream_expand_with([]).build()
+
+        assert self._read_and_get_expand_values(http_mocker, config) == [[_DEFAULT_EXPAND]]

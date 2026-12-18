@@ -1,7 +1,7 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 
 from datetime import datetime
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 
 class ConfigBuilder:
@@ -73,6 +73,11 @@ class ConfigBuilder:
     def with_issues_stream_expand_with(self, expand_with: List[str]) -> "ConfigBuilder":
         """Set the expand options for the issues stream."""
         self._config["issues_stream_expand_with"] = expand_with
+        return self
+
+    def with_issues_expand(self, issues_expand: Optional[List[str]]) -> "ConfigBuilder":
+        """Set the `issues_expand` option. Pass None to store an explicit null."""
+        self._config["issues_expand"] = issues_expand
         return self
 
     def with_render_fields(self, render_fields: bool) -> "ConfigBuilder":

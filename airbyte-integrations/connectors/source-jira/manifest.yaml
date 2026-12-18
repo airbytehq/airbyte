@@ -12446,7 +12446,9 @@ definitions:
             "{{ ('and project in ' + '(' + stream_slice.project_id + ') ') if stream_slice.project_id
             else '' }}"
             "ORDER BY updated asc"
-          expand: "renderedFields,transitions,changelog"
+          # A missing `issues_expand` keeps the expands sent before this option existed. A config migration
+          # removes a null value. An empty list renders as an empty string, so the CDK drops the `expand` parameter.
+          expand: "{{ config.get('issues_expand', ['renderedFields', 'transitions', 'changelog']) | join(',') }}"
         error_handler:
           $ref: "#/definitions/error_handler"
           response_filters:
@@ -14689,6 +14691,13 @@ spec:
                 path: ["domain"]
                 value: "{{ config.get('domain', '').split('://', 1)[-1].rstrip('/') }}"
             condition: "{{ config.get('domain', '') != '' and ('://' in config.get('domain', '') or config.get('domain', '').endswith('/')) }}"
+      - type: ConfigMigration
+        description: Remove a null `issues_expand` so that the `issues` stream uses the default expands
+        transformations:
+          - type: ConfigRemoveFields
+            field_pointers:
+              - ["issues_expand"]
+            condition: "{{ 'issues_expand' in config and config['issues_expand'] is none }}"
     validations:
       - type: DpathValidator
         field_path: ["domain"]
@@ -14872,6 +14881,28 @@ spec:
         - 5
         description: The number of worker threads to use for the sync.
         order: 6
+      issues_expand:
+        type: array
+        title: Issues expand
+        description: "The extra data that the `issues` stream requests for each issue.
+          `renderedFields` adds the fields in HTML format. `transitions` adds the
+          transitions that are available from the current status of the issue. `changelog`
+          adds only the 40 newest changelog entries; use the `issue_changelogs` stream
+          for the full history. The default selects all three. Each option makes the
+          read slower; `transitions` has the largest effect. When you remove an option,
+          the `issues` records do not contain the related field."
+        items:
+          type: string
+          enum:
+          - renderedFields
+          - transitions
+          - changelog
+        uniqueItems: true
+        default:
+        - renderedFields
+        - transitions
+        - changelog
+        order: 7
   advanced_auth:
     auth_flow_type: oauth2.0
     predicate_key:
