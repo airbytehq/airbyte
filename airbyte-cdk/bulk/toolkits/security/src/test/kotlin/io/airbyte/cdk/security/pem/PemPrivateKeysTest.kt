@@ -7,6 +7,7 @@ import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
 import java.io.StringReader
+import java.math.BigInteger
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
 import java.security.Security
@@ -15,6 +16,8 @@ import java.security.spec.ECGenParameterSpec
 import java.util.stream.Stream
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.DERNull
+import org.bouncycastle.asn1.misc.MiscObjectIdentifiers
+import org.bouncycastle.asn1.misc.ScryptParams
 import org.bouncycastle.asn1.pkcs.EncryptionScheme
 import org.bouncycastle.asn1.pkcs.KeyDerivationFunc
 import org.bouncycastle.asn1.pkcs.PBES2Parameters
@@ -379,6 +382,80 @@ class PemPrivateKeysTest {
     }
 
     @Test
+    fun `a key encrypted with scrypt opens, and one whose parameters need too much memory does not`() {
+        val pkcs8 = PemTestSupport.der(RSA.keyPem())
+        // The passphrase is read as UTF-8 in the first place: one way is tried.
+        for (passphrase in listOf(PASSPHRASE, "pässwörd-ключ-鍵")) {
+            val content = PemTestSupport.encryptPkcs8Scrypt(pkcs8, passphrase.toCharArray())
+            val key =
+                PemPrivateKeys.parse(
+                    content,
+                    KEY_SETTING,
+                    passphrase.toCharArray(),
+                    PASSPHRASE_SETTING,
+                )
+            assertTrue(PemTestSupport.isPair(key, RSA.certificate.publicKey))
+            assertConfigError(WRONG_PASSPHRASE, listOf(content), listOf(passphrase + "x")) {
+                PemPrivateKeys.parse(
+                    content,
+                    KEY_SETTING,
+                    (passphrase + "x").toCharArray(),
+                    PASSPHRASE_SETTING,
+                )
+            }
+        }
+
+        // The same key with the parameters of a derivation that needs 64 MiB, which is read,
+        // and with those of one that needs twice as much, which is refused before it runs.
+        val ordinary = PemTestSupport.encryptPkcs8Scrypt(pkcs8, PASSPHRASE.toCharArray())
+        fun withCost(costParameter: Int): String =
+            PemTestSupport.withEncryptionAlgorithm(ordinary) { algorithm ->
+                val parameters = PBES2Parameters.getInstance(algorithm.parameters)
+                val scrypt = ScryptParams.getInstance(parameters.keyDerivationFunc.parameters)
+                AlgorithmIdentifier(
+                    algorithm.algorithm,
+                    PBES2Parameters(
+                        KeyDerivationFunc(
+                            MiscObjectIdentifiers.id_scrypt,
+                            ScryptParams(
+                                scrypt.salt,
+                                BigInteger.valueOf(costParameter.toLong()),
+                                scrypt.blockSize,
+                                scrypt.parallelizationParameter,
+                                scrypt.keyLength,
+                            ),
+                        ),
+                        parameters.encryptionScheme,
+                    ),
+                )
+            }
+        // 128 bytes × block size 8 × 65536 = 64 MiB: derived, and then the wrong key for the
+        // content, because the content was encrypted with another cost parameter.
+        val atTheLimit = withCost(SIXTY_FOUR_MEBIBYTES / (128 * PemTestSupport.SCRYPT_BLOCK_SIZE))
+        assertConfigError(WRONG_PASSPHRASE, listOf(atTheLimit), listOf(PASSPHRASE)) {
+            PemPrivateKeys.parse(
+                atTheLimit,
+                KEY_SETTING,
+                PASSPHRASE.toCharArray(),
+                PASSPHRASE_SETTING,
+            )
+        }
+        val aboveTheLimit =
+            withCost(2 * SIXTY_FOUR_MEBIBYTES / (128 * PemTestSupport.SCRYPT_BLOCK_SIZE))
+        val large = withCost(ONE_GIBIBYTE / (128 * PemTestSupport.SCRYPT_BLOCK_SIZE))
+        for (content in listOf(aboveTheLimit, large)) {
+            assertConfigError(UNSUPPORTED_ENCRYPTION, listOf(content), listOf(PASSPHRASE)) {
+                PemPrivateKeys.parse(
+                    content,
+                    KEY_SETTING,
+                    PASSPHRASE.toCharArray(),
+                    PASSPHRASE_SETTING,
+                )
+            }
+        }
+    }
+
+    @Test
     fun `an encryption that the reader does not have is not a wrong passphrase`() {
         val pkcs8 = PemTestSupport.der(RSA.keyPem())
         val encrypted = PemTestSupport.encryptPkcs8(pkcs8, PASSPHRASE.toCharArray())
@@ -631,6 +708,12 @@ class PemPrivateKeysTest {
         private const val PASSPHRASE = "correct horse battery staple"
         private const val WRONG_PASSPHRASE =
             "Client key password: the passphrase does not open the private key."
+        private const val UNSUPPORTED_ENCRYPTION =
+            "Client key: the private key is encrypted with a cipher or a key derivation that " +
+                "is not supported. Use a key in PKCS#8 format that is encrypted with AES-256, " +
+                "or a key that is not encrypted."
+        private const val SIXTY_FOUR_MEBIBYTES = 64 * 1024 * 1024
+        private const val ONE_GIBIBYTE = 1024 * 1024 * 1024
         private const val UNSUPPORTED_ALGORITHM =
             "Client key: this kind of private key is not supported. Use an RSA key, an EC key " +
                 "on the curve P-256, P-384 or P-521, an Ed25519 key or a DSA key."

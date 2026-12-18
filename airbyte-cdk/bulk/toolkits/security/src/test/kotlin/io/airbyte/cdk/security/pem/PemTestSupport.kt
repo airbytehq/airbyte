@@ -33,11 +33,13 @@ import org.bouncycastle.crypto.digests.SHA1Digest
 import org.bouncycastle.crypto.generators.PKCS12ParametersGenerator
 import org.bouncycastle.crypto.params.KeyParameter
 import org.bouncycastle.crypto.params.ParametersWithIV
+import org.bouncycastle.crypto.util.ScryptConfig
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.PKCS8Generator
 import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8EncryptorBuilder
 import org.bouncycastle.openssl.jcajce.JcePEMEncryptorBuilder
 import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfoBuilder
+import org.bouncycastle.pkcs.jcajce.JcePKCSPBEOutputEncryptorBuilder
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -173,6 +175,31 @@ object PemTestSupport {
                 .build(builder.build())
         return pem("ENCRYPTED PRIVATE KEY", encrypted.encoded)
     }
+
+    /**
+     * An `ENCRYPTED PRIVATE KEY` block: PBES2 with scrypt and AES-256-CBC, as `openssl pkcs8 -topk8
+     * -scrypt` writes it. The defaults are the scrypt parameters of that command.
+     */
+    fun encryptPkcs8Scrypt(
+        pkcs8: ByteArray,
+        passphrase: CharArray,
+        costParameter: Int = SCRYPT_COST,
+        blockSize: Int = SCRYPT_BLOCK_SIZE,
+    ): String {
+        val encryptor =
+            JcePKCSPBEOutputEncryptorBuilder(
+                    ScryptConfig.Builder(costParameter, blockSize, 1).build(),
+                    PKCS8Generator.AES_256_CBC,
+                )
+                .setProvider(bouncyCastle)
+                .build(passphrase)
+        val encrypted =
+            PKCS8EncryptedPrivateKeyInfoBuilder(PrivateKeyInfo.getInstance(pkcs8)).build(encryptor)
+        return pem("ENCRYPTED PRIVATE KEY", encrypted.encoded)
+    }
+
+    const val SCRYPT_COST = 16384
+    const val SCRYPT_BLOCK_SIZE = 8
 
     /**
      * An `ENCRYPTED PRIVATE KEY` block of the PKCS#12 scheme with SHA-1 and three-key triple DES,

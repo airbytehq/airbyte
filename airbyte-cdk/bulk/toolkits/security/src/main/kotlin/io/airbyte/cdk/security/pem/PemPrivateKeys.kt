@@ -3,6 +3,7 @@ package io.airbyte.cdk.security.pem
 
 import io.airbyte.cdk.ConfigErrorException
 import java.io.StringReader
+import java.math.BigInteger
 import java.nio.CharBuffer
 import java.security.GeneralSecurityException
 import java.security.KeyFactory
@@ -15,6 +16,7 @@ import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.ASN1Primitive
 import org.bouncycastle.asn1.edec.EdECObjectIdentifiers
 import org.bouncycastle.asn1.misc.MiscObjectIdentifiers
+import org.bouncycastle.asn1.misc.ScryptParams
 import org.bouncycastle.asn1.pkcs.PBES2Parameters
 import org.bouncycastle.asn1.pkcs.PBKDF2Params
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
@@ -49,7 +51,9 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo
  *   schemes other than PBES2 with scrypt or with PBKDF2 and a function other than HMAC-SHA1. For
  *   these other schemes the first way is UTF-8 already, and one passphrase is tried.
  * - An encrypted key whose cipher or key derivation the reader does not have is refused with a
- *   message that says so. It is not reported as a wrong passphrase.
+ *   message that says so. It is not reported as a wrong passphrase. The same holds for a key whose
+ *   scrypt parameters need more than 64 MiB of memory: the key derivation takes that memory from
+ *   the heap of the connector, and the parameters come from the pasted key.
  * - A SEC1 key without its curve takes the curve from the `EC PARAMETERS` block before it. When the
  *   key contains its public point, which the tools write by default, the reader computes the point
  *   from the private value on that curve and refuses a block that gives another point. A key
@@ -69,6 +73,10 @@ object PemPrivateKeys {
     private const val ASCII_LIMIT = 0x80
     private const val BYTE_MASK = 0xFF
     private val PROBE = byteArrayOf(1)
+    private val SCRYPT_BLOCK_BYTES = BigInteger.valueOf(128)
+
+    /** 64 MiB: four times what the scrypt parameters of OpenSSL need by default. */
+    private val MAXIMUM_SCRYPT_MEMORY = BigInteger.valueOf(64L * 1024 * 1024)
     private val SUPPORTED_LABELS =
         setOf(
             PRIVATE_KEY,
@@ -162,6 +170,7 @@ object PemPrivateKeys {
         algorithm: AlgorithmIdentifier,
         passphrase: CharArray,
     ): InputDecryptorProvider {
+        if (scryptMemory(algorithm) > MAXIMUM_SCRYPT_MEMORY) throw UnsupportedEncryption()
         val decryptor: InputDecryptor =
             try {
                 JceOpenSSLPKCS8DecryptorProviderBuilder()
@@ -173,6 +182,28 @@ object PemPrivateKeys {
             }
         return InputDecryptorProvider { decryptor }
     }
+
+    /**
+     * The bytes of memory that the key derivation of [algorithm] needs when it is scrypt: 128 times
+     * the block size times the cost parameter. Zero for another key derivation, and for parameters
+     * that cannot be read, which the decryption then refuses.
+     */
+    private fun scryptMemory(algorithm: AlgorithmIdentifier): BigInteger =
+        try {
+            val derivation =
+                algorithm
+                    .takeIf { it.algorithm == PKCSObjectIdentifiers.id_PBES2 }
+                    ?.let { PBES2Parameters.getInstance(it.parameters).keyDerivationFunc }
+                    ?.takeIf { it.algorithm == MiscObjectIdentifiers.id_scrypt }
+            if (derivation == null) {
+                BigInteger.ZERO
+            } else {
+                val parameters = ScryptParams.getInstance(derivation.parameters)
+                SCRYPT_BLOCK_BYTES.multiply(parameters.blockSize).multiply(parameters.costParameter)
+            }
+        } catch (_: Exception) {
+            BigInteger.ZERO
+        }
 
     /**
      * True when the PKCS#8 decryption turns the passphrase into its UTF-8 bytes: PBES2 with scrypt,
