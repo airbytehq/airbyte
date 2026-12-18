@@ -249,7 +249,7 @@ The Flat File V2 Settlement Report stream (`GET_V2_SETTLEMENT_REPORT_DATA_FLAT_F
 - **Each report is downloaded once per successful sync.** If a sync fails or is cancelled partway through, the next sync downloads the same reports again. This stream has no primary key, so an append destination gets duplicate rows. **Period In Days** and **Report Stream Lookback Window (Hours)** don't apply to this stream.
 - **Report status.** The connector waits for reports that are still in progress. It skips reports with a `CANCELLED` or `FATAL` status, because they have no file.
 - **One row per charge or fee.** Each charge, fee, or credit is a row described by `amount-type`, `amount-description`, and `amount`. Amazon formats `amount` in the marketplace's local number format, for example `95,00` instead of `95.00` in EU marketplaces, so the connector emits it as a string.
-- **Timestamps.** The connector converts date-time fields such as `posted-date-time` from Amazon's format, such as `2026-09-14 22:51:31 UTC`, to ISO 8601 (`2026-09-14T22:51:31+00:00`). It passes `posted-date` through unchanged in Amazon's format. Empty date and date-time fields become `null`.
+- **Timestamps.** The connector converts settlement dates and UTC timestamps to ISO 8601. For example, it converts `01.10.2026` to `2026-10-01` and `01.10.2026 08:15:42 UTC` to `2026-10-01T08:15:42+00:00`. Empty date and date-time fields become `null`.
 
 Version 7.0.0 replaced the Flat File Settlement Report stream (`GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE`), which Amazon removed on November 11, 2026, with this stream. See the [migration guide](/integrations/sources/amazon-seller-partner-migrations#upgrading-to-700).
 
@@ -542,6 +542,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 7.0.6 | 2026-12-05 | [94193](https://github.com/airbytehq/airbyte/pull/94193) | Normalize day-first dates and UTC timestamps in V2 settlement reports. |
 | 7.0.5 | 2026-11-17 | [90445](https://github.com/airbytehq/airbyte/pull/90445) | Update dependencies |
 | 7.0.4 | 2026-11-16 | [92536](https://github.com/airbytehq/airbyte/pull/92536) | Fix date parsing for the Seller Feedback report when Amazon returns 4-digit years. |
 | 7.0.3 | 2026-11-13 | [77742](https://github.com/airbytehq/airbyte/pull/77742) | Add `createdBefore` to the `VendorOrdersStatus` schema so it matches the stream's cursor, unblocking `Incremental \| Append + Deduped`. |

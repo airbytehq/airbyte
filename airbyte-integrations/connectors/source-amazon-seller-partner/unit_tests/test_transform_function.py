@@ -168,6 +168,24 @@ def test_transform_ledger_reports(input_data, expected_data):
                 "dataEndTime": "2022-07-31",
             },
         ),
+        (
+            {
+                "settlement-start-date": "29.09.2026 22:51:31 UTC",
+                "settlement-end-date": "01.10.2026 22:51:31 UTC",
+                "deposit-date": "02.10.2026 22:51:31 UTC",
+                "posted-date": "01.10.2026",
+                "posted-date-time": "01.10.2026 08:15:42 UTC",
+                "dataEndTime": "2026-10-02",
+            },
+            {
+                "settlement-start-date": "2026-09-29T22:51:31+00:00",
+                "settlement-end-date": "2026-10-01T22:51:31+00:00",
+                "deposit-date": "2026-10-02T22:51:31+00:00",
+                "posted-date": "2026-10-01",
+                "posted-date-time": "2026-10-01T08:15:42+00:00",
+                "dataEndTime": "2026-10-02",
+            },
+        ),
         ({"posted-date-time": "", "dataEndTime": "2022-07-31"}, {"posted-date-time": None, "dataEndTime": "2022-07-31"}),
     ),
 )
