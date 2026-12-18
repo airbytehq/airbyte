@@ -31,9 +31,8 @@ If you are currently using username and password authentication, see the [Snowfl
 
 ### Step 2: Set up Airbyte-specific entities in Snowflake
 
-To set up the Snowflake destination connector, you need to create Airbyte-specific Snowflake
-entities (a warehouse, database, schema, service user, and role) with the `OWNERSHIP` permission to write
-data into Snowflake, track costs pertaining to Airbyte, and control permissions at a granular level.
+Set up a dedicated warehouse, database, service user, and role to track Airbyte costs and control
+access. The example script grants database `OWNERSHIP` to the Airbyte role.
 
 You can use the following script in a new
 [Snowflake worksheet](https://docs.snowflake.com/en/user-guide/ui-worksheet.html) to create the
@@ -106,10 +105,8 @@ commit;
   Make sure to select the **All Queries** checkbox if using the Classic Console or select and highlight the entire query if you are using Snowsight.
 
 :::info
-Airbyte automatically creates the necessary schemas in your Snowflake destination database.
-To enable this, ensure the connection user has `CREATE SCHEMA` privileges on the target database.
-If you prefer to create schemas manually, that's supported—however, our connection user must have `OWNERSHIP` privileges on those schemas.
-This allows us to manage tables and other objects required for the integration to function properly.
+You can let Airbyte create schemas or create them yourself. To grant access without giving the
+Airbyte role database or schema ownership, see [Least-privilege access](#least-privilege-access-optional).
 :::
 
 :::info Cost-saving tip
@@ -224,6 +221,72 @@ Keep the following in mind when you use a PAT:
 - **Tokens expire.** A PAT expires after the number of days you set with `DAYS_TO_EXPIRY` (15 days by default, up to 365). When the token expires, syncs fail until you create a new token and update the **Programmatic Access Token** field. Plan to rotate the token before it expires. Key pair authentication doesn't have this limitation.
 - **Network policy.** By default, Snowflake requires a [network policy](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens#label-pat-prerequisites-network) on the user to generate or use a PAT. If you're using Airbyte Cloud, make sure that policy allows Airbyte's [IP addresses](/platform/operating-airbyte/ip-allowlist). See [Step 3](#step-3-configure-network-policies).
 - **Service users.** For users with `TYPE = SERVICE`, Snowflake requires `ROLE_RESTRICTION` when you create the token. If an authentication policy restricts the allowed methods, include `PROGRAMMATIC_ACCESS_TOKEN` in `AUTHENTICATION_METHODS`.
+
+## Least-privilege access (optional)
+
+The Airbyte service user doesn't need an administrative role, and its dedicated role doesn't need
+database ownership. In [Step 2](#step-2-set-up-airbyte-specific-entities-in-snowflake), keep the
+role assignment to the service user and the warehouse `USAGE` grant, but replace the database
+`OWNERSHIP` grant with the grants from one option below. Use the names of your Snowflake objects
+in the examples. Warehouse `USAGE` is sufficient when `AUTO_RESUME = TRUE`; you don't need to grant
+`OPERATE` for Airbyte to resume the warehouse.
+
+If you're changing an existing setup, these grants don't remove existing privileges. Have your
+Snowflake administrator review the current grants and transfer any database or schema ownership
+you want the administrator to retain.
+
+Set **Role** in the destination to `AIRBYTE_ROLE` (or the name you chose). The Snowflake user's
+default role doesn't need to match when you set **Role** explicitly. If you use a
+[programmatic access token](#programmatic-access-token-authentication), use the same role in
+`ROLE_RESTRICTION`.
+
+### Option 1: let Airbyte create schemas
+
+Grant database `USAGE` and `CREATE SCHEMA`. Airbyte owns the schemas it creates, so you don't need
+to grant access to each of those schemas separately. For any schema that another role already
+owns, apply the corresponding schema grants from Option 2.
+
+```sql
+grant USAGE, CREATE SCHEMA on database AIRBYTE_DATABASE to role AIRBYTE_ROLE;
+```
+
+### Option 2: create schemas before syncing
+
+Grant database `USAGE` without `CREATE SCHEMA`. Have a Snowflake administrator create the default
+schema you enter in **Schema**, any additional schemas your
+[destination namespaces](#namespace-support) map to, and the internal schema. Repeat the output
+schema grant for each output schema, including when you add a new destination namespace. The
+Airbyte role doesn't need to own any of these schemas.
+
+Use the exact internal schema name in **Airbyte Internal Table Dataset Name** (`raw_data_schema`).
+The default is lowercase `"airbyte_internal"`. With Snowflake's default identifier settings,
+unquoted `AIRBYTE_INTERNAL` is a different name and only works here if you configure that name
+explicitly.
+
+```sql
+grant USAGE on database AIRBYTE_DATABASE to role AIRBYTE_ROLE;
+
+create schema if not exists AIRBYTE_DATABASE.AIRBYTE_SCHEMA;
+grant USAGE, CREATE TABLE on schema AIRBYTE_DATABASE.AIRBYTE_SCHEMA to role AIRBYTE_ROLE;
+
+create schema if not exists AIRBYTE_DATABASE."airbyte_internal";
+grant USAGE, CREATE TABLE, CREATE STAGE on schema AIRBYTE_DATABASE."airbyte_internal" to role AIRBYTE_ROLE;
+```
+
+Keep `CREATE STAGE` on the internal schema even if the stages already exist. Airbyte issues
+`CREATE STAGE IF NOT EXISTS` during syncs.
+
+### Restore table ownership
+
+With either option, Airbyte owns the tables it creates and needs table ownership for operations
+such as full refresh overwrite and schema evolution. If a restore or migration recreates an
+Airbyte-managed table under another role, transfer ownership back before resuming syncs. Repeat
+this for each affected table.
+
+```sql
+grant OWNERSHIP on table AIRBYTE_DATABASE.AIRBYTE_SCHEMA.AIRBYTE_TABLE
+to role AIRBYTE_ROLE COPY CURRENT GRANTS;
+```
 
 ## Output schema
 
