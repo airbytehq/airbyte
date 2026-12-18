@@ -65,6 +65,15 @@ def test_source_streams(config, stream_len):
     assert len(streams) == stream_len
 
 
+def test_discover_advertisers_exposes_both_industry_fields(config: dict) -> None:
+    catalog = get_source(config=config).discover(logger=MagicMock(), config=config)
+    advertisers_schema = next(stream.json_schema for stream in catalog.streams if stream.name == "advertisers")
+
+    for field in ("industry", "industry_id"):
+        assert set(advertisers_schema["properties"][field]["type"]) == {"null", "string"}
+        assert field not in advertisers_schema.get("required", [])
+
+
 @pytest.mark.parametrize(
     "environment",
     [
