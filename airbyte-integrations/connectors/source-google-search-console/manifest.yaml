@@ -305,6 +305,7 @@ spec:
                 name:
                   type: string
                   minLength: 1
+                  pattern: '^[^{\\]*$'
       - type: DpathValidator
         field_path: ["custom_reports_array", "*", "dimensions"]
         validation_strategy:
