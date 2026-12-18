@@ -6,6 +6,31 @@
     "type" : "object",
     "additionalProperties" : true,
     "properties" : {
+      "authentication" : {
+        "oneOf" : [ {
+          "title" : "Service Account Key",
+          "type" : "object",
+          "additionalProperties" : true,
+          "properties" : {
+            "auth_type" : {
+              "type" : "string",
+              "enum" : [ "SERVICE_ACCOUNT_KEY" ],
+              "default" : "SERVICE_ACCOUNT_KEY"
+            },
+            "credentials_json" : {
+              "type" : "string",
+              "description" : "The JSON key of the service account that writes to BigQuery.",
+              "title" : "Service Account Key JSON",
+              "airbyte_secret" : true
+            }
+          },
+          "required" : [ "auth_type", "credentials_json" ]
+        } ],
+        "title" : "Authentication",
+        "group" : "connection",
+        "order" : 4,
+        "type" : "object"
+      },
       "project_id" : {
         "type" : "string",
         "description" : "The GCP project ID for the project containing the target BigQuery dataset. Read more <a href=\"https://cloud.google.com/resource-manager/docs/creating-managing-projects#identifying_projects\">here</a>.",
@@ -42,7 +67,7 @@
             },
             "credential" : {
               "oneOf" : [ {
-                "title" : "HMAC key",
+                "title" : "HMAC Key",
                 "type" : "object",
                 "additionalProperties" : true,
                 "properties" : {
@@ -70,7 +95,7 @@
                 },
                 "required" : [ "credential_type", "hmac_key_access_id", "hmac_key_secret" ]
               } ],
-              "description" : "An HMAC key is a type of credential and can be associated with a service account or a user account in Cloud Storage. Read more <a href=\"https://cloud.google.com/storage/docs/authentication/hmackeys\">here</a>.",
+              "description" : "Use an HMAC key or the workload's Application Default Credentials on a deployment that supports keyless authentication.",
               "title" : "Credential",
               "order" : 0,
               "type" : "object"
@@ -122,12 +147,12 @@
       },
       "credentials_json" : {
         "type" : "string",
-        "description" : "The contents of the JSON service account key. Check out the <a href=\"https://docs.airbyte.com/integrations/destinations/bigquery#service-account-key\">docs</a> if you need help generating this key. On a self-managed deployment, default credentials are used if this field is left empty.",
+        "description" : "Legacy service account key. Use Authentication when setting up a new connection.",
         "title" : "Service Account Key JSON",
         "group" : "connection",
         "order" : 4,
         "airbyte_secret" : true,
-        "always_show" : true
+        "airbyte_hidden" : true
       },
       "job_project_id" : {
         "type" : "string",
@@ -162,7 +187,7 @@
         "order" : 8
       }
     },
-    "required" : [ "project_id", "dataset_location", "dataset_id", "credentials_json" ],
+    "required" : [ "project_id", "dataset_location", "dataset_id" ],
     "groups" : [ {
       "id" : "connection",
       "title" : "Connection"
@@ -172,6 +197,11 @@
     }, {
       "id" : "advanced",
       "title" : "Advanced"
+    } ],
+    "anyOf" : [ {
+      "required" : [ "authentication" ]
+    }, {
+      "required" : [ "credentials_json" ]
     } ]
   },
   "supportsIncremental" : true,
