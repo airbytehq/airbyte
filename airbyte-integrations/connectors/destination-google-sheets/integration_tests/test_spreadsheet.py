@@ -3,6 +3,7 @@
 #
 
 
+import pytest
 from destination_google_sheets.client import GoogleSheetsClient
 from destination_google_sheets.helpers import get_spreadsheet_id
 from destination_google_sheets.spreadsheet import GoogleSheets
@@ -58,6 +59,26 @@ def test_clean_worksheet_keeps_a_row_below_frozen_rows():
         assert TEST_SPREADSHEET.open_worksheet(TEST_STREAM).rows == 3
     finally:
         test_wks.frozen_rows = 0
+
+
+@pytest.mark.parametrize("frozen_rows", [0, 2])
+def test_repeated_overwrites_keep_worksheet_size(frozen_rows):
+    records = [["1", "a"], ["2", "b"], ["3", "c"]]
+    expected = [{"id": 1, "key": "a"}, {"id": 2, "key": "b"}, {"id": 3, "key": "c"}]
+    TEST_SPREADSHEET.open_worksheet(TEST_STREAM).frozen_rows = frozen_rows
+    try:
+        rows_after_each_sync = []
+        for _ in range(2):
+            TEST_SPREADSHEET.clean_worksheet(TEST_STREAM)
+            TEST_SPREADSHEET.set_headers(TEST_STREAM, ["id", "key"])
+            TEST_SPREADSHEET.open_worksheet(TEST_STREAM).append_table(records, start="A2", dimension="ROWS")
+            test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
+            assert test_wks.get_all_records() == expected
+            rows_after_each_sync.append(test_wks.rows)
+        assert rows_after_each_sync[1] == rows_after_each_sync[0]
+    finally:
+        TEST_SPREADSHEET.open_worksheet(TEST_STREAM).frozen_rows = 0
+        TEST_SPREADSHEET.clean_worksheet(TEST_STREAM)
 
 
 def test_set_headers():
