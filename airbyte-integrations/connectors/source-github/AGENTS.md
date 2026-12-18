@@ -271,8 +271,10 @@ override credentials, or a self-managed deployment) usually does.
   `allowedHosts`.
 - `ConfigNormalization._can_refresh_oauth_token` enables the refresh only when `credentials`
   has `refresh_token`, `client_id` and `client_secret`, the config has no root-level
-  `access_token` (it outranks `credentials` in the token precedence), and the `api_url` host is
-  `api.github.com`. The refresh endpoint is hard-coded to github.com, so the client secret and
+  `access_token` (it outranks `credentials` in the token precedence), `credentials` is not the
+  personal access token option (no `option_title: PAT Credentials`, no `personal_access_token`: the
+  spec does not close either option, so OAuth fields can linger after a switch to a token), and the
+  `api_url` host is `api.github.com`. The refresh endpoint is hard-coded to github.com, so the client secret and
   refresh token are never sent to a host the config does not name. GitHub Enterprise Server and
   GitHub Enterprise Cloud with data residency keep the stored token; nobody has tested a refresh
   against either.

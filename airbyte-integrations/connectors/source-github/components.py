@@ -806,11 +806,15 @@ class ConfigNormalization(ConfigTransformation):
         A root-level `access_token` (legacy) wins over `credentials`, so it keeps the token
         authenticator. The refresh endpoint is on github.com, so any other `api_url` host keeps it
         too: the client secret and refresh token are never sent to a host the config does not name.
+        A config on the personal access token option keeps it as well, even when it still holds OAuth
+        fields from an earlier setup: the spec does not close either option, so they can linger.
         """
         credentials = config.get("credentials")
         return (
             isinstance(credentials, Mapping)
             and "access_token" not in config
+            and credentials.get("option_title") != "PAT Credentials"
+            and not credentials.get("personal_access_token")
             and all(credentials.get(key) for key in ("refresh_token", "client_id", "client_secret"))
             and urlparse(config["api_url"]).hostname == "api.github.com"
         )

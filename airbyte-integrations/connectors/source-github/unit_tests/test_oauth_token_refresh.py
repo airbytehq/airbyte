@@ -67,6 +67,14 @@ def read_branches(source):
     return [record for partition in stream.generate_partitions() for record in partition.read()]
 
 
+_LEFTOVER_OAUTH_FIELDS = {
+    "client_id": "client-id",
+    "client_secret": "client-secret",
+    "refresh_token": "stale-refresh-token",
+    "token_expiry_date": EXPIRED,
+}
+
+
 @pytest.mark.parametrize(
     "config, expected",
     [
@@ -88,6 +96,27 @@ def read_branches(source):
             {"credentials": {"option_title": "PAT Credentials", "personal_access_token": "pat"}, "repositories": ["org/repo"]},
             "disabled",
             id="personal_access_token",
+        ),
+        pytest.param(
+            {
+                "credentials": {"option_title": "PAT Credentials", "personal_access_token": "pat", **_LEFTOVER_OAUTH_FIELDS},
+                "repositories": ["org/repo"],
+            },
+            "disabled",
+            id="personal_access_token_with_leftover_oauth_fields",
+        ),
+        pytest.param(
+            {"credentials": {"personal_access_token": "pat", **_LEFTOVER_OAUTH_FIELDS}, "repositories": ["org/repo"]},
+            "disabled",
+            id="personal_access_token_without_option_title_with_leftover_oauth_fields",
+        ),
+        pytest.param(
+            {
+                "credentials": {"option_title": "PAT Credentials", "access_token": "token", **_LEFTOVER_OAUTH_FIELDS},
+                "repositories": ["org/repo"],
+            },
+            "disabled",
+            id="pat_option_title_with_leftover_oauth_fields",
         ),
     ],
 )
@@ -570,3 +599,24 @@ def test_given_several_untracked_tokens_when_401_then_config_error_at_once_with_
     assert "GitHub authentication failed (HTTP 401)" in error.value.message
     assert branches.call_count == 1
     assert not sleep_mock.called
+
+
+def test_given_personal_access_token_with_leftover_oauth_fields_when_read_then_the_token_is_sent_and_nothing_is_refreshed(
+    requests_mock, rate_limit_mock_response, capsys
+):
+    """A source moved from OAuth to a personal access token may keep the hidden OAuth fields. It must
+    sync with the token, as before refresh support, instead of spending a stale refresh token."""
+    branches = mock_repository(requests_mock)
+    refresh = mock_refresh(requests_mock)
+    config = {
+        "credentials": {"option_title": "PAT Credentials", "personal_access_token": "pat", **_LEFTOVER_OAUTH_FIELDS},
+        "repositories": ["org/repo"],
+    }
+    source = make_source(config=config)
+    capsys.readouterr()
+
+    read_branches(source)
+
+    assert branches.last_request.headers["Authorization"] == "token pat"
+    assert refresh.call_count == 0
+    assert emitted_configs(capsys) == []
