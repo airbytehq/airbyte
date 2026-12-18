@@ -26,10 +26,14 @@ This page contains the setup guide and reference information for the [Pardot (Sa
   1. In Salesforce Setup, create an [External Client App](https://help.salesforce.com/s/articleView?id=xcloud.external_client_apps.htm&type=5) with OAuth enabled. Since Spring '26, Salesforce no longer lets you create new connected apps by default. Existing connected apps keep working.
   2. Select the **Manage Pardot services (`pardot_api`)** and **Perform requests at any time (`refresh_token`, `offline_access`)** OAuth scopes. Account Engagement rejects tokens that don't have the `pardot_api` scope. See [Account Engagement API authentication](https://developer.salesforce.com/docs/marketing/pardot/guide/authentication.html).
   3. Use the OAuth web server (authorization code) flow to get a refresh token for a user who has access to Account Engagement.
-  4. Don't turn on **Refresh Token Rotation** or **Immediately expire refresh token** for this app. The connector stores one refresh token and can't save a new one that Salesforce issues on every refresh.
+  4. Starting with Pardot connector version 1.0.66, Airbyte saves rotated refresh tokens for existing sources. Don't select **Immediately expire refresh token**: that policy prevents Airbyte from exchanging the refresh token for a new access token.
+
+  When **Refresh Token Rotation** is enabled and Airbyte tests a new source before saving it, Salesforce replaces the refresh token during the test, but Airbyte has no source ID to save the replacement against. You must replace the refresh token once after creating the source: generate a new refresh token in Salesforce, paste it into the saved source's settings, and select **Test & Save**. This check uses the saved source's ID, so Airbyte can save the replacement token.
+
+  With rotation enabled, use a separate Pardot source and refresh token for each connection. Avoid overlapping syncs that use the same refresh token. Each sync process holds its own copy, and Salesforce revokes the token chain if a process tries to reuse a token that another process has already rotated.
 
 :::caution Refresh tokens expire after 30 days without use
-Starting November 4, 2026, Salesforce expires production refresh tokens that haven't been used for 30 days. Every sync uses the refresh token and restarts that 30-day window. A connection that syncs at least once every 30 days keeps working. If a connection is paused, or scheduled to sync less often than every 30 days, its refresh token expires and syncs fail to authenticate. To recover, generate a new refresh token and update the source.
+Starting November 4, 2026, Salesforce expires production refresh tokens that haven't been used for 30 days. Exchanging a refresh token for a new access token restarts that 30-day window. If Airbyte doesn't exchange the token within that window, for example because you paused the connection, syncs fail to authenticate. To recover, generate a new refresh token and update the source.
 :::
 
 ### Optional configuration options
@@ -101,6 +105,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject               |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------- |
+| 1.0.66-rc.1 | 2026-12-12 | [94429](https://github.com/airbytehq/airbyte/pull/94429) | Save rotated Salesforce refresh tokens for existing sources and prompt users to re-authenticate when Salesforce rejects a refresh token. |
 | 1.0.65 | 2026-11-17 | [93309](https://github.com/airbytehq/airbyte/pull/93309) | Update dependencies |
 | 1.0.64 | 2026-11-16 | [90951](https://github.com/airbytehq/airbyte/pull/90951) | Show a specific message when the Pardot daily API request limit is reached |
 | 1.0.63 | 2026-11-10 | [91648](https://github.com/airbytehq/airbyte/pull/91648) | Update dependencies |
