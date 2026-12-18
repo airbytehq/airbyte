@@ -21,7 +21,7 @@ definitions:
           path: /business-units/find
           http_method: GET
           request_headers:
-            apikey: "{{ config['client_id'] }}"
+            apikey: "{{ config['credentials']['client_id'] }}"
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
@@ -143,7 +143,7 @@ definitions:
           path: /business-units/all
           http_method: GET
           request_headers:
-            apikey: "{{ config['client_id'] }}"
+            apikey: "{{ config['credentials']['client_id'] }}"
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
@@ -190,10 +190,10 @@ definitions:
     authenticator:
       type: SelectiveAuthenticator
       authenticators:
+        # The public streams send the API key in `request_headers`. The CDK
+        # rejects a second `apikey` header from an authenticator.
         apikey:
-          type: ApiKeyAuthenticator
-          header: apikey
-          api_token: "{{ config['client_id'] }}"
+          type: NoAuth
         oauth2.0:
           type: OAuthAuthenticator
           client_id: "{{ config['credentials']['client_id'] }}"
@@ -205,11 +205,14 @@ definitions:
           refresh_token_updater:
             refresh_token_name: refresh_token
             access_token_config_path:
-              - oauth_access_token
+              - credentials
+              - access_token
             token_expiry_date_config_path:
-              - oauth_token_expiry_date
+              - credentials
+              - token_expiry_date
             refresh_token_config_path:
-              - client_refresh_token
+              - credentials
+              - refresh_token
           token_refresh_endpoint: >-
             https://api.trustpilot.com/v1/oauth/oauth-business-users-for-applications/accesstoken
       authenticator_selection_path:
@@ -319,6 +322,33 @@ spec:
           - www.mydomain.com
         order: 2
     additionalProperties: true
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    config_migrations:
+      - type: ConfigMigration
+        description: >-
+          Versions 0.4.0 to 0.4.12 saved the rotated OAuth tokens in top-level
+          keys that the spec does not declare. Move them into credentials.
+        transformations:
+          - type: ConfigAddFields
+            condition: "{{ value | length > 0 }}"
+            fields:
+              - type: AddedFieldDefinition
+                path: ["credentials", "refresh_token"]
+                value: "{{ config.get('client_refresh_token') or '' }}"
+                value_type: string
+              - type: AddedFieldDefinition
+                path: ["credentials", "access_token"]
+                value: "{{ config.get('oauth_access_token') or '' }}"
+                value_type: string
+              - type: AddedFieldDefinition
+                path: ["credentials", "token_expiry_date"]
+                value: "{{ config.get('oauth_token_expiry_date') or '' }}"
+          - type: ConfigRemoveFields
+            field_pointers:
+              - ["client_refresh_token"]
+              - ["oauth_access_token"]
+              - ["oauth_token_expiry_date"]
 
 metadata:
   autoImportSchema:
