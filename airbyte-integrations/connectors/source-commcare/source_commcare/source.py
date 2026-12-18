@@ -4,7 +4,8 @@
 
 import re
 from abc import ABC
-from datetime import datetime
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional, Tuple, Union
 from urllib.parse import parse_qs
 
@@ -29,7 +30,21 @@ class RateLimitBackoffStrategy(BackoffStrategy):
     ) -> Optional[float]:
         if not isinstance(response_or_exception, requests.Response) or response_or_exception.status_code != 429:
             return None
-        return float(response_or_exception.headers.get("Retry-After") or DEFAULT_RATE_LIMIT_WAIT_SECONDS)
+        return self._retry_after_seconds(response_or_exception.headers.get("Retry-After"))
+
+    @staticmethod
+    def _retry_after_seconds(retry_after: Optional[str]) -> float:
+        # Retry-After is a number of seconds or an HTTP date
+        if not retry_after:
+            return DEFAULT_RATE_LIMIT_WAIT_SECONDS
+        try:
+            seconds = float(retry_after)
+        except ValueError:
+            try:
+                seconds = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                return DEFAULT_RATE_LIMIT_WAIT_SECONDS
+        return max(seconds, 0.0)
 
 
 # Basic full refresh stream

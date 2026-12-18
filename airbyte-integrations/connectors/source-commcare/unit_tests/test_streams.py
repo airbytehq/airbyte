@@ -2,12 +2,13 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 from urllib.parse import parse_qs, urlparse
 
 import pytest
 import requests
-from source_commcare.source import CommcareStream, Form, SourceCommcare
+from source_commcare.source import CommcareStream, Form, RateLimitBackoffStrategy, SourceCommcare
 
 from airbyte_cdk.models import (
     AirbyteMessage,
@@ -157,6 +158,7 @@ def test_incremental_read_without_state(requests_mock):
     [
         pytest.param({"status_code": 429, "headers": {"Retry-After": "42.5"}}, 43.5, id="rate_limit_with_wait_time"),
         pytest.param({"status_code": 429}, 61, id="rate_limit_without_wait_time"),
+        pytest.param({"status_code": 429, "headers": {"Retry-After": "0"}}, 1, id="rate_limit_with_zero_wait"),
         pytest.param({"status_code": 503}, 1, id="server_error_keeps_default_wait"),
         pytest.param({"exc": requests.exceptions.ConnectionError}, 1, id="connection_error_keeps_default_wait"),
     ],
@@ -173,6 +175,26 @@ def test_retry_waits_for_the_rate_limit_window(requests_mock, mocker, path, erro
     output.raise_if_errors()
     assert [message.record.data["id"] for message in output.records] == ["f1", "c1"]
     assert [call.args[0] for call in sleep.call_args_list if call.args[0]] == [expected_wait]
+
+
+@pytest.mark.parametrize(
+    "retry_after, expected_wait",
+    [
+        pytest.param("1.5", 1.5, id="seconds"),
+        pytest.param(lambda: format_datetime(datetime.now(timezone.utc) + timedelta(seconds=30), usegmt=True), 30, id="http_date"),
+        pytest.param(
+            lambda: format_datetime(datetime.now(timezone.utc) - timedelta(seconds=30), usegmt=True), 0, id="http_date_in_the_past"
+        ),
+        pytest.param("Thu, 17 Dec 2026 17:52:57", 60, id="date_without_time_zone_uses_default_wait"),
+        pytest.param("soon", 60, id="unknown_format_uses_default_wait"),
+    ],
+)
+def test_rate_limit_wait_reads_both_retry_after_formats(retry_after, expected_wait):
+    response = requests.Response()
+    response.status_code = 429
+    response.headers["Retry-After"] = retry_after() if callable(retry_after) else retry_after
+
+    assert RateLimitBackoffStrategy().backoff_time(response, attempt_count=1) == pytest.approx(expected_wait, abs=2)
 
 
 def test_incremental_read_with_state(requests_mock):
