@@ -1,0 +1,12 @@
+[tool.poetry]
+name = "source-help-scout-tests"
+version = "0.0.1"
+description = "Unit tests for source-help-scout"
+authors = ["Airbyte <contact@airbyte.io>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = ">=3.11,<3.13"
+airbyte-cdk = "7.49.0"
+pytest = "^8"
+requests-mock = "^1"
