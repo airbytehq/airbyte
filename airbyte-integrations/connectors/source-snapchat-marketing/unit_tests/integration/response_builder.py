@@ -345,6 +345,15 @@ def stats_timeseries_response(
     return create_stats_response("stats_timeseries", entity_id, granularity, has_next=has_next, next_link=next_link)
 
 
+def stats_daily_response(entity_id: str, start_time: str, end_time: str, stats: dict) -> HttpResponse:
+    """Create a DAY stats response holding one day of the given stats."""
+    body = copy.deepcopy(find_template("stats_timeseries", __file__))
+    timeseries_stat = body["timeseries_stats"][0]["timeseries_stat"]
+    timeseries_stat.update({"id": entity_id, "granularity": "DAY", "start_time": start_time, "end_time": end_time})
+    timeseries_stat["timeseries"] = [{"start_time": start_time, "end_time": end_time, "stats": stats}]
+    return HttpResponse(body=json.dumps(body), status_code=200)
+
+
 def stats_lifetime_response(
     entity_id: str = AD_ACCOUNT_ID,
     has_next: bool = False,
