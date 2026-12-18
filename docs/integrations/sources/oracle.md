@@ -77,6 +77,12 @@ Common useful parameters:
 - `oracle.net.CONNECT_TIMEOUT`: Connection timeout in milliseconds
 - `oracle.net.READ_TIMEOUT`: Socket read timeout in milliseconds
 
+The connector accepts only the parameter names in this list, and compares them without regard to case. A check or a sync fails with a configuration error when `JDBC URL Params` has another name, or a pair that is not `key=value`.
+
+`defaultBatchValue`, `defaultNChar`, `defaultRowPrefetch`, `fixedString`, `includeSynonyms`, `oracle.jdbc.convertNcharLiterals`, `oracle.jdbc.defaultLobPrefetchSize`, `oracle.jdbc.defaultNChar`, `oracle.jdbc.fanEnabled`, `oracle.jdbc.implicitStatementCacheSize`, `oracle.jdbc.J2EE13Compliant`, `oracle.jdbc.mapDateToTimestamp`, `oracle.jdbc.maxCachedBufferSize`, `oracle.jdbc.ReadTimeout`, `oracle.jdbc.StreamChunkSize`, `oracle.jdbc.TcpNoDelay`, `oracle.jdbc.timestampTzInGmt`, `oracle.jdbc.timezoneAsRegion`, `oracle.jdbc.use1900AsYearForTime`, `oracle.jdbc.useFetchSizeWithLongColumn`, `oracle.jdbc.useThreadLocalBufferCache`, `oracle.net.CONNECT_TIMEOUT`, `oracle.net.crypto_checksum_client`, `oracle.net.crypto_checksum_types_client`, `oracle.net.disableOob`, `oracle.net.DOWN_HOSTS_TIMEOUT`, `oracle.net.encryption_client`, `oracle.net.encryption_types_client`, `oracle.net.keepAlive`, `oracle.net.networkCompression`, `oracle.net.networkCompressionLevels`, `oracle.net.networkCompressionThreshold`, `oracle.net.OUTBOUND_CONNECT_TIMEOUT`, `oracle.net.READ_TIMEOUT`, `oracle.net.ssl_cipher_suites`, `oracle.net.ssl_server_cert_dn`, `oracle.net.ssl_server_dn_match`, `oracle.net.ssl_version`, `processEscapes`, `remarksReporting`, `restrictGetTables`, `RETRY_COUNT`, `RETRY_DELAY`, `ssl_server_dn_match`, `useFetchSizeWithLongColumn`, `v$session.machine`, `v$session.osuser`, `v$session.process`, `v$session.program`, `v$session.terminal`
+
+The **Host** field must be one hostname, IPv4 address, or IPv6 address. The **SID** and **Service Name** fields can contain only letters, digits, and the characters `_ . $ # -`.
+
 ## Connection via SSH Tunnel
 
 Airbyte can connect to an Oracle instance through an SSH tunnel. This is useful when the database is not directly accessible from the public internet, for example because it does not have a public IP address or your security policy restricts direct connections.
@@ -163,6 +169,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                   |
 |:--------|:-----------|:---------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------|
+| 0.5.10  | 2026-12-08 | [94270](https://github.com/airbytehq/airbyte/pull/94270) | Validate Host, SID, Service Name and JDBC URL Params names. `oracle.net.tns_admin` and `protocol` are not accepted.                       |
 | 0.5.9   | 2026-11-20 | [94027](https://github.com/airbytehq/airbyte/pull/94027) | Update base image to java-connector-base 2.0.6                                                                                            |
 | 0.5.8   | 2026-03-25 | [75410](https://github.com/airbytehq/airbyte/pull/75410) | Fold strict-encrypt variant into main connector; encryption is now required on Airbyte Cloud                                              |
 | 0.5.7   | 2025-07-15 | [63326](https://github.com/airbytehq/airbyte/pull/63326) | Fix publishing flow.                                                                                                                      |
