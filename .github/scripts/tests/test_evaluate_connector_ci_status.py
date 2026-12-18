@@ -74,6 +74,22 @@ def test_all_blocking_jobs_success_with_connectors_found():
     assert run() == "success"
 
 
+@pytest.mark.parametrize(("test_result", "expected_exit"), [("success", 0), ("failure", 1)])
+def test_required_check_conclusion_follows_connector_tests(test_result, expected_exit):
+    job = JOBS["connector-ci-checks-summary"]
+    assert job["name"] == "Connector CI Checks Summary"
+    assert job["if"] == "always()"
+    assert "continue-on-error" not in job
+    evaluate, enforce = job["steps"]
+    assert evaluate == EVALUATE_STATUS_STEP
+    assert enforce["if"] == "steps.evaluate-status.outputs.result != 'success'"
+    assert "continue-on-error" not in enforce
+
+    result = run(CONNECTORS_TEST_RESULT=test_result)
+    conclusion = run_bash(enforce["run"], {}, check=False)[0].returncode if result != "success" else 0
+    assert conclusion == expected_exit
+
+
 def test_qa_failure_fails_summary():
     assert run(CONNECTOR_QA_CHECKS_RESULT="failure") == "failure"
 
