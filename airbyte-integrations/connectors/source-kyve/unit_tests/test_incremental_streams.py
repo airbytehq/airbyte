@@ -57,6 +57,5 @@ def test_source_defined_cursor(patch_incremental_base_class):
 
 def test_stream_checkpoint_interval(patch_incremental_base_class):
     stream = IncrementalKyveStream(config, pool_data)
-    # TODO: replace this with your expected checkpoint interval
-    expected_checkpoint_interval = None
+    expected_checkpoint_interval = 1000
     assert stream.state_checkpoint_interval == expected_checkpoint_interval

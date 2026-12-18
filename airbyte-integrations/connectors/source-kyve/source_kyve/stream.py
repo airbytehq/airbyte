@@ -51,6 +51,8 @@ class KYVEStream(HttpStream, IncrementalMixin):
 
     cursor_field = "offset"
     page_size = 100
+    # Emit the state after each 1000 records, so that a failed sync keeps the bundles that it read
+    state_checkpoint_interval = 1000
 
     # Set this as a noop.
     primary_key = None

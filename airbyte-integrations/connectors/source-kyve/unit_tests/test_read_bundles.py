@@ -10,9 +10,12 @@ from urllib.parse import urlparse
 import pytest
 import requests
 from requests_mock import ANY
+from source_kyve.source import SourceKyve
 from source_kyve.stream import KYVEStream, storage_provider_gateways
 
 from airbyte_cdk.models import FailureType, SyncMode
+from airbyte_cdk.test.catalog_builder import CatalogBuilder
+from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils import AirbyteTracedException
 
 from . import config, pool_data
@@ -28,20 +31,20 @@ def no_sleep(mocker):
     return mocker.patch("time.sleep")
 
 
-def _content(bundle_id):
-    return gzip.compress(json.dumps([{"key": str(bundle_id), "value": {}}]).encode(), mtime=0)
+def _content(bundle_id, records=1):
+    return gzip.compress(json.dumps([{"key": str(bundle_id), "value": {}}] * records).encode(), mtime=0)
 
 
-def _bundle(bundle_id, storage_provider_id="1"):
+def _bundle(bundle_id, storage_provider_id="1", records=1):
     return {
         "id": str(bundle_id),
         "storage_id": f"storage-{bundle_id}",
         "storage_provider_id": storage_provider_id,
-        "data_hash": hashlib.sha256(_content(bundle_id)).hexdigest(),
+        "data_hash": hashlib.sha256(_content(bundle_id, records)).hexdigest(),
     }
 
 
-def _mock_pool(requests_mock, total, storage_provider_id="1"):
+def _mock_pool(requests_mock, total, storage_provider_id="1", records=1):
     """Serve a pool of `total` bundles. Like the KYVE API, `pagination.offset` is the id of the first bundle of the page."""
 
     def page(request, _context):
@@ -49,14 +52,14 @@ def _mock_pool(requests_mock, total, storage_provider_id="1"):
         assert len([r for r in requests_mock.request_history if r.path.startswith("/kyve")]) < 20, "the read does not end"
         ids = range(offset, min(offset + limit, total))
         return {
-            "finalized_bundles": [_bundle(i, storage_provider_id) for i in ids],
+            "finalized_bundles": [_bundle(i, storage_provider_id, records) for i in ids],
             "pagination": {"next_key": "next" if offset + limit < total else None},
         }
 
     requests_mock.get(BUNDLES_URL, json=page)
     for endpoint in ARWEAVE_GATEWAYS:
         for i in range(total):
-            requests_mock.get(f"{endpoint}storage-{i}", content=_content(i))
+            requests_mock.get(f"{endpoint}storage-{i}", content=_content(i, records))
 
 
 def _stream(**overrides):
@@ -244,3 +247,21 @@ def test_gateway_url_has_one_scheme(requests_mock, provider_id, position):
     assert url.scheme == "https"
     assert "." in url.netloc
     assert url.path == "/storage-0"
+
+
+def test_failed_sync_emits_the_state_of_the_bundles_read_before_the_failure(requests_mock):
+    records_per_bundle = 1000
+    _mock_pool(requests_mock, total=5, records=records_per_bundle)
+    for endpoint in ARWEAVE_GATEWAYS:
+        requests_mock.get(f"{endpoint}storage-3", status_code=500)
+    source_config = {**config, "page_size": PAGE_SIZE}
+    requests_mock.get(f"{config['url_base']}/kyve/query/v1beta1/pool/0", json={"pool": {"data": pool_data}})
+    catalog = CatalogBuilder().with_stream("pool_0", SyncMode.incremental).build()
+
+    output = read(SourceKyve(), source_config, catalog, expecting_exception=True)
+
+    assert len(output.records) == 3 * records_per_bundle
+    assert any("storage-3" in error.trace.error.message for error in output.errors)
+    # A state message comes after each 1000 records. The state is one bundle behind while the records of a
+    # bundle are read, so the last state before the failure is bundle 1.
+    assert [state.state.stream.stream_state.offset for state in output.state_messages] == [0, "0", "1"]
