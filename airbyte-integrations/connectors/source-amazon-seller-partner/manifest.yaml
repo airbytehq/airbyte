@@ -7455,6 +7455,21 @@ schemas:
         type:
         - 'null'
         - string
+      afn-fc-transfer-quantity:
+        description: The quantity of FBA inventory being transferred between fulfillment centers
+        type:
+        - 'null'
+        - string
+      afn-onhand-buyable-quantity:
+        description: The quantity of FBA inventory on hand and available for purchase
+        type:
+        - 'null'
+        - string
+      store:
+        description: The Amazon store associated with the inventory record
+        type:
+        - 'null'
+        - string
       dataEndTime:
         description: The date and time when the inventory data was last updated
         type:
