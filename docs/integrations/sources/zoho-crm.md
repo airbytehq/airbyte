@@ -82,6 +82,22 @@ Every stream schema includes `id` and `Modified_Time`, even for modules that don
 
 Connector versions earlier than 0.1.4 can't parse UTC timestamps that end in `Z`, and fail the sync with `Invalid isoformat string`. Upgrade to 0.1.4 or later if your start date or saved cursor value uses that format.
 
+### Converted leads
+
+The Zoho CRM API leaves converted leads out of the records it returns for the Leads module unless the request asks for them. The **Converted Leads** setting controls which leads the Leads stream syncs:
+
+| Value   | Leads synced                           |
+| :------ | :------------------------------------- |
+| `false` | Only leads that haven't been converted |
+| `true`  | Only converted leads                   |
+| `both`  | All leads, converted or not            |
+
+If you leave the setting empty, the connector doesn't send the filter, and Zoho CRM falls back to its own default of returning only leads that haven't been converted. The setting doesn't affect any other stream.
+
+With `false` or an empty setting, a lead stops appearing in the API results once it's converted, so incremental syncs keep the last version synced before the conversion in your destination.
+
+Changing the setting doesn't move the Leads stream's saved cursor, so the next incremental sync still reads only leads modified after it. To sync the older leads that the previous setting excluded, refresh the Leads stream after you change the setting.
+
 ## List of Supported Environments for Zoho CRM
 
 ### Production
@@ -156,6 +172,7 @@ There are two ways to authenticate, depending on where you run Airbyte. In both 
 | Environment             | Yes      | `Production`, `Developer`, or `Sandbox`                                                    |
 | Start Date              | No       | See [Start date](#start-date)                                                              |
 | Max Concurrent Requests | No       | Overrides edition detection. See [Performance considerations](#performance-considerations) |
+| Converted Leads         | No       | Which leads the Leads stream syncs. See [Converted leads](#converted-leads)                |
 
 ### Airbyte Cloud: sign in with Zoho
 
@@ -196,6 +213,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.4.2 | 2026-12-14 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add optional `converted_leads` setting (`false`, `true`, or `both`) to choose whether the Leads stream syncs converted leads |
 | 0.4.1 | 2026-11-10 | [91774](https://github.com/airbytehq/airbyte/pull/91774) | Update dependencies |
 | 0.4.0 | 2026-11-03 | [90861](https://github.com/airbytehq/airbyte/pull/90861) | Upgrade to Python 3.13 base image and airbyte-cdk 7; stop marking Zoho mandatory fields as required in stream schemas |
 | 0.3.8 | 2026-11-03 | [90811](https://github.com/airbytehq/airbyte/pull/90811) | Update dependencies |

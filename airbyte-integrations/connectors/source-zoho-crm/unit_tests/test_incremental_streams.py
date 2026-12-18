@@ -151,3 +151,22 @@ def test_read_records_tolerates_state_keyed_by_other_cursor(mocker):
     records = list(stream.read_records(SyncMode.incremental))
     assert len(records) == 1
     assert stream.state == {"Action_Performed_Time": "2026-02-01T00:00:00+00:00"}
+
+
+@pytest.mark.parametrize(
+    ("module_name", "config", "expected_params"),
+    (
+        ("Leads", {}, {"page": 2}),
+        ("Leads", {"converted_leads": "false"}, {"page": 2, "converted": "false"}),
+        ("Leads", {"converted_leads": "both"}, {"page": 2, "converted": "both"}),
+        ("Contacts", {"converted_leads": "both"}, {"page": 2}),
+    ),
+)
+def test_request_params_sends_converted_leads_only_for_leads(module_name, config, expected_params):
+    class _Stream(BaseIncrementalZohoCrmStream):
+        url_base = "https://dummy.com"
+        primary_key = "id"
+        module = SimpleNamespace(api_name=module_name)
+
+    stream = _Stream(config=config)
+    assert stream.request_params(stream_state={}, next_page_token={"page": 2}) == expected_params
