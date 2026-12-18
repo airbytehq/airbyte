@@ -45,3 +45,17 @@ def test_requester_region_fallback(manifest_path: Path, region: str | None) -> N
     )
     expected = "https://api.eu.usepylon.com" if region == "eu" else "https://api.usepylon.com"
     assert requester.get_url_base() == expected
+
+
+@pytest.mark.parametrize(
+    "mode,valid",
+    [(None, True), ("full_refresh", True), ("incremental_last_30_days", True), ("incremental_full_history", True), ("incremental", False)],
+)
+def test_optional_audit_logs_sync_mode(manifest_path: Path, mode: str | None, valid: bool) -> None:
+    schema = yaml.safe_load(manifest_path.read_text())["spec"]["connection_specification"]
+    config = {"api_token": "synthetic-token"}
+    if mode is not None:
+        config["audit_logs_sync_mode"] = mode
+    assert Draft7Validator(schema).is_valid(config) is valid
+    assert schema["properties"]["audit_logs_sync_mode"]["default"] == "full_refresh"
+    assert schema["properties"]["audit_logs_sync_mode"]["order"] == 4

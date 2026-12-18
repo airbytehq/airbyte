@@ -95,6 +95,7 @@ ENDPOINTS = [
     ("GET", "/training-data", 300),
     ("GET", "/activity-types", 30),
     ("GET", "/issue-statuses", 30),
+    ("POST", "/audit-logs/search", 30),
     ("POST", "/issues/search", 120),
     ("GET", "/issues/synthetic-id/messages", 120),
     ("GET", "/issues/synthetic-id/threads", 120),
