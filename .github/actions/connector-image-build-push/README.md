@@ -7,7 +7,6 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 - **Multi-language Support**: Supports Python and manifest-only connectors
 - **Smart Image Management**: Checks if images already exist before building/pushing
 - **Multi-architecture Builds**: Builds images for both `linux/amd64` and `linux/arm64`
-- **Security Scanning**: Includes vulnerability scanning with Anchore
 - **Flexible Tagging**: Supports stable, pre-release, and custom version tags
 - **Dry Run Mode**: Build without pushing for testing purposes
 - **Force Publishing**: Override existing images when needed
@@ -93,13 +92,10 @@ This GitHub Action builds and pushes Docker images for Airbyte connectors (Pytho
 - Runs a `spec` command test to validate the image
 - Then builds the multi-architecture image for publishing
 
-### 4. Security Scan
-- Runs Anchore vulnerability scanning on the built image
-- Uses "high" severity cutoff but doesn't fail the build
-
-### 5. Push Phase (if enabled)
+### 4. Push Phase (if enabled)
 - Authenticates with Docker Hub (if credentials provided)
 - Pushes the multi-architecture image with its version tag
+- Exposes the published image digest as `connector-image-digest`
 
 ## Requirements
 

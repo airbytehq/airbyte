@@ -4,8 +4,9 @@ View on [docs.airbyte.io](https://docs.airbyte.io/contributing-to-airbyte)
 
 ## GitHub Actions
 
-Use exact release tags or full commit SHAs for external actions, including in
-composite actions. The
+Use exact release tags (for example, `@v4.6.2`) for new or updated external action
+references in workflows and composite actions. Do not add SHA pins in source,
+even when copying a reference from an existing step. The
 [`actions.lock` file](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)
 records the commit SHA and repository identity for each workflow dependency.
 Use `$/` for same-repository composite actions with action dependencies so the
