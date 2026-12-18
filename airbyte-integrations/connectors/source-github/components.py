@@ -756,6 +756,12 @@ class FailOnRefreshTokenAuthenticator(DeclarativeAuthenticator):
             )
 
         authenticator.refresh_and_set_access_token = refresh_and_set_access_token  # type: ignore[attr-defined]
+        # Before the hook the CDK compares the request's header with `get_auth_header()` and, if they
+        # differ, retries instead (`HttpClient._auth_header_changed_since`). With several tokens the
+        # authenticator may have rotated by then, which would skip the hook and fail on the next 401
+        # with the CDK's OAuth message. `__call__` sets the real header on every request, so the
+        # header the requester gets from `get_auth_header()` is not needed.
+        authenticator.get_auth_header = dict  # type: ignore[method-assign]
         return authenticator
 
 

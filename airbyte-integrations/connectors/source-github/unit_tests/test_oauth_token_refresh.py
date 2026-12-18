@@ -545,3 +545,28 @@ def test_given_source_that_does_not_refresh_when_401_then_config_error_at_once_w
     assert branches.call_count == 1
     assert refresh.call_count == 0
     assert not sleep_mock.called
+
+
+@patch("time.sleep")
+def test_given_several_untracked_tokens_when_401_then_config_error_at_once_with_the_credentials_message(sleep_mock, requests_mock, capsys):
+    """With no quota tracking (GHES without `/rate_limit`) the token authenticator rotates its tokens
+    between requests. A rotation must not make the CDK skip the failing refresh hook and retry."""
+    api = "https://ghes.example.com/api/v3"
+    requests_mock.get(f"{api}/rate_limit", status_code=404)
+    requests_mock.get(f"{api}/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(f"{api}/repos/org/repo/branches", **UNAUTHORIZED)
+    config = {
+        "api_url": api,
+        "credentials": {"option_title": "PAT Credentials", "personal_access_token": "p1,p2"},
+        "repositories": ["org/repo"],
+    }
+    source = make_source(config=config)
+    capsys.readouterr()
+
+    with pytest.raises(AirbyteTracedException) as error:
+        read_branches(source)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert "GitHub authentication failed (HTTP 401)" in error.value.message
+    assert branches.call_count == 1
+    assert not sleep_mock.called

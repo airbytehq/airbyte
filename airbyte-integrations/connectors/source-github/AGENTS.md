@@ -467,7 +467,10 @@ Every handler, REST and GraphQL, sends 401 through `unauthorized_fail_filter`. I
 second 401 is a config error. The token authenticator cannot refresh, so the selector wraps it in
 `FailOnRefreshTokenAuthenticator`, whose refresh hook raises the filter's config error on the first
 401. Without that hook the CDK would fall back to an ordinary retry and fail a revoked token only
-after the whole backoff. Error handlers get no config (a filter `predicate` is evaluated with
+after the whole backoff. The wrapper also makes `get_auth_header()` return `{}`: the CDK skips the
+hook when that header differs from the one the request was sent with, which a rotation between several
+tokens would cause (`__call__` sets the real header on every request). `contributor_activity_error_handler`
+waits its 90 s constant backoff before the retry after a refresh. Error handlers get no config (a filter `predicate` is evaluated with
 `config=None`), so the authenticator, not the filter, tells the two paths apart. Other unmatched responses (429,
 5xx, ...) fall back to that mapping on every handler. The terminal 403/404/409/410 handling differs
 per requester (fail or skip, stargazers and attempt-chain messages, which handlers carry the 410
