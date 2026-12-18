@@ -4,11 +4,10 @@
 
 package io.airbyte.integrations.destination.yellowbrick;
 
-import static io.airbyte.cdk.integrations.util.PostgresSslConnectionUtils.DISABLE;
-import static io.airbyte.cdk.integrations.util.PostgresSslConnectionUtils.PARAM_MODE;
-import static io.airbyte.cdk.integrations.util.PostgresSslConnectionUtils.PARAM_SSL;
-import static io.airbyte.cdk.integrations.util.PostgresSslConnectionUtils.PARAM_SSL_MODE;
-import static io.airbyte.cdk.integrations.util.PostgresSslConnectionUtils.obtainConnectionOptions;
+import static io.airbyte.integrations.destination.yellowbrick.YellowbrickSslConnectionParams.DISABLE;
+import static io.airbyte.integrations.destination.yellowbrick.YellowbrickSslConnectionParams.PARAM_MODE;
+import static io.airbyte.integrations.destination.yellowbrick.YellowbrickSslConnectionParams.PARAM_SSL;
+import static io.airbyte.integrations.destination.yellowbrick.YellowbrickSslConnectionParams.PARAM_SSL_MODE;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.google.common.collect.ImmutableMap;
@@ -61,7 +60,7 @@ public class YellowbrickDestination extends AbstractJdbcDestination<YellowbrickS
         if (DISABLE.equals(config.get(PARAM_SSL_MODE).get(PARAM_MODE).asText())) {
           additionalParameters.put("sslmode", DISABLE);
         } else {
-          additionalParameters.putAll(obtainConnectionOptions(config.get(PARAM_SSL_MODE)));
+          additionalParameters.putAll(YellowbrickSslConnectionParams.build(config.get(PARAM_SSL_MODE)));
         }
       } else {
         additionalParameters.put(JdbcUtils.SSL_KEY, "true");
