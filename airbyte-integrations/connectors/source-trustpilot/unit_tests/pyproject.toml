@@ -1,0 +1,21 @@
+[build-system]
+requires = ["poetry-core>=1.0.0"]
+build-backend = "poetry.core.masonry.api"
+
+[tool.poetry]
+name = "source-trustpilot"
+version = "0.4.13"
+description = "Unit tests for Trustpilot."
+authors = ["Airbyte <contact@airbyte.io>"]
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "^3.11,<3.14"
+airbyte-cdk = "7.51.3"
+
+[tool.poetry.group.dev.dependencies]
+requests-mock = "^1.9.3"
+pytest = "^8.0.0"
+
+[tool.pytest.ini_options]
+filterwarnings = ["ignore:This class is experimental*"]
