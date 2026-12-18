@@ -58,6 +58,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                            |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------------------------------- |
+| 0.4.22 | 2026-12-17 | [94196](https://github.com/airbytehq/airbyte/pull/94196) | Populate `event_name` in the `events_analytics` stream. |
 | 0.4.21 | 2026-12-15 | [91332](https://github.com/airbytehq/airbyte/pull/91332) | Upgrade to source-declarative-manifest 7.51.1 and replace custom incremental cursor with native DatetimeBasedCursor |
 | 0.4.20 | 2025-08-16 | [65057](https://github.com/airbytehq/airbyte/pull/65057) | Update dependencies |
 | 0.4.19 | 2025-08-02 | [64411](https://github.com/airbytehq/airbyte/pull/64411) | Update dependencies |
