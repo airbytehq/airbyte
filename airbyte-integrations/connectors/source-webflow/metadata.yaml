@@ -2,7 +2,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: ef580275-d9a9-48bb-af5e-db0f5855be04
-  dockerImageTag: 0.1.46
+  dockerImageTag: 1.0.0
   dockerRepository: airbyte/source-webflow
   githubIssueLabel: source-webflow
   icon: webflow.svg
@@ -17,6 +17,22 @@ data:
       enabled: true
     oss:
       enabled: true
+  releases:
+    breakingChanges:
+      1.0.0:
+        message: >-
+          Version 1.0.0 reads every collection from the Webflow Data API v2 instead of the deprecated v1 API.
+          Legacy v1 API tokens no longer work, so you need a v2 site token with the CMS read permission.
+          The record layout of every stream changes: system fields have their v2 names, for example `_id`
+          is now `id` and `updated-on` is now `lastUpdated`, and the fields of the collection are now inside
+          the `fieldData` object. The fields `_cid`, `_locale`, `created-by`, `updated-by` and
+          `published-by` are removed. After you upgrade, replace the API token of the source, refresh the source schema and
+          clear all streams before the next sync. Clearing deletes the existing data in the destination, and
+          the next sync reads only the items that are still in Webflow, so back up any data that you want to
+          keep. Then update your downstream queries. See the migration guide:
+          https://docs.airbyte.com/integrations/sources/webflow-migrations#upgrading-to-100
+        upgradeDeadline: "2027-01-20"
+        deadlineAction: disable
   releaseStage: alpha
   documentationUrl: https://docs.airbyte.com/integrations/sources/webflow
   tags:
@@ -40,7 +56,7 @@ data:
             type: GSM
             alias: airbyte-connector-testing-secret-store
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/python-connector-base:4.0.0@sha256:d9894b6895923b379f3006fa251147806919c62b7d9021b5cd125bb67d7bbe22
+    baseImage: docker.io/airbyte/python-connector-base:4.1.1@sha256:a268b44c733ae699a60f5fbc06a324945dba98945c6e2ab7f8609f2f895b0d28
   externalDocumentationUrls:
     - title: Webflow Data API
       url: https://developers.webflow.com/data/reference
