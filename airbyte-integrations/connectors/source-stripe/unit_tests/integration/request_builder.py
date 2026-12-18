@@ -88,6 +88,10 @@ class StripeRequestBuilder:
         return cls("radar/early_fraud_warnings", account_id, client_secret)
 
     @classmethod
+    def refunds_endpoint(cls, account_id: str, client_secret: str) -> "StripeRequestBuilder":
+        return cls("refunds", account_id, client_secret)
+
+    @classmethod
     def reviews_endpoint(cls, account_id: str, client_secret: str) -> "StripeRequestBuilder":
         return cls("reviews", account_id, client_secret)
 
