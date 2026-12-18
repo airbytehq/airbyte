@@ -43,8 +43,7 @@ Every stream uses the same schema:
 
 - The connector only reads finalized bundles.
 - The connector downloads bundle data from the storage provider that the bundle was uploaded to. It supports Arweave, Irys, and the KYVE storage provider. If a bundle uses any other storage provider, the sync fails.
-- If none of the gateways for a bundle's storage provider respond, the connector logs an error and skips that bundle.
-- If a downloaded bundle can't be decompressed, the connector logs an error and skips that bundle.
+- If a gateway doesn't respond, returns an error, or returns data that can't be decompressed, the connector tries the next gateway of the same storage provider. If no gateway returns the bundle after three rounds, the sync fails. The connector doesn't skip bundles.
 - The connector verifies each downloaded bundle against the data hash recorded on the KYVE chain. If the hashes don't match, the sync fails. Bundles with no recorded data hash, such as some legacy bundles, are synced without this check.
 
 ## IP allow list
@@ -58,6 +57,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request | Subject                                              |
 | :------ | :--------- | :----------- | :--------------------------------------------------- |
+| 0.2.56 | 2026-12-18 | [94528](https://github.com/airbytehq/airbyte/pull/94528) | Fix bundles that were skipped without a sync failure, including all bundles on the KYVE storage provider; fix incremental syncs that requested the same page again; emit the state after each 1000 records, so that a failed sync keeps the bundles that it read. Refresh the stream to get bundles that earlier versions skipped |
 | 0.2.55 | 2026-12-15 | [89558](https://github.com/airbytehq/airbyte/pull/89558) | Upgrade to airbyte-cdk 7 and Python 3.13 (python-connector-base 4.1.1) |
 | 0.2.54 | 2026-10-07 | [88269](https://github.com/airbytehq/airbyte/pull/88269) | Skip hash verification for bundles without a `data_hash` instead of failing with `AssertionError`; raise a descriptive error on hash mismatch |
 | 0.2.53 | 2026-10-07 | [88168](https://github.com/airbytehq/airbyte/pull/88168) | Format unit test data with the repository ruff version |

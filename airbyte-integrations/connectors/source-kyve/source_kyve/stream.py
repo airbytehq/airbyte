@@ -5,14 +5,17 @@ import gzip
 import hashlib
 import json
 import logging
-from typing import Any, Iterable, List, Mapping, MutableMapping, Optional
+import time
+import zlib
+from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple
 
 import requests
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.sources.streams import IncrementalMixin
 from airbyte_cdk.sources.streams.core import StreamData
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.utils import AirbyteTracedException
 from source_kyve.utils import query_endpoint
 
 
@@ -21,6 +24,7 @@ logger = logging.getLogger("airbyte")
 # 1: Arweave
 # 2: Irys
 # 3: KYVE Storage-Provider
+# `query_endpoint` adds the `https://` prefix.
 storage_provider_gateways = {
     "1": [
         "arweave.net/",
@@ -30,13 +34,16 @@ storage_provider_gateways = {
     ],
     "2": [
         "arweave.net/",
-        "https://gateway.irys.xyz/",
+        "gateway.irys.xyz/",
         "arweave.dev/",
         "c7fqu7cwmsb7dsibz2pqicn2gjwn35amtazqg642ettzftl3dk2a.arweave.net/",
         "hkz3zh4oo432n4pxnvylnqjm7nbyeitajmeiwtkttijgyuvfc3sq.arweave.net/",
     ],
-    "3": ["https://storage.kyve.network/"],
+    "3": ["storage.kyve.network/"],
 }
+
+# Waits in seconds before the gateways of a bundle are tried again
+gateway_retry_waits = (5, 10)
 
 
 class KYVEStream(HttpStream, IncrementalMixin):
@@ -44,6 +51,8 @@ class KYVEStream(HttpStream, IncrementalMixin):
 
     cursor_field = "offset"
     page_size = 100
+    # Emit the state after each 1000 records, so that a failed sync keeps the bundles that it read
+    state_checkpoint_interval = 1000
 
     # Set this as a noop.
     primary_key = None
@@ -61,6 +70,8 @@ class KYVEStream(HttpStream, IncrementalMixin):
         self.url_base = config["url_base"]
         # this is an ugly solution but has to parsed by source to be a single item
         self._offset = int(config["start_ids"])
+        # The offset of the first page. `max_pages` counts from here.
+        self._first_offset = self._offset
 
         self.page_size = config["page_size"]
         self.max_pages = config.get("max_pages", None)
@@ -90,16 +101,18 @@ class KYVEStream(HttpStream, IncrementalMixin):
         stream_slice: Optional[Mapping[str, Any]] = None,
         stream_state: Optional[Mapping[str, Any]] = None,
     ) -> Iterable[StreamData]:
-        # CDK 7 passes `self.state` as `stream_state`. Without a saved state that is the start offset,
-        # and `request_params` would then request the start offset on every page.
-        if sync_mode == SyncMode.full_refresh or self._cursor_value is None:
-            stream_state = {}
+        # Start at the saved offset. `next_page_token` then moves `_offset` forward page by page.
+        if sync_mode != SyncMode.full_refresh and self._cursor_value is not None:
+            self._offset = int(self._cursor_value)
+        self._first_offset = self._offset
 
+        # The CDK passes the same `stream_state` to `request_params` for every page, so a saved offset
+        # in it would request the same page again.
         yield from super().read_records(
             sync_mode=sync_mode,
             cursor_field=cursor_field,
             stream_slice=stream_slice,
-            stream_state=stream_state,
+            stream_state={},
         )
 
     def request_params(
@@ -130,52 +143,20 @@ class KYVEStream(HttpStream, IncrementalMixin):
         next_page_token: Mapping[str, Any] = None,
     ) -> Iterable[Mapping]:
         try:
-            # set the state to store the latest bundle_id
             bundles = response.json().get("finalized_bundles")
-            latest_bundle = bundles[-1]
-
-            self._cursor_value = latest_bundle.get("id")
         except IndexError:
             bundles = []
 
         for bundle in bundles:
             storage_id = bundle.get("storage_id")
-            storage_provider_id = bundle.get("storage_provider_id")
-
-            # Load endpoints for each storage_provider
-            gateway_endpoints = storage_provider_gateways.get(storage_provider_id)
-
-            # If storage_provider provides gateway_endpoints, query endpoint - otherwise stop syncing.
-            if gateway_endpoints is not None:
-                # Try to query each endpoint in the given order and break loop if query was successful
-                # If no endpoint is successful, skip the bundle
-                for endpoint in gateway_endpoints:
-                    response_from_storage_provider = query_endpoint(f"{endpoint}{storage_id}")
-                    if response_from_storage_provider is not None:
-                        break
-                else:
-                    logger.error(f"couldn't query any endpoint successfully with storage_id {storage_id}; skipping bundle...")
-                    continue
-            else:
-                logger.error(f"storage provider with id {storage_provider_id} is not supported ")
-                raise Exception("unsupported storage provider")
-
-            if not response_from_storage_provider.ok:
-                # TODO: add fallback to different storage provider in case resource is unavailable
-                logger.error(f"Reading bundle {storage_id} with status code {response.status_code}")
-
-            try:
-                decompressed = gzip.decompress(response_from_storage_provider.content)
-            except gzip.BadGzipFile as e:
-                logger.error(f"Decompressing bundle {storage_id} failed with '{e}'")
-                continue
+            content, decompressed = self._download_bundle(storage_id, bundle.get("storage_provider_id"))
 
             # Compare hash of the downloaded data from Arweave with the hash from KYVE.
             # This is required to make sure, that the Arweave Gateway provided the correct data.
             # Legacy bundles (e.g. on the Korellia devnet) have an empty data_hash, so there is nothing to verify against.
             bundle_hash = bundle.get("data_hash")
             if bundle_hash:
-                local_hash = hashlib.sha256(response_from_storage_provider.content).hexdigest()
+                local_hash = hashlib.sha256(content).hexdigest()
                 if local_hash != bundle_hash:
                     logger.error(f"Hash of bundle {storage_id} ({local_hash}) does not match the hash from KYVE ({bundle_hash})")
                     raise Exception(f"HASHES DO NOT MATCH for bundle {storage_id}")
@@ -186,9 +167,39 @@ class KYVEStream(HttpStream, IncrementalMixin):
             # extract the value from the key -> value mapping
             yield from decompressed_as_json
 
+            # Move the state only after all records of the bundle are read
+            self._cursor_value = bundle.get("id")
+
+    @staticmethod
+    def _download_bundle(storage_id: str, storage_provider_id: str) -> Tuple[bytes, bytes]:
+        """Return the raw and the decompressed content from the first gateway that gives the bundle."""
+        gateway_endpoints = storage_provider_gateways.get(storage_provider_id)
+        if gateway_endpoints is None:
+            logger.error(f"storage provider with id {storage_provider_id} is not supported ")
+            raise Exception("unsupported storage provider")
+
+        for wait in (*gateway_retry_waits, None):
+            for endpoint in gateway_endpoints:
+                response = query_endpoint(f"{endpoint}{storage_id}")
+                if response is None:
+                    continue
+                try:
+                    return response.content, gzip.decompress(response.content)
+                except (OSError, EOFError, zlib.error) as e:
+                    logger.warning(f"Decompressing bundle {storage_id} from {endpoint} failed with '{e}'")
+            if wait is not None:
+                logger.warning(f"No gateway gave bundle {storage_id}; trying all gateways again in {wait} seconds")
+                time.sleep(wait)
+
+        raise AirbyteTracedException(
+            message=f"Could not download bundle {storage_id} from any gateway of storage provider {storage_provider_id}. Try the sync again later.",
+            internal_message=f"Gateways tried: {', '.join(gateway_endpoints)}",
+            failure_type=FailureType.transient_error,
+        )
+
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         # in case we set a max_pages parameter we need to abort
-        if self.max_pages and self._offset >= self.max_pages * self.page_size:
+        if self.max_pages and self._offset - self._first_offset + self.page_size >= self.max_pages * self.page_size:
             return
 
         json_response = response.json()
