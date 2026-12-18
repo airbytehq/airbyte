@@ -76,7 +76,7 @@ The build does not check this. A connector whose core does not fit the newer bas
 | Core at `cdkVersion` | Base it was built against | With toolkit 0.1.0 |
 | --- | --- | --- |
 | extract 1.4.0 and later, load 1.2.6 and later | 1.1.0 | The base stays the same. |
-| extract 1.3.0 and 1.3.1 | 1.0.9 | Do not add the toolkit to a connector that uses the `extract-jdbc` toolkit. `JdbcSourceConfiguration` of these versions calls `JdbcUrlParams.parse` with three arguments, and base 1.1.0 has that function with four. The connector compiles and ends with a `NoSuchMethodError` when it builds its configuration. Upgrade `cdkVersion` to 1.4.0 first. |
+| extract 1.3.0 and 1.3.1 | 1.0.9 | Do not add the toolkit to a connector that uses the `extract-jdbc` toolkit. `JdbcSourceConfiguration` of these versions calls `JdbcUrlParams.parse` with three arguments, and base 1.1.0 has that function with four. The connector compiles, and the call ends with a `NoSuchMethodError` when the connector runs. Upgrade `cdkVersion` to 1.4.0 first. |
 | load 1.2.4 | 1.0.9 | The base is raised to 1.1.0. Check as described below. |
 | extract 1.1.20 to 1.2.7, load 1.1.6 to 1.2.3 | 1.0.6 to 1.0.8 | The base is raised to 1.1.0. Check as described below. |
 | Earlier cores | Before 1.0.6 | Upgrade `cdkVersion` first: these cores were built with Kotlin 2.0.x (see below). |
