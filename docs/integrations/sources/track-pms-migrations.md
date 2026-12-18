@@ -1,3 +1,5 @@
+import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
+
 # Track PMS Migration Guide
 
 ## Upgrading to 5.0.0
@@ -8,7 +10,7 @@ No clear is required. Before upgrading, back up the retired stream tables and an
 
 :::
 
-Version 5.0.0 removes two duplicate streams and removes the `_links` field from `quotes`. Connections that don't sync `quotes`, `units_daily_pricing_parent`, or `units_types_daily_pricing_parent` aren't affected.
+Version 5.0.0 removes two duplicate streams and removes the `_links` field from `quotes`. Connections that don't sync `quotes`, `units_daily_pricing_parent`, or `units_types_daily_pricing_parent` aren't affected. Connections that haven't been upgraded by January 29, 2027 are paused until the upgrade is completed.
 
 ### Removed streams
 
