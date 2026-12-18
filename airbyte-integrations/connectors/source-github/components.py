@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 import requests
 
 from airbyte_cdk.models import FailureType
+from airbyte_cdk.sources.declarative.auth.declarative_authenticator import DeclarativeAuthenticator
 from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
@@ -725,6 +726,37 @@ class WorkflowRunAttemptsRetriever(SimpleRetriever):
             and isinstance(run.get("url"), str)
             and bool(run["url"])
         )
+
+
+UNAUTHORIZED_MESSAGE = (
+    "GitHub authentication failed (HTTP 401). Please verify your Personal Access Token or OAuth credentials are valid and not expired."
+)
+
+
+class FailOnRefreshTokenAuthenticator(DeclarativeAuthenticator):
+    """Return the wrapped token authenticator with a token refresh hook that fails at once.
+
+    `unauthorized_fail_filter` answers every 401 with `REFRESH_TOKEN_THEN_RETRY`, so the refreshing
+    OAuth authenticator gets a new token and retries once. The token authenticator cannot refresh;
+    without this hook the CDK would fall back to an ordinary retry and fail a revoked token only
+    after the whole backoff. The hook raises the config error the filter used to raise itself, which
+    the CDK re-raises at once. Error handlers get no config, so the 401 action cannot depend on the
+    authenticator; the authenticator decides instead. The instance is returned unchanged otherwise, the
+    same `__new__` approach as the CDK's `SelectiveAuthenticator`.
+    """
+
+    authenticator: DeclarativeAuthenticator  # the factory passes only annotated fields
+
+    def __new__(cls, authenticator: DeclarativeAuthenticator, **kwargs: Any) -> DeclarativeAuthenticator:  # type: ignore[misc]
+        def refresh_and_set_access_token() -> None:
+            raise AirbyteTracedException(
+                message=UNAUTHORIZED_MESSAGE,
+                internal_message="GitHub rejected the token (HTTP 401) and the token authenticator cannot refresh it.",
+                failure_type=FailureType.config_error,
+            )
+
+        authenticator.refresh_and_set_access_token = refresh_and_set_access_token  # type: ignore[attr-defined]
+        return authenticator
 
 
 @dataclass

@@ -453,3 +453,95 @@ def test_given_config_that_does_not_refresh_when_read_then_stored_token_is_sent_
     assert branches.last_request.headers["Authorization"] == expected_authorization
     assert refresh.call_count == 0
     assert emitted_configs(capsys) == []
+
+
+UNAUTHORIZED = {"status_code": 401, "json": {"message": "Bad credentials", "status": "401"}}
+
+
+def test_given_unexpired_token_rejected_with_401_when_read_then_token_is_refreshed_once_and_request_retried(requests_mock, capsys):
+    """GitHub can reject a token before its saved expiry (clock skew, a request at the eight-hour mark,
+    early revocation). A refreshing source refreshes and retries instead of failing the sync."""
+    requests_mock.get("https://api.github.com/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(BRANCHES_URL, [UNAUTHORIZED, {"json": [{"name": "main", "commit": {"sha": "abc"}}]}])
+    refresh = mock_refresh(requests_mock)
+    source = make_source(config=oauth_config(token_expiry_date=NOT_EXPIRED))
+    capsys.readouterr()
+
+    records = read_branches(source)
+
+    assert [record["name"] for record in records] == ["main"]
+    assert refresh.call_count == 1
+    # The CDK resends the same request object, so the history shows only the header of the retry.
+    assert branches.call_count == 2
+    assert branches.last_request.headers["Authorization"] == "Bearer new-access-token"
+    (emitted,) = emitted_configs(capsys)
+    assert emitted["credentials"]["refresh_token"] == "new-refresh-token"
+
+
+def test_given_refreshed_token_rejected_with_401_when_read_then_config_error_without_a_second_refresh(requests_mock, capsys):
+    requests_mock.get("https://api.github.com/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(BRANCHES_URL, **UNAUTHORIZED)
+    refresh = mock_refresh(requests_mock)
+    source = make_source(config=oauth_config(token_expiry_date=NOT_EXPIRED))
+    capsys.readouterr()
+
+    with pytest.raises(AirbyteTracedException) as error:
+        read_branches(source)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert refresh.call_count == 1
+    assert branches.call_count == 2
+
+
+def test_given_401_and_spent_refresh_token_when_read_then_config_error(requests_mock, capsys):
+    """Another process refreshed first: the refresh token this sync holds is already used."""
+    requests_mock.get("https://api.github.com/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(BRANCHES_URL, **UNAUTHORIZED)
+    refresh = mock_refresh(
+        requests_mock, json={"error": "bad_refresh_token", "error_description": "The refresh token passed is incorrect or expired."}
+    )
+    source = make_source(config=oauth_config(token_expiry_date=NOT_EXPIRED))
+    capsys.readouterr()
+
+    with pytest.raises(AirbyteTracedException) as error:
+        read_branches(source)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert refresh.call_count == 1
+    assert branches.call_count == 1
+    assert emitted_configs(capsys) == []
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param(
+            {"credentials": {"option_title": "PAT Credentials", "personal_access_token": "pat"}, "repositories": ["org/repo"]},
+            id="personal_access_token",
+        ),
+        pytest.param(
+            {"credentials": {"option_title": "OAuth Credentials", "access_token": "stored-access-token"}, "repositories": ["org/repo"]},
+            id="oauth_without_refresh_token",
+        ),
+    ],
+)
+@patch("time.sleep")
+def test_given_source_that_does_not_refresh_when_401_then_config_error_at_once_with_the_credentials_message(
+    sleep_mock, requests_mock, rate_limit_mock_response, capsys, config
+):
+    """401 asks for a refresh, which the token authenticator cannot do. It must fail on the first
+    401 with the guidance, not retry through the backoff."""
+    requests_mock.get("https://api.github.com/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(BRANCHES_URL, **UNAUTHORIZED)
+    refresh = mock_refresh(requests_mock)
+    source = make_source(config=config)
+    capsys.readouterr()
+
+    with pytest.raises(AirbyteTracedException) as error:
+        read_branches(source)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert "GitHub authentication failed (HTTP 401)" in error.value.message
+    assert branches.call_count == 1
+    assert refresh.call_count == 0
+    assert not sleep_mock.called

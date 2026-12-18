@@ -281,6 +281,11 @@ override credentials, or a self-managed deployment) usually does.
   answers with a rate limit and then waits through `rate_limit_backoff_strategies`. It also sends
   `Authorization: Bearer`, not `token`; GitHub accepts both.
 - A missing `token_expiry_date` reads as expired, so the first request refreshes.
+- The CDK refreshes only once the clock passes the saved expiry, which is the time the response
+  arrived plus `expires_in`, with no margin. A 401 before that (a request at the eight-hour mark,
+  clock skew, early revocation) refreshes and retries through `unauthorized_fail_filter`. It does
+  not help when another process refreshed first: the refresh token this sync holds is then spent,
+  and the refresh fails with `bad_refresh_token`.
 - GitHub documents the `bad_refresh_token` error of the refresh endpoint but not its HTTP status,
   and its other token endpoint errors come with HTTP 200. `refresh_token_error_status_codes`
   lists 200, 400 and 401 so each ends in a config error that asks the user to authenticate again
@@ -457,8 +462,13 @@ ahead of the 404/403/409 filters:
    to be kept. `response.get('message') is not none` is required because InterpolatedBoolean
    compares the rendered string against a false-values list that does not include `"None"`.
 
-Every REST handler fails 401 as a config error through `unauthorized_fail_filter`; only
-`graphql_error_handler` leaves 401 to the CDK default mapping. Other unmatched responses (429,
+Every handler, REST and GraphQL, sends 401 through `unauthorized_fail_filter`. Its action is
+`REFRESH_TOKEN_THEN_RETRY`: a refreshing OAuth source gets a new token and retries once, and a
+second 401 is a config error. The token authenticator cannot refresh, so the selector wraps it in
+`FailOnRefreshTokenAuthenticator`, whose refresh hook raises the filter's config error on the first
+401. Without that hook the CDK would fall back to an ordinary retry and fail a revoked token only
+after the whole backoff. Error handlers get no config (a filter `predicate` is evaluated with
+`config=None`), so the authenticator, not the filter, tells the two paths apart. Other unmatched responses (429,
 5xx, ...) fall back to that mapping on every handler. The terminal 403/404/409/410 handling differs
 per requester (fail or skip, stargazers and attempt-chain messages, which handlers carry the 410
 skip), so the filters are separate definitions composed into the handlers.

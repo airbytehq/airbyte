@@ -100,7 +100,11 @@ definitions:
       authenticator_selection_path: ["oauth_token_refresh"]
       authenticators:
         disabled:
-          $ref: "#/definitions/token_authenticator"
+          # Fails a 401 at once: see `unauthorized_fail_filter`.
+          type: CustomAuthenticator
+          class_name: source_declarative_manifest.components.FailOnRefreshTokenAuthenticator
+          authenticator:
+            $ref: "#/definitions/token_authenticator"
         enabled:
           $ref: "#/definitions/refreshing_oauth_authenticator"
     request_headers:
@@ -182,10 +186,13 @@ definitions:
   # Sits right after the rate-limit filters in every handler: a revoked credential must fail
   # with this message rather than reaching the generic 403/404 filters and being skipped
   # (skip_inaccessible) or reported without the guidance (strict_access).
+  # A refreshing OAuth source gets a new token and retries once (a 401 after that is a config error).
+  # The token authenticator cannot refresh: `FailOnRefreshTokenAuthenticator` fails it at once with this
+  # message. Error handlers get no config, so the authenticator, not the filter, tells the two apart.
   unauthorized_fail_filter:
     type: HttpResponseFilter
     http_codes: [401]
-    action: FAIL
+    action: REFRESH_TOKEN_THEN_RETRY
     failure_type: config_error
     error_message: >-
       GitHub authentication failed (HTTP 401). Please verify your Personal Access Token or OAuth
@@ -18346,6 +18353,7 @@ definitions:
       - $ref: "#/definitions/primary_rate_limit_filter"
       - $ref: "#/definitions/secondary_rate_limit_filter"
       - $ref: "#/definitions/exhausted_quota_filter"
+      - $ref: "#/definitions/unauthorized_fail_filter"
       - $ref: "#/definitions/not_found_skip_filter"
       - $ref: "#/definitions/forbidden_skip_filter"
       - $ref: "#/definitions/gone_fail_filter"
