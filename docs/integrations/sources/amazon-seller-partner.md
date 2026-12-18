@@ -542,7 +542,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 7.0.6 | 2026-12-18 | [PR](https://github.com/airbytehq/airbyte/pull/<n>) | Add `afn-fc-transfer-quantity`, `afn-onhand-buyable-quantity`, and `store` fields to the `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA` stream schema. |
+| 7.0.6 | 2026-12-18 | [94537](https://github.com/airbytehq/airbyte/pull/94537) | Add `afn-fc-transfer-quantity`, `afn-onhand-buyable-quantity`, and `store` fields to the `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA` stream schema. |
 | 7.0.5 | 2026-11-17 | [90445](https://github.com/airbytehq/airbyte/pull/90445) | Update dependencies |
 | 7.0.4 | 2026-11-16 | [92536](https://github.com/airbytehq/airbyte/pull/92536) | Fix date parsing for the Seller Feedback report when Amazon returns 4-digit years. |
 | 7.0.3 | 2026-11-13 | [77742](https://github.com/airbytehq/airbyte/pull/77742) | Add `createdBefore` to the `VendorOrdersStatus` schema so it matches the stream's cursor, unblocking `Incremental \| Append + Deduped`. |
