@@ -5,7 +5,7 @@ definitions:
     extractor:
       type: DpathExtractor
       field_path:
-      - "{{ parameters.extractor_path }}"
+      - Events
   requester:
     type: HttpRequester
     url_base: "https://cloudtrail.{{ config['aws_region_name'] }}.amazonaws.com"
@@ -41,7 +41,7 @@ definitions:
       type: RequestOption
     start_datetime:
       type: MinMaxDatetime
-      datetime: "{{ config['start_date'] or now_utc().strftime('%Y-%m-%d') }}"
+      datetime: "{{ config.get('start_date') or day_delta(-90, format='%Y-%m-%d') }}"
       datetime_format: "%Y-%m-%d"
     end_datetime:
       type: MinMaxDatetime
@@ -121,7 +121,7 @@ definitions:
         extractor:
           type: DpathExtractor
           field_path:
-          - "{{ parameters.extractor_path }}"
+          - Events
       paginator:
         type: DefaultPaginator
         page_token_option:
@@ -171,7 +171,7 @@ definitions:
         type: RequestOption
       start_datetime:
         type: MinMaxDatetime
-        datetime: "{{ config['start_date'] or now_utc().strftime('%Y-%m-%d') }}"
+        datetime: "{{ config.get('start_date') or day_delta(-90, format='%Y-%m-%d') }}"
         datetime_format: "%Y-%m-%d"
       end_datetime:
         type: MinMaxDatetime
@@ -294,7 +294,7 @@ streams:
       extractor:
         type: DpathExtractor
         field_path:
-        - "{{ parameters.extractor_path }}"
+        - Events
     paginator:
       type: DefaultPaginator
       page_token_option:
@@ -345,7 +345,7 @@ streams:
       type: RequestOption
     start_datetime:
       type: MinMaxDatetime
-      datetime: "{{ config['start_date'] or now_utc().strftime('%Y-%m-%d') }}"
+      datetime: "{{ config.get('start_date') or day_delta(-90, format='%Y-%m-%d') }}"
       datetime_format: "%Y-%m-%d"
     end_datetime:
       type: MinMaxDatetime
@@ -403,7 +403,8 @@ spec:
         type: string
         title: Start Date
         description: "The date you would like to replicate data. Data in AWS CloudTrail
-          is available for last 90 days only. Format: YYYY-MM-DD."
+          is available for last 90 days only. Format: YYYY-MM-DD. The default is 90
+          days before the sync."
         examples:
         - "2021-01-01"
         pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
