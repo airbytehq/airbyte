@@ -24,6 +24,7 @@ Read more about the [limitations](#limitations) of using Google Sheets below.
 
 - Google Account or GCP Service Account for authentication
 - Google Spreadsheet URL
+- In the worksheets Airbyte syncs to, no frozen rows, or only the header row (row 1) frozen. The destination inserts records starting at row 2, so if more rows are frozen, the synced records end up in the frozen area. Full Refresh - Overwrite syncs reduce a larger freeze to the header row.
 
 ## Step 1: Set up Google Sheets
 
@@ -188,7 +189,7 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 
 | Version | Date | Pull Request | Subject |
 | ------- | ---------- | -------------------------------------------------------- | ---------------------------------------------------------- |
-| 0.3.9 | 2026-12-12 | [94219](https://github.com/airbytehq/airbyte/pull/94219) | Delete old rows on Full Refresh - Overwrite syncs, so blank rows no longer accumulate |
+| 0.3.9 | 2026-12-12 | [94219](https://github.com/airbytehq/airbyte/pull/94219) | Delete old rows on Full Refresh - Overwrite syncs, so blank rows no longer accumulate, and freeze only the header row |
 | 0.3.8 | 2026-12-08 | [94248](https://github.com/airbytehq/airbyte/pull/94248) | Report truncated service account keys as configuration errors. |
 | 0.3.7 | 2026-12-08 | [94246](https://github.com/airbytehq/airbyte/pull/94246) | Add the package entry point and report invalid service account keys as configuration errors. |
 | 0.3.6 | 2026-12-08 | [94237](https://github.com/airbytehq/airbyte/pull/94237) | Validate service account key fields and use Google's token endpoint. |

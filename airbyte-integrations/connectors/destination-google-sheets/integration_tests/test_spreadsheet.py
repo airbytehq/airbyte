@@ -50,18 +50,20 @@ def test_clean_worksheet_deletes_rows():
     assert TEST_SPREADSHEET.open_worksheet(TEST_STREAM).rows == 2
 
 
-def test_clean_worksheet_keeps_a_row_below_frozen_rows():
+def test_clean_worksheet_freezes_only_the_header_row():
     test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
     test_wks.resize(rows=10)
-    test_wks.frozen_rows = 2
+    test_wks.frozen_rows = 3
     try:
         TEST_SPREADSHEET.clean_worksheet(TEST_STREAM)
-        assert TEST_SPREADSHEET.open_worksheet(TEST_STREAM).rows == 3
+        test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
+        assert test_wks.frozen_rows == 1
+        assert test_wks.rows == 2
     finally:
-        test_wks.frozen_rows = 0
+        TEST_SPREADSHEET.open_worksheet(TEST_STREAM).frozen_rows = 0
 
 
-@pytest.mark.parametrize("frozen_rows", [0, 2])
+@pytest.mark.parametrize("frozen_rows", [0, 1])
 def test_repeated_overwrites_keep_worksheet_size(frozen_rows):
     records = [["1", "a"], ["2", "b"], ["3", "c"]]
     expected = [{"id": 1, "key": "a"}, {"id": 2, "key": "b"}, {"id": 3, "key": "c"}]
@@ -76,6 +78,7 @@ def test_repeated_overwrites_keep_worksheet_size(frozen_rows):
             TEST_SPREADSHEET.open_worksheet(TEST_STREAM).append_table(records, start="A2", dimension="ROWS")
             test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
             assert test_wks.get_all_records() == expected
+            assert test_wks.frozen_rows == frozen_rows
             rows_after_each_sync.append(test_wks.rows)
         assert rows_after_each_sync[1] == rows_after_each_sync[0]
     finally:
