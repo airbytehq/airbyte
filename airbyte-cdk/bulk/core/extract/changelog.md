@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.4.1 — 2026-12-17
+
+[#94531](https://github.com/airbytehq/airbyte/pull/94531) — Fix `JdbcSelectQuerier` emitting a record with null values when the connection is lost while a row is read. Any failure to read a value was treated as a value that cannot be converted, so the remaining columns of the row, the primary key or the cursor among them, became null and the record was emitted before the read failed. The read now fails with the driver's exception, and no record is emitted for that row, when the exception reports a failed connection (SQLState class `08`, the JDBC connection and timeout exception classes, a socket or channel I/O exception, an interruption) or when the result set, statement or connection reports that it is closed. A value that cannot be converted is still emitted as null with a `SOURCE_RETRIEVAL_ERROR` change.
+
 ### 1.4.0 — 2026-12-15
 
 [#94481](https://github.com/airbytehq/airbyte/pull/94481) — Pick up `bulk-cdk-core-base` 1.1.0. `JdbcSourceConfiguration` passes the connector's `jdbcUrlParamsEnforcement` to `JdbcUrlParams.parse`, so a connector can ignore names outside its allow list on Airbyte Cloud, with a warning, instead of failing. A name that repeats in `jdbc_url_params` with different capitalization is now refused. Depends on base 1.1.0.

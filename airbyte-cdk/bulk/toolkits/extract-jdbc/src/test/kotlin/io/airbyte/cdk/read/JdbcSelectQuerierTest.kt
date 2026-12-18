@@ -1,7 +1,9 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.read
 
+import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
+import com.fasterxml.jackson.databind.ObjectMapper
 import io.airbyte.cdk.discover.EmittedField
 import io.airbyte.cdk.h2.H2TestFixture
 import io.airbyte.cdk.h2source.H2SourceConfiguration
@@ -15,15 +17,28 @@ import io.airbyte.cdk.jdbc.StringFieldType
 import io.airbyte.cdk.output.sockets.NativeRecordPayload
 import io.airbyte.cdk.output.sockets.toJson
 import io.airbyte.cdk.util.Jsons
+import java.io.EOFException
+import java.io.IOException
 import java.lang.reflect.InvocationTargetException
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
+import java.net.SocketException
+import java.net.SocketTimeoutException
+import java.nio.channels.ClosedChannelException
 import java.sql.Connection
 import java.sql.PreparedStatement
 import java.sql.ResultSet
 import java.sql.SQLException
+import java.sql.SQLFeatureNotSupportedException
+import java.sql.SQLNonTransientConnectionException
+import java.sql.SQLRecoverableException
+import java.sql.SQLTimeoutException
+import java.sql.SQLTransientConnectionException
+import java.time.DateTimeException
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.util.concurrent.CancellationException
+import javax.net.ssl.SSLException
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
 
@@ -160,6 +175,188 @@ class JdbcSelectQuerierTest {
         )
     }
 
+    /** Columns of the queries below: the key is read after the value. */
+    val valueThenKey: List<EmittedField> = columns.reversed()
+    val valueThenKeyQuery = SelectQuery("SELECT v, k FROM kv ORDER BY k", valueThenKey, listOf())
+
+    @Test
+    fun testConnectionLossMidRowFailsTheRead() {
+        val connectionIsClosed = SQLException("The connection is closed.", "08S01")
+        val faults = ReadFaults { row: Int, _: Int -> if (row == 2) throw connectionIsClosed }
+        val rows = mutableListOf<QuerierRowSnapshot>()
+        val thrown =
+            Assertions.assertThrows(SQLException::class.java) {
+                readInto(rows, faults, valueThenKeyQuery)
+            }
+        // The driver's exception is thrown as it is, and the row being read is not produced.
+        Assertions.assertSame(connectionIsClosed, thrown)
+        Assertions.assertEquals(listOf(snapshot(v = "foo", k = 1)), rows)
+    }
+
+    @Test
+    fun testClosedHandleWithoutSqlStateFailsTheRead() {
+        for (handle in ReadFaults.Handle.entries) {
+            val resultSetIsClosed = SQLException("Invalid operation: result set is closed.")
+            val faults = ReadFaults()
+            faults.beforeGet = { row: Int, _: Int ->
+                if (row == 2) {
+                    faults.closed = handle
+                    throw resultSetIsClosed
+                }
+            }
+            val rows = mutableListOf<QuerierRowSnapshot>()
+            val thrown =
+                Assertions.assertThrows(
+                    SQLException::class.java,
+                    { readInto(rows, faults, valueThenKeyQuery) },
+                    "closed $handle",
+                )
+            Assertions.assertSame(resultSetIsClosed, thrown, "closed $handle")
+            Assertions.assertEquals(listOf(snapshot(v = "foo", k = 1)), rows, "closed $handle")
+        }
+    }
+
+    @Test
+    fun testConversionFailureYieldsNullAndKeepsReading() {
+        // Also covers a driver which cannot tell whether a result set is closed.
+        for (isClosedUnsupported in listOf(false, true)) {
+            val faults = ReadFaults { row: Int, colIdx: Int ->
+                if (row == 2 && colIdx == 1) {
+                    throw SQLException("Value 'bar' can not be represented as java.lang.String")
+                }
+            }
+            faults.resultSetIsClosedUnsupported = isClosedUnsupported
+            val rows = mutableListOf<QuerierRowSnapshot>()
+            readInto(rows, faults, valueThenKeyQuery)
+            val expected =
+                listOf(
+                    snapshot(v = "foo", k = 1),
+                    // The value is null and flagged, the next column of the row is read.
+                    snapshot(v = null, k = 2, valueThenKey[0]),
+                    // The next row is read.
+                    snapshot(v = null, k = 3),
+                )
+            Assertions.assertEquals(expected, rows, "isClosedUnsupported=$isClosedUnsupported")
+        }
+    }
+
+    @Test
+    fun testConnectionLossAfterConversionFailureFailsTheRead() {
+        val connectionLost = SQLRecoverableException("Closed Connection")
+        val faults = ReadFaults { row: Int, colIdx: Int ->
+            if (row == 2 && colIdx == 1) {
+                throw SQLException("Value 'bar' can not be represented as java.lang.String")
+            }
+            if (row == 2 && colIdx == 2) throw connectionLost
+        }
+        val rows = mutableListOf<QuerierRowSnapshot>()
+        val thrown =
+            Assertions.assertThrows(SQLException::class.java) {
+                readInto(rows, faults, valueThenKeyQuery)
+            }
+        Assertions.assertSame(connectionLost, thrown)
+        Assertions.assertEquals(listOf(snapshot(v = "foo", k = 1)), rows)
+    }
+
+    @Test
+    fun testUnrecoverableReadFailures() {
+        val unrecoverable: List<Throwable> =
+            listOf(
+                // SQL Server, MySQL: the connection was lost.
+                SQLException("The connection is closed.", "08S01"),
+                // PostgreSQL: an I/O error on the connection.
+                SQLException("An I/O error occurred", "08006", EOFException()),
+                // Oracle: Closed Connection.
+                SQLRecoverableException("Closed Connection", "08003", 17008),
+                SQLNonTransientConnectionException("No operations allowed"),
+                SQLTransientConnectionException("Connection is not available"),
+                SQLTimeoutException("The query has timed out."),
+                SQLException("Read failed", SocketException("Connection reset")),
+                SQLException("Read failed", SocketTimeoutException("Read timed out")),
+                SQLException("Read failed", SSLException("Connection reset")),
+                RuntimeException(ClosedChannelException()),
+                IllegalStateException(RuntimeException(EOFException())),
+                SQLException("Batch failed").apply {
+                    nextException = SQLException("Connection failure", "08006")
+                },
+                // The cause of a chained exception.
+                SQLException("Batch failed").apply {
+                    nextException = SQLException("Read failed", SocketException("Connection reset"))
+                },
+                // A chained exception of a cause.
+                RuntimeException(
+                    SQLException("Read failed").apply {
+                        nextException = SQLException("Connection failure", "08006")
+                    },
+                ),
+                InterruptedException(),
+                SQLException("Interrupted", InterruptedException()),
+                CancellationException(),
+            )
+        for (e in unrecoverable) {
+            Assertions.assertTrue(isUnrecoverableReadFailure(e), e.toString())
+        }
+        val valueFailures: List<Throwable> =
+            listOf(
+                SQLException("Value '0000-00-00' can not be represented as java.sql.Date"),
+                SQLException("Numeric value out of range", "22003"),
+                // PostgreSQL: bytes which are not valid in the encoding of the database.
+                SQLException("Invalid character data was found.", "22000", IOException()),
+                // A getter which parses the value: Jackson's exceptions are I/O exceptions.
+                Assertions.assertThrows(JsonProcessingException::class.java) {
+                    ObjectMapper().readTree("{")
+                },
+                IOException("Malformed input"),
+                DateTimeException("Invalid value for MonthOfYear"),
+                NumberFormatException(),
+                NullPointerException(),
+                SQLFeatureNotSupportedException("getObject"),
+                // A cycle of causes and chained exceptions.
+                SQLException("Value out of range", "22003").also { first ->
+                    val second = SQLException("Value out of range", "22003", first)
+                    first.nextException = second
+                    second.nextException = first
+                },
+            )
+        for (e in valueFailures) {
+            Assertions.assertFalse(isUnrecoverableReadFailure(e), e.toString())
+        }
+    }
+
+    private fun snapshot(v: String?, k: Int, vararg nulled: EmittedField) =
+        QuerierRowSnapshot(
+            mapOf("v" to v, "k" to k),
+            nulled.associateWith { FieldValueChange.RETRIEVAL_FAILURE_TOTAL },
+        )
+
+    /** Runs [q] with [faults] and adds each row to [rows] as soon as it is produced. */
+    private fun readInto(
+        rows: MutableList<QuerierRowSnapshot>,
+        faults: ReadFaults,
+        q: SelectQuery,
+    ) {
+        val configPojo =
+            H2SourceConfigurationSpecification().apply {
+                port = h2.port
+                database = h2.database
+            }
+        val config = H2SourceConfigurationFactory().make(configPojo)
+        val connectionFactory =
+            object : JdbcConnectionFactory(config) {
+                override fun get(): Connection = wrapFaultyConnection(super.get(), faults)
+            }
+        JdbcSelectQuerier(connectionFactory).executeQuery(q).use { result ->
+            for (row in result) {
+                rows.add(
+                    QuerierRowSnapshot(
+                        row.data.mapValues { (_, value) -> value.fieldValue },
+                        row.changes.toMap(),
+                    ),
+                )
+            }
+        }
+    }
+
     private fun runTest(
         q: SelectQuery,
         vararg expectedJson: String,
@@ -239,6 +436,73 @@ private fun wrapTemporalTestResultSet(resultSet: ResultSet): ResultSet =
             }
         } else {
             invokeDelegate(resultSet, method, args)
+        }
+    } as ResultSet
+
+/** Faults injected into the JDBC objects of a query by [wrapFaultyConnection]. */
+private class ReadFaults(
+    /** Called with the row number and the column index before a value is read. */
+    var beforeGet: (row: Int, colIdx: Int) -> Unit = { _, _ -> },
+) {
+    enum class Handle {
+        CONNECTION,
+        STATEMENT,
+        RESULT_SET,
+    }
+
+    /** The handle which reports that it is closed, if any. */
+    var closed: Handle? = null
+
+    /** When set, the result set cannot tell whether it is closed. */
+    var resultSetIsClosedUnsupported = false
+}
+
+private fun wrapFaultyConnection(connection: Connection, faults: ReadFaults): Connection =
+    Proxy.newProxyInstance(
+        Connection::class.java.classLoader,
+        arrayOf(Connection::class.java),
+    ) { _, method, args ->
+        when {
+            method.name == "isClosed" && faults.closed == ReadFaults.Handle.CONNECTION -> true
+            method.name == "prepareStatement" ->
+                wrapFaultyStatement(
+                    invokeDelegate(connection, method, args) as PreparedStatement,
+                    faults,
+                )
+            else -> invokeDelegate(connection, method, args)
+        }
+    } as Connection
+
+private fun wrapFaultyStatement(
+    statement: PreparedStatement,
+    faults: ReadFaults,
+): PreparedStatement =
+    Proxy.newProxyInstance(
+        PreparedStatement::class.java.classLoader,
+        arrayOf(PreparedStatement::class.java),
+    ) { _, method, args ->
+        when {
+            method.name == "isClosed" && faults.closed == ReadFaults.Handle.STATEMENT -> true
+            method.name == "executeQuery" && args.isNullOrEmpty() ->
+                wrapFaultyResultSet(invokeDelegate(statement, method, args) as ResultSet, faults)
+            else -> invokeDelegate(statement, method, args)
+        }
+    } as PreparedStatement
+
+private fun wrapFaultyResultSet(resultSet: ResultSet, faults: ReadFaults): ResultSet =
+    Proxy.newProxyInstance(
+        ResultSet::class.java.classLoader,
+        arrayOf(ResultSet::class.java),
+    ) { _, method, args ->
+        when {
+            method.name == "isClosed" && faults.resultSetIsClosedUnsupported ->
+                throw SQLFeatureNotSupportedException("isClosed")
+            method.name == "isClosed" && faults.closed == ReadFaults.Handle.RESULT_SET -> true
+            method.name in setOf("getInt", "getString") && args?.size == 1 && args[0] is Int -> {
+                faults.beforeGet(resultSet.row, args[0] as Int)
+                invokeDelegate(resultSet, method, args)
+            }
+            else -> invokeDelegate(resultSet, method, args)
         }
     } as ResultSet
 
