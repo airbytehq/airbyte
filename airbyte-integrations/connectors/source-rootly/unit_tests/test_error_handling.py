@@ -59,7 +59,7 @@ def test_every_stream_uses_single_default_error_handler() -> None:
     manifest = _resolved_manifest()
     streams = manifest["definitions"]["streams"]
 
-    assert len(streams) == 30
+    assert set(streams) == {stream["name"] for stream in manifest["streams"]}
     for stream in streams.values():
         definition = stream["retriever"]["requester"]["error_handler"]
         assert _without_parameter_keys(definition) == EXPECTED_ERROR_HANDLER
