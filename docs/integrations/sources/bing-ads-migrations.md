@@ -2,6 +2,32 @@
 
 import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
+## Upgrading to 4.0.0
+
+Version 4.0.0 removes advertiser-editable settings from the primary keys of report streams. In 3.0.0 these settings were added to the keys along with every other requested column. Microsoft reports the current value of a setting, not the value on the day of the data. When you edited one, the next sync re-pulled the days in the lookback window with the new value, which made a new key. Append + Deduped then kept both the old row and the new row, so impressions, clicks and spend were counted twice on those days.
+
+The columns removed from the primary keys are:
+
+| Report                                    | Columns removed from the primary key                                                                                                                        |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `campaign_performance_report`             | `CampaignLabels`, `BudgetName`, `CustomParameters`                                                                                                          |
+| `ad_group_performance_report`             | `CustomParameters`, `FinalUrlSuffix`                                                                                                                        |
+| `keyword_performance_report`              | `KeywordLabels`, `BidStrategyType`, `FinalUrl`, `FinalMobileUrl`, `FinalAppUrl`, `FinalUrlSuffix`, `DestinationUrl`, `TrackingTemplate`, `CustomParameters` |
+| `ad_group_impression_performance_report`  | `AdGroupLabels`, `TrackingTemplate`, `CustomParameters`, `FinalUrlSuffix`                                                                                   |
+| `ad_performance_report`                   | `DestinationUrl`, `FinalAppUrl`, `AdDescription`, `AdDescription2`, `CustomParameters`                                                                      |
+| `search_query_performance_report`         | `DestinationUrl`                                                                                                                                            |
+| `product_search_query_performance_report` | `DestinationUrl`                                                                                                                                            |
+
+Each change applies to the `_hourly`, `_daily`, `_weekly` and `_monthly` streams of that report. The columns are still synced; they are no longer part of the primary key. Other report streams are not affected.
+
+If you sync any of these streams with **Incremental | Append + Deduped**, refresh the source schema after upgrading and clear the affected streams. Clearing removes the duplicate rows already in your destination and rebuilds the table under the new primary key. Connections that use other sync modes don't need to do anything.
+
+Clearing re-syncs each cleared stream from your **Reports Replication Start Date**. If that field is blank, the re-sync starts on January 1 of the previous calendar year, so rows older than that are removed and not synced again. For hourly streams and long date ranges, the re-sync can take a long time. If you need rows older than your start date, or older than Microsoft still returns, back them up before you clear the stream.
+
+### Connector upgrade guide
+
+<MigrationGuide />
+
 ## Upgrading to 3.0.0
 
 Version 3.0.0 expands the primary keys of all report streams so that they include every attribute (dimension) column the connector requests from Microsoft's reporting API. Without this fix, when the previous (narrower) primary keys were used for incremental append+dedup, destinations silently collapsed rows that differed only on a requested-but-not-in-PK attribute, causing significant data loss.
