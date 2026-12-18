@@ -261,7 +261,13 @@ override credentials, or a self-managed deployment) usually does.
 - The fields arrive through `advanced_auth`: `optional_extract_output: [refresh_token,
   expires_in]`. The platform skips an optional key the token response does not have, and turns
   `expires_in` into `token_expiry_date`. Both land under `credentials` as hidden spec fields. A
-  platform without `optional_extract_output` support stores only `access_token`, as before.
+  platform without `optional_extract_output` support may write both as `null` instead of leaving
+  them out. `ConfigNormalization` drops a `null` `refresh_token` or `token_expiry_date`: the spec
+  (`type: string`) rejects `null`, and the OAuth authenticator, which the selector builds for every
+  config, cannot parse a `null` expiry date. Such a source then works as before, with
+  `access_token` only.
+- The refresh endpoint is on `github.com`, not `api.github.com`, so `metadata.yaml` lists it in
+  `allowedHosts`.
 - `ConfigNormalization._can_refresh_oauth_token` enables the refresh only when `credentials`
   has `refresh_token`, `client_id` and `client_secret`, the config has no root-level
   `access_token` (it outranks `credentials` in the token precedence), and the `api_url` host is

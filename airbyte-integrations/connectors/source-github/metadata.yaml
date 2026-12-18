@@ -5,6 +5,8 @@ data:
   allowedHosts:
     hosts:
       - ${api_url}
+      # OAuth token refresh: https://github.com/login/oauth/access_token
+      - github.com
   connectorBuildOptions:
     baseImage: docker.io/airbyte/source-declarative-manifest:7.52.0@sha256:7c39c944ff5c04c60b2868d47c01ddd5d6f964d70da545002c6ae4cd42ffd0b6
   connectorSubtype: api

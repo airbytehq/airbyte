@@ -2,11 +2,15 @@
 
 import json
 import logging
+from unittest.mock import patch
 from urllib.parse import parse_qs
 
 import pytest
+from freezegun import freeze_time
 
 from airbyte_cdk.models import FailureType, Status, SyncMode
+from airbyte_cdk.sources.utils.schema_helpers import check_config_against_spec_or_exit
+from airbyte_cdk.utils.datetime_helpers import ab_datetime_parse
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 from .utils import make_source
@@ -69,6 +73,10 @@ def read_branches(source):
         pytest.param(oauth_config(), "enabled", id="oauth_with_refresh_token"),
         pytest.param(oauth_config(token_expiry_date=None), "enabled", id="oauth_with_refresh_token_and_no_expiry_date"),
         pytest.param(oauth_config(refresh_token=None), "disabled", id="oauth_with_null_refresh_token"),
+        pytest.param(oauth_config(refresh_token=None, token_expiry_date=None), "disabled", id="oauth_with_null_refresh_outputs"),
+        pytest.param(
+            {**oauth_config(refresh_token=None), "oauth_token_refresh": "enabled"}, "disabled", id="stale_saved_selector_is_recomputed"
+        ),
         pytest.param(oauth_config(refresh_token=""), "disabled", id="oauth_with_empty_refresh_token"),
         pytest.param(oauth_config(client_secret=""), "disabled", id="oauth_without_client_secret"),
         pytest.param(oauth_config(client_id=""), "disabled", id="oauth_without_client_id"),
@@ -84,9 +92,37 @@ def read_branches(source):
     ],
 )
 def test_token_refresh_is_enabled_only_for_a_complete_github_com_oauth_config(config, expected):
-    assert make_source(config=config)._config["oauth_token_refresh"] == expected
+    source = make_source(config=config)
+
+    assert source._config["oauth_token_refresh"] == expected
+    # The selector builds both authenticators for every config, so every case has to build its streams.
+    assert source.streams(source._config)
 
 
+def test_given_null_oauth_outputs_from_an_older_platform_when_check_then_config_is_valid_and_stored_token_is_used(
+    requests_mock, rate_limit_mock_response, capsys
+):
+    """A platform without `optional_extract_output` support writes an OAuth output the token
+    response did not have as null. The spec (`type: string`) rejects null, so the normalized
+    config must leave both out and keep the token authenticator."""
+    branches = mock_repository(requests_mock)
+    refresh = mock_refresh(requests_mock)
+    config = oauth_config(refresh_token=None, token_expiry_date=None)
+    source = make_source(config=config)
+    capsys.readouterr()
+
+    check_config_against_spec_or_exit(source._config, source.spec(logging.getLogger("airbyte")))
+    status = source.check(logging.getLogger("airbyte"), config)
+
+    assert status.status == Status.SUCCEEDED, status.message
+    assert "refresh_token" not in source._config["credentials"]
+    assert "token_expiry_date" not in source._config["credentials"]
+    assert refresh.call_count == 0
+    assert branches.last_request.headers["Authorization"] == "token stored-access-token"
+    assert emitted_configs(capsys) == []
+
+
+@freeze_time("2026-12-18T00:00:00Z")
 def test_given_expired_token_when_check_then_token_is_refreshed_and_saved_without_check_overrides(requests_mock, capsys):
     """`check` runs with `config_overrides: {max_waiting_time: 1}`. The refreshed tokens must be
     saved, and the override must not be saved with them."""
@@ -112,7 +148,8 @@ def test_given_expired_token_when_check_then_token_is_refreshed_and_saved_withou
     (emitted,) = emitted_configs(capsys)
     assert emitted["credentials"]["access_token"] == "new-access-token"
     assert emitted["credentials"]["refresh_token"] == "new-refresh-token"
-    assert emitted["credentials"]["token_expiry_date"] > "2026"
+    # `expires_in: 28800` seconds after the refresh.
+    assert ab_datetime_parse(emitted["credentials"]["token_expiry_date"]) == ab_datetime_parse("2026-12-18T08:00:00Z")
     assert emitted["credentials"]["client_id"] == "client-id"
     assert emitted["credentials"]["client_secret"] == "client-secret"
     assert emitted["max_waiting_time"] == 30
@@ -314,3 +351,100 @@ def test_spec_declares_the_refresh_token_fields_as_hidden_and_optional():
     output_properties = spec.advanced_auth.oauth_config_specification.complete_oauth_output_specification["properties"]
     assert output_properties["refresh_token"]["path_in_connector_config"] == ["credentials", "refresh_token"]
     assert output_properties["token_expiry_date"]["path_in_connector_config"] == ["credentials", "token_expiry_date"]
+
+
+def test_given_token_expires_mid_sync_when_read_then_next_page_refreshes_once_and_uses_the_new_token(requests_mock, capsys):
+    """The stored token is valid for the first page and expires before the second one."""
+    requests_mock.get("https://api.github.com/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    refresh = mock_refresh(requests_mock)
+    with freeze_time("2026-12-18T00:00:00Z") as frozen_time:
+
+        def branches_page(request, context):
+            if "page" not in request.qs:
+                context.headers["Link"] = f'<{BRANCHES_URL}?per_page=100&page=2>; rel="next"'
+                frozen_time.move_to("2026-12-18T02:00:00Z")
+                return [{"name": "main", "commit": {"sha": "abc"}}]
+            return [{"name": "dev", "commit": {"sha": "def"}}]
+
+        branches = requests_mock.get(BRANCHES_URL, json=branches_page)
+        source = make_source(config=oauth_config(token_expiry_date="2026-12-18T01:00:00Z"))
+        capsys.readouterr()
+
+        records = read_branches(source)
+
+    assert [record["name"] for record in records] == ["main", "dev"]
+    assert refresh.call_count == 1
+    assert [request.headers["Authorization"] for request in branches.request_history] == [
+        "Bearer stored-access-token",
+        "Bearer new-access-token",
+    ]
+    (emitted,) = emitted_configs(capsys)
+    assert emitted["credentials"]["refresh_token"] == "new-refresh-token"
+    assert ab_datetime_parse(emitted["credentials"]["token_expiry_date"]) == ab_datetime_parse("2026-12-18T10:00:00Z")
+
+
+@patch("time.sleep")
+def test_given_refreshing_source_when_rate_limited_then_request_is_retried_with_the_refreshed_token(sleep_mock, requests_mock, capsys):
+    """A refreshing source has no quota tracking: an exhausted quota reaches the backoff strategies,
+    which wait and retry the request without a `/rate_limit` call."""
+    requests_mock.get("https://api.github.com/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(
+        BRANCHES_URL,
+        [
+            {
+                "status_code": 403,
+                "headers": {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "0"},
+                "json": {"message": "API rate limit exceeded for user ID 1."},
+            },
+            {"json": [{"name": "main", "commit": {"sha": "abc"}}]},
+        ],
+    )
+    rate_limit = requests_mock.get("https://api.github.com/rate_limit", json={})
+    refresh = mock_refresh(requests_mock)
+    source = make_source(config=oauth_config())
+    capsys.readouterr()
+
+    records = read_branches(source)
+
+    assert [record["name"] for record in records] == ["main"]
+    assert branches.call_count == 2
+    assert {request.headers["Authorization"] for request in branches.request_history} == {"Bearer new-access-token"}
+    assert refresh.call_count == 1
+    assert not rate_limit.called
+    assert sleep_mock.called
+
+
+@pytest.mark.parametrize(
+    "config, api_base, expected_authorization",
+    [
+        pytest.param(
+            {**oauth_config(), "access_token": "legacy-token"},
+            "https://api.github.com",
+            "token legacy-token",
+            id="legacy_root_access_token",
+        ),
+        pytest.param(
+            {**oauth_config(), "api_url": "https://github.example.com/api/v3"},
+            "https://github.example.com/api/v3",
+            "token stored-access-token",
+            id="github_enterprise_server",
+        ),
+    ],
+)
+def test_given_config_that_does_not_refresh_when_read_then_stored_token_is_sent_and_secrets_stay_local(
+    requests_mock, capsys, config, api_base, expected_authorization
+):
+    """These configs hold a refresh token and client secret but must not send them to github.com."""
+    rate_limit = {"resources": {name: {"limit": 5000, "remaining": 5000, "reset": 4070908800} for name in ("core", "graphql")}}
+    requests_mock.get(f"{api_base}/rate_limit", json=rate_limit)
+    requests_mock.get(f"{api_base}/repos/org/repo", json={"full_name": "org/repo", "default_branch": "main"})
+    branches = requests_mock.get(f"{api_base}/repos/org/repo/branches", json=[{"name": "main", "commit": {"sha": "abc"}}])
+    refresh = mock_refresh(requests_mock)
+    source = make_source(config=config)
+    capsys.readouterr()
+
+    read_branches(source)
+
+    assert branches.last_request.headers["Authorization"] == expected_authorization
+    assert refresh.call_count == 0
+    assert emitted_configs(capsys) == []

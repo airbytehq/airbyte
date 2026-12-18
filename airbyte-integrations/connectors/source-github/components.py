@@ -750,6 +750,14 @@ class ConfigNormalization(ConfigTransformation):
             config["repositories"] = sorted(set(filter(None, config["repository"].split(" "))))
         if not config.get("branches") and config.get("branch"):
             config["branches"] = sorted(set(filter(None, config["branch"].split(" "))))
+        # A platform without `optional_extract_output` support writes an OAuth output the token response
+        # did not have as null. The spec (`type: string`) rejects null, and the OAuth authenticator, which
+        # the selector builds for every config, cannot parse a null expiry date.
+        credentials = config.get("credentials")
+        if isinstance(credentials, MutableMapping):
+            for key in ("refresh_token", "token_expiry_date"):
+                if key in credentials and credentials[key] is None:
+                    del credentials[key]
         # Selects the manifest's authenticator. Recomputed on every run, so a saved value is never trusted.
         config["oauth_token_refresh"] = "enabled" if self._can_refresh_oauth_token(config) else "disabled"
 
