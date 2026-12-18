@@ -301,7 +301,7 @@ Most users don't need to change these settings.
 
 ## Supported sync modes
 
-The Facebook Marketing source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Facebook Marketing source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -533,6 +533,14 @@ Facebook’s Ads Insights API dynamically aggregates and filters metrics. Purcha
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                                                                           |
 |:-----------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 7.0.1 | 2026-12-14 | [94384](https://github.com/airbytehq/airbyte/pull/94384) | Fixed custom insights syncs so a start date outside Facebook’s retention window no longer causes every sync to reload the entire available history. Already affected connections reload the available history once more before resuming incremental syncs. A custom insights start date in the future now starts the sync from today, the same as the main start date. |
+| 7.0.0 | 2026-12-04 | [94167](https://github.com/airbytehq/airbyte/pull/94167) | Emit `campaigns.source_campaign_id` as a string so large IDs are no longer rounded (breaking: column type changes from number to string) |
+| 6.1.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
+| 6.1.12 | 2026-11-04 | [90852](https://github.com/airbytehq/airbyte/pull/90852) | Build the insights stream schema once per stream instead of for every record, which speeds up insights syncs, most of all custom insights |
+| 6.1.11 | 2026-11-04 | [90896](https://github.com/airbytehq/airbyte/pull/90896) | Raise minimum supported Python version to 3.11 |
+| 6.1.10 | 2026-11-04 | [90974](https://github.com/airbytehq/airbyte/pull/90974) | Update CDK to 7.45 |
+| 6.1.9 | 2026-10-21 | [89624](https://github.com/airbytehq/airbyte/pull/89624) | Keep the custom insights primary key in the configured breakdowns order so it no longer changes between syncs |
+| 6.1.8 | 2026-10-20 | [74884](https://github.com/airbytehq/airbyte/pull/74884) | Retry dropped connections, truncated responses, and read timeouts from the Facebook API, and report them as transient errors if retries are exhausted |
 | 6.1.7 | 2026-10-16 | [89019](https://github.com/airbytehq/airbyte/pull/89019) | Include Meta's user-facing error title and message, plus the error subcode, in otherwise generic Graph API error messages |
 | 6.1.6 | 2026-10-16 | [89047](https://github.com/airbytehq/airbyte/pull/89047) | Fix in-app setup guide rendering in Airbyte Cloud, update access token setup steps to match Meta's current docs, and correct field descriptions |
 | 6.1.5 | 2026-10-16 | [89006](https://github.com/airbytehq/airbyte/pull/89006) | Upgrade to Python 3.13 and python-connector-base 4.1.1 |
@@ -635,6 +643,7 @@ Facebook’s Ads Insights API dynamically aggregates and filters metrics. Purcha
 | 3.3.2 | 2024-06-06 | [39174](https://github.com/airbytehq/airbyte/pull/39174) | [autopull] Upgrade base image to v1.2.2 |
 | 3.3.1 | 2024-06-15 | [39511](https://github.com/airbytehq/airbyte/pull/39511) | Fix validation of the spec `custom_insights.time_increment` field |
 | 3.3.0 | 2024-06-30 | [33648](https://github.com/airbytehq/airbyte/pull/33648) | Add support to field `source_instagram_media_id` to `ad_creatives` report |
+| 3.2.1 | 2024-06-13 | [39439](https://github.com/airbytehq/airbyte/pull/39439) | Apply configured statuses to ads insight streams |
 | 3.2.0 | 2024-06-05 | [37625](https://github.com/airbytehq/airbyte/pull/37625) | Source Facebook-Marketing: Add Selectable Auth |
 | 3.1.0 | 2024-06-01 | [38845](https://github.com/airbytehq/airbyte/pull/38845) | Update AdsInsights fields - removed   `cost_per_conversion_lead` and `conversion_lead_rate` |
 | 3.0.0 | 2024-04-30 | [36608](https://github.com/airbytehq/airbyte/pull/36608) | Update `body_asset, call_to_action_asset, description_asset, image_asset, link_url_asset, title_asset, video_asset` breakdowns schema. |

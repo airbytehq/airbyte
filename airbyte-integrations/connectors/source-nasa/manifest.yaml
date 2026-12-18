@@ -1,4 +1,4 @@
-version: 4.3.0
+version: 7.51.2
 type: DeclarativeSource
 check:
   type: CheckStream
@@ -13,298 +13,104 @@ definitions:
         type: SimpleRetriever
         requester:
           type: HttpRequester
-          url_base: https://api.nasa.gov/
-          path: planetary/apod
+          url: https://science.nasa.gov/wp-json/wp/v2/apod-basic
           http_method: GET
-          request_parameters:
-            api_key: "{{ config['api_key'] }}"
-            start_date: >-
-              {{ stream_interval.start_time if stream_interval else
-              config['start_date'] }}
         record_selector:
           type: RecordSelector
           extractor:
             type: DpathExtractor
             field_path: []
+        # The endpoint ignores every date filter and `per_page`, and returns the newest pictures first.
+        # The server sets the page size, so the paginator has none. It stops at the first empty page:
+        # a page number past the last page returns 200 with an empty list.
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: page
+          pagination_strategy:
+            type: PageIncrement
+            start_from_page: 1
+            inject_on_first_request: true
+      # `is_data_feed` stops the pagination at the first page whose last record is older than
+      # the previous cursor value minus the lookback window (never before `start_date`), and
+      # drops the records of that page that are outside the window.
       incremental_sync:
         type: DatetimeBasedCursor
         cursor_field: date
-        lookback_window: P31D
-        incremental_cursor: date
-        path: planetary/apod
         cursor_datetime_formats:
           - "%Y-%m-%d"
         datetime_format: "%Y-%m-%d"
         start_datetime:
           type: MinMaxDatetime
-          datetime: "{{ config['start_date'] }}"
+          # 1995-06-16 is the date of the first picture.
+          datetime: "{{ config.get('start_date') or '1995-06-16' }}"
           datetime_format: "%Y-%m-%d"
-        end_datetime:
-          type: MinMaxDatetime
-          datetime: "{{ today_utc() }}"
-          datetime_format: "%Y-%m-%d"
-        step: P1M
-        cursor_granularity: PT0.000001S
+        lookback_window: P31D
+        is_data_feed: true
       schema_loader:
         type: InlineSchemaLoader
         schema:
-          type: object
-          $schema: http://json-schema.org/draft-07/schema#
-          additionalProperties: true
-          properties:
-            concept_tags:
-              type:
-                - "null"
-                - boolean
-            concepts:
-              type:
-                - "null"
-                - object
-                - string
-              patternProperties:
-                ^[0-9]+$:
-                  type:
-                    - "null"
-                    - string
-            copyright:
-              type:
-                - "null"
-                - string
-            date:
-              type:
-                - "null"
-                - string
-              format: "%Y-%m-%d"
-            explanation:
-              type:
-                - "null"
-                - string
-            hdurl:
-              type:
-                - "null"
-                - string
-              format: uri
-            media_type:
-              type:
-                - "null"
-                - string
-              enum:
-                - image
-                - video
-            resource:
-              type:
-                - "null"
-                - object
-              properties:
-                image_set:
-                  type:
-                    - "null"
-                    - string
-                planet:
-                  type:
-                    - "null"
-                    - string
-            service_version:
-              type:
-                - "null"
-                - string
-              pattern: ^v[0-9]$
-            thumbnail_url:
-              type:
-                - "null"
-                - string
-              format: uri
-            title:
-              type:
-                - "null"
-                - string
-            url:
-              type:
-                - "null"
-                - string
-              format: uri
-  base_requester:
-    type: HttpRequester
-    url_base: https://api.nasa.gov/
+          $ref: "#/schemas/nasa_apod"
 streams:
-  - type: DeclarativeStream
-    name: nasa_apod
-    retriever:
-      type: SimpleRetriever
-      requester:
-        type: HttpRequester
-        url_base: https://api.nasa.gov/
-        path: planetary/apod
-        http_method: GET
-        request_parameters:
-          api_key: "{{ config['api_key'] }}"
-          start_date: >-
-            {{ stream_interval.start_time if stream_interval else
-            config['start_date'] }}
-      record_selector:
-        type: RecordSelector
-        extractor:
-          type: DpathExtractor
-          field_path: []
-    incremental_sync:
-      type: DatetimeBasedCursor
-      cursor_field: date
-      lookback_window: P31D
-      incremental_cursor: date
-      path: planetary/apod
-      cursor_datetime_formats:
-        - "%Y-%m-%d"
-      datetime_format: "%Y-%m-%d"
-      start_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ config['start_date'] }}"
-        datetime_format: "%Y-%m-%d"
-      end_datetime:
-        type: MinMaxDatetime
-        datetime: "{{ today_utc() }}"
-        datetime_format: "%Y-%m-%d"
-      step: P1M
-      cursor_granularity: PT0.000001S
-    schema_loader:
-      type: InlineSchemaLoader
-      schema:
-        type: object
-        $schema: http://json-schema.org/draft-07/schema#
-        additionalProperties: true
-        properties:
-          concept_tags:
-            type:
-              - "null"
-              - boolean
-          concepts:
-            type:
-              - "null"
-              - object
-              - string
-            patternProperties:
-              ^[0-9]+$:
-                type:
-                  - "null"
-                  - string
-          copyright:
-            type:
-              - "null"
-              - string
-          date:
-            type:
-              - "null"
-              - string
-            format: "%Y-%m-%d"
-          explanation:
-            type:
-              - "null"
-              - string
-          hdurl:
-            type:
-              - "null"
-              - string
-            format: uri
-          media_type:
-            type:
-              - "null"
-              - string
-            enum:
-              - image
-              - video
-          resource:
-            type:
-              - "null"
-              - object
-            properties:
-              image_set:
-                type:
-                  - "null"
-                  - string
-              planet:
-                type:
-                  - "null"
-                  - string
-          service_version:
-            type:
-              - "null"
-              - string
-            pattern: ^v[0-9]$
-          thumbnail_url:
-            type:
-              - "null"
-              - string
-            format: uri
-          title:
-            type:
-              - "null"
-              - string
-          url:
-            type:
-              - "null"
-              - string
-            format: uri
+  - $ref: "#/definitions/streams/nasa_apod"
 spec:
   type: Spec
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
-    required:
-      - api_key
     properties:
-      api_key:
-        type: string
-        description: API access key used to retrieve data from the NASA APOD API.
-        airbyte_secret: true
-        order: 0
-      concept_tags:
-        type: boolean
-        default: false
-        description: >-
-          Indicates whether concept tags should be returned with the rest of the
-          response.  The concept tags are not necessarily included in the
-          explanation, but rather derived from common search tags that are
-          associated with the description text. (Better than just pure text
-          search.) Defaults to False.
-        order: 1
-      count:
-        type: integer
-        minimum: 1
-        maximum: 100
-        description: >-
-          A positive integer, no greater than 100. If this is specified then
-          `count` randomly  chosen images will be returned in a JSON array.
-          Cannot be used in conjunction with  `date` or `start_date` and
-          `end_date`.
-        order: 2
-      end_date:
-        type: string
-        description: >-
-          Indicates that end of a date range. If `start_date` is specified
-          without an `end_date` then `end_date` defaults to the current date.
-        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
-        examples:
-          - "2022-10-20"
-        format: date
-        order: 3
       start_date:
         type: string
+        title: Start Date
         description: >-
-          Indicates the start of a date range. All images in the range from
-          `start_date` to  `end_date` will be returned in a JSON array. Must be
-          after 1995-06-16, the first day an APOD picture was posted. There are
-          no images for tomorrow available through this API.
+          The date of the oldest picture to read, in the format YYYY-MM-DD. If you
+          do not set it, the connector reads all pictures since 1995-06-16, the
+          date of the first picture.
         pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
         examples:
           - "2022-10-20"
         format: date
+        order: 0
+      api_key:
+        type: string
+        title: API Key
+        description: >-
+          Not used. The APOD endpoint at science.nasa.gov does not need an API key.
+          The connector keeps this field so that existing configurations stay valid.
+        airbyte_secret: true
+        airbyte_hidden: true
+        order: 1
+      concept_tags:
+        type: boolean
+        title: Concept Tags
+        default: false
+        description: Not used since version 0.2.0. The connector keeps this field so that existing configurations stay valid.
+        airbyte_hidden: true
+        order: 2
+      count:
+        type: integer
+        title: Count
+        minimum: 1
+        maximum: 100
+        description: Not used since version 0.2.0. The connector keeps this field so that existing configurations stay valid.
+        airbyte_hidden: true
+        order: 3
+      end_date:
+        type: string
+        title: End Date
+        description: Not used since version 0.2.0. The connector keeps this field so that existing configurations stay valid.
+        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        format: date
+        airbyte_hidden: true
         order: 4
       thumbs:
         type: boolean
+        title: Thumbs
         default: false
-        description: >-
-          Indicates whether the API should return a thumbnail image URL for
-          video files. If set to True, the API returns URL of video thumbnail.
-          If an APOD is not a video, this parameter is ignored.
+        description: Not used since version 0.2.0. The connector keeps this field so that existing configurations stay valid.
+        airbyte_hidden: true
         order: 5
     additionalProperties: true
 metadata:
@@ -316,15 +122,32 @@ schemas:
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
     properties:
+      alt:
+        type:
+          - "null"
+          - string
+        description: Text that describes the picture.
+      basic_html:
+        type:
+          - "null"
+          - string
+        description: The HTML page of the picture.
+      basic_html_url:
+        type:
+          - "null"
+          - string
+        description: The address of the HTML page of the picture.
       concept_tags:
         type:
           - "null"
           - boolean
+        description: Not returned by the APOD endpoint at science.nasa.gov.
       concepts:
         type:
           - "null"
           - object
           - string
+        description: Not returned by the APOD endpoint at science.nasa.gov.
         patternProperties:
           ^[0-9]+$:
             type:
@@ -334,31 +157,49 @@ schemas:
         type:
           - "null"
           - string
+        description: The owner of the picture. It can contain HTML.
+      credit:
+        type:
+          - "null"
+          - string
+        description: The credit line of the picture. It can contain HTML.
       date:
         type:
           - "null"
           - string
         format: "%Y-%m-%d"
+        description: The date of the picture. This is the cursor field.
       explanation:
         type:
           - "null"
           - string
+        description: The text about the picture, in HTML.
       hdurl:
         type:
           - "null"
           - string
         format: uri
+        description: The address of the image file in high resolution.
       media_type:
         type:
           - "null"
           - string
-        enum:
-          - image
-          - video
+        description: The type of media, for example `image`, `video` or `iframe`.
+      permalink:
+        type:
+          - "null"
+          - string
+        description: The address of the page of the picture at science.nasa.gov.
+      post_id:
+        type:
+          - "null"
+          - integer
+        description: The ID of the page of the picture at science.nasa.gov.
       resource:
         type:
           - "null"
           - object
+        description: Not returned by the APOD endpoint at science.nasa.gov.
         properties:
           image_set:
             type:
@@ -373,17 +214,21 @@ schemas:
           - "null"
           - string
         pattern: ^v[0-9]$
+        description: Not returned by the APOD endpoint at science.nasa.gov.
       thumbnail_url:
         type:
           - "null"
           - string
         format: uri
+        description: Not returned by the APOD endpoint at science.nasa.gov.
       title:
         type:
           - "null"
           - string
+        description: The title of the picture.
       url:
         type:
           - "null"
           - string
         format: uri
+        description: The address of the page of the picture at science.nasa.gov.

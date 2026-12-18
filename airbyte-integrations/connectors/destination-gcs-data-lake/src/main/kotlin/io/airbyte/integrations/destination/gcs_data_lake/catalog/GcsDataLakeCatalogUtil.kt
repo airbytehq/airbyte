@@ -4,6 +4,7 @@
 
 package io.airbyte.integrations.destination.gcs_data_lake.catalog
 
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.toolkits.iceberg.parquet.io.IcebergUtil
 import io.airbyte.integrations.destination.gcs_data_lake.spec.BigLakeCatalogConfiguration
@@ -25,9 +26,17 @@ import org.apache.iceberg.gcp.GCPProperties
 @Singleton
 class GcsDataLakeCatalogUtil(
     private val icebergUtil: IcebergUtil,
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) {
     fun <K, V : Any> mapOfNotNull(vararg pairs: Pair<K, V?>): Map<K, V> =
         pairs.mapNotNull { (k, v) -> v?.let { k to it } }.toMap()
+
+    fun createCatalog(catalogName: String, properties: Map<String, String>): Catalog =
+        if (FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags) {
+            PinnedGcsRestCatalog().apply { initialize(catalogName, properties) }
+        } else {
+            icebergUtil.createCatalog(catalogName, properties)
+        }
 
     fun createNamespace(streamDescriptor: DestinationStream.Descriptor, catalog: Catalog) {
         icebergUtil.createNamespace(streamDescriptor, catalog)

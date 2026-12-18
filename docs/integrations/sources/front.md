@@ -13,7 +13,7 @@ Visit `https://dev.frontapp.com/docs/create-and-revoke-api-tokens` for getting y
 | Input | Type | Description | Default Value |
 |-------|------|-------------|---------------|
 | `api_key` | `string` | API Key.  |  |
-| `start_date` | `string` | Start date.  |  |
+| `start_date` | `string` | Start date. `events` (by emission time) and `contacts` (by last update) are read from this date. Other streams ignore it.  |  |
 | `page_limit` | `string` | Page limit. Page limit for the responses | 50 |
 
 ## Streams
@@ -66,6 +66,13 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------ | --- | ---------------- |
+| 1.0.1 | 2026-12-17 | [85892](https://github.com/airbytehq/airbyte/pull/85892) | Migrate `contact_groups`, `teammates_contact_groups`, and `teams_contact_groups` streams to the `contact_lists` endpoints (Front deprecated `contact_groups` on 2025-09-01). The `_links.self` and `_links.related.contacts` URLs may now contain `/contact_lists/` instead of `/contact_groups/` |
+| 1.0.0 | 2026-12-08 | [94141](https://github.com/airbytehq/airbyte/pull/94141) | `events` and `contacts`: send `start_date` and the incremental cursor to the API (`q[after]`, `q[updated_after]`, one-day lookback). Syncs without a state now start at `start_date` for these streams. See the [migration guide](/integrations/sources/front-migrations#upgrading-to-100) |
+| 0.0.66 | 2026-11-17 | [93196](https://github.com/airbytehq/airbyte/pull/93196) | Update dependencies |
+| 0.0.65 | 2026-11-10 | [91517](https://github.com/airbytehq/airbyte/pull/91517) | Update dependencies |
+| 0.0.64 | 2026-11-04 | [90381](https://github.com/airbytehq/airbyte/pull/90381) | Replace composite error handlers with single handlers |
+| 0.0.63 | 2026-11-03 | [90570](https://github.com/airbytehq/airbyte/pull/90570) | Update dependencies |
+| 0.0.62 | 2026-10-27 | [89873](https://github.com/airbytehq/airbyte/pull/89873) | Update dependencies |
 | 0.0.61 | 2026-10-20 | [89197](https://github.com/airbytehq/airbyte/pull/89197) | Update dependencies |
 | 0.0.60 | 2026-10-13 | [88618](https://github.com/airbytehq/airbyte/pull/88618) | Update dependencies |
 | 0.0.59 | 2026-10-06 | [87826](https://github.com/airbytehq/airbyte/pull/87826) | Update dependencies |

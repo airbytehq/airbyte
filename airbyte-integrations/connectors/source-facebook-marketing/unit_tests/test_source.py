@@ -4,10 +4,12 @@
 
 
 from copy import deepcopy
+from datetime import date
 from unittest.mock import call
 
 import pytest
 from facebook_business import FacebookAdsApi, FacebookSession
+from freezegun import freeze_time
 from source_facebook_marketing import SourceFacebookMarketing
 from source_facebook_marketing.spec import ConnectorConfig, TimeIncrementPeriod
 
@@ -157,17 +159,71 @@ class TestSourceFacebookMarketing:
 
         assert isinstance(spec, ConnectorSpecification)
 
-    def test_get_custom_insights_streams(self, api, config, fb_marketing):
+    @pytest.mark.parametrize(
+        "start_date, custom_end_date, expected_start, expected_end",
+        [
+            pytest.param("2022-01-01T00:00:00Z", None, date(2023, 3, 6), date(2026, 3, 30), id="before-retention"),
+            pytest.param("2026-04-02T00:00:00Z", "2026-03-31T00:00:00Z", date(2026, 4, 1), date(2026, 4, 1), id="future-start-custom-end"),
+            pytest.param("2026-04-02T00:00:00Z", None, date(2026, 4, 1), date(2026, 4, 1), id="future-start-inherited-end"),
+        ],
+    )
+    @freeze_time("2026-04-01")
+    def test_get_custom_insights_streams(
+        self, api, config, fb_marketing, start_date: str, custom_end_date: str | None, expected_start: date, expected_end: date
+    ) -> None:
+        config["end_date"] = "2026-03-30T00:00:00Z"
         config["custom_insights"] = [
             {
                 "name": "test",
                 "fields": ["account_id"],
                 "breakdowns": ["ad_format_asset"],
                 "action_breakdowns": ["action_device"],
+                "start_date": start_date,
+                "end_date": custom_end_date,
             },
         ]
         config = ConnectorConfig.parse_obj(config)
-        assert fb_marketing.get_custom_insights_streams(api, config)
+        streams = fb_marketing.get_custom_insights_streams(api, config)
+        assert streams
+        assert streams[0]._start_date == expected_start
+        assert streams[0]._end_date == expected_end
+
+    @pytest.mark.parametrize(
+        "breakdowns",
+        [
+            pytest.param(["publisher_platform", "device_platform", "age", "gender", "country"], id="configured-order"),
+            pytest.param(["country", "gender", "age", "device_platform", "publisher_platform"], id="reverse-order"),
+        ],
+    )
+    def test_get_custom_insights_streams_preserves_breakdowns_order(self, api, config, fb_marketing, breakdowns):
+        config["custom_insights"] = [
+            {
+                "name": "ordered",
+                "fields": ["ad_id", "account_id", "spend"],
+                "breakdowns": [*breakdowns, breakdowns[0]],
+                "action_breakdowns": ["action_type", "action_destination", "action_type"],
+            },
+        ]
+        streams = fb_marketing.get_custom_insights_streams(api, ConnectorConfig.parse_obj(config))
+        stream = streams[0]
+
+        assert stream.breakdowns == breakdowns
+        assert stream.action_breakdowns == ["action_type", "action_destination"]
+        assert stream.primary_key == ["date_start", "account_id", "ad_id", *breakdowns]
+        assert stream.fields() == ["ad_id", "account_id", "spend"]
+
+    def test_get_custom_insights_streams_preserves_fields_order(self, api, config, fb_marketing):
+        config["custom_insights"] = [
+            {
+                "name": "ordered_fields",
+                "fields": ["ad_id", "account_id", "spend", "ad_id"],
+                "breakdowns": [],
+                "action_breakdowns": [],
+            },
+        ]
+        streams = fb_marketing.get_custom_insights_streams(api, ConnectorConfig.parse_obj(config))
+
+        assert streams[0].fields() == ["ad_id", "account_id", "spend"]
 
     def test_get_custom_insights_streams_with_time_increment_period(self, api, config, fb_marketing):
         config["custom_insights"] = [
