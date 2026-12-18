@@ -5,7 +5,7 @@ definitions:
     extractor:
       type: DpathExtractor
       field_path:
-      - "{{ parameters.extractor_path }}"
+      - Events
   requester:
     type: HttpRequester
     url_base: "https://cloudtrail.{{ config['aws_region_name'] }}.amazonaws.com"
@@ -121,7 +121,7 @@ definitions:
         extractor:
           type: DpathExtractor
           field_path:
-          - "{{ parameters.extractor_path }}"
+          - Events
       paginator:
         type: DefaultPaginator
         page_token_option:
@@ -294,7 +294,7 @@ streams:
       extractor:
         type: DpathExtractor
         field_path:
-        - "{{ parameters.extractor_path }}"
+        - Events
     paginator:
       type: DefaultPaginator
       page_token_option:
