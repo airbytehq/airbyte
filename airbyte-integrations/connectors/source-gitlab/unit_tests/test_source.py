@@ -21,7 +21,11 @@ def test_streams(config):
     assert all([isinstance(stream, DefaultStream) for stream in streams])
 
 
-def test_connection_success(config, requests_mock):
+@pytest.mark.parametrize("api_url", ["https://gitlab.com", "http://gitlab.my.company.org"])
+def test_connection_success(config, requests_mock, monkeypatch, api_url):
+    monkeypatch.delenv("DEPLOYMENT_MODE", raising=False)
+    monkeypatch.setenv("AIRBYTE_EDITION", "COMMUNITY")
+    config = {**config, "api_url": api_url}
     requests_mock.get(url="/api/v4/groups", json=[{"id": "g1"}])
     requests_mock.get(url="/api/v4/groups/g1", json=[{"id": "g1", "projects": [{"id": "p1", "path_with_namespace": "p1"}]}])
     requests_mock.get(url="/api/v4/projects/p1", json={"id": "p1"})
@@ -68,7 +72,7 @@ def test_connection_fail_due_to_api_error_oauth(oauth_config, mocker, requests_m
 
 
 @pytest.mark.parametrize(
-    "api_url, deployment_env, expected_message",
+    "api_url, edition, expected_message",
     (
         (
             "http://gitlab.my.company.org",
@@ -78,8 +82,9 @@ def test_connection_fail_due_to_api_error_oauth(oauth_config, mocker, requests_m
         ("https://gitlab.com/api/v4", "CLOUD", "Encountered an error while discovering streams. Error: Invalid API resource locator."),
     ),
 )
-def test_connection_fail_due_to_config_error(mocker, api_url, deployment_env, expected_message):
-    mocker.patch("os.environ", {"DEPLOYMENT_MODE": deployment_env})
+def test_connection_fail_due_to_config_error(monkeypatch, api_url, edition, expected_message):
+    monkeypatch.delenv("DEPLOYMENT_MODE", raising=False)
+    monkeypatch.setenv("AIRBYTE_EDITION", edition)
     config = {
         "start_date": "2021-01-01T00:00:00Z",
         "api_url": api_url,

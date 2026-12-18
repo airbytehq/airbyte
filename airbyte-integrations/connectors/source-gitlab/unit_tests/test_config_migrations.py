@@ -17,7 +17,7 @@ TEST_CONFIG_PATH = f"{os.path.dirname(__file__)}/test_config.json"
 
 @pytest.fixture(autouse=True)
 def mock_is_cloud_environment():
-    with patch("airbyte_cdk.utils.is_cloud_environment", return_value=True):
+    with patch("components.is_cloud_environment", return_value=True):
         yield
 
 
