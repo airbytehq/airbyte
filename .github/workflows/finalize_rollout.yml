@@ -26,6 +26,10 @@ on:
 
 env:
   SENTRY_ENVIRONMENT: production
+  # Dry run unless the repository variable DRY_RUN_WORKFLOWS is exactly
+  # "false": the registry commands only print what they would do, and no
+  # version bump PR or success message is made. Unset means dry run.
+  DRY_RUN: ${{ vars.DRY_RUN_WORKFLOWS != 'false' }}
 
 permissions:
   contents: write
@@ -169,12 +173,25 @@ jobs:
             NEEDS_PR="true"
           fi
 
+          DRY_RUN_FLAG="--no-dry-run"
+          if [[ "${DRY_RUN}" != "false" ]]; then
+            DRY_RUN="true"
+            DRY_RUN_FLAG="--dry-run"
+            echo "::notice::DRY RUN (repository variable DRY_RUN_WORKFLOWS is not 'false'): no registry writes, PR or success message."
+            if [[ "${NEEDS_PR}" == "true" ]]; then
+              echo "::notice::Would open a PR bumping ${CONNECTOR_NAME} from ${CURRENT_VERSION} to GA."
+              NEEDS_PR="false"
+            fi
+          fi
+
           # Emit all outputs with tee so they appear in logs
           echo "action=${ACTION}" | tee -a "${GITHUB_OUTPUT}"
           echo "connector_name=${CONNECTOR_NAME}" | tee -a "${GITHUB_OUTPUT}"
           echo "version=${VERSION}" | tee -a "${GITHUB_OUTPUT}"
           echo "current_version=${CURRENT_VERSION}" | tee -a "${GITHUB_OUTPUT}"
           echo "needs_pr=${NEEDS_PR}" | tee -a "${GITHUB_OUTPUT}"
+          echo "dry_run=${DRY_RUN}" | tee -a "${GITHUB_OUTPUT}"
+          echo "dry_run_flag=${DRY_RUN_FLAG}" | tee -a "${GITHUB_OUTPUT}"
 
       # --- Registry Updates ---
 
@@ -184,12 +201,14 @@ jobs:
         env:
           STEP_RESOLVE_VARS_CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
           STEP_RESOLVE_VARS_VERSION: ${{ steps.resolve-vars.outputs.version }}
+          DRY_RUN_FLAG: ${{ steps.resolve-vars.outputs.dry_run_flag }}
         run: >
           airbyte-ops registry progressive-rollout finalize-marker
           --name "${STEP_RESOLVE_VARS_CONNECTOR_NAME}"
           --store "coral:prod"
           --outcome promoted
           --version "${STEP_RESOLVE_VARS_VERSION}"
+          "${DRY_RUN_FLAG}"
 
       - name: Mark progressive rollout aborted
         if: steps.resolve-vars.outputs.action == 'rollback'
@@ -197,21 +216,25 @@ jobs:
         env:
           STEP_RESOLVE_VARS_CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
           STEP_RESOLVE_VARS_VERSION: ${{ steps.resolve-vars.outputs.version }}
+          DRY_RUN_FLAG: ${{ steps.resolve-vars.outputs.dry_run_flag }}
         run: >
           airbyte-ops registry progressive-rollout finalize-marker
           --name "${STEP_RESOLVE_VARS_CONNECTOR_NAME}"
           --store "coral:prod"
           --outcome aborted
           --version "${STEP_RESOLVE_VARS_VERSION}"
+          "${DRY_RUN_FLAG}"
 
       - name: "Recompile registry for ${{ steps.resolve-vars.outputs.connector_name }} v${{ steps.resolve-vars.outputs.version }}"
         shell: bash
         env:
           STEP_RESOLVE_VARS_CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
+          DRY_RUN_FLAG: ${{ steps.resolve-vars.outputs.dry_run_flag }}
         run: >
           airbyte-ops registry store compile
           --store "coral:prod"
           --connector-name "${STEP_RESOLVE_VARS_CONNECTOR_NAME}"
+          "${DRY_RUN_FLAG}"
 
       # --- PR Creation (promote + repo version contains -rc only) ---
 
@@ -323,7 +346,7 @@ jobs:
       # --- Notifications ---
 
       - name: Notify Slack on rollback success
-        if: success() && steps.resolve-vars.outputs.action == 'rollback'
+        if: success() && steps.resolve-vars.outputs.action == 'rollback' && steps.resolve-vars.outputs.dry_run == 'false'
         uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_PUBLISH_FAILURES }} # #connector-publish-failures
@@ -334,7 +357,7 @@ jobs:
             }
 
       - name: Notify Slack on promote success (no PR needed)
-        if: success() && steps.resolve-vars.outputs.action == 'promote' && steps.resolve-vars.outputs.needs_pr == 'false'
+        if: success() && steps.resolve-vars.outputs.action == 'promote' && steps.resolve-vars.outputs.needs_pr == 'false' && steps.resolve-vars.outputs.dry_run == 'false'
         uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
         with:
           webhook: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }} # #connector-publish-updates
