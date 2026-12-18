@@ -10,6 +10,7 @@ from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarat
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
 from airbyte_cdk.test.mock_http import HttpRequest, HttpResponse
+from airbyte_cdk.test.models import ExpectedOutcome
 
 
 CONFIG: Mapping[str, Any] = {
@@ -26,9 +27,13 @@ def get_source(config: Mapping[str, Any] = CONFIG) -> YamlDeclarativeSource:
     return _shared_get_source(config)
 
 
-def read_stream(stream_name: str, config: Mapping[str, Any] = CONFIG, expecting_exception: bool = False) -> EntrypointOutput:
+def read_stream(
+    stream_name: str,
+    config: Mapping[str, Any] = CONFIG,
+    expected_outcome: ExpectedOutcome = ExpectedOutcome.EXPECT_SUCCESS,
+) -> EntrypointOutput:
     catalog = CatalogBuilder().with_stream(stream_name, SyncMode.full_refresh).build()
-    return read(get_source(config), config, catalog, expecting_exception=expecting_exception)
+    return read(get_source(config), config, catalog, expected_outcome=expected_outcome)
 
 
 def request(path: str) -> HttpRequest:

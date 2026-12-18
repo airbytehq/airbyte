@@ -549,11 +549,6 @@ definitions:
       $ref: "#/definitions/error_handlers/rate_limit_retry"
       response_filters:
         - type: HttpResponseFilter
-          action: RATE_LIMITED
-          http_codes:
-            - 429
-          error_message: Rate limits hit...Retrying
-        - type: HttpResponseFilter
           action: IGNORE
           http_codes:
             - 400
