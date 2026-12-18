@@ -262,9 +262,10 @@ override credentials, or a self-managed deployment) usually does.
   expires_in]`. The platform skips an optional key the token response does not have, and turns
   `expires_in` into `token_expiry_date`. Both land under `credentials` as hidden spec fields. A
   platform without `optional_extract_output` support may write both as `null` instead of leaving
-  them out. `ConfigNormalization` drops a `null` `refresh_token` or `token_expiry_date`: the spec
-  (`type: string`) rejects `null`, and the OAuth authenticator, which the selector builds for every
-  config, cannot parse a `null` expiry date. Such a source then works as before, with
+  them out, and validates that config against the spec itself before the connector runs. So both
+  fields are `type: [string, "null"]` in the spec, and `ConfigNormalization` drops a `null`
+  `refresh_token` or `token_expiry_date`: the OAuth authenticator, which the selector builds for
+  every config, cannot parse a `null` expiry date. Such a source then works as before, with
   `access_token` only.
 - The refresh endpoint is on `github.com`, not `api.github.com`, so `metadata.yaml` lists it in
   `allowedHosts`.

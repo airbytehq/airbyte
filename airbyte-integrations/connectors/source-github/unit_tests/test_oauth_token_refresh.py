@@ -111,7 +111,10 @@ def test_given_null_oauth_outputs_from_an_older_platform_when_check_then_config_
     source = make_source(config=config)
     capsys.readouterr()
 
-    check_config_against_spec_or_exit(source._config, source.spec(logging.getLogger("airbyte")))
+    spec = source.spec(logging.getLogger("airbyte"))
+    # An older platform validates the config as it wrote it, nulls included, before the connector runs.
+    check_config_against_spec_or_exit(oauth_config(refresh_token=None, token_expiry_date=None), spec)
+    check_config_against_spec_or_exit(source._config, spec)
     status = source.check(logging.getLogger("airbyte"), config)
 
     assert status.status == Status.SUCCEEDED, status.message
@@ -343,6 +346,8 @@ def test_spec_declares_the_refresh_token_fields_as_hidden_and_optional():
     assert oauth_option["properties"]["refresh_token"]["airbyte_secret"] is True
     assert oauth_option["properties"]["refresh_token"]["airbyte_hidden"] is True
     assert oauth_option["properties"]["token_expiry_date"]["airbyte_hidden"] is True
+    assert oauth_option["properties"]["refresh_token"]["type"] == ["string", "null"]
+    assert oauth_option["properties"]["token_expiry_date"]["type"] == ["string", "null"]
     assert "oauth_token_refresh" not in spec.connectionSpecification["properties"]
 
     oauth_input = spec.advanced_auth.oauth_config_specification.oauth_connector_input_specification

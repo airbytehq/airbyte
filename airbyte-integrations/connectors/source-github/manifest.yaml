@@ -20187,14 +20187,20 @@ spec:
                 title: Client secret
                 description: OAuth Client secret
                 airbyte_secret: true
+              # Nullable: a platform without `optional_extract_output` support writes a missing OAuth output as null and
+              # validates the config before the connector runs. `ConfigNormalization` drops the null.
               refresh_token:
-                type: string
+                type:
+                  - string
+                  - "null"
                 title: Refresh Token
                 description: OAuth refresh token. GitHub issues one only when the OAuth app has expiring user access tokens turned on.
                 airbyte_secret: true
                 airbyte_hidden: true
               token_expiry_date:
-                type: string
+                type:
+                  - string
+                  - "null"
                 title: Token Expiry Date
                 description: The date and time when the OAuth access token expires. Set only together with a refresh token.
                 airbyte_hidden: true
