@@ -4,25 +4,39 @@
 
 import csv
 import json
+import logging
 import re
 from abc import ABC
 from time import sleep
-from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple
+from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional, Tuple
 
 import pendulum
 import requests
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import AirbyteMessage, AirbyteStateMessage, ConfiguredAirbyteCatalog, FailureType, SyncMode
+from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.declarative.exceptions import ReadException
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.availability_strategy import AvailabilityStrategy
+from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy, ErrorResolution, HttpStatusErrorHandler, ResponseAction
 from airbyte_cdk.sources.streams.http.requests_native_auth import Oauth2Authenticator
 from airbyte_cdk.utils import AirbyteTracedException
-from airbyte_protocol.models import FailureType
 
 from .utils import STRING_TYPES, clean_string, format_value, to_datetime_str
+
+
+class MarketoBackoffStrategy(BackoffStrategy):
+    """Use the Marketo bulk export retry schedule: 5, 10, 20, 40 and 80 seconds."""
+
+    def backoff_time(
+        self,
+        response_or_exception: requests.Response | requests.RequestException | None,
+        attempt_count: int,
+    ) -> float:
+        return 5 * 2 ** (attempt_count - 1)
 
 
 class MarketoStream(HttpStream, ABC):
@@ -50,6 +64,9 @@ class MarketoStream(HttpStream, ABC):
     @property
     def url_base(self) -> str:
         return self._url_base
+
+    def get_backoff_strategy(self) -> BackoffStrategy:
+        return MarketoBackoffStrategy()
 
     @property
     def availability_strategy(self) -> Optional["AvailabilityStrategy"]:
@@ -340,6 +357,37 @@ class MarketoExportBase(IncrementalMarketoStream):
                 yield dict(zip(headers, row))
 
 
+class MarketoExportCreateErrorHandler(HttpStatusErrorHandler):
+    def interpret_response(self, response_or_exception: requests.Response | Exception | None = None) -> ErrorResolution:
+        if not isinstance(response_or_exception, requests.Response):
+            return super().interpret_response(response_or_exception)
+
+        response = response_or_exception
+        retry = ErrorResolution(ResponseAction.RETRY, FailureType.transient_error)
+        if response.status_code == 429 or 500 <= response.status_code < 600:
+            return retry
+        payload = response.json()
+        if errors := payload.get("errors"):
+            if errors[0].get("code") == "1029" and re.match(r"Export daily quota \d+MB exceeded", errors[0].get("message")):
+                return ErrorResolution(
+                    ResponseAction.FAIL,
+                    FailureType.config_error,
+                    "Daily limit for job extractions has been reached (resets daily at 12:00AM CST).",
+                )
+        result = payload.get("result")
+        if not result:
+            self._logger.warning(
+                "No 'result' in export create response, retrying. Response: %s",
+                response.text[:500],
+            )
+            return retry
+        status, export_id = result[0].get("status", "").lower(), result[0].get("exportId")
+        if status != "created" or not export_id:
+            self._logger.warning(f"Failed to create export job! Status is {status}!")
+            return retry
+        return super().interpret_response(response)
+
+
 class MarketoExportCreate(MarketoStream):
     """
      Provides functionality to create Marketo export.
@@ -359,29 +407,8 @@ class MarketoExportCreate(MarketoStream):
     def path(self, **kwargs) -> str:
         return f"bulk/v1/{self.stream_name}/export/create.json"
 
-    def should_retry(self, response: requests.Response) -> bool:
-        if response.status_code == 429 or 500 <= response.status_code < 600:
-            return True
-        if errors := response.json().get("errors"):
-            if errors[0].get("code") == "1029" and re.match("Export daily quota \d+MB exceeded", errors[0].get("message")):
-                message = "Daily limit for job extractions has been reached (resets daily at 12:00AM CST)."
-                raise AirbyteTracedException(
-                    internal_message=response.text,
-                    message=message,
-                    failure_type=FailureType.config_error,
-                )
-        result = response.json().get("result")
-        if not result:
-            self.logger.warning(
-                "No 'result' in export create response, retrying. Response: %s",
-                response.text[:500],
-            )
-            return True
-        status, export_id = result[0].get("status", "").lower(), result[0].get("exportId")
-        if status != "created" or not export_id:
-            self.logger.warning(f"Failed to create export job! Status is {status}!")
-            return True
-        return False
+    def get_error_handler(self) -> HttpStatusErrorHandler:
+        return MarketoExportCreateErrorHandler(self.logger)
 
     def request_body_json(self, **kwargs) -> Optional[Mapping]:
         params = {"format": "CSV"}
@@ -456,9 +483,9 @@ class Leads(MarketoExportBase):
         """
         if self._available_fields is None:
             try:
-                resp = self._session.get(
+                resp = requests.get(
                     f"{self._url_base}rest/v1/leads/describe.json",
-                    headers=self._session.auth.get_auth_header(),
+                    auth=self.config["authenticator"],
                 )
                 resp.raise_for_status()
                 fields = {}
@@ -471,6 +498,11 @@ class Leads(MarketoExportBase):
                 self.logger.warning("leads/describe.json request failed, falling back to static schema")
                 self._available_fields = {}
         return self._available_fields
+
+    def _filter_schema_invalid_properties(self, configured_catalog_json_schema: dict[str, Any]) -> dict[str, Any]:
+        if not self._get_available_fields():
+            return configured_catalog_json_schema
+        return super()._filter_schema_invalid_properties(configured_catalog_json_schema)
 
     @property
     def stream_fields(self):
@@ -662,34 +694,91 @@ class MarketoAuthenticator(Oauth2Authenticator):
             raise Exception(f"Error while refreshing access token: {e}") from e
 
 
+class _BulkSource(AbstractSource):
+    def __init__(self, streams: List[Stream]):
+        self._streams = streams
+
+    def streams(self, config: Mapping[str, Any]) -> List[Stream]:
+        return self._streams
+
+    @property
+    def raise_exception_on_missing_stream(self) -> bool:
+        return True
+
+    def check_connection(self, logger: logging.Logger, config: Mapping[str, Any]) -> tuple[bool, Any]:
+        raise NotImplementedError
+
+
 class SourceMarketo(YamlDeclarativeSource):
     """
     Source Marketo fetch data of personalized multichannel programs and campaigns to prospects and customers.
     """
 
-    def __init__(self) -> None:
-        super().__init__(**{"path_to_yaml": "manifest.yaml"})
+    def __init__(
+        self,
+        catalog: Optional[ConfiguredAirbyteCatalog] = None,
+        config: Optional[Mapping[str, Any]] = None,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ) -> None:
+        super().__init__(path_to_yaml="manifest.yaml", catalog=catalog, config=config, state=state)
 
-    def _get_declarative_streams(self, config: Mapping[str, Any]) -> List[Stream]:
-        return super().streams(config)
+    def streams(self, config: Mapping[str, Any]) -> List[AbstractStream | Stream]:
+        declarative = super().streams(config)
+        return [*declarative, *self._bulk_streams(config, declarative)]
 
-    def streams(self, config: Mapping[str, Any]) -> List[Stream]:
-        config["authenticator"] = MarketoAuthenticator(config)
+    def _bulk_streams(self, config: Mapping[str, Any], declarative: List[AbstractStream]) -> List[Stream]:
+        config = {**config, "authenticator": MarketoAuthenticator(config)}
 
-        streams = self._get_declarative_streams(config)
-        streams.append(Leads(config))
-        activity_types_stream = [stream for stream in streams if stream.name == "activity_types"][0]
+        streams: List[Stream] = [Leads(config)]
+        activity_types_stream = next(stream for stream in declarative if stream.name == "activity_types")
 
         # dynamically create activities by activity type id
         try:
-            for activity in activity_types_stream.read_records(sync_mode=None):
-                stream_name = f"activities_{clean_string(activity['name'])}"
-                stream_class = type(stream_name, (Activities,), {"activity": activity})
-
-                # instantiate a stream with config
-                stream_instance = stream_class(config)
-                streams.append(stream_instance)
+            for partition in activity_types_stream.generate_partitions():
+                for record in partition.read():
+                    activity = record.data
+                    stream_name = f"activities_{clean_string(activity['name'])}"
+                    stream_class = type(stream_name, (Activities,), {"activity": activity})
+                    streams.append(stream_class(config))
         except ReadException as e:
             self.logger.warning(f"An error occurred while creating activity streams: {repr(e)}")
 
         return streams
+
+    def read(
+        self,
+        logger: logging.Logger,
+        config: Mapping[str, Any],
+        catalog: ConfiguredAirbyteCatalog,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ) -> Iterator[AirbyteMessage]:
+        if not catalog.streams:
+            return
+
+        declarative = super().streams(config)
+        declarative_catalog = ConfiguredAirbyteCatalog(
+            streams=[stream for stream in catalog.streams if not self._is_bulk_stream(stream.stream.name)]
+        )
+        bulk_catalog = ConfiguredAirbyteCatalog(streams=[stream for stream in catalog.streams if self._is_bulk_stream(stream.stream.name)])
+
+        selected = self._select_streams(declarative, declarative_catalog)
+        failures = []
+        if selected:
+            try:
+                yield from self._concurrent_source.read(selected)
+            except AirbyteTracedException as exc:
+                failures.append(exc)
+        if bulk_catalog.streams:
+            try:
+                yield from _BulkSource(self._bulk_streams(config, declarative)).read(logger, config, bulk_catalog, state)
+            except AirbyteTracedException as exc:
+                failures.append(exc)
+
+        if len(failures) == 1:
+            raise failures[0]
+        if failures:
+            raise AirbyteTracedException(message="\n".join(map(str, failures)), failure_type=FailureType.config_error)
+
+    @staticmethod
+    def _is_bulk_stream(name: str) -> bool:
+        return name == "leads" or name.startswith("activities_")

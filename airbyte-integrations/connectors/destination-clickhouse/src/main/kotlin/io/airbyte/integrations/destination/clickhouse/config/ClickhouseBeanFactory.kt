@@ -47,6 +47,8 @@ class ClickhouseBeanFactory {
                 .compressClientRequest(true)
                 .setClientName("airbyte-v2")
                 .setConnectTimeout(5, ChronoUnit.MINUTES)
+                // Retire idle sockets before the server or proxy closes them.
+                .setKeepAliveTimeout(2, ChronoUnit.SECONDS)
 
         if (config.enableJson) {
             builder

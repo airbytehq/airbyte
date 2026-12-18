@@ -240,6 +240,7 @@ jobs:
       contents: read
       checks: write
       id-token: write
+      pull-requests: write
     secrets: inherit
     with:
       connector: ${{ matrix.connector }}
