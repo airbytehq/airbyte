@@ -17,6 +17,9 @@ on:
     - cron: "0 12 * * *"
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   generate-matrix:
     name: Generate Source Connector Matrix
@@ -30,6 +33,7 @@ jobs:
           # On PRs, read the connector list from the default branch: the matrix
           # picks which connector secrets the test job fetches.
           ref: ${{ github.event_name == 'pull_request' && github.event.repository.default_branch || '' }}
+          persist-credentials: false
           submodules: true # Needed for when airbyte-enterprise calls this workflow
 
       - name: Check yq version
@@ -85,6 +89,7 @@ jobs:
         if: matrix.connector
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           submodules: true # Needed for airbyte-enterprise connectors (no-op otherwise)
 
       - uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0

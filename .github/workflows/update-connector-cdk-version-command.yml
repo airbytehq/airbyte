@@ -21,6 +21,12 @@ on:
         description: "Repo (Ignored)"
         required: false
 
+# Pushes the version bump with the job token and comments on the pull request.
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
 jobs:
   update-connector-cdk-version:
     name: Update Connector CDK Version
@@ -43,6 +49,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           submodules: true # Needed for airbyte-enterprise connectors (no-op otherwise)
 
       - name: Validate connector
@@ -93,11 +100,13 @@ jobs:
         if: steps.git-diff.outputs.changes == 'true'
         env:
           EVENT_INPUTS_CONNECTOR: ${{ github.event.inputs.connector }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           git config --global user.name "Octavia Squidington III"
           git config --global user.email "octavia-squidington-iii@users.noreply.github.com"
           git add .
           git commit -m "Bump ${EVENT_INPUTS_CONNECTOR} cdk version"
+          git remote set-url origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push
 
       - name: Append success comment

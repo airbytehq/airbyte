@@ -7,6 +7,22 @@ on:
     paths:
       - "airbyte-integrations/connectors/**/metadata.yaml"
   workflow_call:
+    # The secrets this workflow reads. Callers pass them by name.
+    secrets:
+      CLOUDREPO_PASSWORD:
+        required: false
+      CLOUDREPO_USER:
+        required: false
+      METADATA_SERVICE_DEV_GCS_CREDENTIALS:
+        required: false
+      METADATA_SERVICE_PROD_GCS_CREDENTIALS:
+        required: false
+      SLACK_AIRBYTE_TEAM_READ_USERS:
+        required: false
+      SLACK_WEBHOOK_PUBLISH_FAILURES:
+        required: false
+      SLACK_WEBHOOK_PUBLISH_UPDATES:
+        required: false
     inputs:
       connectors:
         description: "Connectors to Publish. This should be a string of the form: --name=source-pokeapi --name=destination-postgres"
@@ -141,6 +157,7 @@ jobs:
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           ref: ${{ env.PUBLISH_CHECKOUT_REF }}
           fetch-depth: 2 # Required so we can conduct a diff from the previous commit to understand what connectors have changed.
           submodules: true # Required for the enterprise repo since it uses a submodule that needs to exist for this workflow to run successfully.
@@ -301,6 +318,7 @@ jobs:
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           ref: ${{ env.PUBLISH_CHECKOUT_REF }}
           fetch-depth: 2 # Required so we can conduct a diff from the previous commit to understand what connectors have changed.
           submodules: true # Required for the enterprise repo since it uses a submodule that needs to exist for this workflow to run successfully.
@@ -922,7 +940,9 @@ jobs:
       pr: ${{ inputs.pr }}
       force: ${{ needs.publish_options.outputs.registry-refresh-only == 'true' }}
       connector-name: ${{ needs.publish_options.outputs.registry-refresh-only == 'true' && needs.publish_options.outputs.registry-refresh-connector-name || '' }}
-    secrets: inherit
+    secrets:
+      METADATA_SERVICE_PROD_GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
+      SLACK_WEBHOOK_PUBLISH_UPDATES: ${{ secrets.SLACK_WEBHOOK_PUBLISH_UPDATES }}
 
   notify-failure-slack-channel:
     name: "Notify Slack Channel on Publish Failures"
@@ -936,6 +956,7 @@ jobs:
         # v4
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           ref: ${{ env.PUBLISH_CHECKOUT_REF }}
           submodules: true # Required for the enterprise repo since it uses a submodule that needs to exist for this workflow to run successfully.
       - name: Match GitHub User to Slack User

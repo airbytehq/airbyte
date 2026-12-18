@@ -31,6 +31,12 @@ on:
         type: boolean
         default: false
   workflow_call:
+    # The secrets this workflow reads. Callers pass them by name.
+    secrets:
+      METADATA_SERVICE_PROD_GCS_CREDENTIALS:
+        required: false
+      SLACK_WEBHOOK_PUBLISH_UPDATES:
+        required: false
     inputs:
       pr:
         description: "PR. Associated pull request number, for linking in notifications. Ignored when dry-run=true."
@@ -85,6 +91,7 @@ jobs:
       - name: Checkout Airbyte
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           ref: ${{ github.event.inputs.gitref || github.ref }}
           submodules: true
 

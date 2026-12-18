@@ -40,6 +40,11 @@ on:
         type: boolean
         default: true
 
+# The job token logs in to ghcr.io to push the base image.
+permissions:
+  contents: read
+  packages: write
+
 jobs:
   build-and-publish-base-image:
     name: Build and Publish ${{ github.event.inputs.connector-type }} Base Image
@@ -58,6 +63,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
+          persist-credentials: false
           fetch-depth: 1
 
       - name: Get Docker Hub OIDC token
