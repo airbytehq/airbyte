@@ -5,7 +5,7 @@ sidebar_label: "Nov 2026: The Airbyte MCP is live, plus semantic search and nine
 
 _Published November 2026._
 
-![Airbyte](https://airbyte.com/images/community/newsletter/bodies/external/nov-2026-the-airbyte-mcp-is-live-plus-semantic-search-and-nine-certified-connectors/newsletter-header-november-2026-0797381593.jpg)
+![Airbyte](./assets/november-2026-hero.jpg)
 
 Happy November!
 
@@ -36,7 +36,7 @@ Here's what shipped since our last issue:
 - BigQuery Source 1.0 Reads 1 TB an Hour
 - App Store Connect, Zoho CRM, and Reddit Ads Updates
 
-[![Platform](https://airbyte.com/images/community/newsletter/bodies/external/nov-2026-the-airbyte-mcp-is-live-plus-semantic-search-and-nine-certified-connectors/01m275v38z9a5jryjjmsgx0ynb-5a070c4948.png)](https://cloud.airbyte.com)
+[![Platform](./assets/platform.png)](https://cloud.airbyte.com)
 
 ## The Airbyte MCP is live, free on every plan
 
@@ -80,7 +80,7 @@ As of November 6, manual syncs count toward your plan's frequency limit. If you 
 
 [Skim the release notes →](https://docs.airbyte.com/release_notes/cloud)
 
-[![Connectors](https://airbyte.com/images/community/newsletter/bodies/external/nov-2026-the-airbyte-mcp-is-live-plus-semantic-search-and-nine-certified-connectors/01m275v7ny0884zm31s0kfgf6j-0af6c8e20e.png)](https://docs.airbyte.com/integrations)
+[![Connectors](./assets/connectors.png)](https://docs.airbyte.com/integrations)
 
 ## Linear, Gong, and YouTube Data are now certified
 
@@ -110,4 +110,4 @@ _That's it for November!_
 
 Thanks for reading. Follow along on the social links below to keep up with what's new in Airbyte.
 
-[![Airbyte](https://airbyte.com/images/community/newsletter/bodies/external/nov-2026-the-airbyte-mcp-is-live-plus-semantic-search-and-nine-certified-connectors/01kqtaxn01pxwaf1qhx06apcjw-995766ab9e.png)](https://airbyte.com/)
+[![Airbyte](./assets/airbyte-logo.png)](https://airbyte.com/)
