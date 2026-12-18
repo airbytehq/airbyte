@@ -18,7 +18,7 @@ include = "source_facebook_pages"
 [tool.poetry.dependencies]
 python = "^3.11,<3.14"
 airbyte-cdk = "^7.51.3"
-pendulum = "^3.0.0"
+pendulum = "^3.1.0"
 
 [tool.poetry.scripts]
 source-facebook-pages = "source_facebook_pages.run:run"
