@@ -1,0 +1,807 @@
+version: 7.49.0
+type: DeclarativeSource
+description: '[Lea CRM](https://www.leacrm.com/) is a European CRM for small and mid-sized businesses.
+  This connector reads contacts, organizations, deals, activities, users, pipelines and custom field definitions
+  from the [Lea CRM public API](https://app.leacrm.com/docs/api).'
+check:
+  type: CheckStream
+  stream_names:
+  - users
+definitions:
+  base_requester:
+    type: HttpRequester
+    url_base: https://app.leacrm.com/api/v1
+    authenticator:
+      type: BearerAuthenticator
+      api_token: '{{ config[''api_token''] }}'
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      response_filters:
+      - type: HttpResponseFilter
+        action: FAIL
+        http_codes:
+        - 401
+        failure_type: config_error
+        error_message: Lea CRM refused the API token (401). Check that the token is correct and has not
+          been revoked.
+      - type: HttpResponseFilter
+        action: FAIL
+        http_codes:
+        - 403
+        failure_type: config_error
+        error_message: 'Lea CRM refused the request (403). The API needs a Pro or Business plan, a token
+          with the read scope, and an account that is not suspended. Details: {{ response.get(''error'',
+          '''') }}'
+      - type: HttpResponseFilter
+        action: RETRY
+        http_codes:
+        - 429
+      backoff_strategies:
+      - type: WaitTimeFromHeader
+        header: Retry-After
+        max_waiting_time_in_seconds: 120
+  paginator:
+    type: DefaultPaginator
+    page_size_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: limit
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: cursor
+    pagination_strategy:
+      type: CursorPagination
+      cursor_value: '{{ response.nextCursor }}'
+      stop_condition: '{{ not response.nextCursor }}'
+      page_size: 100
+  created_at_cursor:
+    type: DatetimeBasedCursor
+    cursor_field: createdAt
+    datetime_format: '%Y-%m-%dT%H:%M:%S.%fZ'
+    cursor_datetime_formats:
+    - '%Y-%m-%dT%H:%M:%S.%fZ'
+    start_datetime:
+      type: MinMaxDatetime
+      datetime: '{{ config.get(''start_date'') or ''2000-01-01T00:00:00Z'' }}'
+      datetime_format: '%Y-%m-%dT%H:%M:%SZ'
+    is_data_feed: true
+  streams:
+    contacts:
+      type: DeclarativeStream
+      name: contacts
+      primary_key:
+      - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /contacts
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+        paginator:
+          $ref: '#/definitions/paginator'
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/contacts'
+      incremental_sync:
+        $ref: '#/definitions/created_at_cursor'
+    organizations:
+      type: DeclarativeStream
+      name: organizations
+      primary_key:
+      - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /organizations
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+        paginator:
+          $ref: '#/definitions/paginator'
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/organizations'
+      incremental_sync:
+        $ref: '#/definitions/created_at_cursor'
+    deals:
+      type: DeclarativeStream
+      name: deals
+      primary_key:
+      - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /deals
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+        paginator:
+          $ref: '#/definitions/paginator'
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/deals'
+      incremental_sync:
+        $ref: '#/definitions/created_at_cursor'
+    activities:
+      type: DeclarativeStream
+      name: activities
+      primary_key:
+      - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /activities
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+        paginator:
+          $ref: '#/definitions/paginator'
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/activities'
+      incremental_sync:
+        $ref: '#/definitions/created_at_cursor'
+    users:
+      type: DeclarativeStream
+      name: users
+      primary_key:
+      - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /users
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/users'
+    pipelines:
+      type: DeclarativeStream
+      name: pipelines
+      primary_key:
+      - id
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /pipelines
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/pipelines'
+    custom_fields:
+      type: DeclarativeStream
+      name: custom_fields
+      primary_key:
+      - entityType
+      - key
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: '#/definitions/base_requester'
+          path: /custom-fields
+          http_method: GET
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+            - items
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: '#/schemas/custom_fields'
+streams:
+- $ref: '#/definitions/streams/contacts'
+- $ref: '#/definitions/streams/organizations'
+- $ref: '#/definitions/streams/deals'
+- $ref: '#/definitions/streams/activities'
+- $ref: '#/definitions/streams/users'
+- $ref: '#/definitions/streams/pipelines'
+- $ref: '#/definitions/streams/custom_fields'
+spec:
+  type: Spec
+  connection_specification:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    required:
+    - api_token
+    properties:
+      api_token:
+        type: string
+        title: API token
+        description: Lea CRM API token, which starts with `crm_`. Create it in Lea CRM under Settings
+          > API tokens. The `read` scope is enough. API tokens need the Pro or Business plan.
+        airbyte_secret: true
+        order: 0
+      start_date:
+        type: string
+        title: Start date
+        description: UTC date and time in the format YYYY-MM-DDTHH:mm:ssZ. In incremental syncs, only
+          contacts, organizations, deals and activities created on or after this date are read. If not
+          set, all records are read.
+        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
+        examples:
+        - '2024-01-01T00:00:00Z'
+        format: date-time
+        order: 1
+    additionalProperties: true
+metadata:
+  autoImportSchema:
+    contacts: false
+    organizations: false
+    deals: false
+    activities: false
+    users: false
+    pipelines: false
+    custom_fields: false
+schemas:
+  contacts:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      id:
+        type: string
+      firstName:
+        type: string
+      lastName:
+        type: string
+      email:
+        type:
+        - 'null'
+        - string
+      phone:
+        type:
+        - 'null'
+        - string
+      linkedinUrl:
+        type:
+        - 'null'
+        - string
+      organizationId:
+        type:
+        - 'null'
+        - string
+      assignedToId:
+        type:
+        - 'null'
+        - string
+      source:
+        type:
+        - 'null'
+        - string
+      createdAt:
+        type: string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      customFields:
+        type: object
+        additionalProperties:
+          type: string
+    additionalProperties: true
+  organizations:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      id:
+        type: string
+      tenantId:
+        type: string
+      name:
+        type: string
+      website:
+        type:
+        - 'null'
+        - string
+      linkedinUrl:
+        type:
+        - 'null'
+        - string
+      phone:
+        type:
+        - 'null'
+        - string
+      address:
+        type:
+        - 'null'
+        - string
+      city:
+        type:
+        - 'null'
+        - string
+      state:
+        type:
+        - 'null'
+        - string
+      country:
+        type:
+        - 'null'
+        - string
+      description:
+        type:
+        - 'null'
+        - string
+      industry:
+        type:
+        - 'null'
+        - string
+      companySize:
+        type:
+        - 'null'
+        - string
+      foundingYear:
+        type:
+        - 'null'
+        - string
+      zendeskId:
+        type:
+        - 'null'
+        - string
+      siren:
+        type:
+        - 'null'
+        - string
+      siret:
+        type:
+        - 'null'
+        - string
+      legalForm:
+        type:
+        - 'null'
+        - string
+      nafCode:
+        type:
+        - 'null'
+        - string
+      legalStatus:
+        type:
+        - 'null'
+        - string
+      enrichedAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      tags:
+        type:
+        - 'null'
+        - string
+      source:
+        type:
+        - 'null'
+        - string
+      status:
+        type: string
+      isDemo:
+        type: boolean
+      createdAt:
+        type: string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      customFields:
+        type: object
+        additionalProperties:
+          type: string
+    additionalProperties: true
+  deals:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      id:
+        type: string
+      title:
+        type: string
+      value:
+        type:
+        - 'null'
+        - number
+      createdAt:
+        type: string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      updatedAt:
+        type: string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      stageId:
+        type: string
+      contactId:
+        type:
+        - 'null'
+        - string
+      organizationId:
+        type:
+        - 'null'
+        - string
+      email:
+        type:
+        - 'null'
+        - string
+      phone:
+        type:
+        - 'null'
+        - string
+      assignedToId:
+        type:
+        - 'null'
+        - string
+      broughtById:
+        type:
+        - 'null'
+        - string
+      status:
+        type: string
+      closeDate:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      closedAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      lostReason:
+        type:
+        - 'null'
+        - string
+      lostReasonNote:
+        type:
+        - 'null'
+        - string
+      lostReasonId:
+        type:
+        - 'null'
+        - string
+      probability:
+        type:
+        - 'null'
+        - integer
+      forecastCategory:
+        type:
+        - 'null'
+        - string
+        enum:
+        - COMMIT
+        - BEST_CASE
+        - PIPELINE
+        - OMIT
+        - null
+        description: 'Forecast category: COMMIT (the rep commits to closing it), BEST_CASE (could close),
+          PIPELINE, OMIT (left out of the forecast). null means PIPELINE: a deal nobody has classified.'
+      nextCallAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      heat:
+        type: integer
+      valueType:
+        type: string
+      recurringMonths:
+        type:
+        - 'null'
+        - integer
+      rotAlertedAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      source:
+        type:
+        - 'null'
+        - string
+      leadInboundAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      leadAckAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      leadFirstCallAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      stage:
+        type: object
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+          pipelineId:
+            type: string
+        additionalProperties: true
+      contact:
+        type:
+        - 'null'
+        - object
+        properties:
+          id:
+            type: string
+          firstName:
+            type: string
+          lastName:
+            type: string
+        additionalProperties: true
+      organization:
+        type:
+        - 'null'
+        - object
+        properties:
+          id:
+            type: string
+          name:
+            type: string
+        additionalProperties: true
+        description: 'Effective organization: the deal''s own, else its contact''s.'
+      customFields:
+        type: object
+        additionalProperties:
+          type: string
+    additionalProperties: true
+  activities:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      id:
+        type: string
+      tenantId:
+        type: string
+      type:
+        type: string
+        enum:
+        - CALL
+        - MEETING
+        - EMAIL
+        - WHATSAPP
+        - LINKEDIN
+        - SMS
+      subject:
+        type: string
+      dueDate:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      done:
+        type: boolean
+      completedAt:
+        type:
+        - 'null'
+        - string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      notes:
+        type:
+        - 'null'
+        - string
+      link:
+        type:
+        - 'null'
+        - string
+      duration:
+        type:
+        - 'null'
+        - integer
+      recurring:
+        type: boolean
+      recurringInterval:
+        type:
+        - 'null'
+        - string
+      isDemo:
+        type: boolean
+      createdAt:
+        type: string
+        format: date-time
+        airbyte_type: timestamp_with_timezone
+      dealId:
+        type:
+        - 'null'
+        - string
+      contactId:
+        type:
+        - 'null'
+        - string
+      assignedToId:
+        type:
+        - 'null'
+        - string
+      messageTakenById:
+        type:
+        - 'null'
+        - string
+      callMessageCount:
+        type:
+        - 'null'
+        - integer
+      googleCalendarEventId:
+        type:
+        - 'null'
+        - string
+      callDirection:
+        type:
+        - 'null'
+        - string
+        enum:
+        - INBOUND
+        - OUTBOUND
+        - null
+      callMissed:
+        type: boolean
+      telephonyProvider:
+        type:
+        - 'null'
+        - string
+        enum:
+        - AIRCALL
+        - RINGOVER
+        - ONOFF
+        - null
+      telephonyCallId:
+        type:
+        - 'null'
+        - string
+      callHasRecording:
+        type: boolean
+      callVoicemailId:
+        type:
+        - 'null'
+        - string
+      callTranscript:
+        type:
+        - 'null'
+        - string
+      callAiEvaluation:
+        type:
+        - 'null'
+        - object
+        - array
+        - string
+        - number
+        - boolean
+      callOutcome:
+        type:
+        - 'null'
+        - string
+        enum:
+        - NO_ANSWER
+        - VOICEMAIL
+        - CALLBACK
+        - GATEKEEPER
+        - NOT_INTERESTED
+        - INTERESTED
+        - WRONG_NUMBER
+        - DO_NOT_CONTACT
+        - null
+    additionalProperties: true
+  users:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      id:
+        type: string
+      name:
+        type:
+        - 'null'
+        - string
+      email:
+        type: string
+      role:
+        type: string
+    additionalProperties: true
+  pipelines:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      id:
+        type: string
+      name:
+        type: string
+      stages:
+        type: array
+        items:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+            order:
+              type: integer
+            requiredFields:
+              type: array
+              items:
+                type: string
+              description: What a deal needs to enter this stage, under the names of the 422 `missing_required_fields`
+                refusal. Absent when the stage requires nothing.
+          additionalProperties: true
+        description: Sorted by `order`.
+    additionalProperties: true
+  custom_fields:
+    $schema: http://json-schema.org/schema#
+    type: object
+    properties:
+      key:
+        type: string
+      name:
+        type: string
+      type:
+        type: string
+        description: 'Upper case: TEXT, NUMBER, DATE, SELECT…'
+      entityType:
+        type: string
+        enum:
+        - DEAL
+        - CONTACT
+        - ORGANIZATION
+      options:
+        type: array
+        items:
+          type: string
+      required:
+        type: boolean
+    additionalProperties: true
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+  - type: MovingWindowCallRatePolicy
+    rates:
+    - limit: 100
+      interval: PT1M
+    matchers: []
