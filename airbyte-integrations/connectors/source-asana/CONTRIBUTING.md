@@ -6,9 +6,11 @@ For general guidance on contributing to Airbyte connectors, see the [Connector D
 
 The Asana API supports `modified_since` filtering on tasks and other endpoints. PR airbytehq/airbyte#76838 (in flight) adds incremental sync for the `tasks` stream.
 
+The opt-in `goals` and `time_periods` streams are declarative Full Refresh streams. They request nested metric and fiscal-period fields explicitly. Their workspace enumeration and list requests use `goal_error_handler` to report entitlement and permission errors. Each workspace has its own offset cursor, and a null `next_page` ends pagination. Business date fields are preserved as dates.
+
 **Connector type:** Manifest-only (declarative CDK), defined in the root `manifest.yaml`.
 
-**Analysis status:** All 20 streams currently use full refresh.
+**Analysis status:** All streams currently use full refresh.
 
 ### Future incremental stream candidates
 
