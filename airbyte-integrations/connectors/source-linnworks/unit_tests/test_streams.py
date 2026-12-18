@@ -6,7 +6,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import requests
-from source_linnworks.streams import LinnworksStream, StockItems, StockLocationDetails, StockLocations
+from source_linnworks.streams import LinnworksStream, StockItemCompositions, StockItems, StockLocationDetails, StockLocations
 
 
 @pytest.fixture
@@ -150,3 +150,72 @@ def test_stock_items_request_params(mocker, requests_mock, next_page_token, expe
     assert ("NextPageTokenKey" in params) == expected
     if next_page_token:
         assert next_page_token.items() <= params.items()
+
+
+def test_stock_item_compositions_parent():
+    stream = StockItemCompositions()
+
+    assert isinstance(stream.parent, StockItems)
+    assert stream.primary_key == ["StockItemId", "LinkedStockItemId"]
+    assert stream.path() == "/api/Inventory/GetInventoryItemsCompositionByIds"
+
+
+@pytest.mark.parametrize(
+    ("count", "expected"),
+    [
+        (0, []),
+        (1, [1]),
+        (100, [100]),
+        (101, [100, 1]),
+        (250, [100, 100, 50]),
+    ],
+)
+def test_stock_item_compositions_stream_slices(mocker, count, expected):
+    parent_slices = [{"parent": {"StockItemId": f"id-{i}"}} for i in range(count)]
+    mocker.patch("source_linnworks.streams.HttpSubStream.stream_slices", return_value=iter(parent_slices))
+
+    stream = StockItemCompositions()
+    slices = list(stream.stream_slices(sync_mode=None))
+
+    assert [len(s["InventoryItemIds"]) for s in slices] == expected
+    assert [i for s in slices for i in s["InventoryItemIds"]] == [p["parent"]["StockItemId"] for p in parent_slices]
+
+
+def test_stock_item_compositions_request_body_data():
+    stream = StockItemCompositions()
+    body = stream.request_body_data(None, {"InventoryItemIds": ["a", "b"]})
+
+    assert body == {"request": '{"InventoryItemIds":["a","b"]}'}
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"InventoryItemsCompositionByIds": {}}, []),
+        ({"InventoryItemsCompositionByIds": None}, []),
+        ({"InventoryItemsCompositionByIds": {"p1": []}}, []),
+        (
+            {
+                "InventoryItemsCompositionByIds": {
+                    "p1": [
+                        {"StockItemId": "p1", "LinkedStockItemId": "c1", "Quantity": 2},
+                        {"StockItemId": "p1", "LinkedStockItemId": "c2", "Quantity": 1},
+                    ],
+                    "p2": [{"StockItemId": "p2", "LinkedStockItemId": "c1", "Quantity": 6}],
+                }
+            },
+            [
+                {"StockItemId": "p1", "LinkedStockItemId": "c1", "Quantity": 2},
+                {"StockItemId": "p1", "LinkedStockItemId": "c2", "Quantity": 1},
+                {"StockItemId": "p2", "LinkedStockItemId": "c1", "Quantity": 6},
+            ],
+        ),
+    ],
+)
+def test_stock_item_compositions_parse_response(requests_mock, payload, expected):
+    requests_mock.post("https://dummy", json=payload)
+    response = requests.post("https://dummy")
+
+    stream = StockItemCompositions()
+
+    assert list(stream.parse_response(response)) == expected
