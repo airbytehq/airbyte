@@ -65,7 +65,9 @@ def test_clean_worksheet_keeps_a_row_below_frozen_rows():
 def test_repeated_overwrites_keep_worksheet_size(frozen_rows):
     records = [["1", "a"], ["2", "b"], ["3", "c"]]
     expected = [{"id": 1, "key": "a"}, {"id": 2, "key": "b"}, {"id": 3, "key": "c"}]
-    TEST_SPREADSHEET.open_worksheet(TEST_STREAM).frozen_rows = frozen_rows
+    test_wks = TEST_SPREADSHEET.open_worksheet(TEST_STREAM)
+    test_wks.resize(rows=10)
+    test_wks.frozen_rows = frozen_rows
     try:
         rows_after_each_sync = []
         for _ in range(2):
