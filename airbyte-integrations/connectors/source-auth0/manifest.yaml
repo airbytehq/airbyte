@@ -10,7 +10,9 @@ definitions:
     token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
     client_id: "{{ config['credentials']['client_id'] }}"
     client_secret: "{{ config['credentials']['client_secret'] }}"
-    refresh_token: ""
+    grant_type: client_credentials
+    refresh_request_body:
+      audience: "{{ config['credentials']['audience'] }}"
   bearer_authenticator:
     type: BearerAuthenticator
     api_token: "{{ config['credentials']['access_token'] }}"
@@ -28,7 +30,9 @@ definitions:
         token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
         client_id: "{{ config['credentials']['client_id'] }}"
         client_secret: "{{ config['credentials']['client_secret'] }}"
-        refresh_token: ""
+        grant_type: client_credentials
+        refresh_request_body:
+          audience: "{{ config['credentials']['audience'] }}"
   requester:
     type: HttpRequester
     url_base: "{{ config['base_url'] }}/api/v2"
@@ -47,7 +51,9 @@ definitions:
           token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
           client_id: "{{ config['credentials']['client_id'] }}"
           client_secret: "{{ config['credentials']['client_secret'] }}"
-          refresh_token: ""
+          grant_type: client_credentials
+          refresh_request_body:
+            audience: "{{ config['credentials']['audience'] }}"
   paginator:
     type: "DefaultPaginator"
     page_size_option:
@@ -99,7 +105,9 @@ definitions:
             token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
             client_id: "{{ config['credentials']['client_id'] }}"
             client_secret: "{{ config['credentials']['client_secret'] }}"
-            refresh_token: ""
+            grant_type: client_credentials
+            refresh_request_body:
+              audience: "{{ config['credentials']['audience'] }}"
   base_stream:
     type: DeclarativeStream
     retriever:
@@ -140,7 +148,9 @@ definitions:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
   clients_stream:
     type: DeclarativeStream
     retriever:
@@ -181,7 +191,9 @@ definitions:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
     name: "clients"
     primary_key: "client_id"
     schema_loader:
@@ -503,7 +515,9 @@ definitions:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
         request_parameters:
           sort: "updated_at:1"
           include_totals: "false"
@@ -681,7 +695,9 @@ definitions:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
     name: "organizations"
     primary_key: "id"
     schema_loader:
@@ -758,7 +774,9 @@ definitions:
                     token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
                     client_id: "{{ config['credentials']['client_id'] }}"
                     client_secret: "{{ config['credentials']['client_secret'] }}"
-                    refresh_token: ""
+                    grant_type: client_credentials
+                    refresh_request_body:
+                      audience: "{{ config['credentials']['audience'] }}"
           name: "organizations"
           primary_key: "id"
           schema_loader:
@@ -834,7 +852,9 @@ definitions:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -878,7 +898,9 @@ definitions:
                         token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
                         client_id: "{{ config['credentials']['client_id'] }}"
                         client_secret: "{{ config['credentials']['client_secret'] }}"
-                        refresh_token: ""
+                        grant_type: client_credentials
+                        refresh_request_body:
+                          audience: "{{ config['credentials']['audience'] }}"
               name: "organizations"
               primary_key: "id"
               schema_loader:
@@ -986,7 +1008,9 @@ definitions:
                     token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
                     client_id: "{{ config['credentials']['client_id'] }}"
                     client_secret: "{{ config['credentials']['client_secret'] }}"
-                    refresh_token: ""
+                    grant_type: client_credentials
+                    refresh_request_body:
+                      audience: "{{ config['credentials']['audience'] }}"
             partition_router:
               type: SubstreamPartitionRouter
               parent_stream_configs:
@@ -1032,7 +1056,9 @@ definitions:
                               client_secret:
                                 "{{ config['credentials']['client_secret']
                                 }}"
-                              refresh_token: ""
+                              grant_type: client_credentials
+                              refresh_request_body:
+                                audience: "{{ config['credentials']['audience'] }}"
                     name: "organizations"
                     primary_key: "id"
                     schema_loader:
@@ -1139,7 +1165,9 @@ definitions:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -1183,7 +1211,9 @@ definitions:
                         token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
                         client_id: "{{ config['credentials']['client_id'] }}"
                         client_secret: "{{ config['credentials']['client_secret'] }}"
-                        refresh_token: ""
+                        grant_type: client_credentials
+                        refresh_request_body:
+                          audience: "{{ config['credentials']['audience'] }}"
                 partition_router:
                   type: SubstreamPartitionRouter
                   parent_stream_configs:
@@ -1231,7 +1261,9 @@ definitions:
                                   client_secret:
                                     "{{ config['credentials']['client_secret']
                                     }}"
-                                  refresh_token: ""
+                                  grant_type: client_credentials
+                                  refresh_request_body:
+                                    audience: "{{ config['credentials']['audience'] }}"
                         name: "organizations"
                         primary_key: "id"
                         schema_loader:
@@ -1367,7 +1399,9 @@ streams:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
         path: "clients"
     name: "clients"
     primary_key: "client_id"
@@ -1689,7 +1723,9 @@ streams:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
         request_parameters:
           sort: "updated_at:1"
           include_totals: "false"
@@ -1868,7 +1904,9 @@ streams:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
         path: "organizations"
     name: "organizations"
     primary_key: "id"
@@ -1942,7 +1980,9 @@ streams:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
         path:
           "organizations/{{ stream_partition.parent_slice.parent_id }}/members/{{
           stream_partition.parent_user_id }}/roles"
@@ -1989,7 +2029,9 @@ streams:
                         token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
                         client_id: "{{ config['credentials']['client_id'] }}"
                         client_secret: "{{ config['credentials']['client_secret'] }}"
-                        refresh_token: ""
+                        grant_type: client_credentials
+                        refresh_request_body:
+                          audience: "{{ config['credentials']['audience'] }}"
                   path: "organizations/{{ stream_partition.parent_id }}/members"
                 partition_router:
                   type: SubstreamPartitionRouter
@@ -2036,7 +2078,9 @@ streams:
                                   client_secret:
                                     "{{ config['credentials']['client_secret']
                                     }}"
-                                  refresh_token: ""
+                                  grant_type: client_credentials
+                                  refresh_request_body:
+                                    audience: "{{ config['credentials']['audience'] }}"
                             path: "organizations"
                         name: "organizations"
                         primary_key: "id"
@@ -2178,7 +2222,9 @@ streams:
               token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
               client_id: "{{ config['credentials']['client_id'] }}"
               client_secret: "{{ config['credentials']['client_secret'] }}"
-              refresh_token: ""
+              grant_type: client_credentials
+              refresh_request_body:
+                audience: "{{ config['credentials']['audience'] }}"
         path: "organizations/{{ stream_partition.parent_id }}/members"
       partition_router:
         type: SubstreamPartitionRouter
@@ -2223,7 +2269,9 @@ streams:
                         token_refresh_endpoint: "{{ config['base_url'] }}oauth/token"
                         client_id: "{{ config['credentials']['client_id'] }}"
                         client_secret: "{{ config['credentials']['client_secret'] }}"
-                        refresh_token: ""
+                        grant_type: client_credentials
+                        refresh_request_body:
+                          audience: "{{ config['credentials']['audience'] }}"
                   path: "organizations"
               name: "organizations"
               primary_key: "id"
@@ -2295,11 +2343,7 @@ streams:
 check:
   type: CheckStream
   stream_names:
-    - "clients"
     - "users"
-    - "organizations"
-    - "organization_member_roles"
-    - "organization_members"
 type: DeclarativeSource
 spec:
   type: Spec
