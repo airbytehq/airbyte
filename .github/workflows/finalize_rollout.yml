@@ -283,14 +283,21 @@ jobs:
           --message "Promoted release candidate to GA"
           --pr-number "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
 
+      # Push with the Octavia App token, not the GITHUB_TOKEN that checkout
+      # persisted: pushes made with GITHUB_TOKEN don't start workflows, so the
+      # required checks would never run on this commit and auto-merge would
+      # wait forever. The empty extraheader drops checkout's credential.
       - name: "Push changelog to PR"
         if: steps.create-pr.outputs.pull-request-number
         env:
           CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
+          APP_TOKEN: ${{ steps.get-app-token.outputs.token }}
         run: |
           git add docs/
           git commit -m "chore: add changelog for ${CONNECTOR_NAME}"
-          git push origin "finalize-rollout/promote/${CONNECTOR_NAME}"
+          git -c "http.https://github.com/.extraheader=" push \
+            "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/finalize-rollout/promote/${CONNECTOR_NAME}"
 
       - name: Mark PR ready for review
         if: steps.create-pr.outputs.pull-request-number
