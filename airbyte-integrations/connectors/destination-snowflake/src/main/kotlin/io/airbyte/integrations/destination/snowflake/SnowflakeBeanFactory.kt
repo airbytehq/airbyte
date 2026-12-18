@@ -136,8 +136,7 @@ class SnowflakeBeanFactory {
         snowflakeConfiguration: SnowflakeConfiguration,
         @Value("\${airbyte.edition:COMMUNITY}") airbyteEdition: String,
     ): HikariDataSource {
-        val snowflakeJdbcUrl =
-            "jdbc:snowflake://${snowflakeConfiguration.host}/?${snowflakeConfiguration.jdbcUrlParams}"
+        val snowflakeJdbcUrl = "jdbc:snowflake://${snowflakeConfiguration.host}/"
         val datasourceConfig =
             HikariConfig().apply {
                 connectionTimeout = DATA_SOURCE_CONNECTION_TIMEOUT_MS
@@ -153,6 +152,10 @@ class SnowflakeBeanFactory {
                 maxLifetime = DATA_SOURCE_IDLE_TIMEOUT_MS + 10000L
                 driverClassName = SnowflakeDriver::class.qualifiedName
                 jdbcUrl = snowflakeJdbcUrl
+                // Added first so that the connector's own settings below replace them.
+                snowflakeConfiguration.jdbcProperties.forEach { (name, value) ->
+                    addDataSourceProperty(name, value)
+                }
                 when (snowflakeConfiguration.authType) {
                     is KeyPairAuthConfiguration -> {
                         val privateKeyFile = File.createTempFile("rsa_key_", ".p8")
