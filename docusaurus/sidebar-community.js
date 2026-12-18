@@ -39,6 +39,8 @@ const newsletterArchive = {
     id: "newsletter-archive/README",
   },
   items: [
+    "newsletter-archive/nov-2026-the-airbyte-mcp-is-live-plus-semantic-search-and-nine-certified-connectors",
+    "newsletter-archive/sep-2026-want-early-access-to-six-enterprise-connectors",
     "newsletter-archive/aug-2026-semantic-search-now-covers-google-drive-and-granola",
     "newsletter-archive/jul-2026-agents-can-now-write-to-salesforce-and-hubspot",
     "newsletter-archive/jun-2026-airbyte-agents-now-supports-teams",
