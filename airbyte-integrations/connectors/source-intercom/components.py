@@ -44,7 +44,8 @@ class IntercomRateLimiter:
         threshold: float = threshold,
     ) -> tuple[float, Union[float, str]]:
         # define current load and cutoff from rate_limits
-        if current_rate_header_value and total_rate_header_value:
+        # `X-RateLimit-Remaining: 0` is a valid value (quota exhausted), so check for presence, not truthiness
+        if current_rate_header_value is not None and total_rate_header_value:
             cutoff: float = (total_rate_header_value / 2) / total_rate_header_value
             load: float = current_rate_header_value / total_rate_header_value
         else:
@@ -60,7 +61,7 @@ class IntercomRateLimiter:
         threshold: float = threshold,
     ) -> float:
         # define backoff_time based on load conditions
-        if not load:
+        if load is None:
             backoff_time = IntercomRateLimiter.on_unknown_load
         elif load <= threshold:
             backoff_time = IntercomRateLimiter.on_high_load
@@ -104,7 +105,7 @@ class IntercomRateLimiter:
 
         # Get the rate_limits from response
         total_rate = int(headers.get(rate_limit_header, 0)) if headers else None
-        current_rate = int(headers.get(rate_limit_remain_header, 0)) if headers else None
+        current_rate = int(headers[rate_limit_remain_header]) if headers and rate_limit_remain_header in headers else None
         cutoff, load = IntercomRateLimiter._define_values_from_headers(
             current_rate_header_value=current_rate,
             total_rate_header_value=total_rate,
