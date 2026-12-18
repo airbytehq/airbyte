@@ -19,6 +19,16 @@ internal object MssqlConnectionValidation {
             "enclaveAttestationUrl",
             "enclaveAttestationProtocol",
         )
+
+    /** Each of these names a file on the connector's file system. */
+    private val fileParameters =
+        setOf(
+            "trustStore",
+            "serverCertificate",
+            "clientCertificate",
+            "clientKey",
+            "keyStoreLocation",
+        )
     private val hostnameLabel =
         "[\\p{L}\\p{N}_](?:[\\p{L}\\p{N}_-]{0,61}[\\p{L}\\p{N}_])?".toRegex()
     private val parameterKey = "[A-Za-z][A-Za-z0-9]*".toRegex()
@@ -89,6 +99,19 @@ internal object MssqlConnectionValidation {
         if (unsupportedParameters.any { it.equals(key, ignoreCase = true) }) {
             throw ConfigErrorException("JDBC parameter '$key' is not supported.")
         }
+        if (fileParameters.any { it.equals(key, ignoreCase = true) }) {
+            val alternative =
+                if (key.equals("trustStore", ignoreCase = true)) {
+                    " To verify the server with your own certificate, set SSL Method to " +
+                        "Encrypted (verify certificate) and paste the certificate into Certificate."
+                } else {
+                    ""
+                }
+            throw ConfigErrorException(
+                "JDBC parameter '$key' is not supported, because it names a file on the " +
+                    "connector's file system.$alternative",
+            )
+        }
         return key
     }
 
@@ -98,9 +121,9 @@ internal object MssqlConnectionValidation {
                 key.equals("authentication", ignoreCase = true) ->
                     authenticationModes.any { it.equals(value, ignoreCase = true) }
                 key.equals("fips", ignoreCase = true) -> value.equals("false", ignoreCase = true)
+                // JavaKeyStorePassword reads a key store file, which keyStoreLocation would name.
                 key.equals("keyStoreAuthentication", ignoreCase = true) ->
-                    value.equals("KeyVaultClientSecret", ignoreCase = true) ||
-                        value.equals("JavaKeyStorePassword", ignoreCase = true)
+                    value.equals("KeyVaultClientSecret", ignoreCase = true)
                 else -> true
             }
         if (!allowed) throw ConfigErrorException("JDBC parameter '$key' has an unsupported value.")

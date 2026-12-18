@@ -94,22 +94,34 @@
             },
             "trustStoreName" : {
               "type" : "string",
-              "description" : "Specifies the name of the trust store.",
+              "description" : "Deprecated. Use Certificate instead.",
               "title" : "Trust Store Name",
-              "order" : 1
+              "order" : 2,
+              "airbyte_hidden" : true
             },
             "trustStorePassword" : {
               "type" : "string",
-              "description" : "Specifies the password of the trust store.",
+              "description" : "Deprecated. Use Certificate instead.",
               "title" : "Trust Store Password",
               "airbyte_secret" : true,
-              "order" : 2
+              "order" : 3,
+              "airbyte_hidden" : true
             },
             "hostNameInCertificate" : {
               "type" : "string",
               "description" : "Specifies the host name of the server. The value of this property must match the subject property of the certificate.",
               "title" : "Host Name In Certificate",
-              "order" : 3
+              "order" : 0,
+              "always_show" : true
+            },
+            "certificate" : {
+              "type" : "string",
+              "description" : "Certificate of the server, or of the CA that signed the server certificate, in PEM format. Leave empty when a public certificate authority signed the server certificate.",
+              "title" : "Certificate",
+              "order" : 1,
+              "airbyte_secret" : true,
+              "multiline" : true,
+              "always_show" : true
             }
           },
           "required" : [ "name" ]
