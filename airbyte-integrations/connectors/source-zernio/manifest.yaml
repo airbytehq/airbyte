@@ -1,0 +1,1498 @@
+# Zernio source: Airbyte declarative manifest for the Zernio API v2
+# (https://api.zernio.com/v2).
+#
+# One API key reads every profile and connected account on the team, so there
+# are no per-profile keys. Everything account-scoped is partitioned per account
+# from `accounts`.
+#
+# v2 conventions: ids are `id`; lists page with `cursor` + `limit` (at most 100)
+# until pagination.hasMore is false; unknown query fields are refused (400);
+# every error body is {"error": {code, type, message, param, details, ...}}.
+#
+# Error semantics:
+#   * bad/revoked API key (401 authentication_error) -> FAIL (config_error)
+#   * billing or plan gate (any 402; 403              -> FAIL (config_error), with
+#     insufficient_permissions or                       Zernio's message
+#     feature_not_available, e.g. no analytics access)
+#   * YouTube Analytics daily quota (503             -> IGNORE that request; the
+#     temporarily_unavailable "...quota exhausted"      next sync gets it
+#     with Retry-After until midnight PT; formerly
+#     429 with details.quotaExhausted)
+#   * other 429 / 5xx                                -> retry (Retry-After, else exponential);
+#                                                       a Retry-After of 10 min or more
+#                                                       stops the stream instead of sleeping
+#   * per-account / per-post 400, 401 (social token  -> IGNORE that account/post
+#     expired), 403, 404, 409, 412, 422, 424            (wrong platform, too few
+#                                                       followers for demographics,
+#                                                       missing scope, post gone)
+#   * any other 4xx on a team-wide list              -> FAIL
+
+version: 7.49.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - profiles
+
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 2
+  max_concurrency: 4
+
+definitions:
+  authenticator:
+    type: BearerAuthenticator
+    api_token: "{{ config['api_key'] }}"
+
+  retry_strategies:
+    - type: WaitTimeFromHeader
+      header: Retry-After
+      # Without a cap the CDK sleeps whatever the header says (hours, on a
+      # quota that resets at midnight PT): fail the stream instead.
+      max_waiting_time_in_seconds: 600
+    - type: ExponentialBackoffStrategy
+      factor: 5
+
+  auth_failure_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    # 401 {"error": {"code": "invalid_credentials",
+    # "type": "authentication_error"}}. A social account's expired token is
+    # another type and is skipped per account (per_item_filter).
+    predicate: "{{ response is mapping and response.get('error') is mapping and response['error'].get('type') == 'authentication_error' }}"
+    error_message: Zernio rejected the API key (invalid, revoked or expired). Check the API key in the connector configuration.
+
+  youtube_quota_filter:
+    type: HttpResponseFilter
+    action: IGNORE
+    # 503 {"error": {"code": "temporarily_unavailable",
+    # "message": "YouTube Analytics daily quota exhausted. ..."}} with
+    # Retry-After until midnight PT (formerly 429 with details.quotaExhausted).
+    # Google's quota is spent; retrying before it resets can't succeed.
+    # (is mapping / == true: the predicate must render a real boolean; a None
+    # falls through to the default and matches every response.)
+    predicate: "{{ response is mapping and response.get('error') is mapping and ((response['error'].get('details') is mapping and response['error']['details'].get('quotaExhausted') == true) or 'quota exhausted' in ((response['error'].get('message') or '') | lower)) }}"
+    error_message: YouTube Analytics daily quota exhausted on Zernio's side; skipped for this sync.
+
+  # 402 = billing (account paused, payment needed). insufficient_permissions =
+  # the key's scope or the member's role; feature_not_available = the plan
+  # lacks the feature (e.g. analytics). Neither is per account, so retrying or
+  # skipping can't help. A social account's own missing scope is
+  # account_scope_missing and stays a per-account skip.
+  no_access_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [402]
+    predicate: "{{ response is mapping and response.get('error') is mapping and response['error'].get('code') in ['payment_required', 'insufficient_permissions', 'feature_not_available'] }}"
+    error_message: >-
+      Zernio refused the request: {{ (response.get('error') or {}).get('message') if response is mapping and response.get('error') is mapping else 'payment, plan or permission required' }}
+      Streams that need analytics require a plan with analytics access; deselect them if your plan doesn't include it.
+
+  per_item_filter:
+    type: HttpResponseFilter
+    action: IGNORE
+    http_codes: [400, 401, 403, 404, 409, 412, 422, 424]
+    error_message: Not available for this account or post (wrong platform, missing scope, too few followers, expired social token or gone); skipped.
+
+  error_handler:
+    type: DefaultErrorHandler
+    max_retries: 6
+    backoff_strategies:
+      $ref: "#/definitions/retry_strategies"
+    response_filters:
+      - $ref: "#/definitions/auth_failure_filter"
+      - $ref: "#/definitions/youtube_quota_filter"
+      - $ref: "#/definitions/no_access_filter"
+
+  per_item_error_handler:
+    type: DefaultErrorHandler
+    max_retries: 6
+    backoff_strategies:
+      $ref: "#/definitions/retry_strategies"
+    response_filters:
+      - $ref: "#/definitions/auth_failure_filter"
+      - $ref: "#/definitions/youtube_quota_filter"
+      - $ref: "#/definitions/no_access_filter"
+      - $ref: "#/definitions/per_item_filter"
+
+  requester:
+    type: HttpRequester
+    http_method: GET
+    authenticator:
+      $ref: "#/definitions/authenticator"
+    request_headers:
+      Accept: application/json
+    error_handler:
+      $ref: "#/definitions/error_handler"
+
+  per_item_requester:
+    $ref: "#/definitions/requester"
+    error_handler:
+      $ref: "#/definitions/per_item_error_handler"
+
+  whole_response_selector:
+    type: RecordSelector
+    extractor:
+      type: DpathExtractor
+      field_path: []
+
+  data_selector:
+    type: RecordSelector
+    extractor:
+      type: DpathExtractor
+      field_path: [data]
+
+  # Every v2 list: send pagination.nextCursor back as cursor (same query,
+  # limit included) until pagination.hasMore is false.
+  cursor_paginator:
+    type: DefaultPaginator
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: cursor
+    pagination_strategy:
+      type: CursorPagination
+      cursor_value: "{{ response.get('pagination', {}).get('nextCursor') }}"
+      stop_condition: "{{ not response.get('pagination', {}).get('hasMore') or not response.get('pagination', {}).get('nextCursor') }}"
+
+  add_account_id:
+    type: AddFields
+    fields:
+      - type: AddedFieldDefinition
+        path: [account_id]
+        value: "{{ stream_partition.account_id }}"
+        value_type: string
+
+  # Date windows. Every window starts at config start_date at the earliest.
+  start_date: &start_date "{{ config.get('start_date') or '2025-01-01' }}"
+  # One partition per calendar year from start_date's year to this year, for
+  # /metrics/posts lists (at most 366 days per request).
+  year_router: &year_router
+    type: ListPartitionRouter
+    cursor_field: year
+    # (Jinja's range() isn't available in the CDK sandbox; good through 2040.)
+    values: "{{ ['2015', '2016', '2017', '2018', '2019', '2020', '2021', '2022', '2023', '2024', '2025', '2026', '2027', '2028', '2029', '2030', '2031', '2032', '2033', '2034', '2035', '2036', '2037', '2038', '2039', '2040'] | select('ge', (config.get('start_date') or '2025-01-01')[:4]) | select('le', now_utc().strftime('%Y')) | list }}"
+  year_from: &year_from "{{ [config.get('start_date') or '2025-01-01', stream_partition.year ~ '-01-01'] | max }}"
+  year_to: &year_to "{{ [stream_partition.year ~ '-12-31', today_utc().strftime('%Y-%m-%d')] | min }}"
+
+  # Hidden parent: every connected account. Children read the account id as
+  # stream_partition.account_id; platform-specific children filter the parent
+  # with $parameters.platforms.
+  all_accounts_router:
+    type: SubstreamPartitionRouter
+    parent_stream_configs:
+      - type: ParentStreamConfig
+        stream:
+          $ref: "#/definitions/streams/accounts"
+        parent_key: id
+        partition_field: account_id
+        extra_fields:
+          - [platform]
+
+  platform_accounts:
+    $ref: "#/definitions/streams/accounts"
+    name: platform_accounts
+    retriever:
+      $ref: "#/definitions/streams/accounts/retriever"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [data]
+        record_filter:
+          type: RecordFilter
+          condition: "{{ record.get('platform') in parameters.platforms }}"
+
+  # GET /v2/metrics/insights rows (one account per request):
+  # {date, breakdown, dimension, dimensionId, metrics: {name: value}}.
+  insights_schema: &insights_schema
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    additionalProperties: true
+    properties:
+      account_id: {type: string}
+      date: {type: [string, "null"]}
+      breakdown: {type: [string, "null"]}
+      dimension: {type: [string, "null"]}
+      dimensionId: {type: [string, "null"]}
+      dimensions: {type: [object, "null"]}
+      metrics: {type: [object, "null"]}
+
+  # Account insights day by day for the last 89 days, one row per account and
+  # date. Full refresh | Append: each sync is a snapshot, so history builds up
+  # past 89 days; downstream, take the latest _airbyte_extracted_at per account
+  # and date.
+  insights_stream:
+    type: DeclarativeStream
+    primary_key: [account_id, date]
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/per_item_requester"
+        url: "https://api.zernio.com/v2/metrics/insights"
+        request_parameters:
+          accountId: "{{ stream_partition.account_id }}"
+          granularity: day
+          metrics: "{{ parameters.metrics }}"
+          fromDate: "{{ day_delta(-88, format='%Y-%m-%d') }}"
+          toDate: "{{ today_utc().strftime('%Y-%m-%d') }}"
+      record_selector:
+        $ref: "#/definitions/data_selector"
+      paginator:
+        $ref: "#/definitions/cursor_paginator"
+      partition_router:
+        type: SubstreamPartitionRouter
+        parent_stream_configs:
+          - type: ParentStreamConfig
+            stream:
+              $ref: "#/definitions/platform_accounts"
+            parent_key: id
+            partition_field: account_id
+    transformations:
+      - $ref: "#/definitions/add_account_id"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema: *insights_schema
+
+  streams:
+    # ------------------------------------------------------------- team-wide
+    profiles:
+      type: DeclarativeStream
+      name: profiles
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/profiles"
+          request_parameters:
+            includeOverLimit: "true"
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            name: {type: [string, "null"]}
+            description: {type: [string, "null"]}
+            color: {type: [string, "null"]}
+            timezone: {type: [string, "null"]}
+            externalId: {type: [string, "null"]}
+            isDefault: {type: [boolean, "null"]}
+            contentRetention: {type: [string, "null"]}
+            maxOutboundCallsPerHour: {type: [integer, "null"]}
+            maxDailyCallSpendUsd: {type: [number, "null"]}
+            maxForwardedMinutesPerDay: {type: [integer, "null"]}
+            createdAt: {type: [string, "null"]}
+            updatedAt: {type: [string, "null"]}
+            isOverLimit: {type: [boolean, "null"]}
+            accountUsernames: {type: [array, "null"], items: {type: string}}
+            accountCount: {type: [integer, "null"]}
+
+    # Every connected account, including over-limit profiles. v2 lists the
+    # accounts on creator profiles too, with no flag.
+    accounts:
+      type: DeclarativeStream
+      name: accounts
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/accounts"
+          request_parameters:
+            includeOverLimit: "true"
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            platformUserId: {type: [string, "null"]}
+            username: {type: [string, "null"]}
+            displayName: {type: [string, "null"]}
+            profilePicture: {type: [string, "null"]}
+            profileUrl: {type: [string, "null"]}
+            status: {type: [string, "null"]}
+            parkedAt: {type: [string, "null"]}
+            platformStatus: {type: [string, "null"]}
+            parentAccountId: {type: [string, "null"]}
+            createdAt: {type: [string, "null"]}
+            updatedAt: {type: [string, "null"]}
+            metadata: {type: [object, "null"]}
+            adsStatus: {type: [string, "null"]}
+            inboundActivity: {type: [object, "null"]}
+            capabilities: {type: [object, "null"]}
+
+    # Detailed health per account: token status, needsReconnect, granted
+    # scopes, issues, analytics sync state.
+    account_health:
+      type: DeclarativeStream
+      name: account_health
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/accounts/{{ stream_partition.account_id }}/health"
+        record_selector:
+          $ref: "#/definitions/whole_response_selector"
+        partition_router:
+          $ref: "#/definitions/all_accounts_router"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            username: {type: [string, "null"]}
+            displayName: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            ownerUserId: {type: [string, "null"]}
+            status: {type: [string, "null"]}
+            needsReconnect: {type: [boolean, "null"]}
+            canPost: {type: [boolean, "null"]}
+            canFetchAnalytics: {type: [boolean, "null"]}
+            analyticsSupported: {type: [boolean, "null"]}
+            scopeAreas: {type: [object, "null"]}
+            tokenValid: {type: [boolean, "null"]}
+            tokenExpiresAt: {type: [string, "null"]}
+            issues: {type: [array, "null"], items: {type: string}}
+            messagingRestriction: {type: [object, "null"]}
+            publishingRestriction: {type: [object, "null"]}
+            analyticsSync: {type: [object, "null"]}
+            analyticsOff: {type: [object, "null"]}
+            inboundActivity: {type: [object, "null"]}
+            coexistenceHistorySync: {type: [object, "null"]}
+            disconnectReason: {type: [string, "null"]}
+            disconnectionType: {type: [string, "null"]}
+            unhealthySince: {type: [string, "null"]}
+
+    account_groups:
+      type: DeclarativeStream
+      name: account_groups
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/accounts/groups"
+          request_parameters:
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            name: {type: [string, "null"]}
+            accountIds: {type: [array, "null"], items: {type: string}}
+            createdBy: {type: [string, "null"]}
+            createdAt: {type: [string, "null"]}
+            updatedAt: {type: [string, "null"]}
+
+    # Team members (v1 /users).
+    users:
+      type: DeclarativeStream
+      name: users
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/team/members"
+          request_parameters:
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            name: {type: [string, "null"]}
+            email: {type: [string, "null"]}
+            image: {type: [string, "null"]}
+            role: {type: [string, "null"]}
+            isOwner: {type: [boolean, "null"]}
+            profileAccess: {type: [string, "null"]}
+            profileIds: {type: [array, "null"], items: {type: string}}
+            disabledResourceGroups: {type: [array, "null"], items: {type: string}}
+            createdAt: {type: [string, "null"]}
+            lastLoginAt: {type: [string, "null"]}
+
+    # Plan and usage snapshot (one row).
+    usage:
+      type: DeclarativeStream
+      name: usage
+      primary_key: []
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/usage"
+        record_selector:
+          $ref: "#/definitions/whole_response_selector"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            planName: {type: [string, "null"]}
+            usageBased: {type: [boolean, "null"]}
+            limits: {type: [object, "null"]}
+            connectedAccounts: {type: [integer, "null"]}
+            liveAds: {type: [integer, "null"]}
+            currentPeriod: {type: [object, "null"]}
+            xSpendLimit: {type: [object, "null"]}
+
+    # ----------------------------------------------------------------- posts
+    # Posts created through Zernio (drafts, scheduled, published, failed),
+    # with one platforms[] entry per target account. created-asc lists every
+    # post of the team.
+    posts:
+      type: DeclarativeStream
+      name: posts
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/posts"
+          request_parameters:
+            sort: created-asc
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            status: {type: [string, "null"]}
+            title: {type: [string, "null"]}
+            content: {type: [string, "null"]}
+            contentNotRetained: {type: [boolean, "null"]}
+            profileId: {type: [string, "null"]}
+            createdBy: {type: [string, "null"]}
+            queueId: {type: [string, "null"]}
+            externalId: {type: [string, "null"]}
+            scheduledFor: {type: [string, "null"]}
+            timezone: {type: [string, "null"]}
+            visibility: {type: [string, "null"]}
+            tags: {type: [array, "null"], items: {type: string}}
+            hashtags: {type: [array, "null"], items: {type: string}}
+            mentions: {type: [array, "null"], items: {type: string}}
+            mediaItems: {type: [array, "null"], items: {type: object}}
+            platforms: {type: [array, "null"], items: {type: object}}
+            createdAt: {type: [string, "null"]}
+            updatedAt: {type: [string, "null"]}
+            metadata: {type: [object, "null"]}
+
+    # Posts Zernio synced from each platform (including ones not made through
+    # Zernio), per account.
+    external_posts:
+      type: DeclarativeStream
+      name: external_posts
+      primary_key: [account_id, id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/accounts/{{ stream_partition.account_id }}/external-posts"
+          request_parameters:
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          $ref: "#/definitions/all_accounts_router"
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            id: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            platformPostId: {type: [string, "null"]}
+            platformPostUrl: {type: [string, "null"]}
+            content: {type: [string, "null"]}
+            contentNotRetained: {type: [boolean, "null"]}
+            publishedAt: {type: [string, "null"]}
+            mediaType: {type: [string, "null"]}
+            thumbnailUrl: {type: [string, "null"]}
+            mediaItems: {type: [array, "null"], items: {type: object}}
+            mediaProductType: {type: [string, "null"]}
+            isAiGenerated: {type: [boolean, "null"]}
+            isSharedToFeed: {type: [boolean, "null"]}
+            mediaAudioType: {type: [string, "null"]}
+
+    # Lifetime metrics of every post (external and Zernio-made) per account,
+    # one request per calendar year (/metrics/posts reads at most 366 days),
+    # with the post's content (include=post). post_id is Zernio's id of the
+    # post: externalPostId for a post synced from the platform (v1's _id),
+    # else postId.
+    post_analytics:
+      type: DeclarativeStream
+      name: post_analytics
+      primary_key: [account_id, post_id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/posts"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            fromDate: *year_from
+            toDate: *year_to
+            include: post
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          - $ref: "#/definitions/all_accounts_router"
+          - *year_router
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [post_id]
+              value: "{{ record.get('externalPostId') or record.get('postId') or '' }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            post_id: {type: string}
+            date: {type: [string, "null"]}
+            postId: {type: [string, "null"]}
+            externalPostId: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            platformPostId: {type: [string, "null"]}
+            platformPostUrl: {type: [string, "null"]}
+            publishedAt: {type: [string, "null"]}
+            lastSyncedAt: {type: [string, "null"]}
+            syncStatus: {type: [string, "null"]}
+            syncError: {type: [object, "null"]}
+            isOwner: {type: [boolean, "null"]}
+            isAd: {type: [boolean, "null"]}
+            metrics: {type: [object, "null"]}
+            breakdowns: {type: [object, "null"]}
+            post: {type: [object, "null"]}
+            authenticity: {type: [object, "null"]}
+            samples: {type: [array, "null"], items: {type: object}}
+
+    # Day-by-day metrics of every post in post_analytics. Incremental: the
+    # first sync reads from start_date, later ones from the last day landed
+    # minus 7 days (a day's figures settle within a couple of days), so the
+    # destination keeps every day ever received (append + dedupe on the
+    # primary key) without each sync re-sending the whole history. One cursor
+    # for all posts: a new post's timeline starts when its account is linked,
+    # which is never before the last sync. Sliced by 365 days because
+    # /metrics/posts reads at most 366.
+    post_timeline:
+      type: DeclarativeStream
+      name: post_timeline
+      primary_key: [post_id, platform, date]
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: date
+        datetime_format: "%Y-%m-%d"
+        cursor_datetime_formats: ["%Y-%m-%d"]
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: *start_date
+          datetime_format: "%Y-%m-%d"
+        end_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ today_utc().strftime('%Y-%m-%d') }}"
+          datetime_format: "%Y-%m-%d"
+        step: P365D
+        cursor_granularity: P1D
+        lookback_window: P7D
+        global_substream_cursor: true
+        start_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: fromDate
+        end_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: toDate
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/posts"
+          request_parameters:
+            postId: "{{ stream_partition.post_id }}"
+            granularity: day
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/post_analytics"
+              parent_key: post_id
+              partition_field: post_id
+              extra_fields:
+                - [account_id]
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [post_id]
+              value: "{{ stream_partition.post_id }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [account_id]
+              value: "{{ stream_partition.extra_fields['account_id'] }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            post_id: {type: string}
+            account_id: {type: [string, "null"]}
+            date: {type: [string, "null"]}
+            postId: {type: [string, "null"]}
+            externalPostId: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            platformPostId: {type: [string, "null"]}
+            platformPostUrl: {type: [string, "null"]}
+            publishedAt: {type: [string, "null"]}
+            lastSyncedAt: {type: [string, "null"]}
+            syncStatus: {type: [string, "null"]}
+            syncError: {type: [object, "null"]}
+            isOwner: {type: [boolean, "null"]}
+            isAd: {type: [boolean, "null"]}
+            metrics: {type: [object, "null"]}
+            breakdowns: {type: [object, "null"]}
+            post: {type: [object, "null"]}
+            authenticity: {type: [object, "null"]}
+            samples: {type: [array, "null"], items: {type: object}}
+
+    # Hidden parent: post_analytics for Facebook accounts only.
+    facebook_posts:
+      $ref: "#/definitions/streams/post_analytics"
+      name: facebook_posts
+      retriever:
+        $ref: "#/definitions/streams/post_analytics/retriever"
+        partition_router:
+          - type: SubstreamPartitionRouter
+            parent_stream_configs:
+              - type: ParentStreamConfig
+                stream:
+                  $ref: "#/definitions/platform_accounts"
+                  $parameters:
+                    platforms: [facebook]
+                parent_key: id
+                partition_field: account_id
+          - *year_router
+
+    # Reactions by type (like, love, haha, wow, sad, angry, care) of every
+    # Facebook post, read live from Meta: one request per post. Zernio's
+    # metrics.likes on Facebook is the total of all reactions; byType splits
+    # it. The path takes Meta's "<pageId>_<postId>" (platformPostId). post_id
+    # is Zernio's id of the post, as in post_analytics; postId in the answer is
+    # Meta's. Deleted posts answer 4xx and are skipped.
+    facebook_post_reactions:
+      type: DeclarativeStream
+      name: facebook_post_reactions
+      primary_key: [account_id, post_id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/accounts/{{ stream_partition.extra_fields['account_id'] }}/posts/{{ stream_partition.platform_post_id }}/reactions"
+        record_selector:
+          $ref: "#/definitions/whole_response_selector"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/facebook_posts"
+              parent_key: platformPostId
+              partition_field: platform_post_id
+              extra_fields:
+                - [account_id]
+                - [post_id]
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [account_id]
+              value: "{{ stream_partition.extra_fields['account_id'] }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [post_id]
+              value: "{{ stream_partition.extra_fields['post_id'] }}"
+              value_type: string
+        # data (who reacted) is LinkedIn only; Facebook answers [].
+        - type: RemoveFields
+          field_pointers:
+            - [data]
+            - [pagination]
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            post_id: {type: string}
+            platform: {type: [string, "null"]}
+            postId: {type: [string, "null"]}
+            total: {type: [number, "null"]}
+            byType: {type: [object, "null"]}
+
+    # --------------------------------------------------------- account metrics
+    # Daily follower count per account (Zernio snapshots at 02:00 UTC) for the
+    # last 365 days. Append: each sync is a snapshot; earlier days stay from
+    # earlier syncs.
+    follower_stats:
+      type: DeclarativeStream
+      name: follower_stats
+      primary_key: [account_id, date]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/accounts"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            metrics: followers
+            granularity: day
+            fromDate: "{{ day_delta(-364, format='%Y-%m-%d') }}"
+            toDate: "{{ today_utc().strftime('%Y-%m-%d') }}"
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          $ref: "#/definitions/all_accounts_router"
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            date: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            username: {type: [string, "null"]}
+            metrics: {type: [object, "null"]}
+
+    # Daily post metrics per account, only days with data. attribution=publish
+    # sums each post's lifetime metrics on its publish day (last 365 days);
+    # received buckets engagement by the day it arrived (last 92 days, the v2
+    # maximum). Append: earlier days stay from earlier syncs.
+    daily_metrics:
+      type: DeclarativeStream
+      name: daily_metrics
+      primary_key: [account_id, attribution, date]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/accounts"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            attribution: "{{ stream_partition.attribution }}"
+            granularity: day
+            fromDate: "{{ day_delta(-364 if stream_partition.attribution == 'publish' else -91, format='%Y-%m-%d') }}"
+            toDate: "{{ today_utc().strftime('%Y-%m-%d') }}"
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          - $ref: "#/definitions/all_accounts_router"
+          - type: ListPartitionRouter
+            cursor_field: attribution
+            values: [publish, received]
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [attribution]
+              value: "{{ stream_partition.attribution }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            attribution: {type: string}
+            date: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            username: {type: [string, "null"]}
+            metrics: {type: [object, "null"]}
+
+    facebook_page_insights:
+      $ref: "#/definitions/insights_stream"
+      name: facebook_page_insights
+      $parameters:
+        platforms: [facebook]
+        metrics: page_media_view,page_total_media_view_unique,page_views_total,page_post_engagements,page_video_views,page_video_view_time,page_follows,page_actions_post_reactions_like_total,page_actions_post_reactions_love_total,page_actions_post_reactions_wow_total,page_actions_post_reactions_haha_total,page_actions_post_reactions_sorry_total,page_actions_post_reactions_anger_total,followers_gained,followers_lost
+
+    # Instagram only serves `reach` as a daily series; the other account
+    # metrics are totals (instagram_daily_totals).
+    instagram_account_insights:
+      $ref: "#/definitions/insights_stream"
+      name: instagram_account_insights
+      $parameters:
+        platforms: [instagram]
+        metrics: reach
+
+    instagram_follower_history:
+      $ref: "#/definitions/insights_stream"
+      name: instagram_follower_history
+      $parameters:
+        platforms: [instagram]
+        metrics: follower_count,followers_gained,followers_lost
+
+    tiktok_account_insights:
+      $ref: "#/definitions/insights_stream"
+      name: tiktok_account_insights
+      $parameters:
+        platforms: [tiktok]
+        metrics: follower_count,following_count,likes_count,video_count,video_views,likes,comments,shares,profile_views,followers_gained,followers_lost
+
+    # Uses Zernio's shared YouTube Analytics quota: on a day it's exhausted the
+    # request is skipped (youtube_quota_filter) and the next sync fills the gap.
+    youtube_channel_insights:
+      $ref: "#/definitions/insights_stream"
+      name: youtube_channel_insights
+      $parameters:
+        platforms: [youtube]
+        metrics: views,estimatedMinutesWatched,averageViewDuration,subscribersGained,subscribersLost,followers_gained,followers_lost
+
+    # Instagram account totals for single days: each sync reads the 3 days
+    # ending 2 days ago (Meta delays up to 48 h), one request per day. Append;
+    # downstream, take the latest _airbyte_extracted_at per account and day.
+    instagram_daily_totals:
+      type: DeclarativeStream
+      name: instagram_daily_totals
+      primary_key: [account_id, day]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/insights"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            granularity: total
+            metrics: reach,views,accounts_engaged,total_interactions,comments,likes,saves,shares,replies,reposts,follows_and_unfollows,profile_links_taps,profile_views,website_clicks
+            fromDate: "{{ day_delta(-(stream_partition.days_ago | int), format='%Y-%m-%d') }}"
+            toDate: "{{ day_delta(-(stream_partition.days_ago | int), format='%Y-%m-%d') }}"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        partition_router:
+          - type: SubstreamPartitionRouter
+            parent_stream_configs:
+              - type: ParentStreamConfig
+                stream:
+                  $ref: "#/definitions/platform_accounts"
+                  $parameters:
+                    platforms: [instagram]
+                parent_key: id
+                partition_field: account_id
+          - type: ListPartitionRouter
+            cursor_field: days_ago
+            values: ["2", "3", "4"]
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [day]
+              value: "{{ day_delta(-(stream_partition.days_ago | int), format='%Y-%m-%d') }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            day: {type: string}
+            date: {type: [string, "null"]}
+            breakdown: {type: [string, "null"]}
+            dimension: {type: [string, "null"]}
+            dimensionId: {type: [string, "null"]}
+            dimensions: {type: [object, "null"]}
+            metrics: {type: [object, "null"]}
+
+    # How many of an Instagram account's followers were online in each hour of
+    # the last 30 days Meta has: one row per day and hour (dimension "0"–"23",
+    # metrics.online_followers). Append; downstream, take the latest
+    # _airbyte_extracted_at per account, date and hour.
+    instagram_online_followers:
+      type: DeclarativeStream
+      name: instagram_online_followers
+      primary_key: [account_id, date, dimension]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/insights"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            groupBy: hour
+            metrics: online_followers
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/platform_accounts"
+                $parameters:
+                  platforms: [instagram]
+              parent_key: id
+              partition_field: account_id
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema: *insights_schema
+
+    # Follower demographics per account, one row per segment (breakdown: age,
+    # gender, country, city; dimension: the segment). Facebook, Instagram,
+    # TikTok: metrics.follower_demographics (TikTok as shares of 1); YouTube:
+    # viewer_demographics, answered as metrics.viewer_percentage. Accounts
+    # under 100 followers get a 400 and are skipped. Append = a snapshot per sync.
+    audience_demographics:
+      type: DeclarativeStream
+      name: audience_demographics
+      primary_key: [account_id, breakdown, dimension]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/metrics/insights"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            groupBy: demographic
+            granularity: total
+            metrics: "{{ 'viewer_demographics' if stream_partition.extra_fields['platform'] == 'youtube' else 'follower_demographics' }}"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/platform_accounts"
+                $parameters:
+                  platforms: [facebook, instagram, tiktok, youtube]
+              parent_key: id
+              partition_field: account_id
+              extra_fields:
+                - [platform]
+      transformations:
+        - $ref: "#/definitions/add_account_id"
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [platform]
+              value: "{{ stream_partition.extra_fields['platform'] }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            platform: {type: [string, "null"]}
+            date: {type: [string, "null"]}
+            breakdown: {type: [string, "null"]}
+            dimension: {type: [string, "null"]}
+            dimensionId: {type: [string, "null"]}
+            dimensions: {type: [object, "null"]}
+            metrics: {type: [object, "null"]}
+
+    # -------------------------------------------------------------- comments
+    # Each account's posts with their comment counts (the inbox feed).
+    commented_posts:
+      type: DeclarativeStream
+      name: commented_posts
+      primary_key: [accountId, id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/comments/posts"
+          request_parameters:
+            accountId: "{{ stream_partition.account_id }}"
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          $ref: "#/definitions/all_accounts_router"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            # integer, as in 0.1.0, so existing columns keep their type
+            commentCount: {type: [integer, "null"]}
+            likeCount: {type: [integer, "null"]}
+            id: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            accountUsername: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            content: {type: [string, "null"]}
+            createdTime: {type: [string, "null"]}
+            permalink: {type: [string, "null"]}
+            picture: {type: [string, "null"]}
+            cid: {type: [string, "null"]}
+            isAd: {type: [boolean, "null"]}
+            adId: {type: [string, "null"]}
+            placement: {type: [string, "null"]}
+
+    # Top-level comments (replies nested in `replies`) on every commented post.
+    # v2 ids are "{accountId}:{platformPostId}:{platformCommentId}";
+    # platformCommentId is v1's id.
+    comments:
+      type: DeclarativeStream
+      name: comments
+      primary_key: [account_id, post_id, id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/comments"
+          request_parameters:
+            accountId: "{{ stream_partition.extra_fields['accountId'] }}"
+            postId: "{{ stream_partition.post_id }}"
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/commented_posts"
+                retriever:
+                  $ref: "#/definitions/streams/commented_posts/retriever"
+                  record_selector:
+                    type: RecordSelector
+                    extractor:
+                      type: DpathExtractor
+                      field_path: [data]
+                    record_filter:
+                      type: RecordFilter
+                      condition: "{{ (record.get('commentCount') or 0) > 0 }}"
+              parent_key: id
+              partition_field: post_id
+              extra_fields:
+                - [accountId]
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [post_id]
+              value: "{{ stream_partition.post_id }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [account_id]
+              value: "{{ stream_partition.extra_fields['accountId'] }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account_id: {type: string}
+            post_id: {type: string}
+            # integer, as in 0.1.0, so existing columns keep their type
+            likeCount: {type: [integer, "null"]}
+            replyCount: {type: [integer, "null"]}
+            id: {type: [string, "null"]}
+            platformCommentId: {type: [string, "null"]}
+            message: {type: [string, "null"]}
+            createdTime: {type: [string, "null"]}
+            from: {type: [object, "null"]}
+            platform: {type: [string, "null"]}
+            url: {type: [string, "null"]}
+            replies: {type: [array, "null"], items: {type: object}}
+            isHidden: {type: [boolean, "null"]}
+            canReply: {type: [boolean, "null"]}
+            canDelete: {type: [boolean, "null"]}
+            canHide: {type: [boolean, "null"]}
+            canLike: {type: [boolean, "null"]}
+            isLiked: {type: [boolean, "null"]}
+            parentId: {type: [string, "null"]}
+
+    # ------------------------------------------------------------------ logs
+    # Publishing, connection, workflow and automation logs (Zernio keeps 90
+    # days). Incremental on createdAt so history outlives the 90 days; v2 logs
+    # carry an id to dedupe on. Left out: api_request (mostly this
+    # connector's own calls) and messaging (DM content).
+    logs:
+      type: DeclarativeStream
+      name: logs
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/logs"
+          request_parameters:
+            type: publishing,connections,workflow_event,automation
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: createdAt
+        cursor_datetime_formats: ["%Y-%m-%dT%H:%M:%S.%fZ", "%Y-%m-%dT%H:%M:%SZ"]
+        datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ day_delta(-89, format='%Y-%m-%dT%H:%M:%SZ') }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        end_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: fromDate
+        end_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: toDate
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            type: {type: [string, "null"]}
+            createdAt: {type: [string, "null"]}
+            status: {type: [string, "null"]}
+            action: {type: [string, "null"]}
+            eventType: {type: [string, "null"]}
+            event: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            accountUsername: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            postId: {type: [string, "null"]}
+            platformPostId: {type: [string, "null"]}
+            platformPostUrl: {type: [string, "null"]}
+            attemptNumber: {type: [number, "null"]}
+            requestId: {type: [string, "null"]}
+            apiKeyId: {type: [string, "null"]}
+            method: {type: [string, "null"]}
+            path: {type: [string, "null"]}
+            pathPattern: {type: [string, "null"]}
+            operationId: {type: [string, "null"]}
+            endpoint: {type: [string, "null"]}
+            contentPreview: {type: [string, "null"]}
+            mediaCount: {type: [number, "null"]}
+            userAgent: {type: [string, "null"]}
+            ipAddress: {type: [string, "null"]}
+            connectionMethod: {type: [string, "null"]}
+            connectedUsername: {type: [string, "null"]}
+            username: {type: [string, "null"]}
+            statusCode: {type: [number, "null"]}
+            durationMs: {type: [number, "null"]}
+            errorCode: {type: [string, "null"]}
+            errorMessage: {type: [string, "null"]}
+            requestBody: {type: [string, "null"]}
+            responseBody: {type: [string, "null"]}
+            metadata: {type: [string, "null"]}
+
+    # ------------------------------------------------------ creator campaigns
+    # Zernio's creator-campaign product (campaigns, participants, submitted
+    # posts with views/earnings).
+    creator_campaigns:
+      type: DeclarativeStream
+      name: creator_campaigns
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.zernio.com/v2/creator-campaigns"
+          request_parameters:
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            profileId: {type: [string, "null"]}
+            name: {type: [string, "null"]}
+            brandName: {type: [string, "null"]}
+            status: {type: [string, "null"]}
+            type: {type: [string, "null"]}
+            currency: {type: [string, "null"]}
+            platforms: {type: [array, "null"], items: {type: string}}
+            economics: {type: [object, "null"]}
+            hasOpenInvite: {type: [boolean, "null"]}
+            consumedCents: {type: [number, "null"]}
+            createdAt: {type: [string, "null"]}
+            participantCount: {type: [number, "null"]}
+            inactiveParticipantCount: {type: [number, "null"]}
+            pendingParticipantCount: {type: [number, "null"]}
+            submissionCounts: {type: [object, "null"]}
+            draftCounts: {type: [object, "null"]}
+            sampleCounts: {type: [object, "null"]}
+            payableCents: {type: [number, "null"]}
+            payTerms: {type: [object, "null"]}
+
+    creator_campaign_participants:
+      type: DeclarativeStream
+      name: creator_campaign_participants
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/creator-campaigns/{{ stream_partition.campaign_id }}/participants"
+          request_parameters:
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/creator_campaigns"
+              parent_key: id
+              partition_field: campaign_id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            campaignId: {type: [string, "null"]}
+            creator: {type: [object, "null"]}
+            status: {type: [string, "null"]}
+            joinedAt: {type: [string, "null"]}
+            accounts: {type: [array, "null"], items: {type: object}}
+            balances: {type: [object, "null"]}
+            flags: {type: [array, "null"], items: {type: object}}
+            submissionCounts: {type: [object, "null"]}
+            payout: {type: [object, "null"]}
+
+    creator_campaign_submissions:
+      type: DeclarativeStream
+      name: creator_campaign_submissions
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/per_item_requester"
+          url: "https://api.zernio.com/v2/creator-campaigns/{{ stream_partition.campaign_id }}/submissions"
+          request_parameters:
+            limit: "100"
+        record_selector:
+          $ref: "#/definitions/data_selector"
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/creator_campaigns"
+              parent_key: id
+              partition_field: campaign_id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: [string, "null"]}
+            campaignId: {type: [string, "null"]}
+            participantId: {type: [string, "null"]}
+            accountId: {type: [string, "null"]}
+            platform: {type: [string, "null"]}
+            platformPostId: {type: [string, "null"]}
+            status: {type: [string, "null"]}
+            submittedAt: {type: [string, "null"]}
+            hasSparkCode: {type: [boolean, "null"]}
+            creator: {type: [object, "null"]}
+            earnedCents: {type: [number, "null"]}
+            releasedCents: {type: [number, "null"]}
+            paidOutCents: {type: [number, "null"]}
+            samples: {type: [array, "null"], items: {type: object}}
+
+streams:
+  - $ref: "#/definitions/streams/profiles"
+  - $ref: "#/definitions/streams/accounts"
+  - $ref: "#/definitions/streams/account_health"
+  - $ref: "#/definitions/streams/account_groups"
+  - $ref: "#/definitions/streams/users"
+  - $ref: "#/definitions/streams/usage"
+  - $ref: "#/definitions/streams/posts"
+  - $ref: "#/definitions/streams/external_posts"
+  - $ref: "#/definitions/streams/post_analytics"
+  - $ref: "#/definitions/streams/post_timeline"
+  - $ref: "#/definitions/streams/facebook_post_reactions"
+  - $ref: "#/definitions/streams/follower_stats"
+  - $ref: "#/definitions/streams/daily_metrics"
+  - $ref: "#/definitions/streams/facebook_page_insights"
+  - $ref: "#/definitions/streams/instagram_account_insights"
+  - $ref: "#/definitions/streams/instagram_follower_history"
+  - $ref: "#/definitions/streams/instagram_daily_totals"
+  - $ref: "#/definitions/streams/instagram_online_followers"
+  - $ref: "#/definitions/streams/tiktok_account_insights"
+  - $ref: "#/definitions/streams/youtube_channel_insights"
+  - $ref: "#/definitions/streams/audience_demographics"
+  - $ref: "#/definitions/streams/commented_posts"
+  - $ref: "#/definitions/streams/comments"
+  - $ref: "#/definitions/streams/logs"
+  - $ref: "#/definitions/streams/creator_campaigns"
+  - $ref: "#/definitions/streams/creator_campaign_participants"
+  - $ref: "#/definitions/streams/creator_campaign_submissions"
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: Zernio
+    required:
+      - api_key
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: Zernio API key (dashboard > API Keys). Sent as a Bearer token; reads every profile on the team. v1 and v2 take the same key.
+        airbyte_secret: true
+        order: 0
+      start_date:
+        type: string
+        title: Start date
+        description: >-
+          Earliest date (YYYY-MM-DD) for post analytics and post timelines.
+          Zernio only holds what it synced since each account was connected,
+          so an earlier date costs a few empty requests, nothing more.
+        pattern: ^\d{4}-\d{2}-\d{2}$
+        default: "2025-01-01"
+        order: 1
