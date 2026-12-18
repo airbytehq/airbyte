@@ -105,7 +105,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("composite")
+                        StreamDescriptor().withNamespace("test").withName("composite"),
                     ),
                 schema = setOf(compositeIdField, compositeSubField),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
@@ -118,7 +118,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("composite_cursor")
+                        StreamDescriptor().withNamespace("test").withName("composite_cursor"),
                     ),
                 schema = setOf(compositeIdField, compositeSubField),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
@@ -674,7 +674,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             MySqlSourceJdbcSplittableSnapshotWithCursorPartition(
                 selectQueryGenerator,
                 mySqlSourceJdbcPartitionFactory.streamState(
-                    streamFeedBootstrap(compositePkCursorStream)
+                    streamFeedBootstrap(compositePkCursorStream),
                 ),
                 primaryKey = listOf(compositeIdField, compositeSubField),
                 lowerBound = listOf(Jsons.numberNode(1)),

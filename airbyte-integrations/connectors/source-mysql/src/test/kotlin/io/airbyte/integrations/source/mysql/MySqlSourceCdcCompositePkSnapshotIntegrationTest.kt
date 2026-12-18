@@ -77,8 +77,7 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
             output.states().count { state: AirbyteStateMessage ->
                 state.global?.streamStates?.any { streamState ->
                     streamState.streamState?.get("pk_val")?.let { !it.isNull } ?: false
-                }
-                    ?: false
+                } ?: false
             }
         assertTrue(
             partialCheckpoints >= 2,
@@ -158,7 +157,7 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
                     stmt.execute(
                         "CREATE TABLE test.composite (" +
                             "id INT NOT NULL, sub INT NOT NULL, payload VARCHAR(255), " +
-                            "PRIMARY KEY (id, sub))"
+                            "PRIMARY KEY (id, sub))",
                     )
                 }
                 connection.createStatement().use { stmt: Statement ->
@@ -168,7 +167,7 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
                             "SELECT 1 AS n UNION ALL SELECT n + 1 FROM ids WHERE n < $NUM_IDS), " +
                             "subs AS (" +
                             "SELECT 1 AS n UNION ALL SELECT n + 1 FROM subs WHERE n < $NUM_SUBS) " +
-                            "SELECT ids.n, subs.n, REPEAT('x', 200) FROM ids CROSS JOIN subs"
+                            "SELECT ids.n, subs.n, REPEAT('x', 200) FROM ids CROSS JOIN subs",
                     )
                 }
                 // Refresh InnoDB statistics so information_schema.TABLES.DATA_LENGTH, which the
@@ -180,7 +179,7 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
                     stmt
                         .executeQuery(
                             "SELECT DATA_LENGTH FROM information_schema.TABLES " +
-                                "WHERE TABLE_SCHEMA = 'test' AND TABLE_NAME = 'composite'"
+                                "WHERE TABLE_SCHEMA = 'test' AND TABLE_NAME = 'composite'",
                         )
                         .use { rs ->
                             assertTrue(rs.next())
