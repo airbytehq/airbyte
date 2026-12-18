@@ -5,7 +5,7 @@ sidebar_label: "Sep 2026: Updates to semantic search and connector skills, as we
 
 _Published September 2026._
 
-![Airbyte](https://userimg-assets.customeriomail.com/images/client-env-112679/01M267QTZJN0GF3D5JZ5NNJBC1.png)
+![Airbyte](https://airbyte.com/images/community/newsletter/bodies/external/sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors/newsletter-hero-banner-september-32c9f3a7d9.jpg)
 
 Welcome to the Airbyte September 2026 newsletter. Here's what you'll find from Airbyte this month.
 
@@ -19,7 +19,7 @@ Welcome to the Airbyte September 2026 newsletter. Here's what you'll find from A
 - Why You Need More Than Auth for Agent Tools
 - Key Changes in Release Notes
 
-[![Connectors](https://userimg-assets.customeriomail.com/images/client-env-112679/01M275V7NY0884ZM31S0KFGF6J.png)](https://app.airbyte.ai/sign-in)
+[![Connectors](https://airbyte.com/images/community/newsletter/bodies/external/sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors/01m275v7ny0884zm31s0kfgf6j-0af6c8e20e.png)](https://app.airbyte.ai/sign-in)
 
 ## Want early access to six enterprise connectors?
 
@@ -51,7 +51,7 @@ Ramp, Claude, Dust, Reddit Ads, Mntn, and Commission Junction all landed as sour
 
 [See the six connectors →](https://airbyte.com/blog/six-new-airbyte-connectors)
 
-[![Platform](https://userimg-assets.customeriomail.com/images/client-env-112679/01M275V38Z9A5JRYJJMSGX0YNB.png)](https://cloud.airbyte.com)
+[![Platform](https://airbyte.com/images/community/newsletter/bodies/external/sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors/01m275v38z9a5jryjjmsgx0ynb-5a070c4948.png)](https://cloud.airbyte.com)
 
 ## Capacity charts rebuilt, and audit logs for organization admins
 
@@ -65,7 +65,7 @@ Connect Airbyte to Okta or Microsoft Entra ID to automatically add new users bas
 
 [Read the details →](https://airbyte.com/blog/scim-provisioning-and-user-groups)
 
-[![News & Updates](https://userimg-assets.customeriomail.com/images/client-env-112679/01M28TMMP364HA1505D46N6G9K.png)](https://docs.airbyte.com/release_notes)
+[![News & Updates](https://airbyte.com/images/community/newsletter/bodies/external/sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors/01m28tmmp364ha1505d46n6g9k-b6f5a40dd5.png)](https://docs.airbyte.com/release_notes)
 
 ## Auth gets your agent in the door. It does not get it to an answer
 
@@ -83,4 +83,4 @@ _That's it for September!_
 
 Thanks for reading. Follow along on the social links below to keep up with what's new in Airbyte.
 
-[![Airbyte](https://userimg-assets.customeriomail.com/images/client-env-112679/01KQTAXN01PXWAF1QHX06APCJW.png)](https://airbyte.com/)
+[![Airbyte](https://airbyte.com/images/community/newsletter/bodies/external/sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors/01kqtaxn01pxwaf1qhx06apcjw-995766ab9e.png)](https://airbyte.com/)
