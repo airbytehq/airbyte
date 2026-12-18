@@ -79,7 +79,7 @@ The build does not check this. A connector whose core does not fit the newer bas
 | extract 1.3.0 and 1.3.1 | 1.0.9 | Do not add the toolkit to a connector that uses the `extract-jdbc` toolkit. `JdbcSourceConfiguration` of these versions calls `JdbcUrlParams.parse` with three arguments, and base 1.1.0 has that function with four. The connector compiles, and the call ends with a `NoSuchMethodError` when the connector runs. Upgrade `cdkVersion` to 1.4.0 first. |
 | load 1.2.4 | 1.0.9 | The base is raised to 1.1.0. Check as described below. |
 | extract 1.1.20 to 1.2.7, load 1.1.6 to 1.2.3 | 1.0.6 to 1.0.8 | The base is raised to 1.1.0. Check as described below. |
-| Earlier cores | Before 1.0.6 | Upgrade `cdkVersion` first: these cores were built with Kotlin 2.0.x (see below). |
+| Earlier cores | Before 1.0.6 | Upgrade `cdkVersion` first: these cores were built with Kotlin 2.0.x (see the section above). |
 
 To check a connector whose base is raised:
 
@@ -128,7 +128,7 @@ Rules:
 - A private key leaves memory only inside a key store file with a generated password. `PrivateMaterialFiles.writePrivate` writes other bytes as they are, for a driver that needs the key file itself; the connector owns that decision.
 - A certificate setting takes certificates only. With `TrailingContent.REFUSE`, the default, content that is not a certificate is refused wherever it stands: before the first certificate, between two certificates or after the last one. Such content is a PEM block with another label, for example a private key, `PUBLIC KEY`, `CERTIFICATE REQUEST` or `TRUSTED CERTIFICATE`; a `BEGIN` or `END` line that the reader cannot use, for example one that lost a dash when it was pasted or that is not in upper case; and text after the last certificate. Text without such a line, for example a comment, is skipped before the first certificate and between two certificates.
 - `TrailingContent.IGNORE_AND_WARN` is for a setting that must continue to accept such values. It uses the certificates up to the first block with another label, or the first marker line, that follows a certificate, and logs one warning that content was not used.
-- A passphrase with characters outside ASCII is also tried as its UTF-8 bytes, for the kinds of key encryption in which tools do not agree on the bytes of a passphrase: the encryption of OpenSSL with a `DEK-Info` line, the PKCS#12 schemes, and PBES2 with PBKDF2 and HMAC-SHA1. An encrypted key whose cipher or key derivation the reader does not have is refused with a message that says so, not as a wrong passphrase.
+- A passphrase with characters outside ASCII is also tried as its UTF-8 bytes, for the kinds of key encryption in which tools do not agree on the bytes of a passphrase: the encryption of OpenSSL with a `DEK-Info` line, the PKCS#12 schemes, and PBES2 with PBKDF2 and HMAC-SHA1. An encrypted key whose cipher or key derivation the reader does not have is refused with a message that says so, not as a wrong passphrase. So is a key whose scrypt parameters need more than 64 MiB of memory, because the key derivation takes that memory from the heap of the connector.
 
 A source, with the PostgreSQL JDBC driver:
 
