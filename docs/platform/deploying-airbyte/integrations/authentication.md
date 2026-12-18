@@ -49,7 +49,7 @@ type: Opaque
 These values are base64 encoded, to decode your password run the following:
 
 ```shell
-echo 'cmhvQkhCODlMRmh1REdXMWt3REpHZTJMaUd3N3c2MjU=' | base64 -d
+echo 'd0V2bklvZEo1QUNHQnpPRWxrOWNSeHdFUGpJMWVzMWg=' | base64 -d
 ```
 
 ## Turning Off Authentication
