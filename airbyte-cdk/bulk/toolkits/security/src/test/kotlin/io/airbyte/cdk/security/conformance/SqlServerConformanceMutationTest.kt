@@ -20,6 +20,7 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.TestMethodOrder
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.Isolated
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -40,6 +41,7 @@ import org.junit.jupiter.params.provider.EnumSource
 @Tag("slow")
 @Timeout(value = 15, unit = TimeUnit.MINUTES)
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
+@Isolated
 @ResourceLock(TlsConformanceTest.PRIVATE_FILES_LOCK)
 internal class SqlServerConformanceMutationTest {
     @TempDir lateinit var directory: Path

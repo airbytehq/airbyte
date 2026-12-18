@@ -7,6 +7,7 @@ import io.airbyte.cdk.security.fixtures.ServerTls
 import io.airbyte.cdk.security.fixtures.TlsDatabaseFixture
 import io.airbyte.cdk.security.material.GeneratedSecret
 import io.airbyte.cdk.security.material.PrivateMaterialFiles
+import java.nio.file.Files
 import java.nio.file.Path
 import java.util.UUID
 import java.util.concurrent.TimeUnit
@@ -20,8 +21,8 @@ import java.util.concurrent.TimeUnit
  * change. A case is therefore complete only when the run is.
  *
  * The cases `files` and `secrets` have no step: the suite looks at the working directory, at the
- * private files of the toolkit and at the output after every call of the harness, and counts what
- * it finds for the mode of that call.
+ * directories that the harness names, at the private files of the toolkit and at the output after
+ * every call of the harness, and counts what it finds for the mode of that call.
  */
 internal class TlsConformanceSuite(
     private val contract: TlsContract,
@@ -31,6 +32,14 @@ internal class TlsConformanceSuite(
     /** Which cases run. The others are not part of the result. */
     private val select: (caseId: String) -> Boolean = { true },
     private val print: (String) -> Unit = ::println,
+    /**
+     * True when a case of Airbyte Cloud fails, and is not skipped, on a machine without an address
+     * that such a case can connect to. The default is true where the environment variable `CI` is
+     * `true`.
+     */
+    private val cloudHostRequired: Boolean = System.getenv(CI_VARIABLE) == "true",
+    /** The fixture under a host that Airbyte Cloud accepts, or null when there is none. */
+    private val cloudHost: (TlsDatabaseFixture) -> TlsDatabaseFixture? = CloudHosts::view,
 ) {
     private val steps = mutableListOf<Step>()
     private val allCaseIds = mutableListOf<String>()
@@ -133,6 +142,11 @@ internal class TlsConformanceSuite(
 
     private fun execute(): SuiteReport {
         val started: Long = System.nanoTime()
+        // The file of an earlier run is not the result of this one, also when this run ends
+        // before it writes its own.
+        Files.deleteIfExists(
+            resultDirectory.resolve(TlsConformanceResult.fileName(contract.database, harness.side)),
+        )
         val authority = TestCertificateAuthority("TLS conformance CA")
         val fixture: TlsDatabaseFixture = harness.startDatabase(authority)
         val execution: SuiteExecution =
@@ -141,9 +155,16 @@ internal class TlsConformanceSuite(
                 // generated before the recording starts would not be in it.
                 PrivateMaterialFiles.process.close()
                 GeneratedSecret.record().use { recording ->
-                    SuiteExecution(harness, fixture, recording, workingDirectory, passphrase).also {
-                        it.run(steps)
-                    }
+                    SuiteExecution(
+                            harness,
+                            fixture,
+                            recording,
+                            workingDirectory,
+                            passphrase,
+                            cloudHostRequired,
+                            cloudHost,
+                        )
+                        .also { it.run(steps) }
                 }
             } finally {
                 fixture.close()
@@ -171,9 +192,13 @@ internal class TlsConformanceSuite(
         val findings = LinkedHashMap<String, String>()
         for (case in cases) {
             val gap: KnownGap? = gaps[case.id]
+            // A gap covers the finding that it names. Another finding of the same case is a
+            // failure of the case.
+            val notCovered: List<String> =
+                if (gap == null) case.failures else case.failures.filter { gap.finding !in it }
             val outcome: CaseOutcome =
                 when {
-                    case.failures.isNotEmpty() && gap != null -> CaseOutcome.GAP
+                    case.failures.isNotEmpty() && notCovered.isEmpty() -> CaseOutcome.GAP
                     case.failures.isNotEmpty() -> CaseOutcome.FAIL
                     case.skips.isNotEmpty() || !case.ran -> CaseOutcome.SKIPPED
                     gap != null -> CaseOutcome.STALE_GAP
@@ -183,7 +208,13 @@ internal class TlsConformanceSuite(
             val text: String? =
                 when (outcome) {
                     CaseOutcome.PASS -> null
-                    CaseOutcome.FAIL -> bullets(case.failures)
+                    CaseOutcome.FAIL ->
+                        if (gap == null) {
+                            bullets(case.failures)
+                        } else {
+                            "The case fails with a finding that its known gap does not name " +
+                                "(the gap covers \"${gap.finding}\"):\n${bullets(notCovered)}"
+                        }
                     CaseOutcome.GAP ->
                         "Known gap: ${gap!!.reason} (${gap.trackingUrl})\n${bullets(case.failures)}"
                     CaseOutcome.SKIPPED ->
@@ -200,7 +231,7 @@ internal class TlsConformanceSuite(
             TlsConformanceResult(
                 database = contract.database,
                 side = harness.side,
-                modes = contract.modes.map { it.mode },
+                contract = contract.modes,
                 outcomes = outcomes,
                 knownGaps = harness.knownGaps.sortedBy { it.caseId },
                 details = findings.mapValues { (_, text) -> firstLine(text) },
@@ -230,6 +261,7 @@ internal class TlsConformanceSuite(
 
     private companion object {
         const val MAXIMUM_DETAIL = 300
+        const val CI_VARIABLE = "CI"
 
         fun bullets(lines: List<String>): String = lines.joinToString("\n") { "- $it" }
 

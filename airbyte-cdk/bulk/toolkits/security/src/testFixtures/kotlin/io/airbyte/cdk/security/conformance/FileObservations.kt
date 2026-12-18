@@ -14,11 +14,17 @@ import java.nio.file.attribute.PosixFilePermissions
 /**
  * Finds the files that appear below a directory after the watch was created.
  *
- * The directory `build` at the top and every directory whose name starts with a dot belong to the
- * build tool and are left out. A file that existed when the watch was created is never reported,
- * also when it changes.
+ * With [withoutBuildTool], the directory `build` at the top and every directory whose name starts
+ * with a dot belong to the build tool and are left out. A file that existed when the watch was
+ * created is never reported, also when it changes. A file that is created and removed again between
+ * two calls of [changes] is not seen.
  */
-internal class WorkingDirectoryWatch(private val root: Path) {
+internal class DirectoryWatch(
+    private val root: Path,
+    /** How a finding names the directory. */
+    val name: String,
+    private val withoutBuildTool: Boolean,
+) {
     private data class Stamp(val modified: Long, val size: Long)
 
     private val initial: Set<Path> = scan().keys
@@ -49,7 +55,9 @@ internal class WorkingDirectoryWatch(private val root: Path) {
                     if (dir == root) return FileVisitResult.CONTINUE
                     val name: String = dir.fileName.toString()
                     val ownedByBuildTool: Boolean =
-                        name.startsWith(".") || (dir.parent == root && name == BUILD_DIRECTORY)
+                        withoutBuildTool &&
+                            (name.startsWith(".") ||
+                                (dir.parent == root && name == BUILD_DIRECTORY))
                     return if (ownedByBuildTool) {
                         FileVisitResult.SKIP_SUBTREE
                     } else {

@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.conformance.miniature
 
+import io.airbyte.cdk.security.certs.KeyAlgorithm
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.conformance.TlsContract
@@ -37,8 +38,10 @@ internal class FakeTlsDatabase(
     override val database: String = "fake"
     override val username: String = "fake_user"
     override val password: String = "fake-password-of-the-database-user"
-    override val trustedCaPem: String = authority.certificatePem
-    override val clientIdentity: TestIdentity = authority.client(username)
+    override val trustedCaPem: String = authority.rootCertificatePem
+    override val clientIdentities: List<TestIdentity> =
+        KeyAlgorithm.entries.map { authority.client(username, it) }
+    override val clientIdentity: TestIdentity = clientIdentities.first()
     override val sessionEncryptedQuery: String = "SESSION ENCRYPTED"
 
     var certificate: ServerCertificate = ServerCertificate.VALID
@@ -219,7 +222,7 @@ internal class FakeDialect(private val contract: TlsContract) : Dialect {
                 }
             val alias: String = store.aliases().toList().single()
             store.getKey(alias, password) ?: throw SQLException("the key store has no key")
-            if (store.getCertificate(alias) != server.clientIdentity.certificate) {
+            if (server.clientIdentities.none { it.certificate == store.getCertificate(alias) }) {
                 throw SQLException("the server does not accept this client certificate")
             }
         }

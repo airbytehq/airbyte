@@ -14,7 +14,27 @@ import org.junit.jupiter.api.io.TempDir
 class TlsParityMatrixTest {
     @TempDir lateinit var directory: Path
 
-    private val modes = listOf("plain", "verify")
+    private val contract =
+        listOf(
+            TlsModeContract(
+                mode = "plain",
+                encrypts = false,
+                verifiesChain = false,
+                verifiesHostName = false,
+                takesCaCertificate = false,
+                takesClientCertificate = false,
+                encryptsWhenOffered = true,
+            ),
+            TlsModeContract(
+                mode = "verify",
+                encrypts = true,
+                verifiesChain = true,
+                verifiesHostName = true,
+                takesCaCertificate = true,
+                takesClientCertificate = true,
+            ),
+        )
+    private val modes = contract.map { it.mode }
 
     /** What a source and a destination share, all passed. */
     private val shared: Map<String, CaseOutcome> =
@@ -31,7 +51,7 @@ class TlsParityMatrixTest {
         TlsConformanceResult(
             database = "example",
             side = Side.SOURCE,
-            modes = modes,
+            contract = contract,
             outcomes =
                 shared +
                     mapOf(
@@ -51,7 +71,7 @@ class TlsParityMatrixTest {
         TlsConformanceResult(
             database = "example",
             side = Side.DESTINATION,
-            modes = modes,
+            contract = contract,
             outcomes =
                 shared +
                     mapOf(
@@ -96,13 +116,68 @@ class TlsParityMatrixTest {
     @Test
     fun `a case that the server cannot serve is skipped on both sides`() {
         val skipped = mapOf("verify/tls-required" to CaseOutcome.SKIPPED)
+        val matrix: TlsParityMatrix = TlsParityMatrix.of(source(skipped), destination(skipped))
 
-        assertTrue(TlsParityMatrix.of(source(skipped), destination(skipped)).parityReached)
+        assertTrue(matrix.parityReached)
+        // The case is not verified, and the verdict says so.
+        assertEquals(listOf("verify/tls-required"), matrix.notVerified)
+        assertTrue(
+            matrix
+                .render()
+                .endsWith(
+                    "Parity reached. Not verified, because skipped:\n- verify/tls-required",
+                ),
+            matrix.render(),
+        )
+    }
+
+    @Test
+    fun `a result without a case that passed is never parity`() {
+        val allSkipped: (TlsConformanceResult) -> TlsConformanceResult = { result ->
+            result.copy(outcomes = result.outcomes.mapValues { CaseOutcome.SKIPPED })
+        }
+        val empty: (TlsConformanceResult) -> TlsConformanceResult = { result ->
+            result.copy(outcomes = emptyMap())
+        }
+
+        val bothSkipped: TlsParityMatrix =
+            TlsParityMatrix.of(allSkipped(source()), allSkipped(destination()))
+        assertFalse(bothSkipped.parityReached)
+        assertEquals(
+            listOf("no case of the source passed", "no case of the destination passed"),
+            bothSkipped.differences,
+        )
+        assertTrue(bothSkipped.render().contains("Parity not reached:"))
+
+        val bothEmpty: TlsParityMatrix = TlsParityMatrix.of(empty(source()), empty(destination()))
+        assertFalse(bothEmpty.parityReached)
+        assertEquals(
+            listOf(
+                "the result of the source has no case",
+                "the result of the destination has no case",
+            ),
+            bothEmpty.differences,
+        )
+
+        // One side is enough.
+        assertFalse(TlsParityMatrix.of(source(), allSkipped(destination())).parityReached)
+        assertFalse(TlsParityMatrix.of(empty(source()), destination()).parityReached)
+
+        // The same from files.
+        val sourceFile: Path = allSkipped(source()).write(directory)
+        val destinationFile: Path = allSkipped(destination()).write(directory)
+        assertFalse(TlsParityMatrix.of(sourceFile, destinationFile).parityReached)
     }
 
     @Test
     fun `a known gap of either side prevents parity`() {
-        val gap = KnownGap("verify/connects", "not yet", "https://example.com/issues/7")
+        val gap =
+            KnownGap(
+                "verify/connects",
+                "not yet",
+                "https://example.com/issues/7",
+                "expected success",
+            )
         val failing = mapOf("verify/connects" to CaseOutcome.GAP)
 
         val ofSource: TlsParityMatrix =
@@ -183,23 +258,48 @@ class TlsParityMatrixTest {
                 )
                 .differences,
         )
-        assertTrue(
+        // Skipped on its only side: no difference, and listed as not verified.
+        val oneSided: TlsParityMatrix =
             TlsParityMatrix.of(
-                    source(mapOf("verify/cloud-rule/discover" to CaseOutcome.SKIPPED)),
-                    destination(),
-                )
-                .parityReached,
-        )
+                source(
+                    mapOf(
+                        "verify/cloud-rule/discover" to CaseOutcome.SKIPPED,
+                        "verify/cdc" to CaseOutcome.SKIPPED,
+                    ),
+                ),
+                destination(),
+            )
+        assertTrue(oneSided.parityReached)
+        assertEquals(listOf("verify/cloud-rule/discover", "verify/cdc"), oneSided.notVerified)
     }
 
     @Test
     fun `different modes prevent parity`() {
-        val other: TlsConformanceResult = destination().copy(modes = listOf("plain"))
+        val other: TlsConformanceResult = destination().copy(contract = contract.take(1))
 
         assertEquals(
             listOf("the modes differ: source [plain, verify], destination [plain]"),
             TlsParityMatrix.of(source(), other).differences,
         )
+    }
+
+    @Test
+    fun `the same modes with other promises prevent parity`() {
+        // The destination ran with a contract in which the mode verify does not check the name.
+        val weaker: TlsModeContract = contract[1].copy(verifiesHostName = false)
+        val other: TlsConformanceResult = destination().copy(contract = listOf(contract[0], weaker))
+        val matrix: TlsParityMatrix = TlsParityMatrix.of(source(), other)
+
+        assertFalse(matrix.parityReached)
+        assertEquals(
+            listOf(
+                "the contract of the mode verify differs: source ${contract[1]}, " +
+                    "destination $weaker",
+            ),
+            matrix.differences,
+        )
+        // The promises are in the file.
+        assertEquals(other, TlsConformanceResult.read(other.write(directory)))
     }
 
     @Test
@@ -217,7 +317,13 @@ class TlsParityMatrixTest {
 
     @Test
     fun `the matrix is built from the two result files`() {
-        val gap = KnownGap("verify/connects", "not yet", "https://example.com/issues/7")
+        val gap =
+            KnownGap(
+                "verify/connects",
+                "not yet",
+                "https://example.com/issues/7",
+                "expected success",
+            )
         val sourceResult: TlsConformanceResult =
             source(mapOf("verify/connects" to CaseOutcome.GAP), listOf(gap))
                 .copy(details = mapOf("verify/connects" to "Known gap: not yet"))
@@ -242,12 +348,18 @@ class TlsParityMatrixTest {
 
     @Test
     fun `the result file is JSON with the outcome of each case`() {
-        val gap = KnownGap("verify/connects", "not yet", "https://example.com/issues/7")
+        val gap =
+            KnownGap(
+                "verify/connects",
+                "not yet",
+                "https://example.com/issues/7",
+                "expected success",
+            )
         val result =
             TlsConformanceResult(
                 database = "example",
                 side = Side.DESTINATION,
-                modes = modes,
+                contract = contract,
                 outcomes =
                     linkedMapOf(
                         "plain/connects" to CaseOutcome.PASS,
@@ -263,6 +375,26 @@ class TlsParityMatrixTest {
               "database" : "example",
               "side" : "destination",
               "modes" : [ "plain", "verify" ],
+              "contract" : {
+                "plain" : {
+                  "encrypts" : false,
+                  "verifiesChain" : false,
+                  "verifiesHostName" : false,
+                  "takesCaCertificate" : false,
+                  "takesClientCertificate" : false,
+                  "encryptsWhenOffered" : true,
+                  "encryptsWhenRequired" : false
+                },
+                "verify" : {
+                  "encrypts" : true,
+                  "verifiesChain" : true,
+                  "verifiesHostName" : true,
+                  "takesCaCertificate" : true,
+                  "takesClientCertificate" : true,
+                  "encryptsWhenOffered" : true,
+                  "encryptsWhenRequired" : true
+                }
+              },
               "outcomes" : {
                 "plain/connects" : "pass",
                 "verify/connects" : "gap",
@@ -271,7 +403,8 @@ class TlsParityMatrixTest {
               "knownGaps" : [ {
                 "caseId" : "verify/connects",
                 "reason" : "not yet",
-                "trackingUrl" : "https://example.com/issues/7"
+                "trackingUrl" : "https://example.com/issues/7",
+                "finding" : "expected success"
               } ],
               "details" : {
                 "verify/tls-required" : "the server cannot run without TLS"
@@ -295,6 +428,13 @@ class TlsParityMatrixTest {
         Files.writeString(
             file,
             """{"database":"example","side":"source","outcomes":{"a/b":"maybe"}}""",
+        )
+        assertThrows(IllegalArgumentException::class.java) { TlsConformanceResult.read(file) }
+
+        // A file without the promises of its modes.
+        Files.writeString(
+            file,
+            """{"database":"example","side":"source","modes":["plain"],"outcomes":{"a/b":"pass"}}""",
         )
         assertThrows(IllegalArgumentException::class.java) { TlsConformanceResult.read(file) }
     }

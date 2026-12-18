@@ -6,6 +6,7 @@ import io.airbyte.cdk.security.conformance.miniature.Defect
 import io.airbyte.cdk.security.conformance.miniature.FakeDialect
 import io.airbyte.cdk.security.conformance.miniature.FakeTlsDatabase
 import io.airbyte.cdk.security.conformance.miniature.MiniatureHarness
+import io.airbyte.cdk.security.fixtures.TlsDatabaseFixture
 import java.nio.file.Files
 import java.nio.file.Path
 
@@ -21,6 +22,11 @@ internal class FakeRun(
     knownGaps: Set<KnownGap> = emptySet(),
     select: (String) -> Boolean = { true },
     private val defectOperation: String = if (side == Side.SOURCE) "read" else "write",
+    isolatesCdc: Boolean = true,
+    /** The harness that the suite gets, made from the one of the miniature connector. */
+    wrap: (MiniatureHarness) -> TlsConformanceHarness = { it },
+    cloudHostRequired: Boolean = false,
+    cloudHost: (TlsDatabaseFixture) -> TlsDatabaseFixture? = CloudHosts::view,
     private val database: (TestCertificateAuthority) -> FakeTlsDatabase = { FakeTlsDatabase(it) },
 ) {
     val dialect = FakeDialect(contract)
@@ -40,17 +46,20 @@ internal class FakeRun(
             defectOperation = defectOperation,
             knownGaps = knownGaps,
             workingDirectory = workingDirectory,
+            isolatesCdc = isolatesCdc,
             database = { authority -> database(authority).also { server = it } },
         )
 
     val suite =
         TlsConformanceSuite(
             contract = contract,
-            harness = harness,
+            harness = wrap(harness),
             resultDirectory = resultDirectory,
             workingDirectory = workingDirectory,
             select = select,
             print = { printed += it },
+            cloudHostRequired = cloudHostRequired,
+            cloudHost = cloudHost,
         )
 
     val report: SuiteReport

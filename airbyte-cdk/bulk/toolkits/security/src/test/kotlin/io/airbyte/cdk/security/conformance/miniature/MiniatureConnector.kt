@@ -150,16 +150,20 @@ internal class MiniatureConnector(
         val logs: String = ConnectorLogs.capture {
             try {
                 val settings = MiniatureSettings(config)
-                val path: ConnectionPath =
+                // As a real source does: every operation opens the main connection first, and a
+                // read of change data capture then opens the connection of that path.
+                val paths: List<ConnectionPath> =
                     if (operation == "read" && settings.cdc) {
-                        ConnectionPath.CDC
+                        listOf(ConnectionPath.MAIN, ConnectionPath.CDC)
                     } else {
-                        ConnectionPath.MAIN
+                        listOf(ConnectionPath.MAIN)
                     }
                 log.info { "Executing $operation in mode ${settings.mode}." }
-                connect(settings, operation, path, cloud).use { session ->
-                    val value: String = session.first(dialect.statement(operation, path))
-                    messages.append("""{"type":"RESULT","value":"$value"}""").append('\n')
+                for (path in paths) {
+                    connect(settings, operation, path, cloud).use { session ->
+                        val value: String = session.first(dialect.statement(operation, path))
+                        messages.append("""{"type":"RESULT","value":"$value"}""").append('\n')
+                    }
                 }
             } catch (e: Exception) {
                 // Without the stack trace, which a real connector logs: the cases that
@@ -171,23 +175,20 @@ internal class MiniatureConnector(
         val error: Exception? = failure
         return OperationResult(
             succeeded = error == null,
-            configErrorMessage =
-                when {
-                    error is ConfigErrorException -> error.message
-                    // As the CDK does: whatever makes a check fail is reported to the user as a
-                    // problem of the configuration.
-                    error is SQLException && operation == "check" ->
-                        "Could not connect with provided configuration. Error: ${error.message}"
-                    else -> null
-                },
+            // Only an error that the connector raised about its configuration. A connection that
+            // the server or the driver refuses is not one, also in a check.
+            configErrorMessage = (error as? ConfigErrorException)?.message,
             output = messages.toString() + logs,
         )
     }
 
-    fun query(config: String, sql: String, cloud: Boolean): String =
-        connect(MiniatureSettings(config), "query", ConnectionPath.MAIN, cloud).use {
-            it.first(sql)
-        }
+    /** Runs [sql] on a connection of [path] alone. */
+    fun query(
+        config: String,
+        sql: String,
+        cloud: Boolean,
+        path: ConnectionPath = ConnectionPath.MAIN,
+    ): String = connect(MiniatureSettings(config), "query", path, cloud).use { it.first(sql) }
 
     /**
      * The configuration factory and the connection factory of a real connector, in one function.

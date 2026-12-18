@@ -14,6 +14,9 @@ import org.junit.jupiter.api.extension.ConditionEvaluationResult
 import org.junit.jupiter.api.extension.ExecutionCondition
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.api.extension.ExtensionContext
+import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.Isolated
+import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.platform.engine.discovery.DiscoverySelectors.selectClass
 import org.junit.platform.testkit.engine.EngineExecutionResults
 import org.junit.platform.testkit.engine.EngineTestKit
@@ -25,7 +28,13 @@ import org.junit.platform.testkit.engine.Event
  *
  * The suites below run inside this test only, through the test kit of the JUnit Platform. Each has
  * the miniature connector and the in-memory database.
+ *
+ * They close `PrivateMaterialFiles.process` and collect the standard output of the JVM, so no other
+ * test class runs at the same time. The suites are isolated inside the test kit only; this class
+ * says it for the engine that runs it.
  */
+@Isolated
+@ResourceLock(TlsConformanceTest.PRIVATE_FILES_LOCK)
 internal class TlsConformanceJUnitTest {
     @Test
     fun `every case is a dynamic test with its id as the name`() {
@@ -58,7 +67,7 @@ internal class TlsConformanceJUnitTest {
                 },
             ),
         )
-        assertTrue(Files.exists(ConformingSuite.directory.resolve("mssql-destination.json")))
+        assertTrue(Files.exists(directory.resolve("conforming/mssql-destination.json")))
     }
 
     @Test
@@ -141,6 +150,20 @@ internal class TlsConformanceJUnitTest {
         assertEquals(29 + 1, results.testEvents().aborted().count())
     }
 
+    @Test
+    fun `the suite of a connector is isolated from the other test classes`() {
+        assertTrue(TlsConformanceTest::class.java.isAnnotationPresent(Isolated::class.java))
+        // A subclass, which is what a connector writes, has the annotation too.
+        for (suite in
+            listOf(
+                ConformingSuite::class.java,
+                PostgresSourceConformanceSelfTest::class.java,
+                SqlServerConformanceSelfTest::class.java,
+            )) {
+            assertTrue(suite.isAnnotationPresent(Isolated::class.java), suite.name)
+        }
+    }
+
     private fun execute(suite: Class<*>): EngineExecutionResults =
         EngineTestKit.engine("junit-jupiter")
             .selectors(selectClass(suite))
@@ -174,11 +197,7 @@ internal class TlsConformanceJUnitTest {
             MiniatureHarnesses.fake(FakeDialect(SqlServerTlsContract), Side.DESTINATION),
         ) {
         override val resultDirectory: Path
-            get() = directory
-
-        companion object {
-            val directory: Path by lazy { Files.createTempDirectory("tls-conformance") }
-        }
+            get() = directory.resolve("conforming")
     }
 
     @ExtendWith(InsideTheTestKit::class)
@@ -195,14 +214,21 @@ internal class TlsConformanceJUnitTest {
                             "encrypted_verify_certificate/cloud-downgrade",
                             "parameter not filtered",
                             "issue/1",
+                            finding = "reports the session as not encrypted",
                         ),
-                        KnownGap("encrypted_verify_certificate/connects", "stale", "issue/2"),
-                        KnownGap("unencrypted/no-such-case", "unknown", "issue/3"),
+                        KnownGap(
+                            "encrypted_verify_certificate/connects",
+                            "stale",
+                            "issue/2",
+                            finding = "expected success",
+                        ),
+                        KnownGap("unencrypted/no-such-case", "unknown", "issue/3", "any"),
                     ),
                 database = { FakeTlsDatabase(it, withoutTls = false) },
             ),
         ) {
-        override val resultDirectory: Path = Files.createTempDirectory("tls-conformance")
+        override val resultDirectory: Path
+            get() = directory.resolve("findings")
     }
 
     @ExtendWith(InsideTheTestKit::class)
@@ -218,10 +244,19 @@ internal class TlsConformanceJUnitTest {
                 },
             ),
         ) {
-        override val resultDirectory: Path = Files.createTempDirectory("tls-conformance")
+        override val resultDirectory: Path
+            get() = directory.resolve("no-database")
 
         companion object {
             var starts = 0
         }
+    }
+
+    companion object {
+        /**
+         * Where the suites of this class write their results. JUnit creates the directory before
+         * the first test and removes it after the last.
+         */
+        @TempDir @JvmStatic lateinit var directory: Path
     }
 }

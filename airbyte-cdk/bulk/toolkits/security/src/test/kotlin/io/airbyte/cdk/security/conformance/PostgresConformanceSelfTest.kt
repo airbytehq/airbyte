@@ -2,7 +2,6 @@
 package io.airbyte.cdk.security.conformance
 
 import io.airbyte.cdk.security.conformance.contracts.PostgresTlsContract
-import java.time.Instant
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Tag
@@ -20,12 +19,20 @@ import org.junit.jupiter.api.TestMethodOrder
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class PostgresSourceConformanceSelfTest :
     TlsConformanceTest(PostgresTlsContract, MiniatureHarnesses.postgres(Side.SOURCE)) {
-    private val created: Instant = Instant.now()
+    init {
+        // The first instance is the one of the test factory, before the suite runs.
+        SelfTestStart.of(javaClass)
+    }
 
     @Test
     @Order(Int.MAX_VALUE)
     fun `no case was skipped and no gap is declared`() {
-        SelfTestResult.assertConforms("postgres", Side.SOURCE, created, cases = 67)
+        SelfTestResult.assertConforms(
+            "postgres",
+            Side.SOURCE,
+            SelfTestStart.of(javaClass),
+            cases = 67,
+        )
     }
 }
 
@@ -34,11 +41,19 @@ class PostgresSourceConformanceSelfTest :
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class PostgresDestinationConformanceSelfTest :
     TlsConformanceTest(PostgresTlsContract, MiniatureHarnesses.postgres(Side.DESTINATION)) {
-    private val created: Instant = Instant.now()
+    init {
+        // The first instance is the one of the test factory, before the suite runs.
+        SelfTestStart.of(javaClass)
+    }
 
     @Test
     @Order(Int.MAX_VALUE)
     fun `no case was skipped and no gap is declared`() {
-        SelfTestResult.assertConforms("postgres", Side.DESTINATION, created, cases = 59)
+        SelfTestResult.assertConforms(
+            "postgres",
+            Side.DESTINATION,
+            SelfTestStart.of(javaClass),
+            cases = 59,
+        )
     }
 }

@@ -3,6 +3,7 @@ package io.airbyte.cdk.security.conformance.miniature
 
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
+import io.airbyte.cdk.security.conformance.CdcConnectionNotIsolated
 import io.airbyte.cdk.security.conformance.KnownGap
 import io.airbyte.cdk.security.conformance.OperationResult
 import io.airbyte.cdk.security.conformance.Side
@@ -25,6 +26,8 @@ import java.nio.file.Path
  * @param shared a fixture that the test class started. The suite then gets a view of it whose
  *   `close()` puts the server back into its first state and leaves it running.
  * @param workingDirectory where a connector with the defect for it leaves its file.
+ * @param isolatesCdc false for a harness that cannot open the connection of change data capture
+ *   alone, which is what a harness is when it does not say otherwise.
  */
 internal class MiniatureHarness(
     private val dialect: Dialect,
@@ -35,6 +38,7 @@ internal class MiniatureHarness(
     override val knownGaps: Set<KnownGap> = emptySet(),
     private val shared: TlsDatabaseFixture? = null,
     workingDirectory: Path = Path.of(""),
+    private val isolatesCdc: Boolean = true,
 ) : TlsConformanceHarness {
     private val connector = MiniatureConnector(dialect, defects, defectOperation, workingDirectory)
 
@@ -87,6 +91,13 @@ internal class MiniatureHarness(
 
     override fun query(config: String, sql: String, cloud: Boolean): String =
         connector.query(config, sql, cloud)
+
+    override fun queryCdc(config: String, sql: String, cloud: Boolean): String =
+        if (isolatesCdc) {
+            connector.query(config, sql, cloud, ConnectionPath.CDC)
+        } else {
+            throw CdcConnectionNotIsolated()
+        }
 
     override fun secretsIn(config: String): List<String> =
         listOf(Jsons.readTree(config).get("password").asText())

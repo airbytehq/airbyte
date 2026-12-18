@@ -65,6 +65,7 @@ internal object MiniatureHarnesses {
         defectOperation: String? = null,
         knownGaps: Set<KnownGap> = emptySet(),
         workingDirectory: Path = Path.of(""),
+        isolatesCdc: Boolean = true,
         database: (TestCertificateAuthority) -> FakeTlsDatabase = { FakeTlsDatabase(it) },
     ): MiniatureHarness =
         MiniatureHarness(
@@ -75,6 +76,7 @@ internal object MiniatureHarnesses {
             defectOperation = defectOperation,
             knownGaps = knownGaps,
             workingDirectory = workingDirectory,
+            isolatesCdc = isolatesCdc,
         )
 
     /** A SQL Server fixture that holds the [SqlServerSlot] until it is closed. */

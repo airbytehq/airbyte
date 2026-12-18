@@ -2,7 +2,6 @@
 package io.airbyte.cdk.security.conformance
 
 import io.airbyte.cdk.security.conformance.contracts.SqlServerTlsContract
-import java.time.Instant
 import org.junit.jupiter.api.MethodOrderer
 import org.junit.jupiter.api.Order
 import org.junit.jupiter.api.Tag
@@ -23,7 +22,10 @@ import org.junit.jupiter.api.TestMethodOrder
 @TestMethodOrder(MethodOrderer.OrderAnnotation::class)
 class SqlServerConformanceSelfTest :
     TlsConformanceTest(SqlServerTlsContract, MiniatureHarnesses.sqlServer(Side.SOURCE)) {
-    private val created: Instant = Instant.now()
+    init {
+        // The first instance is the one of the test factory, before the suite runs.
+        SelfTestStart.of(javaClass)
+    }
 
     @Test
     @Order(Int.MAX_VALUE)
@@ -31,7 +33,7 @@ class SqlServerConformanceSelfTest :
         SelfTestResult.assertConforms(
             "mssql",
             Side.SOURCE,
-            created,
+            SelfTestStart.of(javaClass),
             cases = 33,
             skipped =
                 setOf(

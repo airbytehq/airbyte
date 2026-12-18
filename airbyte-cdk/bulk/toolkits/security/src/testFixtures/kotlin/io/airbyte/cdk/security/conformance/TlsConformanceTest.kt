@@ -9,6 +9,7 @@ import org.junit.jupiter.api.DynamicContainer.dynamicContainer
 import org.junit.jupiter.api.DynamicNode
 import org.junit.jupiter.api.DynamicTest.dynamicTest
 import org.junit.jupiter.api.TestFactory
+import org.junit.jupiter.api.parallel.Isolated
 import org.junit.jupiter.api.parallel.ResourceLock
 
 /**
@@ -27,8 +28,9 @@ import org.junit.jupiter.api.parallel.ResourceLock
  *   certificate of an unknown authority and an expired certificate; a mode that verifies the host
  *   name refuses a certificate for another name. A mode that does not verify connects.
  * - `client-certificate`, for a mode that takes one: a server that requires a client certificate
- *   accepts the key in each PEM form, with and without passphrase, and refuses a configuration
- *   without a client certificate.
+ *   accepts each client identity of the fixture (`TlsDatabaseFixture.clientIdentities`) with its
+ *   key in each PEM form that exists for the algorithm of the key, with and without passphrase, and
+ *   refuses a configuration without a client certificate.
  * - `cloud-rule/<operation>`, for every operation of the harness: on Airbyte Cloud, a mode that
  *   does not always encrypt ends with a configuration error that starts with
  *   `CloudConnectionPolicy.MESSAGE` or `MESSAGE_NO_TUNNEL`, and does not end that way when the
@@ -36,25 +38,39 @@ import org.junit.jupiter.api.parallel.ResourceLock
  *   no operation ends with that message.
  * - `cloud-downgrade`, for a mode that always encrypts and a harness with a
  *   [TlsConformanceHarness.downgradeParameter]: on Airbyte Cloud, `check` with that parameter ends
- *   with a configuration error, or the session is still encrypted.
- * - `files`: no call of the harness for the mode leaves a new file in the working directory; each
- *   file of `PrivateMaterialFiles.process` has mode 0600 in a directory of mode 0700; after
- *   `close()` none exists.
- * - `secrets`: no output of an operation of the mode contains a value of
+ *   in one of three ways. It ends with the configuration error of the Cloud rule; or with another
+ *   configuration error of the connector, for example because the connector does not take the
+ *   parameter; or it succeeds and the server reports the session as encrypted. A `check` that fails
+ *   with an error that is not a configuration error does not pass the case, and neither does a
+ *   session that is not encrypted.
+ * - `files`: the suite observes three places, after each call of the harness for the mode. The
+ *   working directory of the test: no new file below it, without the directory `build` and the
+ *   directories whose names start with a dot. The directories that
+ *   [TlsConformanceHarness.watchedDirectories] names: no new file below them. The private directory
+ *   of the toolkit: each file of `PrivateMaterialFiles.process` has mode 0600 in a directory of
+ *   mode 0700, and after `close()` none exists. A file that the connector writes anywhere else, for
+ *   example with its own code to the temporary directory of the machine, is not seen.
+ * - `secrets`: nothing that a call of the harness for the mode printed contains a value of
  *   [TlsConformanceHarness.secretsIn], a line of the client key, its passphrase, or a password that
- *   the toolkit generated.
+ *   the toolkit generated. What a call printed is the output of its [OperationResult] and what the
+ *   JVM wrote to `System.out` and `System.err` during the call. The values of `secretsIn` and the
+ *   passphrase are also looked for in the form that they have inside a JSON string.
  * - `cdc`, for a mode that verifies the chain and a harness with [TlsConformanceHarness.hasCdc]:
- *   `read` in the change data capture configuration succeeds with a server that refuses plain
- *   connections, and fails when that server presents a certificate of an unknown authority.
+ *   with a server that refuses plain connections, `read` in the change data capture configuration
+ *   succeeds, and the connection of change data capture alone ([TlsConformanceHarness.queryCdc])
+ *   connects with an encrypted session; when that server presents a certificate of an unknown
+ *   authority, the `read` fails and the connection of change data capture alone fails too. With a
+ *   harness that cannot open that connection alone, the case is skipped.
  *
  * A case that needs a server setting the fixture does not have is skipped, with the reason of the
  * fixture. The cases of the Cloud rule connect to an address of the machine that is not a loopback
- * address, because a connector on Airbyte Cloud refuses a loopback host; they are skipped on a
- * machine that has no such address.
+ * address, because a connector on Airbyte Cloud refuses a loopback host. On a machine that has no
+ * such address they are skipped, and they fail when the environment variable `CI` is `true`.
  *
  * Known gaps: a case that fails and is listed in [TlsConformanceHarness.knownGaps] is reported as
- * skipped, with the reason and the tracking link of the gap. A listed case that passes fails, and
- * so does a gap that names no case: the list can only shrink.
+ * skipped, with the reason and the tracking link of the gap, as long as each of its findings
+ * contains the text that the gap names ([KnownGap.finding]). With another finding the case fails. A
+ * listed case that passes fails, and so does a gap that names no case: the list can only shrink.
  *
  * The run starts with the first dynamic test, `suite/run`: it starts the database, runs the steps
  * of all cases grouped by server setting, so that a server which restarts for a change restarts as
@@ -62,9 +78,12 @@ import org.junit.jupiter.api.parallel.ResourceLock
  * to `<database>-<side>.json` in [resultDirectory]. [TlsParityMatrix] merges the files of a source
  * and a destination.
  *
- * The suite uses `PrivateMaterialFiles.process` and closes it after every call of the harness. It
- * must not run at the same time as another test that uses that object.
+ * The suite uses `PrivateMaterialFiles.process` and closes it after every call of the harness, and
+ * it collects what the JVM writes to `System.out` and `System.err` during a call. Both belong to
+ * the whole JVM, so the class is [Isolated]: no other test class runs in the same JVM at the same
+ * time. A subclass is isolated too.
  */
+@Isolated("closes PrivateMaterialFiles.process and collects System.out and System.err")
 abstract class TlsConformanceTest(
     private val contract: TlsContract,
     private val harness: TlsConformanceHarness,

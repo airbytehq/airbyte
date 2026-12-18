@@ -1,15 +1,17 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.conformance
 
+import com.fasterxml.jackson.databind.node.ObjectNode
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.conformance.contracts.PostgresTlsContract
 import io.airbyte.cdk.security.conformance.contracts.SqlServerTlsContract
 import io.airbyte.cdk.security.conformance.miniature.Defect
 import io.airbyte.cdk.security.conformance.miniature.FakeTlsDatabase
-import io.airbyte.cdk.security.fixtures.LocalAddresses
 import io.airbyte.cdk.security.fixtures.TlsDatabaseFixture
 import io.airbyte.cdk.security.host.CloudHostCheck
 import io.airbyte.cdk.security.material.PrivateMaterialFiles
+import io.airbyte.cdk.security.policy.CloudConnectionPolicy
+import io.airbyte.cdk.util.Jsons
 import java.net.ServerSocket
 import java.nio.file.Files
 import java.nio.file.Path
@@ -20,6 +22,7 @@ import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.Isolated
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -32,7 +35,11 @@ import org.junit.jupiter.params.provider.MethodSource
  * case stands for.
  *
  * The same connector runs with the real drivers in the tests that have the tag `slow`.
+ *
+ * The suite closes `PrivateMaterialFiles.process` and collects the standard output of the JVM, so
+ * no other test class runs at the same time.
  */
+@Isolated
 @ResourceLock(TlsConformanceTest.PRIVATE_FILES_LOCK)
 internal class TlsConformanceSuiteTest {
     @TempDir lateinit var directory: Path
@@ -280,7 +287,13 @@ internal class TlsConformanceSuiteTest {
     @Test
     fun `a failing case that is a known gap is reported as a gap`() {
         val defect = Defect.SKIPS_HOST_NAME_CHECK
-        val gap = KnownGap("verify-full/verify-host", "host name not verified yet", "issue/1")
+        val gap =
+            KnownGap(
+                "verify-full/verify-host",
+                "host name not verified yet",
+                "issue/1",
+                finding = HOST_NAME_FINDING,
+            )
         val run =
             FakeRun(directory, PostgresTlsContract, defects = setOf(defect), knownGaps = setOf(gap))
         val report: SuiteReport = run.report
@@ -299,8 +312,67 @@ internal class TlsConformanceSuiteTest {
     }
 
     @Test
+    fun `a known gap does not cover another finding of its case`() {
+        // The gap was declared for one finding of the client certificate case. The connector
+        // now fails the case in another way.
+        val caseId = "verify-full/verify-host"
+        val gap = KnownGap(caseId, "one key form", "issue/5", finding = "in the form PKCS1")
+        val report: SuiteReport =
+            FakeRun(
+                    directory,
+                    PostgresTlsContract,
+                    defects = setOf(Defect.SKIPS_HOST_NAME_CHECK),
+                    knownGaps = setOf(gap),
+                )
+                .report
+
+        assertEquals(setOf(caseId), report.casesWith(CaseOutcome.FAIL))
+        assertEquals(emptySet<String>(), report.casesWith(CaseOutcome.GAP))
+        assertFalse(report.result.succeeded)
+        assertEquals(
+            "The case fails with a finding that its known gap does not name (the gap covers " +
+                "\"in the form PKCS1\"):\n" +
+                "- check against a server that presents a certificate for another host name: " +
+                "expected a failure, but it succeeded",
+            report.findings[caseId],
+        )
+    }
+
+    @Test
+    fun `a known gap covers a case only when it names each of its findings`() {
+        // This connector leaves a file and widens the permissions of the private files: two
+        // findings of the case `files`.
+        val defects = setOf(Defect.LEAVES_FILE_IN_WORKING_DIRECTORY, Defect.WIDENS_FILE_PERMISSIONS)
+        fun outcome(finding: String): CaseOutcome =
+            FakeRun(
+                    Files.createTempDirectory(directory, "run"),
+                    PostgresTlsContract,
+                    defects = defects,
+                    knownGaps = setOf(KnownGap("verify-ca/files", "files", "issue/6", finding)),
+                )
+                .report
+                .result
+                .outcomes
+                .getValue("verify-ca/files")
+
+        assertEquals(CaseOutcome.FAIL, outcome("a file was left in the working directory"))
+        assertEquals(CaseOutcome.FAIL, outcome("has the permissions rw-r--r--"))
+        // A text that both findings have.
+        assertEquals(CaseOutcome.GAP, outcome("file"))
+        assertThrows(IllegalArgumentException::class.java) {
+            KnownGap("verify-ca/files", "files", "issue/6", finding = " ")
+        }
+    }
+
+    @Test
     fun `a known gap that passes is stale and fails the suite`() {
-        val gap = KnownGap("verify-full/verify-host", "host name not verified yet", "issue/1")
+        val gap =
+            KnownGap(
+                "verify-full/verify-host",
+                "host name not verified yet",
+                "issue/1",
+                finding = HOST_NAME_FINDING,
+            )
         val report: SuiteReport =
             FakeRun(directory, PostgresTlsContract, knownGaps = setOf(gap)).report
 
@@ -315,7 +387,7 @@ internal class TlsConformanceSuiteTest {
 
     @Test
     fun `a known gap of a skipped case stays a skipped case`() {
-        val gap = KnownGap("require/tls-required", "not looked at", "issue/2")
+        val gap = KnownGap("require/tls-required", "not looked at", "issue/2", "expected")
         val report: SuiteReport =
             FakeRun(directory, PostgresTlsContract, knownGaps = setOf(gap)) {
                     FakeTlsDatabase(it, withoutTls = false)
@@ -328,8 +400,9 @@ internal class TlsConformanceSuiteTest {
 
     @Test
     fun `a known gap that names no case is reported`() {
-        val unknown = KnownGap("verify-full/verify-hostname", "a typing error", "issue/3")
-        val notForThisHarness = KnownGap("disable/cdc", "no such case for this mode", "issue/4")
+        val unknown = KnownGap("verify-full/verify-hostname", "a typing error", "issue/3", "x")
+        val notForThisHarness =
+            KnownGap("disable/cdc", "no such case for this mode", "issue/4", "x")
         val report: SuiteReport =
             FakeRun(directory, PostgresTlsContract, knownGaps = setOf(unknown, notForThisHarness))
                 .report
@@ -339,7 +412,13 @@ internal class TlsConformanceSuiteTest {
 
     @Test
     fun `the result is written, printed and read back`() {
-        val gap = KnownGap("verify-full/verify-host", "host name not verified yet", "issue/1")
+        val gap =
+            KnownGap(
+                "verify-full/verify-host",
+                "host name not verified yet",
+                "issue/1",
+                finding = HOST_NAME_FINDING,
+            )
         val run =
             FakeRun(
                 directory,
@@ -352,6 +431,7 @@ internal class TlsConformanceSuiteTest {
                             "encrypted_verify_certificate/verify-host",
                             "host name not verified yet",
                             "https://example.com/issues/1",
+                            finding = HOST_NAME_FINDING,
                         ),
                     ),
             ) {
@@ -361,6 +441,7 @@ internal class TlsConformanceSuiteTest {
 
         assertEquals(run.resultDirectory.resolve("mssql-destination.json"), report.file)
         assertEquals(report.result, TlsConformanceResult.read(report.file))
+        assertEquals(SqlServerTlsContract.modes, report.result.contract)
         assertEquals(
             """
             TLS conformance: mssql destination
@@ -463,19 +544,373 @@ internal class TlsConformanceSuiteTest {
             val cloudCases: Set<String> =
                 report.result.outcomes.keys.filter { "cloud-" in it }.toSet()
 
-            if (LocalAddresses.nonLoopback().isEmpty()) {
+            // The host that the suite itself finds for this fixture, on this machine.
+            val cloudHost: String? = CloudHosts.hostFor(run.server)
+            if (cloudHost == null) {
                 assertEquals(cloudCases, report.casesWith(CaseOutcome.SKIPPED))
                 assertTrue(report.findings.values.all { "loopback address" in it })
             } else {
                 assertEquals(report.result.outcomes.keys, report.casesWith(CaseOutcome.PASS))
                 val hosts: Set<String> = run.dialect.hosts.toSet()
                 assertTrue("localhost" in hosts, "outside Airbyte Cloud: $hosts")
-                val other: String = (hosts - "localhost").single()
-                assertTrue(other in LocalAddresses.nonLoopback(), other)
-                assertFalse(CloudHostCheck.isLoopbackOrUnspecified(other))
+                assertEquals(setOf("localhost", cloudHost), hosts)
+                assertFalse(CloudHostCheck.isLoopbackOrUnspecified(cloudHost))
             }
         }
     }
+
+    @Test
+    fun `without a host for Airbyte Cloud its cases are skipped, and fail where they must run`() {
+        fun run(required: Boolean): SuiteReport =
+            FakeRun(
+                    Files.createTempDirectory(directory, "run"),
+                    SqlServerTlsContract,
+                    cloudHostRequired = required,
+                    cloudHost = { null },
+                )
+                .report
+        val reason =
+            "the fixture is reached on a loopback address, which a connector refuses on " +
+                "Airbyte Cloud, and this machine has no other address that reaches the fixture"
+
+        val skipped: SuiteReport = run(required = false)
+        val cloudCases: Set<String> = skipped.result.outcomes.keys.filter { "cloud-" in it }.toSet()
+        assertEquals(3 * 3 + 2, cloudCases.size)
+        assertEquals(cloudCases, skipped.casesWith(CaseOutcome.SKIPPED))
+        assertEquals(skipped.result.outcomes.keys - cloudCases, skipped.casesWith(CaseOutcome.PASS))
+        assertEquals(setOf(reason), cloudCases.map { skipped.findings.getValue(it) }.toSet())
+        assertTrue(skipped.result.succeeded)
+
+        val failed: SuiteReport = run(required = true)
+        assertEquals(cloudCases, failed.casesWith(CaseOutcome.FAIL))
+        assertEquals(failed.result.outcomes.keys - cloudCases, failed.casesWith(CaseOutcome.PASS))
+        assertEquals(
+            setOf(
+                "- $reason. With the environment variable CI=true the cases of Airbyte Cloud " +
+                    "must run: this is a failure",
+            ),
+            cloudCases.map { failed.findings.getValue(it) }.toSet(),
+        )
+        assertFalse(failed.result.succeeded)
+    }
+
+    @Test
+    fun `a harness that cannot open the connection of change data capture alone skips the case`() {
+        val cdcCases = setOf("verify-ca/cdc", "verify-full/cdc")
+        val reason =
+            "the harness does not open the connection of change data capture alone " +
+                "(TlsConformanceHarness.queryCdc), so the suite cannot tell whether that " +
+                "connection verifies the server"
+        // With and without the defect that the case exists for: a read cannot show it, because
+        // the main connection of the read verifies the server.
+        for (defects in listOf(emptySet(), setOf(Defect.CDC_SKIPS_VERIFICATION))) {
+            val report: SuiteReport =
+                FakeRun(
+                        Files.createTempDirectory(directory, "run"),
+                        PostgresTlsContract,
+                        defects = defects,
+                        isolatesCdc = false,
+                    )
+                    .report
+
+            assertEquals(cdcCases, report.casesWith(CaseOutcome.SKIPPED), "$defects")
+            assertEquals(
+                report.result.outcomes.keys - cdcCases,
+                report.casesWith(CaseOutcome.PASS),
+            )
+            assertEquals(setOf(reason), cdcCases.map { report.findings.getValue(it) }.toSet())
+        }
+
+        // The default of the interface is such a harness.
+        val run = FakeRun(Files.createTempDirectory(directory, "run"), PostgresTlsContract)
+        val plain =
+            object : TlsConformanceHarness {
+                override val side = run.harness.side
+                override val operations = run.harness.operations
+                override val downgradeParameter = run.harness.downgradeParameter
+                override val hasCdc = true
+                override val knownGaps = emptySet<KnownGap>()
+
+                override fun startDatabase(authority: TestCertificateAuthority) =
+                    run.harness.startDatabase(authority)
+
+                override fun config(mode: String, fixture: TlsDatabaseFixture, inputs: TlsInputs) =
+                    run.harness.config(mode, fixture, inputs)
+
+                override fun run(operation: String, config: String, cloud: Boolean) =
+                    run.harness.run(operation, config, cloud)
+
+                override fun query(config: String, sql: String, cloud: Boolean) =
+                    run.harness.query(config, sql, cloud)
+
+                override fun secretsIn(config: String) = run.harness.secretsIn(config)
+            }
+        val report: SuiteReport =
+            TlsConformanceSuite(
+                    PostgresTlsContract,
+                    plain,
+                    run.resultDirectory,
+                    run.workingDirectory,
+                    print = {},
+                )
+                .report
+        assertEquals(cdcCases, report.casesWith(CaseOutcome.SKIPPED))
+        assertEquals(emptyList<Path>(), plain.watchedDirectories)
+    }
+
+    @Test
+    fun `the findings of the change data capture case name the connection`() {
+        val report: SuiteReport =
+            FakeRun(
+                    directory,
+                    PostgresTlsContract,
+                    defects = setOf(Defect.CDC_SKIPS_VERIFICATION),
+                )
+                .report
+        assertEquals(
+            "- the connection of change data capture alone, against a server that presents a " +
+                "certificate of an unknown authority: expected a failure, but it connected",
+            report.findings["verify-full/cdc"],
+        )
+    }
+
+    @Test
+    fun `a file in a directory that the harness names is a finding of the files case`() {
+        val extra: Path = Files.createDirectories(directory.resolve("connector-temporary"))
+        Files.writeString(extra.resolve("was-there-before"), "x")
+        fun run(watched: List<Path>): SuiteReport =
+            FakeRun(
+                    Files.createTempDirectory(directory, "run"),
+                    SqlServerTlsContract,
+                    wrap = { harness ->
+                        object : TlsConformanceHarness by harness {
+                            override val watchedDirectories: List<Path> = watched
+
+                            override fun run(operation: String, config: String, cloud: Boolean) =
+                                harness.run(operation, config, cloud).also {
+                                    // A connector that writes a file with its own code.
+                                    Files.writeString(extra.resolve("leaked-key.pem"), "not a key")
+                                }
+                        }
+                    },
+                )
+                .report
+
+        // The suite does not look at a directory that nobody names.
+        val unseen: SuiteReport = run(watched = emptyList())
+        assertEquals(unseen.result.outcomes.keys, unseen.casesWith(CaseOutcome.PASS))
+        Files.delete(extra.resolve("leaked-key.pem"))
+
+        val seen: SuiteReport = run(watched = listOf(extra))
+        val filesCases: Set<String> = SqlServerTlsContract.modes.map { "${it.mode}/files" }.toSet()
+        assertEquals(filesCases, seen.casesWith(CaseOutcome.FAIL))
+        assertEquals(
+            setOf("- a file was left in the directory $extra: leaked-key.pem"),
+            filesCases.map { seen.findings.getValue(it) }.toSet(),
+        )
+    }
+
+    @Test
+    fun `a secret is found in the forms that an output gives it`() {
+        val twoLines = "first line of a secret\nsecond line of a secret"
+        val withQuote = "pa\"ss\\word-with-a-quote"
+        val nonAscii = "pässwörd-with-ümlauts"
+        val before = System.out to System.err
+
+        /** A connector that prints [text] with [print] during each operation. */
+        fun secretsOutcomes(text: String, print: (String) -> String): Set<CaseOutcome> =
+            FakeRun(
+                    Files.createTempDirectory(directory, "run"),
+                    SqlServerTlsContract,
+                    select = { TlsConformanceResult.caseName(it) in setOf("connects", "secrets") },
+                    wrap = { harness ->
+                        object : TlsConformanceHarness by harness {
+                            override fun secretsIn(config: String): List<String> =
+                                harness.secretsIn(config) + listOf(twoLines, withQuote, nonAscii)
+
+                            override fun run(operation: String, config: String, cloud: Boolean) =
+                                harness.run(operation, config, cloud).let {
+                                    it.copy(output = it.output + print(text))
+                                }
+                        }
+                    },
+                )
+                .report
+                .result
+                .outcomes
+                .filterKeys { it.endsWith("/secrets") }
+                .values
+                .toSet()
+
+        fun json(value: String): String = Jsons.writeValueAsString(mapOf("message" to value))
+        val failed = setOf(CaseOutcome.FAIL)
+        for (secret in listOf(twoLines, withQuote, nonAscii)) {
+            assertEquals(failed, secretsOutcomes(secret) { it }, "as it is")
+            assertEquals(failed, secretsOutcomes(secret) { json(it) }, "in a JSON line")
+            assertEquals(failed, secretsOutcomes(secret) { json(json(it)) }, "in JSON in JSON")
+        }
+        assertEquals(
+            failed,
+            secretsOutcomes(nonAscii) { "\"${SecretForms.jsonEscaped(it, asciiOnly = true)}\"" },
+        )
+        // One line of the secret with two, with other text around it.
+        assertEquals(failed, secretsOutcomes("first line of a secret") { "DEBUG key: $it ..." })
+        // The control: an output without a secret.
+        assertEquals(setOf(CaseOutcome.PASS), secretsOutcomes("nothing secret") { json(it) })
+
+        // What a connector writes to the standard streams is part of what it printed.
+        for (stream in listOf("out", "err")) {
+            val outcomes: Set<CaseOutcome> =
+                secretsOutcomes(withQuote) {
+                    (if (stream == "out") System.out else System.err).println("leaked: $it")
+                    ""
+                }
+            assertEquals(failed, outcomes, "System.$stream")
+        }
+        assertEquals(before, System.out to System.err, "the streams of the JVM are put back")
+    }
+
+    @Test
+    fun `the user parameter case passes when the connector refuses or ignores the parameter`() {
+        // The connector that conforms refuses the parameter with the Cloud rule.
+        val conforming = FakeRun(Files.createTempDirectory(directory, "run"), SqlServerTlsContract)
+        assertEquals(DOWNGRADE_CASES, downgrade(conforming.report, CaseOutcome.PASS))
+        val withParameter: String =
+            conforming.harness.config(
+                "encrypted_verify_certificate",
+                conforming.server,
+                TlsInputs(
+                    caCertificatePem = conforming.server.trustedCaPem,
+                    extraParameters = mapOf(conforming.harness.downgradeParameter),
+                ),
+            )
+        val refused: OperationResult = conforming.harness.run("check", withParameter, cloud = true)
+        assertTrue(refused.configErrorMessage.orEmpty().startsWith(CloudConnectionPolicy.MESSAGE))
+
+        // A connector that does not take the parameter: a configuration error of its own.
+        val notAllowed: SuiteReport =
+            downgradeRun(
+                check = { _, _ ->
+                    OperationResult(
+                        succeeded = false,
+                        configErrorMessage = "The parameter encrypt is not allowed.",
+                        output = "",
+                    )
+                },
+            )
+        assertEquals(DOWNGRADE_CASES, downgrade(notAllowed, CaseOutcome.PASS))
+        assertEquals(notAllowed.result.outcomes.keys, notAllowed.casesWith(CaseOutcome.PASS))
+
+        // A connector that ignores the parameter: the check succeeds and the session is encrypted.
+        val ignored: SuiteReport =
+            downgradeRun(
+                check = { harness, config ->
+                    harness.run("check", withoutParameters(config), true)
+                },
+                query = { harness, config, sql ->
+                    harness.query(withoutParameters(config), sql, true)
+                },
+            )
+        assertEquals(DOWNGRADE_CASES, downgrade(ignored, CaseOutcome.PASS))
+        assertEquals(ignored.result.outcomes.keys, ignored.casesWith(CaseOutcome.PASS))
+    }
+
+    @Test
+    fun `the user parameter case fails for another failure and for a session without encryption`() {
+        val what = "- check on Airbyte Cloud with the parameter encrypt"
+
+        // A check that fails with an error that is not a configuration error.
+        val otherFailure: SuiteReport =
+            downgradeRun(
+                check = { _, _ ->
+                    OperationResult(succeeded = false, configErrorMessage = null, output = "")
+                },
+            )
+        assertEquals(DOWNGRADE_CASES, otherFailure.casesWith(CaseOutcome.FAIL))
+        assertEquals(
+            setOf(
+                "$what: expected a configuration error, or a session that the server reports " +
+                    "as encrypted, but it failed with an error that is not a configuration error",
+            ),
+            DOWNGRADE_CASES.map { otherFailure.findings.getValue(it) }.toSet(),
+        )
+
+        // A check that succeeds, with a session that the server reports as not encrypted.
+        val plainSession: SuiteReport =
+            downgradeRun(
+                check = { harness, config ->
+                    harness.run("check", withoutParameters(config), true)
+                },
+                query = { _, _, _ -> "false" },
+            )
+        assertEquals(DOWNGRADE_CASES, plainSession.casesWith(CaseOutcome.FAIL))
+        assertEquals(
+            setOf("$what succeeded, and the server reports the session as not encrypted"),
+            DOWNGRADE_CASES.map { plainSession.findings.getValue(it) }.toSet(),
+        )
+
+        // A check that succeeds, with a session that the server cannot confirm.
+        val noSession: SuiteReport =
+            downgradeRun(
+                check = { harness, config ->
+                    harness.run("check", withoutParameters(config), true)
+                },
+                query = { _, _, _ -> throw IllegalStateException("no session") },
+            )
+        assertEquals(DOWNGRADE_CASES, noSession.casesWith(CaseOutcome.FAIL))
+        assertEquals(
+            setOf(
+                "- the query for the state of the session threw " +
+                    "java.lang.IllegalStateException: no session",
+            ),
+            DOWNGRADE_CASES.map { noSession.findings.getValue(it) }.toSet(),
+        )
+        // The connector whose Cloud rule does not see the parameter is one of the defects of
+        // `a defect of the connector fails exactly its cases`.
+    }
+
+    /**
+     * A run with a connector that answers a `check` on Airbyte Cloud with the user parameter as
+     * [check] says, and the query for the state of that session as [query] says.
+     */
+    private fun downgradeRun(
+        check: (harness: TlsConformanceHarness, config: String) -> OperationResult,
+        query: (harness: TlsConformanceHarness, config: String, sql: String) -> String =
+            { harness, config, sql ->
+                harness.query(config, sql, true)
+            },
+    ): SuiteReport =
+        FakeRun(
+                Files.createTempDirectory(directory, "run"),
+                SqlServerTlsContract,
+                wrap = { harness ->
+                    object : TlsConformanceHarness by harness {
+                        override fun run(operation: String, config: String, cloud: Boolean) =
+                            if (cloud && USER_PARAMETERS in config) {
+                                check(harness, config)
+                            } else {
+                                harness.run(operation, config, cloud)
+                            }
+
+                        override fun query(config: String, sql: String, cloud: Boolean) =
+                            if (cloud && USER_PARAMETERS in config) {
+                                query(harness, config, sql)
+                            } else {
+                                harness.query(config, sql, cloud)
+                            }
+                    }
+                },
+            )
+            .report
+
+    private fun downgrade(report: SuiteReport, outcome: CaseOutcome): Set<String> =
+        report.casesWith(outcome).filter { it.endsWith("/cloud-downgrade") }.toSet()
+
+    /** [config] without the setting for the parameters of the user. */
+    private fun withoutParameters(config: String): String =
+        Jsons.writeValueAsString(
+            (Jsons.readTree(config) as ObjectNode).also { it.remove(USER_PARAMETERS) },
+        )
 
     @Test
     fun `the suite refuses a harness without check and a contract without modes`() {
@@ -522,7 +957,33 @@ internal class TlsConformanceSuiteTest {
         assertFalse(Files.exists(run.resultDirectory))
     }
 
+    @Test
+    fun `a run that ends early leaves no result file of an earlier run`() {
+        val earlier = FakeRun(directory, PostgresTlsContract)
+        val file: Path = earlier.report.file
+        assertTrue(Files.isRegularFile(file))
+
+        val harness =
+            object : TlsConformanceHarness by earlier.harness {
+                override fun startDatabase(
+                    authority: TestCertificateAuthority,
+                ): TlsDatabaseFixture = throw IllegalStateException("no container runtime")
+            }
+        val suite =
+            TlsConformanceSuite(PostgresTlsContract, harness, earlier.resultDirectory, print = {})
+        assertThrows(IllegalStateException::class.java) { suite.report }
+        assertFalse(Files.exists(file), "the file of the earlier run is gone")
+    }
+
     companion object {
+        private const val HOST_NAME_FINDING = "a certificate for another host name"
+        private const val USER_PARAMETERS = "jdbc_url_params"
+        private val DOWNGRADE_CASES =
+            setOf(
+                "encrypted_trust_server_certificate/cloud-downgrade",
+                "encrypted_verify_certificate/cloud-downgrade",
+            )
+
         @JvmStatic
         fun contractsAndSides(): Stream<Arguments> =
             listOf(PostgresTlsContract, SqlServerTlsContract)

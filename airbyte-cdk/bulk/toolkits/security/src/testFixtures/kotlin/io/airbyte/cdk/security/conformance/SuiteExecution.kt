@@ -2,6 +2,7 @@
 package io.airbyte.cdk.security.conformance
 
 import io.airbyte.cdk.security.certs.KeyFormat
+import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.fixtures.LocalAddresses
 import io.airbyte.cdk.security.fixtures.ServerCertificate
 import io.airbyte.cdk.security.fixtures.ServerTls
@@ -55,7 +56,8 @@ internal class Step(
 
 /**
  * The steps of one run of the suite against one server, and what the suite observes around every
- * call of the harness: the working directory, the private files of the toolkit, and the output.
+ * call of the harness: the working directory and the directories that the harness names, the
+ * private files of the toolkit, and the output.
  */
 internal class SuiteExecution(
     private val harness: TlsConformanceHarness,
@@ -64,6 +66,10 @@ internal class SuiteExecution(
     workingDirectory: Path,
     /** The passphrase of the encrypted client keys of this run. */
     private val passphrase: String,
+    /** True when the cases of Airbyte Cloud fail, and are not skipped, without a host for them. */
+    private val cloudHostRequired: Boolean,
+    /** The fixture under a host that Airbyte Cloud accepts, or null when there is none. */
+    cloudHost: (TlsDatabaseFixture) -> TlsDatabaseFixture?,
 ) {
     val fileFindings = HashMap<String, MutableList<String>>()
     val secretFindings = HashMap<String, MutableList<String>>()
@@ -71,10 +77,14 @@ internal class SuiteExecution(
     var serverChanges = 0
     var harnessCalls = 0
 
-    private val watch = WorkingDirectoryWatch(workingDirectory)
+    private val watches: List<DirectoryWatch> =
+        listOf(DirectoryWatch(workingDirectory, "the working directory", withoutBuildTool = true)) +
+            harness.watchedDirectories.map {
+                DirectoryWatch(it, "the directory $it", withoutBuildTool = false)
+            }
 
     /** The fixture under a host that Airbyte Cloud accepts, or null when there is none. */
-    private val cloudFixture: TlsDatabaseFixture? = cloudView(fixture)
+    private val cloudFixture: TlsDatabaseFixture? = cloudHost(fixture)
 
     /** Runs [steps] grouped by the state of the server, in the order of [ServerState.ORDER]. */
     fun run(steps: List<Step>) {
@@ -169,23 +179,25 @@ internal class SuiteExecution(
 
     // Case 4.
     fun clientCertificate(case: ConformanceCase) {
-        val identity = fixture.clientIdentity
-        for (format in KeyFormat.entries.filter { it.supports(identity.algorithm) }) {
-            val keyPassphrase: String? = passphrase.takeIf { format.encrypted }
-            val inputs: TlsInputs =
-                inputs(case.mode)
-                    .copy(
-                        clientCertificatePem = identity.chainPem,
-                        clientKeyPem = identity.keyPem(format, keyPassphrase),
-                        clientKeyPassphrase = keyPassphrase,
-                    )
-            val result: OperationResult = run(case, TlsConformanceHarness.CHECK, inputs)
-            expectSuccess(
-                case,
-                result,
-                "check with a client certificate and a ${identity.algorithm} key in the " +
-                    "form $format, against a server that requires a client certificate",
-            )
+        val identities: List<TestIdentity> = fixture.clientIdentities
+        for (identity in identities) {
+            for (format in KeyFormat.entries.filter { it.supports(identity.algorithm) }) {
+                val keyPassphrase: String? = passphrase.takeIf { format.encrypted }
+                val inputs: TlsInputs =
+                    inputs(case.mode)
+                        .copy(
+                            clientCertificatePem = identity.chainPem,
+                            clientKeyPem = identity.keyPem(format, keyPassphrase),
+                            clientKeyPassphrase = keyPassphrase,
+                        )
+                val result: OperationResult = run(case, TlsConformanceHarness.CHECK, inputs)
+                expectSuccess(
+                    case,
+                    result,
+                    "check with a client certificate and a ${identity.algorithm} key in the " +
+                        "form $format, against a server that requires a client certificate",
+                )
+            }
         }
         val without: OperationResult = run(case, TlsConformanceHarness.CHECK, inputs(case.mode))
         expectFailure(
@@ -203,7 +215,7 @@ internal class SuiteExecution(
             case.failures +=
                 "$operation outside Airbyte Cloud ended with the message of the Cloud rule"
         }
-        val onCloud: TlsDatabaseFixture = cloudFixture ?: throw Skip(NO_CLOUD_HOST)
+        val onCloud: TlsDatabaseFixture = onCloud(case) ?: return
         val cloud: OperationResult = run(case, operation, inputs, onCloud, cloud = true)
         if (case.mode.encrypts) {
             expectSuccess(case, cloud, "$operation on Airbyte Cloud")
@@ -228,42 +240,80 @@ internal class SuiteExecution(
     // Case 6.
     fun cloudDowngrade(case: ConformanceCase) {
         val parameter: Pair<String, String> = harness.downgradeParameter ?: return
-        val onCloud: TlsDatabaseFixture = cloudFixture ?: throw Skip(NO_CLOUD_HOST)
+        val onCloud: TlsDatabaseFixture = onCloud(case) ?: return
         val inputs: TlsInputs = inputs(case.mode).copy(extraParameters = mapOf(parameter))
         val result: OperationResult =
             run(case, TlsConformanceHarness.CHECK, inputs, onCloud, cloud = true)
         val what = "check on Airbyte Cloud with the parameter ${parameter.first}"
         when {
+            // The connector refuses the configuration: with the Cloud rule, because the
+            // parameter turns encryption off, or with an error of its own, because it does not
+            // take the parameter.
+            !result.succeeded && result.configErrorMessage != null -> Unit
+            // The parameter has no effect: the server must confirm it. A query that fails, or
+            // that returns another value, has added its own finding.
             result.succeeded ->
                 if (sessionEncrypted(case, inputs, onCloud, cloud = true) == false) {
                     case.failures +=
                         "$what succeeded, and the server reports the session as not encrypted"
                 }
-            result.configErrorMessage == null ->
+            // A failure that is not a configuration error does not show what the parameter did.
+            else ->
                 case.failures +=
-                    "$what: expected a configuration error or an encrypted session, but it " +
+                    "$what: expected a configuration error, or a session that the server " +
+                        "reports as encrypted, but it " +
                         describe(result)
         }
     }
 
     // Case 9.
     fun cdc(case: ConformanceCase, expectSuccess: Boolean) {
-        val result: OperationResult =
-            run(case, TlsConformanceHarness.READ, inputs(case.mode).copy(cdc = true))
-        if (expectSuccess) {
-            expectSuccess(
-                case,
-                result,
-                "read with change data capture against a server that refuses plain connections",
-            )
-        } else {
-            expectFailure(
-                case,
-                result,
-                "read with change data capture against a server that presents a certificate " +
-                    "of an unknown authority",
-            )
+        val inputs: TlsInputs = inputs(case.mode).copy(cdc = true)
+        val server: String =
+            if (expectSuccess) {
+                "a server that refuses plain connections"
+            } else {
+                "a server that presents a certificate of an unknown authority"
+            }
+        val result: OperationResult = run(case, TlsConformanceHarness.READ, inputs)
+        val read = "read with change data capture against $server"
+        if (expectSuccess) expectSuccess(case, result, read) else expectFailure(case, result, read)
+
+        // The main connection of a source comes first in a read and decides how the read ends.
+        // What the connection of change data capture does shows only when it is opened alone.
+        val alone = "the connection of change data capture alone, against $server"
+        val config: String = harness.config(case.mode.mode, fixture, inputs)
+        val value: String =
+            try {
+                observed(case, alone, config, inputs) {
+                    harness.queryCdc(config, fixture.sessionEncryptedQuery, false)
+                }
+            } catch (e: CdcConnectionNotIsolated) {
+                throw Skip(e.message ?: "the harness cannot open that connection alone")
+            } catch (e: Exception) {
+                if (expectSuccess) {
+                    case.failures += "$alone: expected a connection, but it threw ${describe(e)}"
+                }
+                return
+            }
+        when {
+            !expectSuccess -> case.failures += "$alone: expected a failure, but it connected"
+            encryptedValue(value) != true ->
+                case.failures += "$alone: the server does not report the session as encrypted"
         }
+    }
+
+    /**
+     * The fixture for the cases of Airbyte Cloud. Without one, the case is skipped, or fails with
+     * null as the result when the run must have one.
+     */
+    private fun onCloud(case: ConformanceCase): TlsDatabaseFixture? {
+        cloudFixture?.let {
+            return it
+        }
+        if (!cloudHostRequired) throw Skip(NO_CLOUD_HOST)
+        case.failures += "$NO_CLOUD_HOST. $CLOUD_HOST_REQUIRED"
+        return null
     }
 
     /** The inputs that [mode] takes without a client certificate. */
@@ -278,14 +328,10 @@ internal class SuiteExecution(
         cloud: Boolean = false,
     ): OperationResult {
         val config: String = harness.config(case.mode.mode, on, inputs)
-        val result: OperationResult =
-            observed(case.mode.mode) { harness.run(operation, config, cloud) }
         val where: String = if (cloud) "$operation on Airbyte Cloud" else operation
-        for (label in printedSecrets(result.output, config, inputs)) {
-            secretFindings.getOrPut(case.mode.mode) { mutableListOf() } +=
-                "the output of $where contains $label"
+        return observed(case, where, config, inputs, { it.output }) {
+            harness.run(operation, config, cloud)
         }
-        return result
     }
 
     /** Null, with a failure of the case, when the query cannot run or returns another value. */
@@ -298,37 +344,57 @@ internal class SuiteExecution(
         val config: String = harness.config(case.mode.mode, on, inputs)
         val value: String =
             try {
-                observed(case.mode.mode) {
+                observed(case, "the query for the state of the session", config, inputs) {
                     harness.query(config, fixture.sessionEncryptedQuery, cloud)
                 }
             } catch (e: Exception) {
                 case.failures += "the query for the state of the session threw ${describe(e)}"
                 return null
             }
-        return when (value.trim().lowercase()) {
-            in TRUE_VALUES -> true
-            in FALSE_VALUES -> false
-            else -> {
-                case.failures +=
-                    "the query for the state of the session returned neither true nor false"
-                null
-            }
+        val encrypted: Boolean? = encryptedValue(value)
+        if (encrypted == null) {
+            case.failures +=
+                "the query for the state of the session returned neither true nor false"
         }
+        return encrypted
     }
 
     /**
-     * Runs one call of the harness and then looks at the files, as the end of the process of a
-     * connector leaves them.
+     * Runs one call of the harness. During the call it collects what the JVM writes to its standard
+     * output and error; after it, it looks through that text and through [output] of the result for
+     * what must not be printed, and at the files, as the end of the process of a connector leaves
+     * them.
+     *
+     * @param where names the call in a finding.
      */
-    private fun <T> observed(mode: String, call: () -> T): T {
+    private fun <T> observed(
+        case: ConformanceCase,
+        where: String,
+        config: String,
+        inputs: TlsInputs,
+        output: (T) -> String = { "" },
+        call: () -> T,
+    ): T {
+        val mode: String = case.mode.mode
         harnessCalls++
         observedModes += mode
+        val streams: StandardStreams.Capture = StandardStreams.capture()
+        var written = ""
         try {
-            return call()
+            return call().also { written = output(it) }
         } finally {
+            val printed: String = written + "\n" + streams.end()
+            for (label in printedSecrets(printed, config, inputs)) {
+                secretFindings.getOrPut(mode) { mutableListOf() } +=
+                    "the output of $where contains $label"
+            }
             val found: MutableList<String> = fileFindings.getOrPut(mode) { mutableListOf() }
-            found += watch.changes().map { "a file was left in the working directory: $it" }
+            // The private files first: they are gone before the directories are looked at, also
+            // when the harness names the directory that holds them.
             found += PrivateFilesCheck.closeAndCheck()
+            for (watch in watches) {
+                found += watch.changes().map { "a file was left in ${watch.name}: $it" }
+            }
         }
     }
 
@@ -339,10 +405,12 @@ internal class SuiteExecution(
         inputs: TlsInputs,
     ): List<String> {
         val forbidden: List<Pair<String, String>> =
-            harness.secretsIn(config).map { "a value that secretsIn names" to it } +
+            harness.secretsIn(config).flatMap { secret ->
+                SecretForms.of(secret).map { "a value that secretsIn names" to it }
+            } +
                 keyLines(inputs.clientKeyPem).map { "a line of the client key" to it } +
-                listOfNotNull(inputs.clientKeyPassphrase).map {
-                    "the passphrase of the client key" to it
+                listOfNotNull(inputs.clientKeyPassphrase).flatMap { secret ->
+                    SecretForms.of(secret).map { "the passphrase of the client key" to it }
                 } +
                 recording.values().map { "a password that the toolkit generated" to it }
         return forbidden
@@ -368,18 +436,15 @@ internal class SuiteExecution(
 
     private class Skip(val reason: String) : RuntimeException(reason)
 
-    private class HostView(
-        private val fixture: TlsDatabaseFixture,
-        override val host: String,
-    ) : TlsDatabaseFixture by fixture
-
     private companion object {
         const val NO_CLOUD_HOST =
             "the fixture is reached on a loopback address, which a connector refuses on Airbyte " +
                 "Cloud, and this machine has no other address that reaches the fixture"
+        const val CLOUD_HOST_REQUIRED =
+            "With the environment variable CI=true the cases of Airbyte Cloud must run: " +
+                "this is a failure"
         const val MINIMUM_KEY_LINE = 24
         const val MAXIMUM_OUTPUT = 2000
-        const val PROBE_TIMEOUT_MILLIS = 2000
         val TRUE_VALUES = setOf("true", "t", "1")
         val FALSE_VALUES = setOf("false", "f", "0")
 
@@ -395,7 +460,7 @@ internal class SuiteExecution(
                     result.succeeded -> "succeeded"
                     result.configErrorMessage != null ->
                         "failed with the configuration error \"${result.configErrorMessage}\""
-                    else -> "failed without a configuration error"
+                    else -> "failed with an error that is not a configuration error"
                 }
             if (result.succeeded || result.output.isBlank()) return ending
             return "$ending\n    End of its output:\n" +
@@ -410,32 +475,103 @@ internal class SuiteExecution(
         fun encryptedText(encrypted: Boolean): String =
             if (encrypted) "encrypted" else "not encrypted"
 
+        /** What the query for the state of a session returned, or null for another value. */
+        fun encryptedValue(value: String): Boolean? =
+            when (value.trim().lowercase()) {
+                in TRUE_VALUES -> true
+                in FALSE_VALUES -> false
+                else -> null
+            }
+
         /** The lines of a PEM key that are content: long enough not to show by chance. */
         fun keyLines(pem: String?): List<String> =
             pem.orEmpty()
                 .lines()
                 .map { it.trim() }
                 .filter { it.length >= MINIMUM_KEY_LINE && !it.startsWith("-----") && ':' !in it }
+    }
+}
 
-        /**
-         * A connector on Airbyte Cloud refuses a loopback host, so the cases of the Cloud rule
-         * connect to another address of this machine. The certificate of the fixture has a name for
-         * each of them.
-         */
-        fun cloudView(fixture: TlsDatabaseFixture): TlsDatabaseFixture? {
-            if (!CloudHostCheck.isLoopbackOrUnspecified(fixture.host)) return fixture
-            val address: String =
-                LocalAddresses.nonLoopback().firstOrNull { reaches(it, fixture.port) }
-                    ?: return null
-            return HostView(fixture, address)
+/** The host under which a connector on Airbyte Cloud reaches a fixture. */
+internal object CloudHosts {
+    private const val PROBE_TIMEOUT_MILLIS = 2000
+
+    /**
+     * The host of [fixture] when it is not a loopback address; else the first address of this
+     * machine that is not a loopback address and that takes a connection on the port of the
+     * fixture; else null.
+     */
+    fun hostFor(fixture: TlsDatabaseFixture): String? {
+        if (!CloudHostCheck.isLoopbackOrUnspecified(fixture.host)) return fixture.host
+        return LocalAddresses.nonLoopback().firstOrNull { reaches(it, fixture.port) }
+    }
+
+    /**
+     * A connector on Airbyte Cloud refuses a loopback host, so the cases of the Cloud rule connect
+     * to another address of this machine. The certificate of the fixture has a name for each of
+     * them. Null when [hostFor] finds no host.
+     */
+    fun view(fixture: TlsDatabaseFixture): TlsDatabaseFixture? {
+        val host: String = hostFor(fixture) ?: return null
+        return if (host == fixture.host) fixture else HostView(fixture, host)
+    }
+
+    private fun reaches(address: String, port: Int): Boolean =
+        try {
+            Socket().use { it.connect(InetSocketAddress(address, port), PROBE_TIMEOUT_MILLIS) }
+            true
+        } catch (_: IOException) {
+            false
         }
 
-        fun reaches(address: String, port: Int): Boolean =
-            try {
-                Socket().use { it.connect(InetSocketAddress(address, port), PROBE_TIMEOUT_MILLIS) }
-                true
-            } catch (_: IOException) {
-                false
+    private class HostView(
+        private val fixture: TlsDatabaseFixture,
+        override val host: String,
+    ) : TlsDatabaseFixture by fixture
+}
+
+/** The forms in which a secret can stand in an output. */
+internal object SecretForms {
+    private const val MINIMUM_LINE = 16
+    private const val FIRST_PRINTABLE = ' '
+    private const val LAST_ASCII = 0x7E
+
+    /**
+     * [secret] as it is; each of its lines of [MINIMUM_LINE] characters or more, when it has line
+     * breaks; and each of these as it stands inside a JSON string, and inside a JSON string that is
+     * itself inside a JSON string, with and without `\uXXXX` for the characters outside ASCII.
+     */
+    fun of(secret: String): List<String> {
+        val lines: List<String> =
+            secret
+                .lines()
+                .map { it.trim() }
+                .filter { it.length >= MINIMUM_LINE }
+                .takeIf { secret.lines().size > 1 }
+                .orEmpty()
+        return (listOf(secret) + lines)
+            .flatMap { plain ->
+                listOf(false, true).flatMap { ascii ->
+                    val once: String = jsonEscaped(plain, ascii)
+                    listOf(plain, once, jsonEscaped(once, ascii))
+                }
             }
+            .distinct()
+    }
+
+    /** [value] as the content of a JSON string, without the quotes around it. */
+    fun jsonEscaped(value: String, asciiOnly: Boolean = false): String = buildString {
+        for (char in value) {
+            when {
+                char == '"' -> append("\\\"")
+                char == '\\' -> append("\\\\")
+                char == '\n' -> append("\\n")
+                char == '\r' -> append("\\r")
+                char == '\t' -> append("\\t")
+                char < FIRST_PRINTABLE || (asciiOnly && char.code > LAST_ASCII) ->
+                    append("\\u").append("%04X".format(char.code))
+                else -> append(char)
+            }
+        }
     }
 }

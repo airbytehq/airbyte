@@ -18,6 +18,7 @@ import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.Timeout
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.Isolated
 import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -32,6 +33,7 @@ import org.junit.jupiter.params.provider.EnumSource
  */
 @Tag("slow")
 @Timeout(value = 5, unit = TimeUnit.MINUTES)
+@Isolated
 @ResourceLock(TlsConformanceTest.PRIVATE_FILES_LOCK)
 internal class PostgresConformanceMutationTest {
     @TempDir lateinit var directory: Path
@@ -66,6 +68,7 @@ internal class PostgresConformanceMutationTest {
                 "verify-full/verify-host",
                 "the host name is not verified",
                 "https://example.com/issues/1",
+                finding = "a certificate for another host name",
             )
 
         val failing: SuiteReport =

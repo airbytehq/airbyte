@@ -29,8 +29,14 @@ import org.junit.jupiter.api.Assumptions.assumeFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
+import org.junit.jupiter.api.parallel.Isolated
 import org.junit.jupiter.api.parallel.ResourceLock
 
+/**
+ * One test of this class writes to `PrivateMaterialFiles.process` and closes it. That object
+ * belongs to the whole JVM, so no other test class runs at the same time.
+ */
+@Isolated
 class PrivateMaterialFilesTest {
     @TempDir lateinit var parent: Path
     private val created = mutableListOf<PrivateMaterialFiles>()
