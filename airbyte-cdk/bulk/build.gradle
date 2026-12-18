@@ -239,8 +239,11 @@ dokka {
     }
 }
 
-// Helper function to check if a version exists in the Maven repository
-def checkVersionExists(String artifactName, String versionToCheck) {
+// Helper function to check if a version exists in the Maven repository.
+// neverPublishedAllowed: true only for an artifact whose first release is still to come. The
+// repository has no maven-metadata.xml for it and answers 404, which then means that no version
+// exists. For every other artifact a 404 is an unexpected response and fails the check.
+def checkVersionExists(String artifactName, String versionToCheck, boolean neverPublishedAllowed = false) {
     var repoUrl = "https://airbyte.mycloudrepo.io/public/repositories/airbyte-public-jars"
     var groupIdUrl = "${repoUrl}/io/airbyte/bulk-cdk"
     var artifactUrl = "${groupIdUrl}/${artifactName}"
@@ -252,9 +255,7 @@ def checkVersionExists(String artifactName, String versionToCheck) {
         connection.setDoInput(true)
         var responseCode = connection.getResponseCode()
 
-        if (responseCode == 404) {
-            // No maven-metadata.xml: the artifact was never published, so no version of it exists.
-            // Without this, the first release of a new artifact cannot pass its own check.
+        if (responseCode == 404 && neverPublishedAllowed) {
             logger.lifecycle("${artifactName} has no published version yet")
             return
         }
@@ -310,7 +311,9 @@ tasks.register('checkLoadVersion') {
 tasks.register('checkSecurityVersion') {
     description = "Check that the security toolkit version doesn't exist"
     doLast {
-        checkVersionExists('bulk-cdk-toolkit-security', securityVersion.toString())
+        // The toolkit has no release yet. Remove the third argument after the first release, so
+        // that a 404 fails this check as it fails the checks of the other packages.
+        checkVersionExists('bulk-cdk-toolkit-security', securityVersion.toString(), true)
     }
 }
 
