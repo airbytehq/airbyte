@@ -1,7 +1,7 @@
 ---
-sidebar_label: "Sep 2026: Want early access to six enterprise connectors?"
+sidebar_label: "Sep 2026: Updates to Airbyte MCP and semantic search"
 ---
-# Want early access to six enterprise connectors?
+# Updates to Airbyte MCP and semantic search
 
 _Published September 2026._
 
