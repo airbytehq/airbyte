@@ -307,7 +307,7 @@ spec:
     type: object
     properties:
       start_date:
-        title: Start Date
+        title: Start date
         description: UTC date and time in the format YYYY-MM-DDTHH:MM:SS.000Z. During
           incremental sync, any data generated before this date will not be replicated.
           If left blank, the start date will be set to 2 years before the present date.
@@ -318,7 +318,7 @@ spec:
         type: string
         format: date-time
       credentials:
-        title: Authentication Method
+        title: Authentication method
         description: Choose either OAuth (recommended for Airbyte Cloud) or Access Token.
           See our <a href='https://docs.airbyte.com/integrations/sources/notion#setup-guide'>docs</a>
           for more information.
@@ -343,21 +343,21 @@ spec:
                   for more information.
                 airbyte_secret: true
               client_secret:
-                title: Client Secret
+                title: Client secret
                 type: string
                 description: The Client Secret of your Notion integration. See our <a
                   href='https://docs.airbyte.com/integrations/sources/notion#step-2-set-permissions-and-acquire-authorization-credentials'>docs</a>
                   for more information.
                 airbyte_secret: true
               access_token:
-                title: Access Token
+                title: Access token
                 type: string
                 description: The Access Token received by completing the OAuth flow for
                   your Notion integration. See our <a href='https://docs.airbyte.com/integrations/sources/notion#step-2-set-permissions-and-acquire-authorization-credentials'>docs</a>
                   for more information.
                 airbyte_secret: true
           - type: object
-            title: Access Token
+            title: Access token
             required:
               - auth_type
               - token
@@ -366,7 +366,7 @@ spec:
                 type: string
                 const: token
               token:
-                title: Access Token
+                title: Access token
                 description: The Access Token for your private Notion integration. See
                   the <a href='https://docs.airbyte.com/integrations/sources/notion#step-1-create-an-integration-in-notion'>docs</a>
                   for more information on how to obtain this token.
