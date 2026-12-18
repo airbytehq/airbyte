@@ -3,7 +3,7 @@
 #
 
 import pytest
-from conftest import create_zip_from_csv, find_stream, get_source
+from conftest import create_zip_from_csv, find_stream, get_retriever, get_source
 from freezegun import freeze_time
 
 from airbyte_cdk.models import FailureType, SyncMode
@@ -108,18 +108,18 @@ def test_get_updated_state_new_state_daily_weekly_monthly(stream_name, mock_auth
 
 
 def test_get_report_record_timestamp_without_aggregation(config, mock_user_query, mock_auth_token):
-    stream_report = find_stream("budget_summary_report", config)
+    retriever = get_retriever("budget_summary_report", config)
     record = {"Date": "08/13/2024"}
     expected_record = {"Date": "2024-08-13"}
     transformed_record = list(
-        stream_report.retriever.record_selector.filter_and_transform(all_data=[record], stream_state={}, stream_slice={}, records_schema={})
+        retriever.record_selector.filter_and_transform(all_data=[record], stream_state={}, stream_slice={}, records_schema={})
     )[0]
     assert transformed_record["Date"] == expected_record["Date"]
 
 
 def test_search_query_performance_primary_key_distinguishes_rows_by_all_requested_dimensions(config):
     stream = find_stream("search_query_performance_report_daily", config)
-    assert stream.primary_key == [
+    assert stream._primary_key == [
         "TimePeriod",
         "CustomerId",
         "AccountId",
@@ -181,7 +181,7 @@ def test_search_query_performance_primary_key_distinguishes_rows_by_all_requeste
         "GoalType": "Event",
     }
 
-    assert tuple(record[field] for field in stream.primary_key) != tuple(duplicate_old_key_record[field] for field in stream.primary_key)
+    assert tuple(record[field] for field in stream._primary_key) != tuple(duplicate_old_key_record[field] for field in stream._primary_key)
 
 
 @freeze_time("2024-01-01")
