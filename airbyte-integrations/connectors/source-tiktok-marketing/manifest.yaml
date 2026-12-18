@@ -2585,7 +2585,12 @@ definitions:
             - "null"
             - string
         industry:
-          description: The industry or sector the advertiser operates in.
+          description: The legacy ad account industry code. TikTok retires this field on February 1, 2027. Use industry_id instead.
+          type:
+            - "null"
+            - string
+        industry_id:
+          description: The ad account industry ID.
           type:
             - "null"
             - string
