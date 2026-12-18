@@ -7,11 +7,11 @@ import com.github.dockerjava.api.model.Ports
 import io.airbyte.cdk.security.certs.KeyAlgorithm
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.certs.TestIdentity
+import io.airbyte.cdk.security.fixtures.HostPorts
 import io.airbyte.cdk.security.fixtures.ServerCertificate
 import io.airbyte.cdk.security.fixtures.ServerIdentities
 import io.airbyte.cdk.security.fixtures.ServerTls
 import io.airbyte.cdk.security.fixtures.TlsDatabaseFixture
-import java.net.ServerSocket
 import java.time.Duration
 import java.util.UUID
 import org.testcontainers.containers.Container
@@ -47,20 +47,19 @@ class SqlServerTlsFixture
 private constructor(
     private val authority: TestCertificateAuthority,
     image: String,
+    /**
+     * A free port of this machine. The container is bound to it explicitly: a port that the
+     * container runtime chooses changes when the container restarts.
+     */
+    override val port: Int,
 ) : TlsDatabaseFixture {
     override val database: String = "tls_fixture"
     override val username: String = "sa"
     override val password: String = "Pw1-${UUID.randomUUID()}"
-    override val trustedCaPem: String = authority.certificatePem
+    override val trustedCaPem: String = authority.rootCertificatePem
     override val clientIdentity: TestIdentity = authority.client(username)
     override val sessionEncryptedQuery: String =
         "SELECT encrypt_option FROM sys.dm_exec_connections WHERE session_id = @@SPID"
-
-    /**
-     * A free port of this machine, chosen when the fixture is created. The container is bound to it
-     * explicitly: a port that the container runtime chooses changes when the container restarts.
-     */
-    override val port: Int = ServerSocket(0).use { it.localPort }
 
     internal val container: GenericContainer<*> = GenericContainer(DockerImageName.parse(image))
 
@@ -71,6 +70,10 @@ private constructor(
     private var mode = ServerTls.OFFERED
     private var starts = 0
     private var databaseCreated = false
+
+    /** How many times the server restarted for a change of a setting. */
+    internal val restarts: Int
+        get() = (starts - 1).coerceAtLeast(0)
 
     /** How `sqlcmd` in the container reaches the server: over TLS, without verification. */
     private val login: Array<String> = arrayOf("-S", "localhost", "-U", username, "-C")
@@ -231,16 +234,28 @@ private constructor(
         fun start(
             authority: TestCertificateAuthority = TestCertificateAuthority(),
             image: String = DEFAULT_IMAGE,
-        ): SqlServerTlsFixture {
-            val fixture = SqlServerTlsFixture(authority, image)
-            try {
-                fixture.startContainer()
-            } catch (e: RuntimeException) {
-                fixture.close()
-                throw e
+        ): SqlServerTlsFixture = start(authority, image, HostPorts::free)
+
+        /**
+         * [start] with the choice of the host port. The port is free when it is chosen, and another
+         * process can take it before the container is bound to it. The container then does not
+         * start, and the fixture starts again with the next port ([HostPorts.startOn]).
+         */
+        internal fun start(
+            authority: TestCertificateAuthority,
+            image: String,
+            freePort: () -> Int,
+        ): SqlServerTlsFixture =
+            HostPorts.startOn(freePort) { port ->
+                val fixture = SqlServerTlsFixture(authority, image, port)
+                try {
+                    fixture.startContainer()
+                    fixture
+                } catch (e: RuntimeException) {
+                    fixture.close()
+                    throw e
+                }
             }
-            return fixture
-        }
 
         internal const val SQL_SERVER_PORT = 1433
         internal const val DIRECTORY = "/var/opt/mssql/tls-fixture"

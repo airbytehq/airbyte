@@ -3,11 +3,13 @@ package io.airbyte.cdk.security.fixtures.mssql
 
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.conformance.SqlServerSlot
+import io.airbyte.cdk.security.fixtures.HostPorts
 import io.airbyte.cdk.security.fixtures.ServerCertificate
 import io.airbyte.cdk.security.fixtures.ServerTls
 import io.airbyte.cdk.security.fixtures.TlsProbe
 import io.airbyte.cdk.security.fixtures.Verification
 import io.airbyte.cdk.security.fixtures.assertPresents
+import java.net.ServerSocket
 import java.util.concurrent.TimeUnit
 import java.util.stream.Stream
 import javax.net.ssl.SSLHandshakeException
@@ -148,7 +150,9 @@ class SqlServerTlsFixtureTest {
                 fixture.database,
             ),
         )
+        val restarts: Int = fixture.restarts
         change("present(WRONG_HOST)") { fixture.present(ServerCertificate.WRONG_HOST) }
+        assertEquals(restarts + 1, fixture.restarts)
         assertEquals(port, fixture.port)
         assertEquals("42", query("SELECT id FROM kept", "-d", fixture.database))
         val probe = TlsProbe(Verification.NONE, null)
@@ -160,10 +164,9 @@ class SqlServerTlsFixtureTest {
             fixture.host,
         )
         // A call that changes nothing does not restart the server.
-        val started = System.nanoTime()
         fixture.present(ServerCertificate.WRONG_HOST)
         fixture.tls(ServerTls.OFFERED)
-        assertTrue(TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started) < UNCHANGED_MILLIS)
+        assertEquals(restarts + 1, fixture.restarts)
     }
 
     @Test
@@ -284,7 +287,19 @@ class SqlServerTlsFixtureTest {
         fun startServer() {
             slot = SqlServerSlot.acquire()
             val started = System.nanoTime()
-            fixture = SqlServerTlsFixture.start(authority)
+            // The first port that the fixture chooses is one that this test holds: the
+            // container cannot be bound to it, and the fixture starts on the next port.
+            ServerSocket(0).use { held ->
+                val ports = ArrayDeque(listOf(held.localPort))
+                fixture =
+                    SqlServerTlsFixture.start(authority, SqlServerTlsFixture.DEFAULT_IMAGE) {
+                        ports.removeFirstOrNull() ?: HostPorts.free()
+                    }
+                assertTrue(ports.isEmpty())
+                assertNotEquals(held.localPort, fixture.port)
+            }
+            assertEquals(0, fixture.restarts)
+            assertEquals(listOf(fixture.clientIdentity), fixture.clientIdentities)
             val millis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - started)
             println("TIMING sqlserver start: $millis ms")
             wire = TdsWire(fixture.host, fixture.port)

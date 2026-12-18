@@ -8,7 +8,9 @@ enum class ServerCertificate {
     /**
      * Signed by the trusted authority, valid now, with subject alternative names for `localhost`,
      * `127.0.0.1`, `::1`, the host of the fixture, and the IPv4 addresses of this machine that are
-     * not loopback addresses.
+     * not loopback addresses. Each address is an `iPAddress` name; each IPv4 address is also a
+     * `dNSName` with the address as its text, for a driver that compares the host with the common
+     * name and the DNS names only.
      */
     VALID,
 
@@ -56,13 +58,24 @@ interface TlsDatabaseFixture : AutoCloseable {
     val password: String
 
     /**
-     * The CA that signed [ServerCertificate.VALID], [ServerCertificate.WRONG_HOST] and
-     * [ServerCertificate.EXPIRED], and the client certificates the server accepts.
+     * The CA to trust: the self-signed certificate of the authority that signed
+     * [ServerCertificate.VALID], [ServerCertificate.WRONG_HOST] and [ServerCertificate.EXPIRED],
+     * and the client certificates the server accepts. When the fixture was started with an
+     * intermediate authority, this is the root above it, and the server presents the certificates
+     * of the intermediate authorities with its own.
      */
     val trustedCaPem: String
 
     /** A client identity the server accepts when it requires one. */
     val clientIdentity: TestIdentity
+
+    /**
+     * Every client identity the server accepts when it requires one: [clientIdentity] and, where
+     * the database takes them, identities with keys of other algorithms. A test that goes through
+     * the forms of a client key goes through these.
+     */
+    val clientIdentities: List<TestIdentity>
+        get() = listOf(clientIdentity)
 
     /** Makes the server present this certificate (reload or restart). Default [VALID]. */
     fun present(certificate: ServerCertificate)

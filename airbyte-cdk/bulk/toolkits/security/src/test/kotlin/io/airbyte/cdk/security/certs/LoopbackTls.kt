@@ -2,6 +2,9 @@
 package io.airbyte.cdk.security.certs
 
 import java.io.ByteArrayInputStream
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.Socket
 import java.security.KeyStore
@@ -9,6 +12,7 @@ import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
@@ -113,6 +117,24 @@ internal object LoopbackTls {
                     accepted.get(TIMEOUT_MILLIS.toLong(), TimeUnit.MILLISECONDS),
                 )
             }
+    }
+
+    /**
+     * Runs [block], which must end with the I/O error of a connection that one side refused. A
+     * connection that timed out, or that was never made, proves no refusal and fails the test.
+     */
+    fun assertRefused(block: () -> Unit): IOException {
+        val error: IOException =
+            org.junit.jupiter.api.Assertions.assertThrows(IOException::class.java) { block() }
+        val chain: List<Throwable> = generateSequence<Throwable>(error) { it.cause }.toList()
+        val notARefusal: Throwable? = chain.firstOrNull {
+            it is InterruptedIOException || it is ConnectException || it is TimeoutException
+        }
+        org.junit.jupiter.api.Assertions.assertNull(
+            notARefusal,
+            "the connection was not refused, it timed out or was never made: $chain",
+        )
+        return error
     }
 
     private fun keyStore(identity: TestIdentity?): IdentityStore? = identity?.let {

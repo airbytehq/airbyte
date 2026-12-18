@@ -3,6 +3,7 @@ package io.airbyte.cdk.security.material
 
 import io.airbyte.cdk.security.certs.KeyAlgorithm
 import io.airbyte.cdk.security.certs.KeyFormat
+import io.airbyte.cdk.security.certs.LoopbackTls
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.pem.PemTestSupport
@@ -27,7 +28,6 @@ import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.EnumSource
@@ -88,7 +88,7 @@ class TlsHandshakeTest {
         val trust = TrustMaterial.fromPem(other.certificatePem, "CA certificate")
         val client = clientContext(trustStore(trust.toKeyStoreFile(files)))
 
-        assertThrows<IOException> { connect(serverContext(SERVER), client) }
+        LoopbackTls.assertRefused { connect(serverContext(SERVER), client) }
     }
 
     @Test
@@ -97,7 +97,7 @@ class TlsHandshakeTest {
         val trust = TrustMaterial.fromPem(AUTHORITY.certificatePem, "CA certificate")
         val client = clientContext(trustStore(trust.toKeyStoreFile(files)))
 
-        assertThrows<IOException> { connect(serverContext(wrongHost), client) }
+        LoopbackTls.assertRefused { connect(serverContext(wrongHost), client) }
     }
 
     @ParameterizedTest
@@ -159,7 +159,7 @@ class TlsHandshakeTest {
         val trust = TrustMaterial.fromPem(AUTHORITY.certificatePem, "CA certificate")
         val context = clientContext(trustStore(trust.toKeyStoreFile(files)))
 
-        assertThrows<IOException> {
+        LoopbackTls.assertRefused {
             connect(serverContext(SERVER, clientAuthority = AUTHORITY), context)
         }
     }
@@ -182,7 +182,7 @@ class TlsHandshakeTest {
                 identity.toKeyStoreFile(files = files),
             )
 
-        assertThrows<IOException> {
+        LoopbackTls.assertRefused {
             connect(serverContext(SERVER, clientAuthority = AUTHORITY), context)
         }
     }

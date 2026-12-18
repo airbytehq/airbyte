@@ -1,7 +1,6 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.certs
 
-import java.io.IOException
 import java.security.PrivateKey
 import java.security.Signature
 import java.security.cert.CertPathValidator
@@ -143,6 +142,10 @@ class TestCertificateAuthorityTest {
         // Also from the intermediates as trust anchors, with the shorter paths.
         validate(first, server.certificatePem + second.certificatePem)
         validate(second, server.certificatePem)
+        // Each authority knows the self-signed certificate above it.
+        assertEquals(authority.certificatePem, authority.rootCertificatePem)
+        assertEquals(authority.certificatePem, first.rootCertificatePem)
+        assertEquals(authority.certificatePem, second.rootCertificatePem)
     }
 
     @Test
@@ -281,7 +284,7 @@ class TestCertificateAuthorityTest {
         val trust = LoopbackTls.trustStore(authority)
         val server = authority.server(listOf("localhost"))
         val stranger = TestCertificateAuthority("Other CA").client("db_user")
-        assertThrows(IOException::class.java) {
+        LoopbackTls.assertRefused {
             LoopbackTls.handshake(server, "localhost", trust, stranger, trust)
         }
     }

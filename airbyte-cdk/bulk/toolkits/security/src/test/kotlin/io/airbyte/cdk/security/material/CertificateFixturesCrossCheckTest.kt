@@ -11,7 +11,6 @@ import io.airbyte.cdk.security.pem.PemCertificates
 import io.airbyte.cdk.security.pem.PemPrivateKeys
 import io.airbyte.cdk.security.pem.PemTestSupport
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
-import java.io.IOException
 import java.nio.file.Path
 import java.security.KeyStore
 import java.security.cert.X509Certificate
@@ -284,7 +283,7 @@ class CertificateFixturesCrossCheckTest {
                 PASSPHRASE_SETTING,
             )
 
-        assertThrows<IOException> {
+        LoopbackTls.assertRefused {
             LoopbackTls.handshake(
                 server = ROOT.server(DNS_NAMES, IP_ADDRESSES),
                 serverName = "localhost",

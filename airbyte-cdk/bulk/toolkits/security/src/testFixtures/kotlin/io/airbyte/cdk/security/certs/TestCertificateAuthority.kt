@@ -22,7 +22,14 @@ import org.bouncycastle.cert.X509v3CertificateBuilder
  * certificate that [server] or [client] issues carries the extensions a TLS peer checks: basic
  * constraints, key usage, extended key usage, and the key identifiers of subject and issuer.
  */
-class TestCertificateAuthority private constructor(private val issuer: CertificateIssuer) {
+class TestCertificateAuthority
+private constructor(
+    private val issuer: CertificateIssuer,
+    /** The self-signed certificate at the top: of this authority, or of the one it comes from. */
+    private val root: X509Certificate,
+) {
+    private constructor(issuer: CertificateIssuer) : this(issuer, issuer.certificate)
+
     constructor(
         name: String = "Test CA",
         algorithm: KeyAlgorithm = KeyAlgorithm.EC_P256,
@@ -36,6 +43,14 @@ class TestCertificateAuthority private constructor(private val issuer: Certifica
 
     /** [certificate] as PEM text. */
     val certificatePem: String = PemText.certificate(issuer.certificate)
+
+    /**
+     * The self-signed certificate above this authority, as PEM text: [certificatePem] for an
+     * authority that was not made with [intermediate]. A peer that trusts it accepts every identity
+     * of this authority that is presented with its [TestIdentity.chainPem], also a peer that does
+     * not take the certificate of an intermediate authority as a trust anchor.
+     */
+    val rootCertificatePem: String = PemText.certificate(root)
 
     /**
      * A server identity with the given subject alternative names. The common name is the first DNS
@@ -103,6 +118,7 @@ class TestCertificateAuthority private constructor(private val issuer: Certifica
             }
         return TestCertificateAuthority(
             CertificateIssuer(key, certificate, listOf(certificate) + issuer.intermediates),
+            root,
         )
     }
 

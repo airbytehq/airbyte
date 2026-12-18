@@ -27,23 +27,27 @@ internal class ServerIdentities(
             (listOfNotNull("127.0.0.1", "::1", literal.takeIf { hostIsAddress }) +
                     LocalAddresses.nonLoopback())
                 .distinct()
+        // Some drivers compare the host of a connection with the common name and the DNS names
+        // of the certificate only, also when the host is an address. The IPv4 addresses are
+        // therefore DNS names too; the text of an IPv6 address is not one.
+        val names = dnsNames + addresses.filter { IPV4.matches(it) }
         val otherAuthority = TestCertificateAuthority("Unknown Test CA")
         identities =
             mapOf(
                 ServerCertificate.VALID to
-                    authority.server(dnsNames, addresses, algorithm = algorithm),
+                    authority.server(names, addresses, algorithm = algorithm),
                 ServerCertificate.WRONG_HOST to
                     authority.server(listOf(WRONG_HOST_NAME), algorithm = algorithm),
                 ServerCertificate.EXPIRED to
                     authority.server(
-                        dnsNames,
+                        names,
                         addresses,
                         notBefore = Instant.now().minus(2, ChronoUnit.DAYS),
                         notAfter = Instant.now().minus(1, ChronoUnit.HOURS),
                         algorithm = algorithm,
                     ),
                 ServerCertificate.OTHER_CA to
-                    otherAuthority.server(dnsNames, addresses, algorithm = algorithm),
+                    otherAuthority.server(names, addresses, algorithm = algorithm),
             )
     }
 

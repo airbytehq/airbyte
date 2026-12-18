@@ -1,6 +1,7 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.security.fixtures.postgres
 
+import io.airbyte.cdk.security.certs.KeyAlgorithm
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.fixtures.ServerCertificate
@@ -25,7 +26,13 @@ import org.testcontainers.utility.DockerImageName
  * - [requireClientCertificate] sets `ssl_ca_file` and the `cert` method for TLS connections: the
  *   server then asks for a certificate that [trustedCaPem] signed and whose common name is
  *   [username], and no longer asks for the password on those connections. Plain connections, where
- *   [ServerTls.OFFERED] still allows them, keep the password.
+ *   [ServerTls.OFFERED] still allows them, keep the password. [clientIdentities] has such a
+ *   certificate for an EC P-256 key, an RSA key and an Ed25519 key; [clientIdentity] is the first.
+ *
+ * A change returns when a new session reports the configuration of the change and the server log
+ * shows that the server applied all of it. A file that the server refuses, such as a certificate it
+ * cannot read, makes the change fail with an `IllegalStateException`; the server and the fixture
+ * then keep their earlier setting.
  *
  * [username] is a superuser. The server runs with `wal_level = logical` and accepts replication
  * connections under the same rules. Its data directory is in memory and `fsync` is off.
@@ -41,8 +48,12 @@ private constructor(
     override val database: String = "tls_fixture"
     override val username: String = "tls_fixture_user"
     override val password: String = "pw-${UUID.randomUUID()}"
-    override val trustedCaPem: String = authority.certificatePem
-    override val clientIdentity: TestIdentity = authority.client(username)
+    override val trustedCaPem: String = authority.rootCertificatePem
+    override val clientIdentities: List<TestIdentity> =
+        listOf(KeyAlgorithm.EC_P256, KeyAlgorithm.RSA_2048, KeyAlgorithm.ED25519).map {
+            authority.client(username, it)
+        }
+    override val clientIdentity: TestIdentity = clientIdentities.first()
     override val sessionEncryptedQuery: String =
         "SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()"
 
@@ -100,21 +111,33 @@ private constructor(
     }
 
     override fun present(certificate: ServerCertificate) {
-        if (certificate == this.certificate) return
+        val earlier: ServerCertificate = this.certificate
+        if (certificate == earlier) return
         this.certificate = certificate
-        reload()
+        reloadOr { this.certificate = earlier }
     }
 
     override fun tls(mode: ServerTls) {
-        if (mode == this.mode) return
+        val earlier: ServerTls = this.mode
+        if (mode == earlier) return
         this.mode = mode
-        reload()
+        reloadOr { this.mode = earlier }
     }
 
     override fun requireClientCertificate(required: Boolean) {
         if (required == clientCertificateRequired) return
         clientCertificateRequired = required
-        reload()
+        reloadOr { clientCertificateRequired = !required }
+    }
+
+    /** Reloads; when the server keeps its earlier setting, the fixture does too ([undo]). */
+    private fun reloadOr(undo: () -> Unit) {
+        try {
+            reload()
+        } catch (e: IllegalStateException) {
+            undo()
+            throw e
+        }
     }
 
     override fun runSql(sql: String): String {
@@ -148,11 +171,14 @@ private constructor(
 
     /**
      * Writes the configuration of the current state and waits until a new session reports its
-     * generation: the server process then has applied the files, and it applies them before it
-     * accepts the next connection.
+     * generation: the server process then has read the files, and it reads them before it accepts
+     * the next connection. The session then writes a line to the server log. What the server logged
+     * before that line says whether it applied every file: a server that cannot use a certificate
+     * file or the access rules keeps the earlier ones and says so.
      */
     private fun reload() {
         generation++
+        val applied = "tls fixture: generation $generation is in effect"
         container.copyFileToContainer(
             Transferable.of(serverConfiguration(), PUBLIC_FILE),
             CONFIG_FILE,
@@ -168,12 +194,40 @@ private constructor(
               [ "${'$'}attempts" -ge $RELOAD_ATTEMPTS ] && exit 2
               sleep 0.05
             done
+            $psql -v ON_ERROR_STOP=1 -c "DO \${'$'}\${'$'} BEGIN RAISE LOG '$applied'; END \${'$'}\${'$'}" || exit 3
             """
                 .trimIndent()
         val result = container.execInContainer("sh", "-c", script)
         check(result.exitCode == 0) {
             "The server did not apply generation $generation of its configuration " +
                 "(exit code ${result.exitCode}): ${result.stderr}"
+        }
+        val refused: List<String> = reloadFailures(applied)
+        check(refused.isEmpty()) {
+            "The server did not apply generation $generation of its configuration and keeps " +
+                "its earlier setting: ${refused.joinToString("; ")}"
+        }
+    }
+
+    /**
+     * The lines with which the server said, since the change before this one, that it did not apply
+     * a file. Waits until the log has the line [applied], which the server wrote after them.
+     */
+    private fun reloadFailures(applied: String): List<String> {
+        val deadline: Long = System.nanoTime() + LOG_TIMEOUT.toNanos()
+        while (true) {
+            val log: String = container.logs
+            val end: Int = log.indexOf(applied)
+            if (end >= 0) {
+                val start: Int = log.lastIndexOf(APPLIED_PREFIX, end - 1).coerceAtLeast(0)
+                return log.substring(start, end).lines().filter { line ->
+                    RELOAD_FAILURES.any { it in line }
+                }
+            }
+            check(System.nanoTime() < deadline) {
+                "The server log does not show generation $generation of the configuration"
+            }
+            Thread.sleep(LOG_POLL_MILLIS)
         }
     }
 
@@ -247,6 +301,17 @@ private constructor(
         private const val PUBLIC_FILE = 0b110_100_100
         private const val PRIVATE_FILE = 0b110_000_000
         private const val RELOAD_ATTEMPTS = 200
+        private const val APPLIED_PREFIX = "tls fixture: generation "
+        private const val LOG_POLL_MILLIS = 20L
+        private val LOG_TIMEOUT: Duration = Duration.ofSeconds(30)
+
+        /** What the server logs when it keeps an earlier setting after a reload. */
+        private val RELOAD_FAILURES =
+            listOf(
+                "was not reloaded",
+                "could not load",
+                "configuration file \"$CONFIG_FILE\" contains errors",
+            )
         private val STARTUP_TIMEOUT: Duration = Duration.ofMinutes(2)
     }
 }

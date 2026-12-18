@@ -18,6 +18,7 @@ import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeAll
@@ -232,6 +233,98 @@ class PostgresTlsFixtureTest {
     }
 
     @Test
+    fun serverAcceptsEachClientIdentityOfTheFixture() {
+        assertEquals(
+            listOf(KeyAlgorithm.EC_P256, KeyAlgorithm.RSA_2048, KeyAlgorithm.ED25519),
+            fixture.clientIdentities.map { it.algorithm },
+        )
+        assertSame(fixture.clientIdentities.first(), fixture.clientIdentity)
+        fixture.tls(ServerTls.REQUIRED)
+        fixture.requireClientCertificate(true)
+
+        for (identity in fixture.clientIdentities) {
+            val probe = TlsProbe(Verification.CHAIN_AND_HOST, fixture.trustedCaPem, identity)
+            assertEquals(
+                PostgresWire.Reply('R', AUTHENTICATED, null),
+                wire.startTls(probe, fixture.username, fixture.database),
+                "${identity.algorithm}",
+            )
+            assertTrue(probe.clientCertificateRequested)
+        }
+    }
+
+    @Test
+    fun aFixtureOfAnIntermediateAuthorityIsTrustedThroughItsRoot() {
+        val issuing = authority.intermediate("Issuing CA")
+        PostgresTlsFixture.start(issuing).use { other ->
+            assertEquals(authority.certificatePem, other.trustedCaPem)
+            assertNotEquals(issuing.certificatePem, other.trustedCaPem)
+            other.tls(ServerTls.REQUIRED)
+            other.requireClientCertificate(true)
+
+            // The TLS client of the JDK, with the root alone as its trust anchor.
+            val probe =
+                TlsProbe(Verification.CHAIN_AND_HOST, other.trustedCaPem, other.clientIdentity)
+            assertEquals(
+                PostgresWire.Reply('R', AUTHENTICATED, null),
+                PostgresWire(other.host, other.port)
+                    .startTls(probe, other.username, other.database),
+            )
+            assertPresents(ServerCertificate.VALID, probe.serverCertificate, issuing, other.host)
+
+            // psql, whose TLS library wants a chain that ends at a self-signed certificate.
+            val identity = installClient("intermediate-client", other.clientIdentity, on = other)
+            val verified =
+                psqlResult(
+                    "sslmode=verify-full $ROOT $identity",
+                    other.sessionEncryptedQuery,
+                    on = other,
+                )
+            assertEquals(0, verified.exitCode) { verified.stdout + verified.stderr }
+            assertEquals("t", verified.stdout.trim())
+        }
+    }
+
+    @Test
+    fun aFileThatTheServerRefusesFailsTheChangeAndKeepsTheEarlierSetting() {
+        PostgresTlsFixture.start(authority).use { other ->
+            val otherWire = PostgresWire(other.host, other.port)
+            val directory = "${PostgresTlsFixture.DIRECTORY}/expired"
+            other.container.copyFileToContainer(
+                Transferable.of("not a certificate\n", 0b110_100_100),
+                "$directory/server.crt",
+            )
+
+            val refused =
+                assertThrows(IllegalStateException::class.java) {
+                    other.present(ServerCertificate.EXPIRED)
+                }
+            assertTrue(refused.message!!.contains("keeps its earlier setting"), refused.message)
+            assertTrue(refused.message!!.contains("could not load"), refused.message)
+
+            // The server presents the certificate it had, and the fixture says the same.
+            val probe = TlsProbe(Verification.CHAIN_AND_HOST, other.trustedCaPem)
+            assertEquals(
+                SCRAM,
+                otherWire.startTls(probe, other.username, other.database).authentication,
+            )
+            assertPresents(ServerCertificate.VALID, probe.serverCertificate, authority, other.host)
+            assertTrue(other.toString().contains("VALID"), other.toString())
+
+            // A later change that the server can apply goes through.
+            other.present(ServerCertificate.WRONG_HOST)
+            val after = TlsProbe(Verification.NONE, null)
+            otherWire.startTls(after, other.username, other.database)
+            assertPresents(
+                ServerCertificate.WRONG_HOST,
+                after.serverCertificate,
+                authority,
+                other.host,
+            )
+        }
+    }
+
+    @Test
     fun replicationConnectionsFollowTheSameRules() {
         fixture.tls(ServerTls.REQUIRED)
         val identified = psql("sslmode=verify-full $ROOT replication=database", "IDENTIFY_SYSTEM")
@@ -348,14 +441,15 @@ class PostgresTlsFixtureTest {
         identity: TestIdentity,
         format: KeyFormat = KeyFormat.PKCS8,
         passphrase: String? = null,
+        on: PostgresTlsFixture = fixture,
     ): String {
         val certificate = "/tmp/$name.crt"
         val key = "/tmp/$name.key"
-        fixture.container.copyFileToContainer(
+        on.container.copyFileToContainer(
             Transferable.of(identity.chainPem, 0b110_100_100),
             certificate,
         )
-        fixture.container.copyFileToContainer(
+        on.container.copyFileToContainer(
             Transferable.of(identity.keyPem(format, passphrase), 0b110_000_000),
             key,
         )
@@ -382,17 +476,18 @@ class PostgresTlsFixtureTest {
     private fun psqlResult(
         keywords: String,
         sql: String,
-        password: String = fixture.password,
+        password: String? = null,
+        on: PostgresTlsFixture = fixture,
     ): Container.ExecResult {
         val connection =
-            "host=localhost port=${PostgresTlsFixture.POSTGRES_PORT} dbname=${fixture.database} " +
-                "user=${fixture.username} connect_timeout=10 $keywords"
-        return fixture.container.execInContainer(
+            "host=localhost port=${PostgresTlsFixture.POSTGRES_PORT} dbname=${on.database} " +
+                "user=${on.username} connect_timeout=10 $keywords"
+        return on.container.execInContainer(
             ExecConfig.builder()
                 .command(
                     arrayOf("psql", "-qAtX", "-v", "ON_ERROR_STOP=1", "-d", connection, "-c", sql),
                 )
-                .envVars(mapOf("PGPASSWORD" to password))
+                .envVars(mapOf("PGPASSWORD" to (password ?: on.password)))
                 .build(),
         )
     }
@@ -412,8 +507,10 @@ class PostgresTlsFixtureTest {
         private lateinit var fixture: PostgresTlsFixture
         private lateinit var wire: PostgresWire
 
+        // The image may have to be pulled: the timeout of the class is not that of this method.
         @JvmStatic
         @BeforeAll
+        @Timeout(value = 5, unit = TimeUnit.MINUTES)
         fun startServer() {
             val started = System.nanoTime()
             fixture = PostgresTlsFixture.start(authority)
