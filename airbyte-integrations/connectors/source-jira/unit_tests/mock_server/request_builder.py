@@ -1,6 +1,6 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 
-from typing import List, Union
+from typing import List, Optional, Union
 
 from airbyte_cdk.test.mock_http import HttpRequest
 from airbyte_cdk.test.mock_http.request import ANY_QUERY_PARAMS
@@ -165,9 +165,19 @@ class JiraRequestBuilder:
         return cls(domain, f"issue/{issue_id_or_key}/watchers", api_version="v3")
 
     @classmethod
-    def issue_worklogs_endpoint(cls, domain: str, issue_id_or_key: str) -> "JiraRequestBuilder":
-        """Create a request builder for the /issue/{issueIdOrKey}/worklog endpoint."""
-        return cls(domain, f"issue/{issue_id_or_key}/worklog", api_version="v3")
+    def updated_worklog_ids_endpoint(cls, domain: str) -> "JiraRequestBuilder":
+        """Create a request builder for the /worklog/updated endpoint."""
+        return cls(domain, "worklog/updated", api_version="v3")
+
+    @classmethod
+    def issue_worklogs_endpoint(cls, domain: str) -> "JiraRequestBuilder":
+        """Create a request builder for the POST /worklog/list endpoint."""
+        return cls(domain, "worklog/list", api_version="v3")
+
+    @classmethod
+    def issue_bulkfetch_endpoint(cls, domain: str) -> "JiraRequestBuilder":
+        """Create a request builder for the POST /issue/bulkfetch endpoint."""
+        return cls(domain, "issue/bulkfetch", api_version="v3")
 
     @classmethod
     def jira_settings_endpoint(cls, domain: str) -> "JiraRequestBuilder":
@@ -318,6 +328,7 @@ class JiraRequestBuilder:
         self._api_version = api_version
         self._query_params: dict = {}
         self._use_any_query_params = False
+        self._body: Optional[dict] = None
 
     def with_max_results(self, max_results: int) -> "JiraRequestBuilder":
         """Set the maxResults query parameter for pagination."""
@@ -354,6 +365,11 @@ class JiraRequestBuilder:
         self._query_params[key] = value
         return self
 
+    def with_body(self, body: dict) -> "JiraRequestBuilder":
+        """Set the JSON body that a POST request must send."""
+        self._body = body
+        return self
+
     def with_any_query_params(self) -> "JiraRequestBuilder":
         """Use ANY_QUERY_PARAMS matcher for dynamic/unpredictable parameters."""
         self._use_any_query_params = True
@@ -376,9 +392,10 @@ class JiraRequestBuilder:
         url = f"{base_url}/{self._resource}"
 
         if self._use_any_query_params:
-            return HttpRequest(url=url, query_params=ANY_QUERY_PARAMS)
+            return HttpRequest(url=url, query_params=ANY_QUERY_PARAMS, body=self._body)
 
         return HttpRequest(
             url=url,
             query_params=self._query_params if self._query_params else None,
+            body=self._body,
         )
