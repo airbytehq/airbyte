@@ -6,7 +6,7 @@ products: enterprise-flex
 
 Airbyte's most scalable self-managed option is [Enterprise Flex](/platform/hybrid-deployment). Airbyte runs the control plane for you in Airbyte Cloud, and you run one or more data planes in your own infrastructure. Scaling Airbyte means scaling those data planes: giving them enough compute, running enough of them in the right places, and tuning how many jobs they run at once.
 
-This guide explains what to scale and how. It assumes you already have a data plane running. If you don't, see [Deploy a data plane with Helm](../enterprise-flex/data-plane.md).
+This guide explains what to scale and how. It assumes you already have a data plane running. If you don't, see [Deploy a data plane for Enterprise Flex](../enterprise-flex/data-plane.md).
 
 ## Choose between Core and Enterprise Flex
 
@@ -21,10 +21,6 @@ Enterprise Flex is a better fit when your needs shift from moving data to runnin
 - You want a partner. Flex customers work with an Airbyte Solution Architect who helps you plan, support, and manage your deployment.
 
 You don't have to outgrow Core to choose Flex. Many teams move because they want those capabilities, or because they'd rather not operate a control plane. If none of them matter to you, Core remains a good choice. If you'd rather not run any infrastructure, use [Airbyte Cloud](https://airbyte.com/product/airbyte-cloud).
-
-:::note
-For production workloads, deploy data planes to a Kubernetes cluster with Helm. [Airbox](../enterprise-flex/data-plane-util.md) deploys a data plane onto a single machine with Docker Desktop. It's a fast way to start moving data, not a scaled deployment.
-:::
 
 ## What to scale
 
