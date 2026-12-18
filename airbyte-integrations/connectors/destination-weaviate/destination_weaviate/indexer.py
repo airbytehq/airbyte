@@ -24,7 +24,7 @@ class WeaviatePartialBatchError(Exception):
     pass
 
 
-CLOUD_DEPLOYMENT_MODE = "cloud"
+CLOUD_EDITION = "cloud"
 
 
 class WeaviateIndexer(Indexer):
@@ -61,8 +61,8 @@ class WeaviateIndexer(Indexer):
             logging.info(f"Tenant {self.config.tenant_id} already exists in class {class_name}")
 
     def check(self) -> Optional[str]:
-        deployment_mode = os.environ.get("DEPLOYMENT_MODE", "")
-        if deployment_mode.casefold() == CLOUD_DEPLOYMENT_MODE and not self._uses_safe_config():
+        edition = os.environ.get("AIRBYTE_EDITION", "").strip().casefold()
+        if edition == CLOUD_EDITION and not self._uses_safe_config():
             return "Host must start with https:// and authentication must be enabled on cloud deployment."
         try:
             self._create_client()
