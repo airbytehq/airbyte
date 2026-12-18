@@ -15,8 +15,8 @@ definitions:
           type: HttpRequester
           url_base: https://openexchangerates.org/api/
           path: >-
-            historical/{{ format_datetime( config['start_date'] if not
-            stream_state else stream_state['timestamp'], '%Y-%m-%d' ) }}.json
+            historical/{{ format_datetime( stream_interval['start_time'] | int,
+            '%Y-%m-%d' ) }}.json
           http_method: GET
           request_parameters:
             app_id: "{{ config['app_id'] }}"
@@ -953,8 +953,8 @@ streams:
         type: HttpRequester
         url_base: https://openexchangerates.org/api/
         path: >-
-          historical/{{ format_datetime( config['start_date'] if not
-          stream_state else stream_state['timestamp'], '%Y-%m-%d' ) }}.json
+          historical/{{ format_datetime( stream_interval['start_time'] | int,
+          '%Y-%m-%d' ) }}.json
         http_method: GET
         request_parameters:
           app_id: "{{ config['app_id'] }}"

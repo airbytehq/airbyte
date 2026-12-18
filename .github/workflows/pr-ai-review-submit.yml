@@ -45,23 +45,14 @@ jobs:
           echo "result=$RESULT" >> $GITHUB_OUTPUT
           echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
 
-      - name: Authenticate as GitHub App
-        if: steps.parse-marker.outputs.result == 'FAIL'
-        uses: actions/create-github-app-token@v3.0.0
-        id: get-app-token
-        with:
-          owner: "airbytehq"
-          repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
-
       - name: Check for override and escalation labels
         if: steps.parse-marker.outputs.result == 'FAIL'
         id: check-labels
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
-          PR_NUMBER="${{ github.event.issue.number }}"
+          PR_NUMBER="${EVENT_ISSUE_NUMBER}"
 
           # Get PR labels
           LABELS=$(curl -sS \
@@ -93,10 +84,12 @@ jobs:
         if: steps.parse-marker.outputs.result == 'FAIL' && steps.check-labels.outputs.skip != 'true'
         id: check-existing
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+          STEP_PARSE_MARKER_HEAD_SHA: ${{ steps.parse-marker.outputs.head_sha }}
         run: |
-          PR_NUMBER="${{ github.event.issue.number }}"
-          HEAD_SHA="${{ steps.parse-marker.outputs.head_sha }}"
+          PR_NUMBER="${EVENT_ISSUE_NUMBER}"
+          HEAD_SHA="${STEP_PARSE_MARKER_HEAD_SHA}"
 
           # Get existing reviews
           REVIEWS=$(curl -sS \
@@ -124,10 +117,12 @@ jobs:
           steps.check-labels.outputs.skip != 'true' &&
           steps.check-existing.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
+          STEP_PARSE_MARKER_HEAD_SHA: ${{ steps.parse-marker.outputs.head_sha }}
         run: |
-          PR_NUMBER="${{ github.event.issue.number }}"
-          HEAD_SHA="${{ steps.parse-marker.outputs.head_sha }}"
+          PR_NUMBER="${EVENT_ISSUE_NUMBER}"
+          HEAD_SHA="${STEP_PARSE_MARKER_HEAD_SHA}"
 
           echo "Submitting REQUEST_CHANGES review for PR #$PR_NUMBER at HEAD SHA $HEAD_SHA"
 
@@ -157,12 +152,15 @@ jobs:
 
       - name: Log skip reason
         if: steps.parse-marker.outputs.result == 'FAIL' && (steps.check-labels.outputs.skip == 'true' || steps.check-existing.outputs.skip == 'true')
+        env:
+          STEP_CHECK_LABELS_REASON: ${{ steps.check-labels.outputs.reason }}
+          STEP_CHECK_EXISTING_SKIP: ${{ steps.check-existing.outputs.skip }}
         run: |
-          if [[ "${{ steps.check-labels.outputs.reason }}" == "override" ]]; then
+          if [[ "${STEP_CHECK_LABELS_REASON}" == "override" ]]; then
             echo "Skipped: ai-review-override label present"
-          elif [[ "${{ steps.check-labels.outputs.reason }}" == "escalation" ]]; then
+          elif [[ "${STEP_CHECK_LABELS_REASON}" == "escalation" ]]; then
             echo "Skipped: needs-human-review label present (escalated to human review)"
-          elif [[ "${{ steps.check-existing.outputs.skip }}" == "true" ]]; then
+          elif [[ "${STEP_CHECK_EXISTING_SKIP}" == "true" ]]; then
             echo "Skipped: Duplicate REQUEST_CHANGES review for same HEAD SHA"
           fi
 

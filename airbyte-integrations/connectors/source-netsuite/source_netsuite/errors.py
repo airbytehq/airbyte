@@ -13,6 +13,9 @@ NETSUITE_ERRORS_MAPPING: dict = {
     403: {
         "INSUFFICIENT_PERMISSION": "not enough permissions to access the object",
     },
+    404: {
+        "NONEXISTENT_ID": "the record was deleted after it was listed",
+    },
 }
 
 
