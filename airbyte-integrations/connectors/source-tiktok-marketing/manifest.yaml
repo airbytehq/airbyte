@@ -765,6 +765,7 @@ definitions:
           "cost_per_on_web_order",
           "value_per_on_web_order",
           "on_web_order_rate",
+          "total_landing_page_view",
         ]
       dimensions: ["ad_id", "stat_time_day"]
     primary_key:
@@ -924,6 +925,7 @@ definitions:
           "cost_per_on_web_order",
           "value_per_on_web_order",
           "on_web_order_rate",
+          "total_landing_page_view",
         ]
       dimensions: ["adgroup_id", "stat_time_day"]
     primary_key:
@@ -1061,6 +1063,7 @@ definitions:
           "cost_per_on_web_order",
           "value_per_on_web_order",
           "on_web_order_rate",
+          "total_landing_page_view",
         ]
       dimensions: ["campaign_id", "stat_time_day"]
     primary_key:
@@ -4555,6 +4558,11 @@ definitions:
                 - string
             on_web_order_rate:
               description: 'The unique Place an Order rate on the website ("Unique order placed rate (website)" in Ads Manager).'
+              type:
+                - "null"
+                - string
+            total_landing_page_view:
+              description: The number of landing page views. A view is counted when an ad is clicked and the landing page loads successfully.
               type:
                 - "null"
                 - string
