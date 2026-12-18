@@ -352,7 +352,7 @@ jobs:
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} to GA (registry recompiled). <!subteam^S0BJ4K3LC4X> please approve the version bump PR; it merges itself once approved and green:\n${{ steps.create-pr.outputs.pull-request-url }}"
+              "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} to GA (registry recompiled).\n:raising_hand: <!subteam^S0BJ4K3LC4X> *Approval needed on GitHub:* the PR that bumps the repo from the release candidate to GA needs one approval. It merges itself once approved and checks pass:\n${{ steps.create-pr.outputs.pull-request-url }}"
             }
 
       - name: Notify Slack on failure
