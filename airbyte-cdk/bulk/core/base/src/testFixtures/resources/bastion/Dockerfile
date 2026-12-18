@@ -12,3 +12,7 @@ RUN ssh-keygen -m PEM -t rsa -b 4096 -C "test-container-bastion" -P "" -f /var/b
 RUN install -D /var/bastion/id_rsa.pub /home/sshuser/.ssh/authorized_keys
 RUN chown -R sshuser:wheel /home/sshuser/.ssh
 RUN chmod 600 /home/sshuser/.ssh/authorized_keys
+
+# a certificate authority for host certificates, with its public key in `/var/bastion/host_ca.pub`;
+# the host keys are only signed with it, at run time, when a test asks for a host certificate
+RUN ssh-keygen -t ed25519 -C "test-container-bastion-host-ca" -P "" -f /var/bastion/host_ca -q
