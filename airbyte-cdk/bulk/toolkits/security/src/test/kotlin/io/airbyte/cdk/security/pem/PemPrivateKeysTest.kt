@@ -6,6 +6,7 @@ import io.airbyte.cdk.security.certs.KeyFormat
 import io.airbyte.cdk.security.certs.TestCertificateAuthority
 import io.airbyte.cdk.security.certs.TestIdentity
 import io.airbyte.cdk.security.pem.PemTestSupport.assertConfigError
+import java.io.StringReader
 import java.security.KeyPairGenerator
 import java.security.PrivateKey
 import java.security.Security
@@ -20,7 +21,11 @@ import org.bouncycastle.asn1.pkcs.PBES2Parameters
 import org.bouncycastle.asn1.pkcs.PBKDF2Params
 import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
+import org.bouncycastle.openssl.PEMParser
 import org.bouncycastle.openssl.PKCS8Generator
+import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8DecryptorProviderBuilder
+import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo
+import org.bouncycastle.pkcs.PKCSException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -314,6 +319,63 @@ class PemPrivateKeysTest {
                 )
             assertTrue(PemTestSupport.isPair(key, RSA.certificate.publicKey))
         }
+    }
+
+    @Test
+    fun `a PKCS#12 scheme key that a tool encrypted from the UTF-8 bytes needs the second way`() {
+        val passphrase = "pässwörd-ключ-鍵"
+        val pkcs8 = PemTestSupport.der(RSA.keyPem())
+        val content = PemTestSupport.encryptPkcs12SchemeFromUtf8Bytes(pkcs8, passphrase)
+
+        // The library alone reads each character of the passphrase as one unit, and does not
+        // open the key with the passphrase as the user types it.
+        fun libraryOpens(given: CharArray): Boolean =
+            try {
+                val encrypted =
+                    PEMParser(StringReader(content)).use { it.readObject() }
+                        as PKCS8EncryptedPrivateKeyInfo
+                encrypted.decryptPrivateKeyInfo(
+                    JceOpenSSLPKCS8DecryptorProviderBuilder()
+                        .setProvider(PemTestSupport.bouncyCastle)
+                        .build(given),
+                )
+                true
+            } catch (_: PKCSException) {
+                false
+            }
+        assertFalse(libraryOpens(passphrase.toCharArray()))
+        assertTrue(libraryOpens(PemTestSupport.utf8Passphrase(passphrase)))
+
+        // The reader opens it with the passphrase as the user types it.
+        val key =
+            PemPrivateKeys.parse(
+                content,
+                KEY_SETTING,
+                passphrase.toCharArray(),
+                PASSPHRASE_SETTING,
+            )
+        assertTrue(PemTestSupport.isPair(key, RSA.certificate.publicKey))
+        assertConfigError(WRONG_PASSPHRASE, listOf(content), listOf(passphrase + "x")) {
+            PemPrivateKeys.parse(
+                content,
+                KEY_SETTING,
+                (passphrase + "x").toCharArray(),
+                PASSPHRASE_SETTING,
+            )
+        }
+        // A passphrase of ASCII characters is the same in both ways.
+        val ascii = PemTestSupport.encryptPkcs12SchemeFromUtf8Bytes(pkcs8, "correct horse")
+        assertTrue(
+            PemTestSupport.isPair(
+                PemPrivateKeys.parse(
+                    ascii,
+                    KEY_SETTING,
+                    "correct horse".toCharArray(),
+                    PASSPHRASE_SETTING,
+                ),
+                RSA.certificate.publicKey,
+            ),
+        )
     }
 
     @Test

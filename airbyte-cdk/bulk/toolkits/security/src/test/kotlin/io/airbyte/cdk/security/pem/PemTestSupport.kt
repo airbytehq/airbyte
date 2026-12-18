@@ -8,10 +8,14 @@ import java.nio.charset.StandardCharsets
 import java.security.KeyFactory
 import java.security.PrivateKey
 import java.security.PublicKey
+import java.security.SecureRandom
 import java.security.Signature
 import java.security.spec.InvalidKeySpecException
 import java.security.spec.PKCS8EncodedKeySpec
 import java.util.Base64
+import javax.crypto.Cipher
+import javax.crypto.spec.IvParameterSpec
+import javax.crypto.spec.SecretKeySpec
 import org.bouncycastle.asn1.ASN1EncodableVector
 import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
@@ -19,10 +23,16 @@ import org.bouncycastle.asn1.ASN1Sequence
 import org.bouncycastle.asn1.DERBitString
 import org.bouncycastle.asn1.DERSequence
 import org.bouncycastle.asn1.pkcs.EncryptedPrivateKeyInfo
+import org.bouncycastle.asn1.pkcs.PKCS12PBEParams
+import org.bouncycastle.asn1.pkcs.PKCSObjectIdentifiers
 import org.bouncycastle.asn1.pkcs.PrivateKeyInfo
 import org.bouncycastle.asn1.sec.ECPrivateKey
 import org.bouncycastle.asn1.x509.AlgorithmIdentifier
 import org.bouncycastle.asn1.x509.SubjectPublicKeyInfo
+import org.bouncycastle.crypto.digests.SHA1Digest
+import org.bouncycastle.crypto.generators.PKCS12ParametersGenerator
+import org.bouncycastle.crypto.params.KeyParameter
+import org.bouncycastle.crypto.params.ParametersWithIV
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 import org.bouncycastle.openssl.PKCS8Generator
 import org.bouncycastle.openssl.jcajce.JceOpenSSLPKCS8EncryptorBuilder
@@ -163,6 +173,47 @@ object PemTestSupport {
                 .build(builder.build())
         return pem("ENCRYPTED PRIVATE KEY", encrypted.encoded)
     }
+
+    /**
+     * An `ENCRYPTED PRIVATE KEY` block of the PKCS#12 scheme with SHA-1 and three-key triple DES,
+     * built from its parts and not with the encryptor of the library, so that the bytes of the
+     * passphrase are the ones this function chooses. The key derivation of PKCS#12 takes the
+     * passphrase as 16-bit units. Here each byte of the UTF-8 form of [passphrase] is one unit,
+     * which is how LibreSSL and the OpenSSL versions before 1.1.0 write such a key. The library,
+     * and OpenSSL from 1.1.0, take each character as one unit.
+     */
+    fun encryptPkcs12SchemeFromUtf8Bytes(pkcs8: ByteArray, passphrase: String): String {
+        val salt = ByteArray(PKCS12_SALT_BYTES).also(SecureRandom()::nextBytes)
+        val utf8: ByteArray = passphrase.toByteArray(StandardCharsets.UTF_8)
+        // Big-endian units, and the unit of zero that ends the text.
+        val units = ByteArray(2 * utf8.size + 2)
+        utf8.forEachIndexed { index, byte -> units[2 * index + 1] = byte }
+        val generator = PKCS12ParametersGenerator(SHA1Digest())
+        generator.init(units, salt, PKCS12_ITERATIONS)
+        val derived =
+            generator.generateDerivedParameters(TRIPLE_DES_KEY_BITS, TRIPLE_DES_BLOCK_BITS)
+                as ParametersWithIV
+        val cipher = Cipher.getInstance("DESede/CBC/PKCS5Padding")
+        cipher.init(
+            Cipher.ENCRYPT_MODE,
+            SecretKeySpec((derived.parameters as KeyParameter).key, "DESede"),
+            IvParameterSpec(derived.iv),
+        )
+        val algorithm =
+            AlgorithmIdentifier(
+                PKCSObjectIdentifiers.pbeWithSHAAnd3_KeyTripleDES_CBC,
+                PKCS12PBEParams(salt, PKCS12_ITERATIONS),
+            )
+        return pem(
+            "ENCRYPTED PRIVATE KEY",
+            EncryptedPrivateKeyInfo(algorithm, cipher.doFinal(pkcs8)).encoded,
+        )
+    }
+
+    private const val PKCS12_SALT_BYTES = 8
+    private const val PKCS12_ITERATIONS = 2048
+    private const val TRIPLE_DES_KEY_BITS = 192
+    private const val TRIPLE_DES_BLOCK_BITS = 64
 
     /** A block encrypted the way `openssl rsa -aes256 -traditional` does it. */
     fun encryptLegacy(label: String, der: ByteArray, passphrase: CharArray): String {
