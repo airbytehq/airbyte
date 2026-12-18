@@ -314,6 +314,8 @@ workflows:
     '.github/workflows/java-bulk-cdk-security-tests.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654'
+        - 'docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2'
+        - 'docker/oidc-action@96ba694c64860c7209bcd1ede7d698c71564ef78'
         - 'gradle/actions@0723195856401067f7a2779048b490ace7a47d7c'
     '.github/workflows/java-cdk-tests.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
