@@ -1,0 +1,379 @@
+version: 7.50.5
+
+type: DeclarativeSource
+
+description: >-
+  iGaming Tools is a data API about online slot games, not a casino. This
+  source syncs slot game specs (RTP, volatility, max win, mechanic, release
+  date), slot game providers, gambling regulators and industry news.
+  Configuration requires a free iGaming Tools API key.
+
+check:
+  type: CheckStream
+  stream_names:
+    - regulators
+
+definitions:
+  base_requester:
+    type: HttpRequester
+    url_base: https://i-gaming.tools/api/v1/
+    http_method: GET
+    request_headers:
+      Accept: application/json
+    authenticator:
+      type: ApiKeyAuthenticator
+      api_token: "Token {{ config['api_key'] }}"
+      inject_into:
+        type: RequestOption
+        field_name: Authorization
+        inject_into: header
+
+  # List endpoints are cursor-paginated: the response carries the full URL of
+  # the next page in `next` (null on the last page). The paginator follows it
+  # as is, so page_size and any filters carry over.
+  paginator:
+    type: DefaultPaginator
+    page_token_option:
+      type: RequestPath
+    page_size_option:
+      type: RequestOption
+      field_name: page_size
+      inject_into: request_parameter
+    pagination_strategy:
+      type: CursorPagination
+      page_size: 100
+      cursor_value: "{{ response.get('next') }}"
+      stop_condition: "{{ not response.get('next') }}"
+
+  retriever:
+    type: SimpleRetriever
+    decoder:
+      type: JsonDecoder
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path:
+          - results
+    paginator:
+      $ref: "#/definitions/paginator"
+
+  streams:
+    slots:
+      type: DeclarativeStream
+      name: slots
+      primary_key:
+        - slug
+      retriever:
+        $ref: "#/definitions/retriever"
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: slots/
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/slots"
+      # The slots list accepts a lower bound `updated_since` and has no upper
+      # bound, so one slice from the saved state (or start_date) to now.
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: updated_at
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S.%f%z"
+          - "%Y-%m-%dT%H:%M:%S%z"
+        # Keep the UTC offset: updated_at comes in a non-UTC offset, and the
+        # API reads offsets in updated_since correctly.
+        datetime_format: "%Y-%m-%dT%H:%M:%S%z"
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ config.get('start_date') or '2020-01-01T00:00:00Z' }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        end_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_time_option:
+          type: RequestOption
+          field_name: updated_since
+          inject_into: request_parameter
+    providers:
+      type: DeclarativeStream
+      name: providers
+      primary_key:
+        - slug
+      retriever:
+        $ref: "#/definitions/retriever"
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: providers/
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/brands"
+    regulators:
+      type: DeclarativeStream
+      name: regulators
+      primary_key:
+        - slug
+      retriever:
+        $ref: "#/definitions/retriever"
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: regulators/
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/brands"
+    news:
+      type: DeclarativeStream
+      name: news
+      primary_key:
+        - id
+      retriever:
+        $ref: "#/definitions/retriever"
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: news/
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/news"
+
+streams:
+  - $ref: "#/definitions/streams/slots"
+  - $ref: "#/definitions/streams/providers"
+  - $ref: "#/definitions/streams/regulators"
+  - $ref: "#/definitions/streams/news"
+
+spec:
+  type: Spec
+  connection_specification:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    required:
+      - api_key
+    properties:
+      api_key:
+        type: string
+        order: 0
+        title: API Key
+        description: >-
+          Your iGaming Tools API key. A free key is created in your account at
+          https://i-gaming.tools/account/.
+        airbyte_secret: true
+      start_date:
+        type: string
+        order: 1
+        title: Start Date
+        description: >-
+          Optional. Sync slots updated on or after this UTC date-time, for
+          example 2024-01-01T00:00:00Z. Leave empty to sync the whole catalog.
+        format: date-time
+        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
+        examples:
+          - "2024-01-01T00:00:00Z"
+    additionalProperties: true
+
+metadata:
+  autoImportSchema:
+    slots: false
+    providers: false
+    regulators: false
+    news: false
+  assist: {}
+
+schemas:
+  brand_ref:
+    type:
+      - object
+      - "null"
+    properties:
+      slug:
+        type:
+          - string
+          - "null"
+      name:
+        type:
+          - string
+          - "null"
+      kind:
+        type:
+          - string
+          - "null"
+    additionalProperties: true
+  slots:
+    type: object
+    $schema: http://json-schema.org/schema#
+    required:
+      - slug
+    properties:
+      slug:
+        type: string
+        description: Unique slot identifier.
+      name:
+        type:
+          - string
+          - "null"
+      provider:
+        $ref: "#/schemas/brand_ref"
+      game_category:
+        type:
+          - string
+          - "null"
+        description: One of video_slot, crash, instant_win, scratch, table, live, other, unknown.
+      game_subtype:
+        type:
+          - string
+          - "null"
+      rtp_default:
+        type:
+          - string
+          - "null"
+        description: Default return to player, a decimal string such as "96.50".
+      volatility:
+        type:
+          - string
+          - "null"
+        description: One of low, med_low, medium, med_high, high, very_high.
+      max_win:
+        type:
+          - number
+          - "null"
+        description: Maximum win as a multiple of the bet.
+      mechanic:
+        type:
+          - string
+          - "null"
+        description: One of lines, ways, variable_ways, megaways, cluster, scatter_pays.
+      mechanic_value:
+        type:
+          - integer
+          - "null"
+      release_date:
+        type:
+          - string
+          - "null"
+        format: date
+      release_date_precision:
+        type:
+          - string
+          - "null"
+      thumbnail_url:
+        type:
+          - string
+          - "null"
+      thumbnail:
+        type:
+          - object
+          - "null"
+        properties:
+          url:
+            type:
+              - string
+              - "null"
+          key:
+            type:
+              - string
+              - "null"
+          version:
+            type:
+              - string
+              - "null"
+        additionalProperties: true
+      volume_12m:
+        type:
+          - number
+          - "null"
+      trend:
+        type:
+          - string
+          - "null"
+      demo_url:
+        type:
+          - string
+          - "null"
+      updated_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+    additionalProperties: true
+  brands:
+    type: object
+    $schema: http://json-schema.org/schema#
+    required:
+      - slug
+    properties:
+      slug:
+        type: string
+        description: Unique identifier of the provider or regulator.
+      kind:
+        type:
+          - string
+          - "null"
+      name:
+        type:
+          - string
+          - "null"
+      aliases:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - string
+            - "null"
+      hosts_count:
+        type:
+          - integer
+          - "null"
+      news_count:
+        type:
+          - integer
+          - "null"
+    additionalProperties: true
+  news:
+    type: object
+    $schema: http://json-schema.org/schema#
+    required:
+      - id
+    properties:
+      id:
+        type: string
+      title_en:
+        type:
+          - string
+          - "null"
+        description: Article title in English.
+      published_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      discovered_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      extraction_completed_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      language:
+        type:
+          - string
+          - "null"
+        description: ISO 639-1 language of the original article.
+      brand:
+        $ref: "#/schemas/brand_ref"
+      host:
+        type:
+          - string
+          - "null"
+      url:
+        type:
+          - string
+          - "null"
+        description: Link to the original article.
+    additionalProperties: true
