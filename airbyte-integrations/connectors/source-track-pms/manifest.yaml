@@ -1580,6 +1580,179 @@ definitions:
           field_pointers:
             - - _links
         - $ref: "#/definitions/record_md5_transformation"
+    folios_events:
+      type: DeclarativeStream
+      name: folios_events
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "pms/folios/{{ stream_partition.folio_id }}/events"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - events
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/folios"
+              parent_key: id
+              partition_field: folio_id
+      primary_key:
+        - folio_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/folios_events"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - folio_id
+              value: "{{ stream_partition.folio_id }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - $ref: "#/definitions/record_md5_transformation"
+    folios_events_v2:
+      type: DeclarativeStream
+      name: folios_events_v2
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "v2/pms/folios/{{ stream_partition.folio_id }}/events"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 and response.detail == 'Thread does not exist.' }}"
+                    http_codes: []
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - events
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/folios"
+              parent_key: id
+              partition_field: folio_id
+      primary_key:
+        - folio_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/folios_events_v2"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - folio_id
+              value: "{{ stream_partition.folio_id }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     folios_logs:
       type: DeclarativeStream
       name: folios_logs
@@ -1666,9 +1839,6 @@ definitions:
               path:
                 - folio_id
               value: "{{ stream_interval.folio_id }}"
-        - type: RemoveFields
-          field_pointers:
-            - - params
         - $ref: "#/definitions/record_md5_transformation"
     fractionals:
       type: DeclarativeStream
@@ -1833,6 +2003,96 @@ definitions:
           field_pointers:
             - - _links
         - $ref: "#/definitions/record_md5_transformation"
+    reservations_booking_fees:
+      type: DeclarativeStream
+      name: reservations_booking_fees
+      retriever:
+        type: SimpleRetriever
+        decoder:
+          type: JsonDecoder
+        paginator:
+          type: DefaultPaginator
+          page_size_option:
+            type: RequestOption
+            field_name: size
+            inject_into: request_parameter
+          page_token_option:
+            type: RequestOption
+            field_name: page
+            inject_into: request_parameter
+          pagination_strategy:
+            type: PageIncrement
+            page_size: 100
+            start_from_page: 1
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: "pms/reservations/{{ stream_partition.reservation_id }}/booking-fees"
+          type: HttpRequester
+          http_method: GET
+          error_handler:
+            type: CompositeErrorHandler
+            error_handlers:
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 409 and response.detail == 'Invalid page provided' }}"
+                    http_codes: []
+                    error_message: "Track's inappropriate 409 for page numbers too high. Nothing to do but continue to work with the vendor."
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 and response.code == 'RESERVATION_NOT_FOUND' }}"
+                    http_codes: []
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
+              - type: DefaultErrorHandler
+                max_retries: 3
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: RATE_LIMITED
+                    predicate: "{{ response.status == 429 }}"
+                    http_codes: []
+                    error_message: "Track rate limit (10,000 requests per 5 minutes) met, waiting 5 minutes and 5 seconds to reset."
+                backoff_strategies:
+                  - type: ConstantBackoffStrategy
+                    backoff_time_in_seconds: 305
+          request_headers:
+            accept: application/json
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - _embedded
+              - bookingFees
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/streams/reservations"
+              parent_key: id
+              partition_field: reservation_id
+      primary_key:
+        - reservation_id
+        - id
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/reservations_booking_fees"
+      transformations:
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path:
+                - reservation_id
+              value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - - _links
+        - $ref: "#/definitions/record_md5_transformation"
     reservations_fees:
       type: DeclarativeStream
       name: reservations_fees
@@ -1872,6 +2132,13 @@ definitions:
                     error_message: >-
                       Track's inappropriate 409 for page numbers too high.
                       Nothing to do but continue to work with the vendor.
+              - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 and response.detail == 'Reservation was not found.' }}"
+                    http_codes: []
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
               - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
@@ -1916,6 +2183,7 @@ definitions:
               path:
                 - reservation_id
               value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
         - type: RemoveFields
           field_pointers:
             - - _links
@@ -1960,6 +2228,13 @@ definitions:
                       Track's inappropriate 409 for page numbers too high.
                       Nothing to do but continue to work with the vendor.
               - type: DefaultErrorHandler
+                response_filters:
+                  - type: HttpResponseFilter
+                    action: IGNORE
+                    predicate: "{{ response.status == 404 and response.detail == 'Reservation was not found.' }}"
+                    http_codes: []
+                    error_message: "Skipped HTTP 404 from {{ request_url }}: {{ response.detail }}"
+              - type: DefaultErrorHandler
                 max_retries: 3
                 response_filters:
                   - type: HttpResponseFilter
@@ -2003,6 +2278,7 @@ definitions:
               path:
                 - reservation_id
               value: "{{ stream_partition.reservation_id }}"
+              value_type: integer
         - type: RemoveFields
           field_pointers:
             - - _links
@@ -2673,7 +2949,7 @@ definitions:
           request_headers:
             accept: application/json
           request_parameters:
-            size: "100"
+            size: "50"
             scroll: >-
               {{ next_page_token['next_page_token'] if next_page_token else '1'
               }}
@@ -7129,6 +7405,8 @@ streams:
   - $ref: "#/definitions/streams/date_groups"
   - $ref: "#/definitions/streams/documents"
   - $ref: "#/definitions/streams/folios"
+  - $ref: "#/definitions/streams/folios_events"
+  - $ref: "#/definitions/streams/folios_events_v2"
   - $ref: "#/definitions/streams/folios_logs"
   - $ref: "#/definitions/streams/folios_rules"
   - $ref: "#/definitions/streams/folios_transactions"
@@ -7159,6 +7437,7 @@ streams:
   - $ref: "#/definitions/streams/quotes"
   - $ref: "#/definitions/streams/rate_types"
   - $ref: "#/definitions/streams/reservations"
+  - $ref: "#/definitions/streams/reservations_booking_fees"
   - $ref: "#/definitions/streams/reservations_cancellation_policies"
   - $ref: "#/definitions/streams/reservations_cancellation_reasons"
   - $ref: "#/definitions/streams/reservations_discount_reasons"
@@ -7882,6 +8161,48 @@ schemas:
     $schema: http://json-schema.org/schema#
     required:
       - id
+  reservations_booking_fees:
+    type: object
+    $schema: "http://json-schema.org/schema#"
+    required:
+      - reservation_id
+      - id
+    properties:
+      type:
+        type:
+          - string
+          - "null"
+      id:
+        type: number
+      value:
+        type:
+          - string
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      createdBy:
+        type:
+          - string
+          - "null"
+      updatedAt:
+        type:
+          - string
+          - "null"
+      updatedBy:
+        type:
+          - string
+          - "null"
+      bookingFeeId:
+        type:
+          - number
+          - "null"
+      reservation_id:
+        type: number
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+    additionalProperties: true
   reservations_fees:
     type: object
     properties:
@@ -14737,6 +15058,171 @@ schemas:
           - string
           - "null"
     additionalProperties: true
+  folios_events:
+    type: object
+    $schema: http://json-schema.org/schema#
+    required:
+      - folio_id
+      - id
+    properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+      id:
+        type: number
+      folio_id:
+        type: number
+      type:
+        type:
+          - string
+          - "null"
+      typeLabel:
+        type:
+          - string
+          - "null"
+      notes:
+        type:
+          - string
+          - "null"
+      category:
+        type:
+          - string
+          - "null"
+      isPublic:
+        type:
+          - boolean
+          - "null"
+      attachments:
+        type:
+          - array
+          - "null"
+      params:
+        type:
+          - object
+          - array
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      createdBy:
+        type:
+          - string
+          - "null"
+      updatedAt:
+        type:
+          - string
+          - "null"
+      updatedBy:
+        type:
+          - string
+          - "null"
+    additionalProperties: true
+  folios_events_v2:
+    type: object
+    $schema: http://json-schema.org/schema#
+    required:
+      - folio_id
+      - id
+    properties:
+      _airbyte_record_md5:
+        $ref: "#/definitions/record_md5_property"
+      id:
+        type:
+          - integer
+      folio_id:
+        type:
+          - integer
+      threadId:
+        type:
+          - integer
+      createdUserId:
+        type:
+          - integer
+          - "null"
+      receivedChannelId:
+        type:
+          - integer
+          - "null"
+      receivedEmailId:
+        type:
+          - integer
+          - "null"
+      type:
+        type:
+          - string
+          - "null"
+      category:
+        type:
+          - string
+          - "null"
+      message:
+        type:
+          - string
+          - "null"
+      externalMessageId:
+        type:
+          - string
+          - "null"
+      createdGuestId:
+        type:
+          - string
+          - "null"
+      messageDirection:
+        type:
+          - string
+          - "null"
+      source:
+        type:
+          - string
+          - "null"
+      senderName:
+        type:
+          - string
+          - "null"
+      senderRole:
+        type:
+          - string
+          - "null"
+      createdAt:
+        type:
+          - string
+          - "null"
+      createdBy:
+        type:
+          - string
+          - "null"
+      updatedAt:
+        type:
+          - string
+          - "null"
+      updatedBy:
+        type:
+          - string
+          - "null"
+      isPublic:
+        type:
+          - boolean
+      isEdited:
+        type:
+          - boolean
+      isUnsent:
+        type:
+          - boolean
+      isAutoResponse:
+        type:
+          - boolean
+      attachments:
+        type:
+          - array
+      notifications:
+        type:
+          - array
+      params:
+        type:
+          - object
+          - array
+          - "null"
+    additionalProperties: true
   folios_logs:
     type: object
     $schema: http://json-schema.org/schema#
@@ -14758,6 +15244,11 @@ schemas:
           - "null"
       folio_id:
         type: number
+      params:
+        type:
+          - object
+          - array
+          - "null"
       createdAt:
         type:
           - string
