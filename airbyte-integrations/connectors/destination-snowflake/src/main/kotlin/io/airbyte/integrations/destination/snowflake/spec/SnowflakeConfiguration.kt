@@ -4,6 +4,7 @@
 
 package io.airbyte.integrations.destination.snowflake.spec
 
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.load.command.DestinationConfiguration
@@ -75,6 +76,17 @@ internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
         "snowflakeClientInfo",
     )
 
+/**
+ * The host becomes part of the JDBC URL, where the driver reads anything after `?` as connection
+ * parameters. A scheme and a trailing `/` are accepted, because the driver accepts them.
+ */
+private fun validatedHost(host: String): String {
+    if (host.any { it == '?' || it == '#' || it == '&' }) {
+        throw ConfigErrorException("Host must be the account's host name, without parameters.")
+    }
+    return host
+}
+
 @Singleton
 class SnowflakeConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
     DestinationConfigurationFactory<SnowflakeSpecification, SnowflakeConfiguration> {
@@ -111,7 +123,7 @@ class SnowflakeConfigurationFactory(private val featureFlags: Set<FeatureFlag>) 
             }
 
         return SnowflakeConfiguration(
-            host = pojo.host,
+            host = validatedHost(pojo.host),
             role = pojo.role,
             warehouse = pojo.warehouse,
             database = pojo.database,
