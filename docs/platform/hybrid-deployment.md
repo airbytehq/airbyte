@@ -75,13 +75,13 @@ During a sync, the source and destination connectors run in your self-managed da
 The following information reaches the Airbyte control plane:
 
 - **Configuration and schema metadata**: Airbyte stores non-secret connector and connection settings, secret references, and schema metadata such as stream, table, and column names. Workloads also report the results of connector checks, discoveries, and specification requests.
-- **Sync state (checkpoints)**: Airbyte stores checkpoints in the control plane so later syncs can resume. Depending on the connector and sync mode, checkpoints can include cursor or primary key values.
+- **Sync state (checkpoints)**: Airbyte stores checkpoints in the control plane so later syncs can resume. Depending on the connector and how the connection syncs data, checkpoints can include cursor or primary key values.
 - **Job history, status, and statistics**: Airbyte stores job and attempt history and receives workload status and per-stream statistics, such as record and byte counts.
 - **Errors and failure details**: Connector errors and failure summaries can include messages and stack traces. These details can contain values from your records, even if Airbyte-managed sync logging is off.
 - **Connector Builder test data**: Test reads in Connector Builder send test records through the control plane. Normal syncs using published connectors run in the workspace's configured data plane.
 - **Airbyte-managed sync logs, if enabled**: If you ask Airbyte to enable this option, your data plane can send sync logs to Airbyte-managed storage so you can view them in the Airbyte UI. Otherwise, collect logs in your own environment. Starting with Helm chart version 2.1.0, data plane components write structured JSON logs to standard output by default.
 
-**Connector credentials**: During a sync, a container in your data plane reads connector secrets directly from your secrets manager. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. The control plane can also use it to read or write connector credentials for operations such as updating connector configuration. If you configure the store through the data plane environment, the data plane uses its local store credentials, and the control plane stores references without using those credentials to access that store.
+**Connector credentials.** A container in your data plane reads connector secrets directly from your secrets manager during a sync. If Airbyte registers the store configuration in the control plane, the data plane gets that configuration from the control plane. The control plane can also use it to read or write connector credentials for operations such as updating connector configuration. If Airbyte registers your store to use the configuration in your data plane environment, only the data plane uses the store credentials, and the control plane keeps only secret references. See [Use secret references](./enterprise-flex/data-plane.md#use-secret-references) for setup instructions.
 
 ## Network and security
 
