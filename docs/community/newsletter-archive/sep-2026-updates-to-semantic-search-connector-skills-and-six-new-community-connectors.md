@@ -1,7 +1,7 @@
 ---
-sidebar_label: "Sep 2026: Updates to Airbyte MCP and semantic search"
+sidebar_label: "Sep 2026: Updates to semantic search, connector skills, and six new community connectors"
 ---
-# Updates to Airbyte MCP and semantic search
+# Updates to semantic search, connector skills, and six new community connectors
 
 _Published September 2026._
 
