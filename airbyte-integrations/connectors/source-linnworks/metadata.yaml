@@ -7,7 +7,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: 7b86879e-26c5-4ef6-a5ce-2be5c7b46d1e
-  dockerImageTag: 0.1.66
+  dockerImageTag: 1.0.0
   dockerRepository: airbyte/source-linnworks
   documentationUrl: https://docs.airbyte.com/integrations/sources/linnworks
   githubIssueLabel: source-linnworks
@@ -20,6 +20,16 @@ data:
     oss:
       enabled: true
   releaseStage: alpha
+  releases:
+    breakingChanges:
+      1.0.0:
+        message: "The primary key of the `stock_items` stream changed from `StockItemIntId` to `StockItemId`. The Linnworks API returns `StockItemIntId` as `0` for every stock item, so destinations that deduplicate on the primary key (for example, **Full Refresh | Overwrite + Deduped**) collapsed all stock items into a single row. Users must refresh the source schema to pick up the new primary key and reset the `stock_items` stream after upgrading."
+        upgradeDeadline: "2027-01-10"
+        deadlineAction: "auto_upgrade"
+        scopedImpact:
+          - scopeType: stream
+            impactedScopes:
+              - "stock_items"
   remoteRegistries:
     pypi:
       enabled: true

@@ -3,6 +3,10 @@
   "type": "object",
   "additionalProperties": true,
   "properties": {
+    "IsVariationParent": {
+      "type": ["null", "boolean"],
+      "description": "Is variation parent"
+    },
     "Suppliers": {
       "type": "array",
       "description": "Suppliers",
@@ -300,6 +304,16 @@
         "type": "object",
         "additionalProperties": true,
         "properties": {
+          "StartDate": {
+            "type": ["null", "string"],
+            "format": "date-time",
+            "description": "Start of sale for sale prices"
+          },
+          "EndDate": {
+            "type": ["null", "string"],
+            "format": "date-time",
+            "description": "End of sale for sale prices"
+          },
           "Rules": {
             "type": "array",
             "description": "Pricing rule",
