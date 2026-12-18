@@ -1,7 +1,7 @@
 ---
-sidebar_label: "Sep 2026: Updates to semantic search, connector skills, and six new community connectors"
+sidebar_label: "Sep 2026: Updates to semantic search and connector skills, as well as six new community connectors"
 ---
-# Updates to semantic search, connector skills, and six new community connectors
+# Updates to semantic search and connector skills, as well as six new community connectors
 
 _Published September 2026._
 
@@ -67,7 +67,7 @@ Connect Airbyte to Okta or Microsoft Entra ID to automatically add new users bas
 
 [![News & Updates](https://userimg-assets.customeriomail.com/images/client-env-112679/01M28TMMP364HA1505D46N6G9K.png)](https://docs.airbyte.com/release_notes)
 
-## Auth gets your agent in the door. It does not get it to an answer.
+## Auth gets your agent in the door. It does not get it to an answer
 
 Credentials solve access. They do not solve memory, discovery, or cross-document relationships. Pre-indexing that data first closes the gap: benchmarks show up to 80% fewer tokens, 40% fewer tool calls, and up to 90% lower cost on multi-source queries.
 

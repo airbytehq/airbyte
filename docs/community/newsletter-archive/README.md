@@ -3,7 +3,7 @@
 Past issues of the Airbyte community newsletter, newest first.
 
 - [Nov 2026: The Airbyte MCP is live, plus semantic search and nine certified connectors](./nov-2026-the-airbyte-mcp-is-live-plus-semantic-search-and-nine-certified-connectors.md)
-- [Sep 2026: Updates to semantic search, connector skills, and six new community connectors](./sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors.md)
+- [Sep 2026: Sep 2026: Updates to semantic search and connector skills, as well as six new community connectors](./sep-2026-updates-to-semantic-search-connector-skills-and-six-new-community-connectors.md)
 - [Aug 2026: Semantic search now covers Google Drive and Granola](./aug-2026-semantic-search-now-covers-google-drive-and-granola.md)
 - [Jul 2026: Agents can now write to Salesforce and HubSpot](./jul-2026-agents-can-now-write-to-salesforce-and-hubspot.md)
 - [Jun 2026: Team workspaces for agentic data](./jun-2026-airbyte-agents-now-supports-teams.md)

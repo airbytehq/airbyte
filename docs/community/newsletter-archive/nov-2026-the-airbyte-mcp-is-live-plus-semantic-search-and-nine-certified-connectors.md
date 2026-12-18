@@ -13,7 +13,7 @@ We've been busy here at Airbyte HQ. In case you missed it, we recently announced
 
 We're really excited about this release because it came directly from community feedback. If you didn't get your two cents in from the last survey, we've got you covered. We have another survey for you. **Let us know what you'd like to see next from Airbyte [here](https://forms.gle/jk3j93GKAZr1nbAo7).** (You can take the survey regardless of whether you answered the last one; we just want to keep hearing from you.) Fill it out for a chance to win a $100 gift card.
 
-If you're concerned about all this work distracting from connector work, don't worry. **We certified 12 new connectors**, as well as a big upgrade to both the MySQL and BigQuery sources.
+**Nine connectors moved to the certified tier**, and we shipped major upgrades to both the MySQL and BigQuery sources.
 
 We're also releasing new webinars. Our next webinar is about implementing a hybrid deployment with Airbyte Flex, on November 18.
 
