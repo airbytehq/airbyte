@@ -338,6 +338,7 @@ Starting with version 2.9.0, the connector stores the refresh token when you aut
 - The connector refreshes tokens only for github.com. For GitHub Enterprise Server and GitHub Enterprise Cloud with data residency, it keeps the token it received and does not refresh it.
 - A self-managed deployment needs an Airbyte version that passes the refresh token to the connector. With an older version, the connector receives only the access token and does not refresh it.
 - GitHub replaces the refresh token at every refresh, and a refresh token expires after six months. If the source does not sync for six months, authenticate it again.
+- A refresh token works only once. If two connections that use this source sync at the same time, or you test the source while it syncs, and both need a new access token, one of them can fail with a message to authenticate again. The other one has already saved a new token, so run the failed sync again before you authenticate again.
 - If you turn off **Expire user access tokens** for an app that a source already uses, create a new source instead of authenticating the existing one again.
 
 If the connector cannot refresh the token in your setup, do one of the following:
