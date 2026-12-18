@@ -73,7 +73,7 @@ The following retry defaults apply to Airbyte Core. The failure limits count fai
 15. `JOB_KUBE_NODE_SELECTORS` - Defines one or more Job pod node selectors. Each k=v pair is separated by a `,`. For example: `key1=value1,key2=value2`. It is the pod node selectors of the sync job and the default pod node selectors fallback for others jobs.
 16. `JOB_KUBE_ANNOTATIONS` - Defines one or more Job pod annotations. Each k=v pair is separated by a `,`. For example: `key1=value1,key2=value2`. It is the pod annotations of the sync job and the default pod annotations fallback for others jobs.
 17. `JOB_KUBE_MAIN_CONTAINER_IMAGE_PULL_POLICY` - Defines the Job pod connector image pull policy.
-18. `JOB_KUBE_MAIN_CONTAINER_IMAGE_PULL_SECRET` - Defines the Job pod connector image pull secret. Useful when hosting private images.
+18. `JOB_KUBE_MAIN_CONTAINER_IMAGE_PULL_SECRET` - Names the Kubernetes secret for pulling private connector images. To set it with Helm, see [Kubernetes deployments](using-custom-connectors.md#for-kubernetes-airbyte-deployments).
 19. `JOB_KUBE_SIDECAR_CONTAINER_IMAGE_PULL_POLICY` - Defines the image pull policy on the sidecar containers in the Job pod. Useful when there are cluster policies enforcing to always pull.
 20. `JOB_KUBE_SOCAT_IMAGE` - Defines the Job pod socat image.
 21. `JOB_KUBE_BUSYBOX_IMAGE` - Defines the Job pod busybox image.
@@ -130,7 +130,7 @@ See [State and Logging Storage](../deploying-airbyte/integrations/storage.md) fo
 
 ## Launcher
 
-1. `WORKLOAD_LAUNCHER_PARALLELISM` - Defines the number of jobs that can be started at once. Defaults to 10.
+1. `WORKLOAD_LAUNCHER_PARALLELISM` - Sets how many workloads each launcher replica can start at once from each queue: default and high priority. The default is 10 per queue, not 10 across both queues. Set this limit in Helm with `workloadLauncher.parallelism`.
 
 ## Data Retention
 

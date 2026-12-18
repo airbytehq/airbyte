@@ -27,15 +27,16 @@ Follow these best practices to minimize resource issues.
 
 ### Configuration Hierarchy
 
-Start with the lowest-precedence configuration that's appropriate, then override that with more specific configurations as needed.
+Start with the broadest setting that meets your needs. For each resource setting, a more specific value overrides a broader one. From lowest to highest precedence:
 
-- Set instance-wide configurations if Airbyte's default is unsuitable for you
-- Use connector definition configurations when possible
-- Apply connection-specific configurations for exceptional cases
+1. Instance-wide settings apply unless you set a more specific value.
+2. Connector definition settings apply to all sources or destinations of that connector type.
+3. Individual source or destination settings apply to that configured source or destination across its connections. Airbyte stores these job-specific overrides in the `actor.resource_requirements` database field.
+4. Connection settings apply to a single connection.
 
 We recommend that you start with the default resource allocations set by Airbyte. These should be sufficient for most use cases.
 
-If you suspect insufficient resources, confirm the issue in Airbyte's [logs](#debugging). If the logs indicate a CPU or memory issue, increase allocations only for affected connector definitions. Apply connection-specific overrides as a last resort.
+If you suspect insufficient resources, confirm the issue in Airbyte's [logs](#debugging). If the logs show a CPU or memory issue, increase resources only where you need them. Use a connector definition setting if the issue affects the whole connector type. Otherwise, apply the override to the affected source, destination, or connection.
 
 ## Configuring Instance-Wide Requirements
 
