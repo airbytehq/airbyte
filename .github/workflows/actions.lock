@@ -235,6 +235,7 @@ workflows:
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
+        - 'google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093'
         - 'peter-evans/create-pull-request@c0f553fe549906ede9cf27b5156039d195d2ece0'
         - 'slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c'
     '.github/workflows/force-merge-command.yml':
@@ -419,6 +420,7 @@ workflows:
     '.github/workflows/version-yank-command.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
+        - 'google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093'
     '.github/workflows/welcome-message.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043'
