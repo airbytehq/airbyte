@@ -38,3 +38,4 @@ acceptance_tests:
       - config_path: "secrets/config.json"
         configured_catalog_path: "integration_tests/configured_catalog.json"
       - config_path: "secrets/config_manager_account.json"
+# CI trigger: run integration tests (do not merge)
