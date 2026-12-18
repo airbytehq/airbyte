@@ -13,13 +13,7 @@ There are four types of jobs in Airbyte.
 
 It is possible to configure resources for all four jobs, but this article focuses on Sync jobs as it's the most frequently run job and typically the one you want to configure.
 
-There are three ways to configure connector resource requirements for a sync. The narrower in scope the configuration, the higher the precedence.
-
-| Configuration type   | Description                                                               | Precedence | Overrides                           | Overridden by       |
-| -------------------- | ------------------------------------------------------------------------- | ---------- | ----------------------------------- | ------------------- |
-| Instance-wide        | Applies to all containers.                                                | Lowest     | Nothing                             | All others          |
-| Connector definition | Applies to all connectors of that type (for example, all Stripe sources). | Middle     | Instance-wide                       | Connection-specific |
-| Connection-specific  | Applies to one source and destination combination.                        | Highest    | Instance-wide, connector definition | Nothing             |
+You can configure connector resources for a sync at four levels, from instance-wide defaults to settings for a single connection.
 
 ## Best Practices for Allocating Resources
 
@@ -31,7 +25,7 @@ Start with the broadest setting that meets your needs. For each resource setting
 
 1. Instance-wide settings apply unless you set a more specific value.
 2. Connector definition settings apply to all sources or destinations of that connector type.
-3. Individual source or destination settings apply to that configured source or destination across its connections. Airbyte stores these job-specific overrides in the `actor.resource_requirements` database field.
+3. Individual source or destination settings apply to that configured source or destination across its connections. On a self-managed deployment, use **Connector Resource Allocation** in the source or destination settings if that option is available. It sets CPU and memory requests for syncs. You can also use the self-managed configuration API to set a sync override in `resourceAllocation.jobSpecific` when you create or update a source or destination.
 4. Connection settings apply to a single connection.
 
 We recommend that you start with the default resource allocations set by Airbyte. These should be sufficient for most use cases.

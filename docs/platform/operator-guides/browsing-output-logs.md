@@ -38,7 +38,7 @@ If a sync was completed across multiple attempts, downloading the logs will unio
 
 <AppliesTo oss />
 
-On Kubernetes, each sync attempt runs in one replication pod with separate `source`, `destination`, and `orchestrator` containers. To read a container's logs directly, follow these steps:
+On Kubernetes, each sync attempt runs in one replication pod with separate `source`, `destination`, and `orchestrator` containers. The source and destination send their output to the orchestrator, which collects their logs. To read the sync logs directly, follow these steps:
 
 1. In **Job History**, find the job ID and the attempt you want to inspect. The pod name follows the format `replication-job-JOB_ID-attempt-ATTEMPT_ID`. In the pod name, Airbyte numbers the first attempt `0`.
 
@@ -48,10 +48,10 @@ On Kubernetes, each sync attempt runs in one replication pod with separate `sour
    kubectl get pods --namespace airbyte
    ```
 
-3. Read the logs for the container you want to inspect. Replace the namespace and pod name with the ones from the previous step. This example reads the source logs for job `123`:
+3. Read the `orchestrator` container logs. Replace the namespace and pod name with the ones from the previous step. This example reads the sync logs for job `123`:
 
    ```bash
-   kubectl logs --namespace airbyte replication-job-123-attempt-0 --container source
+   kubectl logs --namespace airbyte replication-job-123-attempt-0 --container orchestrator
    ```
 
-   Replace `source` with `destination` or `orchestrator` to read logs from those containers. If Kubernetes has already removed the pod, [download the logs](#download-the-logs) from Airbyte instead.
+   If Kubernetes has already removed the pod, [download the logs](#download-the-logs) from Airbyte instead.
