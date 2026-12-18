@@ -40,9 +40,9 @@ data:
         message: "Prune units schema, add guestBreakdown back to reservations stream, fix connector API stream links in the docs, lower retries, disable connector auto schema generation."
         upgradeDeadline: "2025-05-10"
       5.0.0:
-        message: "Removes the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams, which return the same records as `units` and `units_types`, and removes the `_links` field from `quotes`. If you sync either removed stream, sync `units` or `units_types` instead and refresh the source schema. If you sync `quotes`, update downstream uses of the `_links` column, and expect every `quotes` record's `_airbyte_record_md5` to change once after the upgrade. Connections that don't sync these streams aren't affected. See the [migration guide](https://docs.airbyte.com/integrations/sources/track-pms-migrations#upgrading-to-500)."
-        upgradeDeadline: "2027-04-09"
-        deadlineAction: "auto_upgrade"
+        message: "Removes the `units_daily_pricing_parent` and `units_types_daily_pricing_parent` streams, which return the same records as `units` and `units_types`, and removes the `_links` field from `quotes`. If you sync either removed stream, sync `units` or `units_types` instead and refresh the source schema. If you sync `quotes`, update downstream uses of the `_links` column, and note that quotes that previously contained `_links` can have a different `_airbyte_record_md5` after the upgrade, even if the other fields are unchanged. Back up the retired stream tables and any `quotes._links` history you need before upgrading. Connections that don't sync these streams aren't affected. See the [migration guide](https://docs.airbyte.com/integrations/sources/track-pms-migrations#upgrading-to-500)."
+        upgradeDeadline: "2027-01-29"
+        deadlineAction: "disable"
         scopedImpact:
           - scopeType: stream
             impactedScopes:
