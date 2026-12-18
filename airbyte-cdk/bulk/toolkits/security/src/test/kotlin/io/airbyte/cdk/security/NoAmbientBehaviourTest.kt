@@ -18,7 +18,10 @@ import org.junit.jupiter.api.Test
  *
  * The third rule holds for the test fixtures too: they run in the JVM of the connector that a test
  * exercises, where a JVM-wide setting, such as a default trust store, would change what the
- * connector does.
+ * connector does. It has one exception, which [ALLOWED_IN_TEST_FIXTURES] names: the class of the
+ * conformance suite that collects the standard streams calls `System.setOut` and `System.setErr`
+ * for the time of one call of a harness, and puts the earlier streams back. The main code has no
+ * exception.
  */
 class NoAmbientBehaviourTest {
 
@@ -43,8 +46,52 @@ class NoAmbientBehaviourTest {
 
     @Test
     fun noClassChangesAJvmWideSettingOrStartsAProcess() {
-        val output: List<OutputFile> = ModuleFiles.mainOutput() + ModuleFiles.testFixturesOutput()
-        assertEquals(emptyList<String>(), jvmWideReferences(output))
+        assertEquals(emptyList<String>(), jvmWideReferences(ModuleFiles.mainOutput()))
+        assertEquals(
+            emptyList<String>(),
+            jvmWideReferences(ModuleFiles.testFixturesOutput(), ALLOWED_IN_TEST_FIXTURES),
+        )
+    }
+
+    /**
+     * The exception is as narrow as it is written: the one class calls the two methods, so no entry
+     * of it is left over, and no other class and no other method is covered by it.
+     */
+    @Test
+    fun theOneExceptionIsTheCaptureOfTheStandardStreams() {
+        val setOut = Method("java/lang/System", "setOut")
+        val setErr = Method("java/lang/System", "setErr")
+        assertEquals(
+            mapOf(STANDARD_STREAMS_CLASS to listOf(setOut, setErr)),
+            ALLOWED_IN_TEST_FIXTURES,
+        )
+
+        val capture: OutputFile =
+            ModuleFiles.testFixturesOutput().single { it.name == STANDARD_STREAMS_CLASS }
+        assertEquals(
+            listOf("${capture.name} calls $setOut", "${capture.name} calls $setErr"),
+            jvmWideReferences(listOf(capture)),
+        )
+        assertEquals(
+            emptyList<String>(),
+            ModuleFiles.mainOutput().filter { it.name == capture.name },
+        )
+
+        // The same calls in a class of another name are found.
+        val other = OutputFile("io/airbyte/cdk/security/conformance/Other.class", capture.bytes)
+        assertEquals(
+            listOf("${other.name} calls $setOut", "${other.name} calls $setErr"),
+            jvmWideReferences(listOf(other), ALLOWED_IN_TEST_FIXTURES),
+        )
+        // Another call in the class of that name is found.
+        val subject: OutputFile = classFileOf(StandardStreamsSubject::class.java)
+        assertEquals(
+            listOf("$STANDARD_STREAMS_CLASS calls java/lang/System.setIn"),
+            jvmWideReferences(
+                listOf(OutputFile(STANDARD_STREAMS_CLASS, subject.bytes)),
+                ALLOWED_IN_TEST_FIXTURES,
+            ),
+        )
     }
 
     /** The scans read the classes of every component, in both source sets. */
@@ -142,6 +189,8 @@ class NoAmbientBehaviourTest {
     @Test
     fun theChecksFindAJvmWideSettingAndAProcess() {
         val systemProperty: OutputFile = classFileOf(SystemPropertySubject::class.java)
+        val systemProperties: OutputFile = classFileOf(SystemPropertiesObjectSubject::class.java)
+        val streams: OutputFile = classFileOf(StandardStreamsSubject::class.java)
         val provider: OutputFile = classFileOf(SecurityProviderSubject::class.java)
         val tlsDefaults: OutputFile = classFileOf(TlsDefaultsSubject::class.java)
         val process: OutputFile = classFileOf(ProcessSubject::class.java)
@@ -149,13 +198,26 @@ class NoAmbientBehaviourTest {
         val plain: OutputFile = classFileOf(PlainSubject::class.java)
         val found: List<String> =
             jvmWideReferences(
-                listOf(systemProperty, provider, tlsDefaults, process, exitHook, plain),
+                listOf(
+                    systemProperty,
+                    systemProperties,
+                    streams,
+                    provider,
+                    tlsDefaults,
+                    process,
+                    exitHook,
+                    plain,
+                ),
             )
         assertEquals(
             listOf(
                 "${systemProperty.name} calls java/lang/System.setProperty",
                 "${systemProperty.name} calls java/lang/System.setProperties",
                 "${systemProperty.name} calls java/lang/System.clearProperty",
+                "${systemProperties.name} calls java/lang/System.getProperties",
+                "${streams.name} calls java/lang/System.setOut",
+                "${streams.name} calls java/lang/System.setErr",
+                "${streams.name} calls java/lang/System.setIn",
                 "${provider.name} calls java/security/Security.addProvider",
                 "${provider.name} calls java/security/Security.insertProviderAt",
                 "${provider.name} calls java/security/Security.removeProvider",
@@ -197,12 +259,18 @@ class NoAmbientBehaviourTest {
     private fun discoveryResources(output: List<OutputFile>): List<String> =
         output.map { it.name }.filter { name -> DISCOVERY_DIRECTORIES.any { name.startsWith(it) } }
 
-    private fun jvmWideReferences(output: List<OutputFile>): List<String> =
+    /** @param allowed class file name to the methods of [JVM_WIDE_METHODS] that it may call. */
+    private fun jvmWideReferences(
+        output: List<OutputFile>,
+        allowed: Map<String, List<Method>> = emptyMap(),
+    ): List<String> =
         output
             .filter { it.isClass }
             .flatMap { file ->
                 val references: ClassFileReferences = ClassFileReferences.parse(file.bytes)
-                JVM_WIDE_METHODS.filter { references.calls(it) }.map { "${file.name} calls $it" } +
+                val exceptions: List<Method> = allowed[file.name].orEmpty()
+                JVM_WIDE_METHODS.filter { references.calls(it) && it !in exceptions }
+                    .map { "${file.name} calls $it" } +
                     PROCESS_CLASSES.filter { references.usesClass(it) }
                         .map { "${file.name} uses $it" }
             }
@@ -230,6 +298,12 @@ class NoAmbientBehaviourTest {
                 Method("java/lang/System", "setProperty"),
                 Method("java/lang/System", "setProperties"),
                 Method("java/lang/System", "clearProperty"),
+                // The object that holds the system properties: whoever has it can change them.
+                Method("java/lang/System", "getProperties"),
+                // The standard streams of the JVM.
+                Method("java/lang/System", "setOut"),
+                Method("java/lang/System", "setErr"),
+                Method("java/lang/System", "setIn"),
                 Method("java/security/Security", "addProvider"),
                 Method("java/security/Security", "insertProviderAt"),
                 Method("java/security/Security", "removeProvider"),
@@ -242,5 +316,23 @@ class NoAmbientBehaviourTest {
             )
 
         val PROCESS_CLASSES = listOf("java/lang/ProcessBuilder", "java/lang/Process")
+
+        const val STANDARD_STREAMS_CLASS =
+            "io/airbyte/cdk/security/conformance/StandardStreams.class"
+
+        /**
+         * The one exception, in the test fixtures only: the `secrets` case of the conformance suite
+         * looks at what a connector writes to `System.out` and `System.err`, so the class that
+         * collects it puts its own streams in front of the two for the time of one call of a
+         * harness. It may call these two methods and no other method of [JVM_WIDE_METHODS].
+         */
+        val ALLOWED_IN_TEST_FIXTURES: Map<String, List<Method>> =
+            mapOf(
+                STANDARD_STREAMS_CLASS to
+                    listOf(
+                        Method("java/lang/System", "setOut"),
+                        Method("java/lang/System", "setErr"),
+                    ),
+            )
     }
 }

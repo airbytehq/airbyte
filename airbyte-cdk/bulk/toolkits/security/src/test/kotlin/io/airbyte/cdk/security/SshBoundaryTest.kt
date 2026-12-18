@@ -94,6 +94,16 @@ class SshBoundaryTest {
             baseSshReferences(listOf(OutputFile(POLICY_CLASS, subject.bytes))),
         )
         assertEquals(emptyList<String>(), sshClientReferences(listOf(subject, plain)))
+
+        // A class that names a type of the SSH client library is found, under any name: the
+        // library has no exception.
+        val client: OutputFile = classFileOf(SshClientSubject::class.java)
+        assertEquals(listOf(client.name), sshClientReferences(listOf(subject, client, plain)))
+        assertEquals(
+            listOf(POLICY_CLASS),
+            sshClientReferences(listOf(OutputFile(POLICY_CLASS, client.bytes))),
+        )
+        assertEquals(emptyList<String>(), baseSshReferences(listOf(client)))
     }
 
     private fun baseSshImports(sources: List<SourceFile>): List<String> =

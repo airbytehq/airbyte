@@ -6,6 +6,7 @@ import jakarta.inject.Named
 import java.io.File
 import java.security.Provider
 import java.security.Security
+import java.util.Properties
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 
@@ -17,8 +18,25 @@ import javax.net.ssl.SSLContext
 internal class SystemPropertySubject {
     fun run() {
         System.setProperty("io.airbyte.cdk.security.test", "value")
-        System.setProperties(System.getProperties())
+        System.setProperties(Properties())
         System.clearProperty("io.airbyte.cdk.security.test")
+    }
+}
+
+/** Changes system properties through the object that holds them. */
+internal class SystemPropertiesObjectSubject {
+    fun run() {
+        System.getProperties().setProperty("io.airbyte.cdk.security.test", "value")
+        System.getProperties()["io.airbyte.cdk.security.test"] = "value"
+    }
+}
+
+/** Replaces the standard streams of the JVM. */
+internal class StandardStreamsSubject {
+    fun run() {
+        System.setOut(System.out)
+        System.setErr(System.err)
+        System.setIn(System.`in`)
     }
 }
 
@@ -55,6 +73,10 @@ internal class ExitHookSubject {
 
 internal class SshSubject {
     fun run(method: SshTunnelMethodConfiguration?): Boolean = method == null
+}
+
+internal class SshClientSubject {
+    fun run(client: org.apache.sshd.client.SshClient?): Boolean = client == null
 }
 
 internal class InjectionSubject(@param:Named("subject") val value: String)
