@@ -1797,6 +1797,37 @@ schemas:
             - object
             - "null"
           additionalProperties: true
+          properties:
+            family:
+              type:
+                - string
+                - "null"
+              description: Family of the unit, such as percentage.
+            id:
+              type:
+                - integer
+                - "null"
+              description: Identifier of the unit.
+            name:
+              type:
+                - string
+                - "null"
+              description: Name of the unit, such as percent.
+            plural:
+              type:
+                - string
+                - "null"
+              description: Plural form of the name.
+            scale_factor:
+              type:
+                - number
+                - "null"
+              description: Factor for scaling between units of the same family.
+            short_name:
+              type:
+                - string
+                - "null"
+              description: Abbreviation of the unit, such as %.
         description: The primary unit and the per unit of the metric.
       timestamp:
         type:

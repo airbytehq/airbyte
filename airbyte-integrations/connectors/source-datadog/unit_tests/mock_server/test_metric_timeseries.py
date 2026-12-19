@@ -131,6 +131,7 @@ class TestMetricTimeseriesStream(TestCase):
         stream = next(stream for stream in catalog.streams if stream.name == _STREAM)
         keys = {tuple(record[field] for [field] in stream.source_defined_primary_key) for record in records}
         assert len(keys) == len(records) == 6
+        assert unit[0].keys() <= stream.json_schema["properties"]["unit"]["items"]["properties"].keys()
         for record in records:
             assert record["unit"] == unit
             assert record.keys() <= stream.json_schema["properties"].keys()
