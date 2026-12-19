@@ -75,6 +75,7 @@ To sync the values of your metrics, add an entry to **Metric Queries** with a na
 - End the query with a rollup that fits evenly into a day, such as 3600 (hourly) or 86400 (daily) seconds. Without a rollup, Datadog chooses the interval. A rollup that crosses midnight UTC, such as a daily rollup in another time zone or a weekly rollup, fails its stream with an error, because its values would cover only part of each period.
 - The connector queries each UTC day separately, so `cumsum()` and `integral()` start again at every midnight UTC. For a running total over more than one day, leave the function out and calculate the total in your destination.
 - Each incremental sync reads the last two days again to pick up late points. Use a deduping sync mode to keep one record for each point.
+- Points that arrive later than that are not picked up. Datadog accepts them only for metrics with [Historical Metrics Ingestion](https://docs.datadoghq.com/metrics/custom_metrics/historical_metrics/) turned on. Refresh the stream after you submit such points.
 - If you change a query but keep its name, refresh the stream to load the history of the new query.
 
 ## IP allow list
