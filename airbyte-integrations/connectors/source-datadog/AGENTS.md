@@ -176,6 +176,8 @@ The standard tests read every discovered stream except those under `empty_stream
 - the deleted side of `dashboards` and `service_level_objectives`;
 - a 429 and its wait, the `synthetic_tests` 404 and the `metrics` 410.
 
+The standard tests do not discover the metric query streams, because the test configuration holds no query. Only the mock tests cover them; section 10 lists what was read live by hand.
+
 **Why this matters:** A green run of the standard tests says little about paging, deleted records and error handling on this account. A change there needs the mock tests, and where it matters a read against a larger account.
 
 ## 9. Left for the Next Major Release

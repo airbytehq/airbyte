@@ -29,6 +29,6 @@ poe test-integration-tests   # the CDK's standard tests, with secrets/config.jso
 
 - `unit_tests/pyproject.toml` pins `airbyte-cdk` to the version of the base image in `metadata.yaml`. Bump the two together.
 - A unit test that runs longer than 30 seconds ends the whole run without a summary. That is the timeout catching a paginator that never stops.
-- The standard tests read every stream except those listed under `empty_streams` in `acceptance-test-config.yml`. Each of those needs a mock test file, and a unit test fails when one is missing.
+- The standard tests read every stream except those listed under `empty_streams` in `acceptance-test-config.yml`. Each of those needs a mock test file, and a unit test fails when one is missing. They do not discover the metric query streams, because the test configuration holds no query, so only the mock tests cover those.
 - `integration_tests/abnormal_state.json` holds a state far in the future for `logs` and `audit_logs`, in the format the cursor writes. A new incremental stream needs a state there, except the metric query streams, which exist only when the configuration holds a query.
 - `integration_tests/invalid_config.json` holds made-up keys of the right length, so the failed connection test reaches Datadog and gets its 403.
