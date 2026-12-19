@@ -166,6 +166,21 @@ class TestMetricTimeseriesStream(TestCase):
         assert saved_state(output) == {"timestamp": "2026-01-03T04:00:00Z"}
 
     @HttpMocker()
+    def test_saves_the_newest_point_when_the_start_is_not_midnight(self, http_mocker: HttpMocker) -> None:
+        # With no start date the stream starts 30 days before the sync, at 09:30 on December 5.
+        without_start_date = ConfigBuilder().with_metric_query("jobs", _JOBS).build()
+        for offset in range(28):
+            http_mocker.get(_day(str(datetime.date(2025, 12, 6) + datetime.timedelta(days=offset))), _answer())
+        http_mocker.get(_day("2026-01-03"), _answer(_series("team:a", [("2026-01-03T04:00", 2.0)])))
+
+        for config in (without_start_date, _config(start_date="2026-01-01T05:00:00Z")):
+            with now_is(_NOW):
+                output = read_stream(_STREAM, SyncMode.incremental, config=config)
+
+            assert output.errors == []
+            assert saved_state(output) == {"timestamp": "2026-01-03T04:00:00Z"}
+
+    @HttpMocker()
     def test_the_next_sync_reads_the_last_two_days_again(self, http_mocker: HttpMocker) -> None:
         days = [_day("2026-01-02"), _day("2026-01-03"), _day("2026-01-04")]
         for request in days:

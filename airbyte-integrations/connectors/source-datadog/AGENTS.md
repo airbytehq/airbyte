@@ -197,7 +197,7 @@ One stream with a partition for each query looks simpler and loses data. In the 
 
 The streams call `GET /api/v1/query` (`QueryMetrics`) and not `POST /api/v2/query/timeseries`, which Datadog recommends. The v2 answer holds `times`, `series` and `values` as parallel arrays, which the declarative extractors cannot join. The v1 answer holds the points inside each series, so a `RecordExpander` emits one record for each point.
 
-Each request covers one UTC day (`step: P1D` with `clamping: DAY`). The cursor caps `end_date` at the current UTC time before clamping, so the day of the sync is never read, even with a future end date. A rollup bucket that is only partly inside the window has a wrong value, not a missing one, so a rollup has to divide a day. The `record_filter` drops null points and any bucket that starts outside the window. `lookback_window` is `P2D`: each sync reads the last two days again, because points can arrive late.
+Each request covers one UTC day (`step: P1D` with `clamping: DAY`). The cursor caps `end_date` at the current UTC time before clamping, so the day of the sync is never read, even with a future end date. `start_datetime` is rounded up to the next midnight UTC: the CDK rounds the first window up but not the start of the saved state, so with a start later in the day the two never join, the state never advances, and every sync reads the whole range again. A rollup bucket that is only partly inside the window has a wrong value, not a missing one, so a rollup has to divide a day. The `record_filter` drops null points and any bucket that starts outside the window. `lookback_window` is `P2D`: each sync reads the last two days again, because points can arrive late.
 
 Read live on 2026-12-17:
 

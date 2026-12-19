@@ -364,8 +364,9 @@ definitions:
         start_datetime:
           type: MinMaxDatetime
           datetime: >-
-            {{ config['start_date'] or day_delta(-30,
-            format='%Y-%m-%dT%H:%M:%SZ') }}
+            {{ format_datetime(str_to_datetime(config['start_date'] or
+            day_delta(-30, format='%Y-%m-%dT%H:%M:%SZ')) +
+            duration('PT23H59M59S'), '%Y-%m-%dT00:00:00Z') }}
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
         end_datetime:
           type: MinMaxDatetime
