@@ -318,9 +318,14 @@ definitions:
                 action: FAIL
                 failure_type: config_error
                 predicate: >-
-                  {{ response is mapping and response.get('to_date') is number and
-                  (response.get('series') or []) | selectattr('end', 'number')
-                  | selectattr('end', 'ge', response.get('to_date')) | list | length > 0 }}
+                  {%- set rollup = namespace(fits=true) -%}
+                  {%- for series in ((response.get('series') or []) if response is mapping else [])
+                  if (series['interval'] is number and series['interval'] > 0 and 86400 % series['interval'] != 0)
+                  or (series['end'] is number and response.get('to_date') is number
+                  and series['end'] >= response.get('to_date')) -%}
+                  {%- set rollup.fits = false -%}
+                  {%- endfor -%}
+                  {{ not rollup.fits }}
                 error_message: >-
                   A metric query has a rollup that does not fit into a UTC day, so its
                   values would be incomplete. In the Metric queries field, end the query

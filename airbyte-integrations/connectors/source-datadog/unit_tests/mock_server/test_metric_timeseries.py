@@ -21,6 +21,7 @@ _STREAM = "metric_timeseries_jobs"
 _JOBS = "sum:jobs.finished{env:prod} by {team}.as_count().rollup(sum, 3600)"
 _CPU = "avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)"
 _NOW = datetime.datetime(2026, 1, 4, 9, 30, tzinfo=datetime.timezone.utc)
+_TO_DATE = int(_NOW.replace(hour=0, minute=0).timestamp()) * 1000  # Datadog's `to_date` in the answer for 2026-01-03.
 
 
 def _epoch(moment: str) -> int:
@@ -404,10 +405,25 @@ class TestMetricTimeseriesStream(TestCase):
         ]
 
     @HttpMocker()
-    def test_a_rollup_that_crosses_midnight_names_the_field(self, http_mocker: HttpMocker) -> None:
-        # A day in Los Angeles starts at 08:00 UTC, so the request that ends at midnight UTC holds 16 of its 24 hours.
-        day = {**_series("team:a", [("2026-01-03T08:00", 16.0)]), "interval": 86400, "end": _epoch("2026-01-04T08:00") * 1000 - 1000}
-        http_mocker.get(_day("2026-01-03"), _answer(day, to_date=_epoch("2026-01-04") * 1000))
+    def test_a_weekly_rollup_names_the_field(self, http_mocker: HttpMocker) -> None:
+        # Datadog answers a weekly rollup on the Sunday the week starts, with one point that holds the week so far.
+        query = "sum:jobs.finished{env:prod} by {team}.as_count().rollup(sum, weekly)"
+        week = {**_series("team:a", [("2026-01-04T00:00", 7.0)]), "interval": 604800, "end": _epoch("2026-01-11") * 1000 - 1000}
+        http_mocker.get(_day("2026-01-04", query), _answer(week, to_date=_epoch("2026-01-05") * 1000))
+
+        with now_is(_NOW + datetime.timedelta(days=1)):
+            output = read_stream(_STREAM, config=_config(("jobs", query), start_date="2026-01-04T00:00:00Z"), expecting_error=True)
+
+        assert output.records == []
+        [error] = stream_errors(output, _STREAM)
+        assert error.failure_type == FailureType.config_error
+        assert "does not fit into a UTC day" in error.message
+
+    @HttpMocker()
+    def test_a_series_that_does_not_end_before_to_date_names_the_field(self, http_mocker: HttpMocker) -> None:
+        # The check of `end` is a second guard: it does not need a usable `interval`.
+        late = {**_series("team:a", [("2026-01-03T23:00", 1.0)]), "interval": None, "end": _TO_DATE}
+        http_mocker.get(_day("2026-01-03"), _answer(late, to_date=_TO_DATE))
 
         with now_is(_NOW):
             output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
@@ -419,14 +435,27 @@ class TestMetricTimeseriesStream(TestCase):
 
     @HttpMocker()
     def test_a_rollup_that_ends_at_midnight_is_read(self, http_mocker: HttpMocker) -> None:
-        # Datadog reports `end` as the last second of the last bucket.
-        hour = {**_series("team:a", [("2026-01-03T23:00", 1.0)]), "end": _epoch("2026-01-04") * 1000 - 1000}
-        http_mocker.get(_day("2026-01-03"), _answer(hour, to_date=_epoch("2026-01-04") * 1000))
+        # For a rollup in seconds that divides a day, Datadog reports `end` as one second before `to_date`.
+        hour = {**_series("team:a", [("2026-01-03T23:00", 1.0)]), "end": _TO_DATE - 1000}
+        http_mocker.get(_day("2026-01-03"), _answer(hour, to_date=_TO_DATE))
 
         with now_is(_NOW):
             output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"))
 
         assert _rows(output) == [("env:prod,team:a", "2026-01-03T23:00:00Z", 1.0)]
+
+    @HttpMocker()
+    def test_a_daily_rollup_with_a_time_zone_is_read(self, http_mocker: HttpMocker) -> None:
+        # Datadog stamps the point of a day in Los Angeles at its midnight, 08:00 UTC. `interval` and `end` are those of a UTC day.
+        query = "sum:jobs.finished{env:prod} by {team}.as_count().rollup(sum, daily, 'America/Los_Angeles')"
+        day = {**_series("team:a", [("2026-01-03T08:00", 24.0)]), "interval": 86400, "end": _TO_DATE - 1000}
+        http_mocker.get(_day("2026-01-03", query), _answer(day, to_date=_TO_DATE))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(("jobs", query), start_date="2026-01-03T00:00:00Z"))
+
+        assert output.errors == []
+        assert _rows(output) == [("env:prod,team:a", "2026-01-03T08:00:00Z", 24.0)]
 
     @HttpMocker()
     def test_a_missing_permission_is_named(self, http_mocker: HttpMocker) -> None:
@@ -521,10 +550,50 @@ def test_rejected_query_message_survives_an_unexpected_body(body: str) -> None:
     ]
 
 
+@pytest.mark.parametrize(("interval", "first", "end"), [(25200, 21600, -10801000), (7000, 4800, -2401000)], ids=["25200", "7000"])
+def test_a_rollup_in_seconds_that_does_not_divide_a_day_names_the_field(interval: int, first: int, end: int) -> None:
+    # Its buckets are not aligned to the day, and Datadog can report an `end` before `to_date` for it, so only `interval` shows it.
+    query = f"sum:jobs.finished{{env:prod}} by {{team}}.as_count().rollup(sum, {interval})"
+    midnight = datetime.datetime(2026, 1, 3)
+    points = [((midnight + datetime.timedelta(seconds=offset)).isoformat(), 1.0) for offset in range(first, 86400, interval)]
+    series = {**_series("team:a", points), "interval": interval, "end": _TO_DATE + end}
+    with HttpMocker() as http_mocker, now_is(_NOW):
+        http_mocker.get(_day("2026-01-03", query), _answer(series, to_date=_TO_DATE))
+
+        output = read_stream(_STREAM, config=_config(("jobs", query), start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+    assert output.records == []
+    [error] = stream_errors(output, _STREAM)
+    assert error.failure_type == FailureType.config_error
+    assert "does not fit into a UTC day" in error.message
+
+
+@pytest.mark.parametrize(
+    ("rollup", "to_date"),
+    [
+        pytest.param({"end": _TO_DATE - 1000}, _TO_DATE, id="no interval"),
+        pytest.param({"interval": 0, "end": _TO_DATE - 1000}, _TO_DATE, id="interval 0"),
+        pytest.param({"interval": None, "end": _TO_DATE - 1000}, _TO_DATE, id="interval null"),
+        pytest.param({"interval": 3600, "end": None}, _TO_DATE, id="end null"),
+        pytest.param({"interval": 3600, "end": _TO_DATE - 1000}, None, id="to_date null"),
+    ],
+)
+def test_a_rollup_field_that_is_not_a_usable_number_does_not_fail_the_stream(rollup: dict[str, Any], to_date: int | None) -> None:
+    series = _series("team:a", [("2026-01-03T23:00", 1.0)])
+    del series["interval"]
+    with HttpMocker() as http_mocker, now_is(_NOW):
+        http_mocker.get(_day("2026-01-03"), _answer({**series, **rollup}, to_date=to_date))
+
+        output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"))
+
+    assert output.errors == []
+    assert _rows(output) == [("env:prod,team:a", "2026-01-03T23:00:00Z", 1.0)]
+
+
 def test_the_messages_that_point_to_the_field_use_its_title() -> None:
     title = get_source().spec(logging.getLogger("airbyte")).connectionSpecification["properties"]["metric_queries"]["title"]
-    late_bucket = {**_series("team:a", [("2026-01-03T08:00", 16.0)]), "end": _epoch("2026-01-04T08:00") * 1000 - 1000}
-    answers = [datadog_error(400, ["Error parsing query: unable to parse"]), _answer(late_bucket, to_date=_epoch("2026-01-04") * 1000)]
+    uneven = {**_series("team:a", [("2026-01-03T06:00", 1.0)]), "interval": 25200}
+    answers = [datadog_error(400, ["Error parsing query: unable to parse"]), _answer(uneven)]
 
     for answer in answers:
         with HttpMocker() as http_mocker, now_is(_NOW):
