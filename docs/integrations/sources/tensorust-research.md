@@ -36,6 +36,6 @@ Join `research_items.sample_id` to `sample_status.id`. The `observed_at` field r
 
 | Version | Date | Pull Request | Subject |
 | --- | --- | --- | --- |
-| 0.1.0 | 2026-12-19 | Pending | New source for Tensorust Research |
+| 0.1.0 | 2026-12-19 | [94549](https://github.com/airbytehq/airbyte/pull/94549) | New source for Tensorust Research |
 
 </details>
