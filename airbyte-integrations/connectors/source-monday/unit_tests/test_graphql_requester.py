@@ -173,6 +173,40 @@ def test_build_items_incremental_query(monday_requester):
     )
 
 
+def test_build_boards_query_without_board_ids_omits_ids_argument(monday_requester):
+    monday_requester.config = {"board_ids": []}
+
+    query = monday_requester._build_query(object_name="boards", field_schema={"id": {"type": "integer"}})
+
+    assert query == "boards{id}"
+
+
+def test_build_boards_query_with_board_ids_filters_by_ids(monday_requester):
+    monday_requester.config = {"board_ids": [1, 2]}
+
+    query = monday_requester._build_query(object_name="boards", field_schema={"id": {"type": "integer"}})
+
+    assert query == "boards(ids:[1, 2]){id}"
+
+
+def test_build_items_query_without_board_ids_omits_ids_argument(monday_requester):
+    monday_requester.config = {"board_ids": []}
+
+    query = monday_requester._build_items_query("items_page", {"id": {"type": "integer"}}, sub_page=None)
+
+    assert query == "boards{items_page(limit:100){id}}"
+
+
+def test_build_activity_query_without_board_ids_omits_ids_argument(monday_requester):
+    monday_requester.config = {"board_ids": []}
+
+    query = monday_requester._build_activity_query(
+        "activity_logs", {"id": {"type": "integer"}}, sub_page=None, stream_slice={"start_time": "1"}
+    )
+
+    assert query == "boards{activity_logs(limit:100){id}}"
+
+
 def test_get_request_headers(monday_requester):
     headers = monday_requester.get_request_headers()
 
