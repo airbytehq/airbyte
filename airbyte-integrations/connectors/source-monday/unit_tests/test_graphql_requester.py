@@ -194,7 +194,7 @@ def test_build_items_query_without_board_ids_omits_ids_argument(monday_requester
 
     query = monday_requester._build_items_query("items_page", {"id": {"type": "integer"}}, sub_page=None)
 
-    assert query == "boards{items_page(limit:100){id}}"
+    assert query == "boards{items_page(limit:100){cursor,items{id}}}"
 
 
 def test_build_activity_query_without_board_ids_omits_ids_argument(monday_requester):
