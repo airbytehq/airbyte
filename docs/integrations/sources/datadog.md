@@ -19,12 +19,11 @@ An API key is required as well as an API application key. See the [Datadog API a
 5. Enter your `application_key` - Datadog application key.
 6. Enter your `query` - Optional. Type your query to filter records when collecting data from Logs and AuditLogs stream.
 7. Enter your `limit` - Number of records to collect per request.
-8. Enter your `start_date` - Optional. Start date to filter records when collecting data from Logs and AuditLogs stream.
-9. Enter your `end_date` - Optional. End date to filter records when collecting data from Logs and AuditLogs stream.
-10. Enter your `queries` - Optional. Multiple queries resulting in multiple streams.
-    1. Enter the `name`- Optional. Query Name.
-    2. Select the `data_source` from dropdown - Optional. Supported data sources - metrics, cloud_cost, logs, rum.
-    3. Enter the `query`- Optional. A classic query string. Example - `"kubernetes_state.node.count{*}"`, `"@type:resource @resource.status_code:>=400 @resource.type:(xhr OR fetch)"`
+8. Enter your `start_date` - Optional. Start date to filter records when collecting data from the Logs, AuditLogs and metric query streams. The first sync sends one request per day since this date for each metric query.
+9. Enter your `end_date` - Optional. End date to filter records when collecting data from the Logs, AuditLogs and metric query streams.
+10. Enter your `metric_queries` - Optional. Each query becomes a stream with the values of the metric. See [Metric queries](#metric-queries). Leave the older `queries` field empty: no stream reads it.
+    1. Enter the `name` - Required. Letters, digits and underscores only.
+    2. Enter the `query` - Required. A Datadog metric query. Example - `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`
 11. Click **Set up source**.
 
 ### For Airbyte OSS:
@@ -35,12 +34,11 @@ An API key is required as well as an API application key. See the [Datadog API a
 4. Enter your `application_key` - Datadog application key.
 5. Enter your `query` - Optional. Type your query to filter records when collecting data from Logs and AuditLogs stream.
 6. Enter your `limit` - Number of records to collect per request.
-7. Enter your `start_date` - Optional. Start date to filter records when collecting data from Logs and AuditLogs stream.
-8. Enter your `end_date` - Optional. End date to filter records when collecting data from Logs and AuditLogs stream.
-9. Enter your `queries` - Optional. Multiple queries resulting in multiple streams.
-   1. Enter the `name`- Required. Query Name.
-   2. Select the `data_source` - Required. Supported data sources - metrics, cloud_cost, logs, rum.
-   3. Enter the `query`- Required. A classic query string. Example - `"kubernetes_state.node.count{*}"`, `"@type:resource @resource.status_code:>=400 @resource.type:(xhr OR fetch)"`
+7. Enter your `start_date` - Optional. Start date to filter records when collecting data from the Logs, AuditLogs and metric query streams. The first sync sends one request per day since this date for each metric query.
+8. Enter your `end_date` - Optional. End date to filter records when collecting data from the Logs, AuditLogs and metric query streams.
+9. Enter your `metric_queries` - Optional. Each query becomes a stream with the values of the metric. See [Metric queries](#metric-queries). Leave the older `queries` field empty: no stream reads it.
+   1. Enter the `name` - Required. Letters, digits and underscores only.
+   2. Enter the `query` - Required. A Datadog metric query. Example - `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`
 10. Click **Set up source**.
 
 ## Supported sync modes
