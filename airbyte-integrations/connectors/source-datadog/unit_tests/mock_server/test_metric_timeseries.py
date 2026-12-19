@@ -157,6 +157,45 @@ class TestMetricTimeseriesStream(TestCase):
         http_mocker.assert_number_of_calls(yesterday, 1)
 
     @HttpMocker()
+    def test_a_sync_in_the_last_second_of_a_day_does_not_read_that_day(self, http_mocker: HttpMocker) -> None:
+        # The second that the cursor adds to the end reaches midnight here, and `max_datetime` takes it back.
+        yesterday = _day("2026-01-03")
+        http_mocker.get(yesterday, _answer())
+
+        with now_is(datetime.datetime(2026, 1, 4, 23, 59, 59, tzinfo=datetime.timezone.utc)):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"))
+
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(yesterday, 1)
+
+    @HttpMocker()
+    def test_end_date_reads_through_the_last_whole_day(self, http_mocker: HttpMocker) -> None:
+        # January 2 is the last whole UTC day that each of these end dates covers.
+        end_dates = ("2026-01-02T23:59:59Z", "2026-01-03T00:00:00Z", "2026-01-03T12:00:00Z")
+        last_day = _day("2026-01-02")
+        http_mocker.get(last_day, _answer(_series("team:a", [("2026-01-02T23:00", 1.0)])))
+
+        for end_date in end_dates:
+            with now_is(_NOW):
+                output = read_stream(_STREAM, config={**_config(), "end_date": end_date})
+
+            assert output.errors == []
+            assert _rows(output) == [("env:prod,team:a", "2026-01-02T23:00:00Z", 1.0)]
+        http_mocker.assert_number_of_calls(last_day, len(end_dates))
+
+    @HttpMocker()
+    def test_a_far_future_end_date_does_not_overflow(self, http_mocker: HttpMocker) -> None:
+        yesterday = _day("2026-01-03")
+        http_mocker.get(yesterday, _answer())
+        config = {**_config(start_date="2026-01-03T00:00:00Z"), "end_date": "9999-12-31T23:59:59Z"}
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=config)
+
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(yesterday, 1)
+
+    @HttpMocker()
     def test_saves_the_newest_point(self, http_mocker: HttpMocker) -> None:
         http_mocker.get(_day("2026-01-02"), _answer(_series("team:a", [("2026-01-02T04:00", 1.0)])))
         http_mocker.get(_day("2026-01-03"), _answer(_series("team:a", [("2026-01-03T04:00", 2.0)])))
