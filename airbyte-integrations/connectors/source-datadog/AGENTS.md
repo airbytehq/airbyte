@@ -109,6 +109,8 @@ The missing-permission filter matches on a `predicate` over the response body an
 
 The templates that read the body accept a body that is not JSON, a JSON body that is not an object, a body without `errors`, and an `errors` value that is not a list of strings. The messages cut Datadog's text at 300 characters.
 
+A 429 body can carry `status: error` next to `errors` (`DataDog/datadog-agent#28497` quotes one), and a 5xx body may have the same shape, so the `status` filter of the metric query streams ignores any body that has `errors`. It tests `not response.get('errors')` and not `'errors' not in response`: a failed 200 that carries `errors: []` must still fail the stream, or the saved state moves past a day that was not read. It declares no `http_codes` either, because a filter matches on its codes or on its predicate, and `200` would fail every successful answer.
+
 `logs`, `metrics`, `synthetic_tests` and the metric query streams have a handler of their own that lists the stream's filters first and then the two shared filters by `$ref`.
 
 **Why this matters:** A `config_error` stops the retries and shows its message to the user, so each one must name a cause the user can fix. A filter added to `definitions.error_handler` has to be added to the four stream handlers as well. A retry of the `metrics` 410 cannot succeed: without its filter the CDK repeats the request five times and then fails with a system error.

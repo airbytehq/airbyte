@@ -302,7 +302,8 @@ definitions:
                 action: FAIL
                 failure_type: system_error
                 predicate: >-
-                  {{ response is mapping and (response.get('status') or 'ok') != 'ok' }}
+                  {{ response is mapping and not response.get('errors')
+                  and (response.get('status') or 'ok') != 'ok' }}
                 error_message: >-
                   Datadog could not run a metric query: {{ ((response.get('error')
                   or 'no reason given') | string)[:300] }}

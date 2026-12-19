@@ -3,7 +3,7 @@
 import datetime
 import json
 from typing import Any
-from unittest import TestCase
+from unittest import TestCase, mock
 
 from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
@@ -248,6 +248,49 @@ class TestMetricTimeseriesStream(TestCase):
 
         assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
             (FailureType.system_error, "Datadog could not run a metric query: query timed out")
+        ]
+
+    @HttpMocker()
+    def test_retries_an_error_answer_that_also_has_a_status(self, http_mocker: HttpMocker) -> None:
+        # Datadog sends 429s in this shape too. A 503 takes the same path without the wait of the API budget.
+        request = _day("2026-01-03")
+        error = {"status": "error", "code": 503, "errors": ["Service Unavailable"]}
+        points = [("2026-01-03T04:00", 1.0)]
+        http_mocker.get(request, [HttpResponse(json.dumps(error), 503), _answer(_series("team:a", points))])
+
+        with now_is(_NOW), mock.patch("time.sleep"):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"))
+
+        assert output.errors == []
+        assert _rows(output) == [("env:prod,team:a", "2026-01-03T04:00:00Z", 1.0)]
+        http_mocker.assert_number_of_calls(request, 2)
+
+    @HttpMocker()
+    def test_an_error_in_a_200_answer_with_an_empty_errors_list_fails_the_stream(self, http_mocker: HttpMocker) -> None:
+        # Skipping this answer would move the saved state past a day that was not read.
+        http_mocker.get(_day("2026-01-03"), _answer(status="error", error="query timed out", errors=[]))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
+            (FailureType.system_error, "Datadog could not run a metric query: query timed out")
+        ]
+
+    @HttpMocker()
+    def test_a_rejected_key_keeps_its_message_when_the_answer_has_a_status(self, http_mocker: HttpMocker) -> None:
+        error = {"status": "error", "code": 403, "errors": ["Forbidden"]}
+        http_mocker.get(_day("2026-01-03"), HttpResponse(json.dumps(error), 403))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
+            (
+                FailureType.config_error,
+                "Datadog rejected the API Key or the Application Key: Forbidden. "
+                "Check that both keys are complete and valid and belong to the selected Site.",
+            )
         ]
 
     @HttpMocker()
