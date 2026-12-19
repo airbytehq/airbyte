@@ -220,8 +220,7 @@ Read live on 2026-12-19, in requests for whole UTC days. In every answer `to_dat
 - `daily` with a time zone 8 hours behind UTC: `interval` is 86400 and `end` is one second before `to_date`, as for a UTC day. The answer holds one point, 8 hours after the start of the window, and its value is the whole local day, including the 8 hours after `to`.
 - `weekly`: the answer has a series only on the day the week starts, a Sunday, with one point at the start of the window for the week so far. `interval` is 604800, and `end` is almost 6 days after `to_date`. `monthly` answers the same way on the first of the month, with an `interval` of 2678400 for 31 days, and a rollup of 172800 seconds on every second day.
 - A rollup in seconds that does not divide 86400 (50000, 25200 and 7000 were read): the points start with the first bucket that begins inside the window, and they do not add up to the day. `end` was after `to_date` in some answers and before it in others.
-
-Not read: a `daily` rollup with a time zone on a day when the clocks change there. If Datadog reports the 23 or 25 hours of that day as `interval`, the filter fails the stream on that day.
+- `daily` with a time zone on a day when the clocks change there (a 25-hour day in two zones and a 23-hour day in one): `interval` is still 86400 and `end` is one second before `to_date`, and the value of the point is the whole 23 or 25 hours of that local day. The filter does not fail the stream on those days.
 
 `request_parameters.to` is computed from the epoch of the window end. `format_datetime` with `%s` on a datetime object uses the time zone of the machine, so it must be given the string.
 
