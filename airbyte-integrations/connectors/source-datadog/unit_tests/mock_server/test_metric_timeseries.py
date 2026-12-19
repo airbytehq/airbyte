@@ -6,6 +6,8 @@ import logging
 from typing import Any
 from unittest import TestCase, mock
 
+from jsonschema import validate
+
 from airbyte_cdk.models import FailureType, Status, SyncMode
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 from unit_tests.conftest import get_source, now_is, read_stream, saved_state, state_of, stream_errors
@@ -113,6 +115,25 @@ class TestMetricTimeseriesStream(TestCase):
         values = [record.record.data["value"] for record in output.records]
         assert sorted(values) == sorted(value for _, value in points)
         assert all(isinstance(value, int | float) for value in values)
+
+    @HttpMocker()
+    def test_series_have_their_own_keys_and_fit_the_declared_schema(self, http_mocker: HttpMocker) -> None:
+        config = _config(start_date="2026-01-03T00:00:00Z")
+        unit = [{"family": "percentage", "id": 17, "name": "percent", "plural": "percent", "scale_factor": 1.0, "short_name": "%"}, None]
+        series = {**_series("team:a", [("2026-01-03T04:00", 1.5), ("2026-01-03T05:00", 2.5)]), "unit": unit}
+        http_mocker.get(_day("2026-01-03"), _answer(series, {**series, "query_index": 1}, {**series, "scope": "env:prod,team:b"}))
+
+        with now_is(_NOW):
+            records = [message.record.data for message in read_stream(_STREAM, config=config).records]
+
+        catalog = get_source(config).discover(logging.getLogger("airbyte"), config)
+        stream = next(stream for stream in catalog.streams if stream.name == _STREAM)
+        keys = {tuple(record[field] for [field] in stream.source_defined_primary_key) for record in records}
+        assert len(keys) == len(records) == 6
+        for record in records:
+            assert record["unit"] == unit
+            assert record.keys() <= stream.json_schema["properties"].keys()
+            validate(record, stream.json_schema)
 
     @HttpMocker()
     def test_drops_empty_points_and_points_outside_the_day(self, http_mocker: HttpMocker) -> None:
