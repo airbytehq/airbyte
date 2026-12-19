@@ -297,8 +297,10 @@ definitions:
                 failure_type: config_error
                 http_codes:
                   - 400
+                predicate: >-
+                  {{ response is mapping and 'Invalid query' in (response.get('error') or '') | string }}
                 error_message: >-
-                  {%- set errors = response.get('errors') if response is mapping else none -%}
+                  {%- set errors = (response.get('errors') or response.get('error')) if response is mapping else none -%}
                   {%- set details = (errors if errors is string else (errors | select('string') | join(', ')
                   if errors is sequence and errors is not mapping else ''))[:300] -%}
                   Datadog rejected a metric query{{ ': ' ~ details if details

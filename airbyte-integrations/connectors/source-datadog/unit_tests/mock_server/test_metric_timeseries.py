@@ -334,6 +334,20 @@ class TestMetricTimeseriesStream(TestCase):
         ]
 
     @HttpMocker()
+    def test_an_invalid_query_in_a_200_answer_names_the_field(self, http_mocker: HttpMocker) -> None:
+        http_mocker.get(_day("2026-01-03"), _answer(status="error", error="Invalid query input: unsupported mode for moving_rollup"))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
+            (
+                FailureType.config_error,
+                "Datadog rejected a metric query: Invalid query input: unsupported mode for moving_rollup. Check the Metric Queries field.",
+            )
+        ]
+
+    @HttpMocker()
     def test_an_error_in_a_200_answer_fails_the_stream(self, http_mocker: HttpMocker) -> None:
         http_mocker.get(_day("2026-01-03"), _answer(status="error", error="query timed out"))
 
