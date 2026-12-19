@@ -132,6 +132,14 @@ There can be at most 18,278 columns in Google Sheets in a worksheet.
 
 You cannot create more than 200 worksheets within single spreadsheet.
 
+**Formulas**
+
+Full Refresh - Overwrite syncs clear every value in the worksheets Airbyte syncs to, including formulas, and delete the rows from the previous sync. Every sync inserts new rows for the records it writes. Google Sheets moves cell references when rows are inserted or deleted, so in the examples below, where `stream` is a synced worksheet:
+
+- Formulas inside a synced worksheet are removed by every Full Refresh - Overwrite sync. Put your calculations in a separate worksheet.
+- Formulas in other worksheets that reference specific rows of a synced worksheet, such as `=stream!B5` or `stream!A2:B100`, don't follow the synced data. After a sync, they show `#REF!` or an empty cell.
+- To reference synced data, use whole columns, such as `stream!B:B` or `QUERY(stream!A:Z, …)`, or `INDEX(stream!B:B, 5)` to get a specific row.
+
 #### Note:
 
 - The underlying process of record normalization is applied to avoid data corruption during the write process. This handles two scenarios:
