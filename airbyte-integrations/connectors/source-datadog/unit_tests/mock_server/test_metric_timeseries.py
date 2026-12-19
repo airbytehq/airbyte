@@ -6,6 +6,7 @@ import logging
 from typing import Any
 from unittest import TestCase, mock
 
+import pytest
 from jsonschema import validate
 
 from airbyte_cdk.models import FailureType, Status, SyncMode
@@ -483,3 +484,25 @@ class TestMetricTimeseriesStream(TestCase):
 
         assert status.status == Status.FAILED
         assert "metric_timeseries_cpu is not available: Datadog rejected a metric query" in status.message
+
+
+@pytest.mark.parametrize("name", ["", "cpu usage", "cpu-usage", "{{ cpu }}"])
+def test_a_name_with_other_characters_is_refused_before_any_request(name: str) -> None:
+    with HttpMocker():  # It answers nothing, so a request would end in another error.
+        output = read_stream(f"metric_timeseries_{name}", config=_config((name, _JOBS)), expecting_error=True)
+
+    [error] = [message.trace.error for message in output.errors]
+    assert error.failure_type == FailureType.config_error
+    assert error.message.startswith(f"Config validation error: {name!r} does not match")
+
+
+@pytest.mark.parametrize("entry", [{"query": _JOBS}, {"name": "jobs"}], ids=["no-name", "no-query"])
+def test_an_entry_without_a_name_or_a_query_is_refused_before_any_request(entry: dict[str, str]) -> None:
+    config = {**ConfigBuilder().build(), "metric_queries": [entry]}
+    with HttpMocker():  # It answers nothing, so a request would end in another error.
+        output = read_stream(_STREAM, config=config, expecting_error=True)
+
+    [error] = [message.trace.error for message in output.errors]
+    assert error.failure_type == FailureType.config_error
+    assert error.message.startswith("Config validation error: ")
+    assert error.message.endswith("is a required property")
