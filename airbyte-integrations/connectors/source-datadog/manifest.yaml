@@ -271,6 +271,7 @@ definitions:
         - timestamp
       $parameters:
         required_permission: timeseries_query
+        metric_query: placeholder
       retriever:
         type: SimpleRetriever
         requester:
@@ -278,7 +279,7 @@ definitions:
           path: v1/query
           http_method: GET
           request_parameters:
-            query: placeholder
+            query: "{{ parameters['metric_query'] }}"
             from: >-
               {{ format_datetime(stream_interval['start_time'], '%s') }}
             to: >-
@@ -380,7 +381,7 @@ definitions:
           fields:
             - path:
                 - query
-              value: placeholder
+              value: "{{ parameters['metric_query'] }}"
               value_type: string
             - path:
                 - timestamp
@@ -737,19 +738,8 @@ dynamic_streams:
           value_type: string
         - type: ComponentMappingDefinition
           field_path:
-            - retriever
-            - requester
-            - request_parameters
-            - query
-          value: "{{ components_values['query'] }}"
-          value_type: string
-        - type: ComponentMappingDefinition
-          field_path:
-            - transformations
-            - "0"
-            - fields
-            - "0"
-            - value
+            - $parameters
+            - metric_query
           value: "{{ components_values['query'] }}"
           value_type: string
 

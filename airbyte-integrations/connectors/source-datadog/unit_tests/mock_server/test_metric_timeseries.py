@@ -208,6 +208,17 @@ class TestMetricTimeseriesStream(TestCase):
         assert _rows(output) == [("env:prod,host:x", "2026-01-01T04:00:00Z", 50.5)]
         assert output.records[0].record.data["query"] == _CPU
 
+    @HttpMocker()
+    def test_the_query_is_sent_and_stored_as_typed(self, http_mocker: HttpMocker) -> None:
+        for query in ("avg:x{*} {{ 1 + 1 }}", "sum:app.stream_state.count{*}"):
+            http_mocker.get(_day("2026-01-03", query), _answer(_series("team:a", [("2026-01-03T04:00", 1.0)])))
+
+            with now_is(_NOW):
+                output = read_stream(_STREAM, config=_config(("jobs", query), start_date="2026-01-03T00:00:00Z"))
+
+            assert output.errors == []
+            assert [record.record.data["query"] for record in output.records] == [query]
+
     def test_there_is_no_stream_without_queries(self) -> None:
         for config in (ConfigBuilder().build(), {**ConfigBuilder().build(), "metric_queries": []}):
             names = [stream.name for stream in get_source(config).streams(config)]

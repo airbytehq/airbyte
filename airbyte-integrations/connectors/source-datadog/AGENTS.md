@@ -205,4 +205,6 @@ Read live on 2026-12-17:
 
 `request_parameters.to` is computed from the epoch of the window end. `format_datetime` with `%s` on a datetime object uses the time zone of the machine, so it must be given the string.
 
+The query text reaches the stream as data. One mapping writes it to `$parameters.metric_query`, and the request parameter and the `query` field read `parameters['metric_query']`. A mapping that writes the text into `request_parameters` or into the `AddFields` value makes the CDK render it as a template a second time: `{{ 1 + 1 }}` in a query is then sent as `2`, and a metric name that contains `stream_state` fails the stream before any request. The `metric_query: placeholder` line has to stay, because a mapping only updates a path that exists.
+
 **Why this matters:** A change of the step, the clamping or the filter can store the value of a partial day under the timestamp of a whole one, and nothing fails. Renaming an entry starts a new stream; changing the query under the same name keeps the old cursor, so the new query needs a refresh to fill its history.
