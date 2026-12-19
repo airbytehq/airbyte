@@ -111,9 +111,11 @@ def test_concurrency_follows_num_workers(config: Mapping[str, Any], workers: int
     assert concurrency_level.get_concurrency_level() == workers
 
 
-@pytest.mark.parametrize("stream", STREAMS)
+@pytest.mark.parametrize("stream", [*STREAMS, "metric_timeseries"])
 def test_every_stream_keeps_the_shared_retries_and_backoff(stream: str) -> None:
-    streams = {definition["name"]: definition for definition in get_source().resolved_manifest["streams"]}
+    manifest = get_source().resolved_manifest
+    definitions = [*manifest["streams"], *(dynamic["stream_template"] for dynamic in manifest["dynamic_streams"])]
+    streams = {definition["name"]: definition for definition in definitions}
 
     error_handler = streams[stream]["retriever"]["requester"]["error_handler"]
 

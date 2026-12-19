@@ -14,7 +14,7 @@ from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 from unit_tests.conftest import get_source, now_is, read_stream, saved_state, state_of, stream_errors
 from unit_tests.mock_server.config import ConfigBuilder
 from unit_tests.mock_server.request_builder import DatadogRequestBuilder
-from unit_tests.mock_server.response_builder import datadog_error
+from unit_tests.mock_server.response_builder import UNEXPECTED_ERROR_BODIES, datadog_error
 
 
 _STREAM = "metric_timeseries_jobs"
@@ -507,3 +507,15 @@ def test_an_entry_without_a_name_or_a_query_is_refused_before_any_request(entry:
     assert error.failure_type == FailureType.config_error
     assert error.message.startswith("Config validation error: ")
     assert error.message.endswith("is a required property")
+
+
+@pytest.mark.parametrize("body", UNEXPECTED_ERROR_BODIES.values(), ids=UNEXPECTED_ERROR_BODIES.keys())
+def test_rejected_query_message_survives_an_unexpected_body(body: str) -> None:
+    with HttpMocker() as http_mocker, now_is(_NOW):
+        http_mocker.get(_day("2026-01-03"), HttpResponse(body, 400))
+
+        output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+    assert [error.message for error in stream_errors(output, _STREAM)] == [
+        "Datadog rejected a metric query. Check the Metric Queries field."
+    ]
