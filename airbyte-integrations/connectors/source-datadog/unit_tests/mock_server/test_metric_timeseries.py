@@ -2,6 +2,7 @@
 
 import datetime
 import json
+import logging
 from typing import Any
 from unittest import TestCase, mock
 
@@ -233,6 +234,24 @@ class TestMetricTimeseriesStream(TestCase):
 
             assert output.errors == []
             assert [record.record.data["query"] for record in output.records] == [query]
+
+    @HttpMocker()
+    def test_a_point_keeps_its_key_when_the_query_is_edited(self, http_mocker: HttpMocker) -> None:
+        # A deduping sync then keeps one row for the point, and the length of a query cannot break a key column.
+        keys = []
+        for query in (_JOBS, f"default_zero({_JOBS})"):
+            config = _config(("jobs", query), start_date="2026-01-03T00:00:00Z")
+            http_mocker.get(_day("2026-01-03", query), _answer(_series("team:a", [("2026-01-03T04:00", 1.0)])))
+
+            with now_is(_NOW):
+                [record] = read_stream(_STREAM, config=config).records
+
+            catalog = get_source(config).discover(logging.getLogger("airbyte"), config)
+            stream = next(stream for stream in catalog.streams if stream.name == _STREAM)
+            keys.append(tuple(record.record.data[field] for [field] in stream.source_defined_primary_key))
+            assert record.record.data["query"] == query
+
+        assert keys[0] == keys[1]
 
     def test_there_is_no_stream_without_queries(self) -> None:
         for config in (ConfigBuilder().build(), {**ConfigBuilder().build(), "metric_queries": []}):

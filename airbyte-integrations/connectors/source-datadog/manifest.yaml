@@ -265,7 +265,6 @@ definitions:
       type: DeclarativeStream
       name: metric_timeseries
       primary_key:
-        - query
         - query_index
         - scope
         - timestamp
