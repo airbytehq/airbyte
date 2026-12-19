@@ -328,6 +328,31 @@ class TestMetricTimeseriesStream(TestCase):
         ]
 
     @HttpMocker()
+    def test_a_rollup_that_crosses_midnight_names_the_field(self, http_mocker: HttpMocker) -> None:
+        # A day in Los Angeles starts at 08:00 UTC, so the request that ends at midnight UTC holds 16 of its 24 hours.
+        day = {**_series("team:a", [("2026-01-03T08:00", 16.0)]), "interval": 86400, "end": _epoch("2026-01-04T08:00") * 1000 - 1000}
+        http_mocker.get(_day("2026-01-03"), _answer(day, to_date=_epoch("2026-01-04") * 1000))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        assert output.records == []
+        [error] = stream_errors(output, _STREAM)
+        assert error.failure_type == FailureType.config_error
+        assert "does not fit into a UTC day" in error.message
+
+    @HttpMocker()
+    def test_a_rollup_that_ends_at_midnight_is_read(self, http_mocker: HttpMocker) -> None:
+        # Datadog reports `end` as the last second of the last bucket.
+        hour = {**_series("team:a", [("2026-01-03T23:00", 1.0)]), "end": _epoch("2026-01-04") * 1000 - 1000}
+        http_mocker.get(_day("2026-01-03"), _answer(hour, to_date=_epoch("2026-01-04") * 1000))
+
+        with now_is(_NOW):
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"))
+
+        assert _rows(output) == [("env:prod,team:a", "2026-01-03T23:00:00Z", 1.0)]
+
+    @HttpMocker()
     def test_a_missing_permission_is_named(self, http_mocker: HttpMocker) -> None:
         http_mocker.get(_day("2026-01-03"), datadog_error(403, ["Forbidden", "Failed permission authorization checks"]))
 

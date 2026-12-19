@@ -306,6 +306,17 @@ definitions:
                 error_message: >-
                   Datadog could not run a metric query: {{ ((response.get('error')
                   or 'no reason given') | string)[:300] }}
+              - type: HttpResponseFilter
+                action: FAIL
+                failure_type: config_error
+                predicate: >-
+                  {{ response is mapping and response.get('to_date') is number and
+                  (response.get('series') or []) | selectattr('end', 'number')
+                  | selectattr('end', 'ge', response.get('to_date')) | list | length > 0 }}
+                error_message: >-
+                  A metric query has a rollup that does not fit into a UTC day, so its
+                  values would be incomplete. In the Metric Queries field, end the query
+                  with a rollup in seconds that divides 86400, such as .rollup(sum, 3600).
               - $ref: "#/definitions/missing_permission_filter"
               - $ref: "#/definitions/rejected_keys_filter"
         record_selector:
