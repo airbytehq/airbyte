@@ -60,6 +60,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-12-15 | [#PR](https://github.com/airbytehq/airbyte/pull/#PR) | New Source: DarkEye |
+| 0.1.0 | 2026-12-15 | [94546](https://github.com/airbytehq/airbyte/pull/94546) | New Source: DarkEye |
 
 </details>
