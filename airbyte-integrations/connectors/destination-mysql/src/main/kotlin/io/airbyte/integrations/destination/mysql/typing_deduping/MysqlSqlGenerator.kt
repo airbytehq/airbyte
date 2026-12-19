@@ -107,15 +107,29 @@ class MysqlSqlGenerator : JdbcSqlGenerator(namingTransformer = MySQLNameTransfor
 
                 var extractedValue: Field<*> = extractColumnAsJson(column.key)
                 if (!(isStruct || isArray || (type === AirbyteProtocolType.UNKNOWN))) {
-                    // Primitive types need to use JSON_VALUE to (a) strip quotes from strings, and
-                    // (b) cast json null to sql null.
+                    // Primitive types need to (a) strip quotes from strings, and
+                    // (b) cast json null to sql null. JSON_VALUE does both, but it returns
+                    // VARCHAR(512) by default and silently turns longer strings into NULL.
+                    // JSON_UNQUOTE returns the full value, so use it and handle non-scalars
+                    // explicitly.
+                    val jsonType = jsonTypeof(extractedValue)
                     extractedValue =
-                        DSL.function(
-                            "JSON_VALUE",
-                            String::class.java,
-                            extractedValue,
-                            DSL.`val`("$"),
-                        )
+                        DSL.case_()
+                            .`when`<Any?>(
+                                extractedValue
+                                    .isNull()
+                                    .or(jsonType.eq("NULL"))
+                                    .or(jsonType.eq("OBJECT"))
+                                    .or(jsonType.eq("ARRAY")),
+                                DSL.`val`<Any?>(null as Any?),
+                            )
+                            .else_(
+                                DSL.function(
+                                    "JSON_UNQUOTE",
+                                    String::class.java,
+                                    extractedValue,
+                                ),
+                            )
                 }
                 if (isStruct) {
                     return@map DSL.case_()
