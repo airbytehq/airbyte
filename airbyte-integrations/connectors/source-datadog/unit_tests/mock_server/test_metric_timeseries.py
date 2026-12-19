@@ -331,7 +331,7 @@ class TestMetricTimeseriesStream(TestCase):
         assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
             (
                 FailureType.config_error,
-                "Datadog rejected a metric query: Error parsing query: unable to parse. Check the Metric Queries field.",
+                "Datadog rejected a metric query: Error parsing query: unable to parse. Check the Metric queries field.",
             )
         ]
 
@@ -345,7 +345,7 @@ class TestMetricTimeseriesStream(TestCase):
         assert [(error.failure_type, error.message) for error in stream_errors(output, _STREAM)] == [
             (
                 FailureType.config_error,
-                "Datadog rejected a metric query: Invalid query input: unsupported mode for moving_rollup. Check the Metric Queries field.",
+                "Datadog rejected a metric query: Invalid query input: unsupported mode for moving_rollup. Check the Metric queries field.",
             )
         ]
 
@@ -517,5 +517,20 @@ def test_rejected_query_message_survives_an_unexpected_body(body: str) -> None:
         output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
 
     assert [error.message for error in stream_errors(output, _STREAM)] == [
-        "Datadog rejected a metric query. Check the Metric Queries field."
+        "Datadog rejected a metric query. Check the Metric queries field."
     ]
+
+
+def test_the_messages_that_point_to_the_field_use_its_title() -> None:
+    title = get_source().spec(logging.getLogger("airbyte")).connectionSpecification["properties"]["metric_queries"]["title"]
+    late_bucket = {**_series("team:a", [("2026-01-03T08:00", 16.0)]), "end": _epoch("2026-01-04T08:00") * 1000 - 1000}
+    answers = [datadog_error(400, ["Error parsing query: unable to parse"]), _answer(late_bucket, to_date=_epoch("2026-01-04") * 1000)]
+
+    for answer in answers:
+        with HttpMocker() as http_mocker, now_is(_NOW):
+            http_mocker.get(_day("2026-01-03"), answer)
+
+            output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
+
+        [error] = stream_errors(output, _STREAM)
+        assert f"the {title} field" in error.message

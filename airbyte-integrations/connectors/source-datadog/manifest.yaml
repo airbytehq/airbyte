@@ -304,7 +304,7 @@ definitions:
                   {%- set details = (errors if errors is string else (errors | select('string') | join(', ')
                   if errors is sequence and errors is not mapping else ''))[:300] -%}
                   Datadog rejected a metric query{{ ': ' ~ details if details
-                  else '' }}. Check the Metric Queries field.
+                  else '' }}. Check the Metric queries field.
               - type: HttpResponseFilter
                 action: FAIL
                 failure_type: system_error
@@ -323,7 +323,7 @@ definitions:
                   | selectattr('end', 'ge', response.get('to_date')) | list | length > 0 }}
                 error_message: >-
                   A metric query has a rollup that does not fit into a UTC day, so its
-                  values would be incomplete. In the Metric Queries field, end the query
+                  values would be incomplete. In the Metric queries field, end the query
                   with a rollup in seconds that divides 86400, such as .rollup(sum, 3600).
               - $ref: "#/definitions/missing_permission_filter"
               - $ref: "#/definitions/rejected_keys_filter"
@@ -975,6 +975,7 @@ spec:
                 The name of the stream, after the prefix metric_timeseries_.
                 Use a different name for each query.
               pattern: ^[a-zA-Z0-9_]+$
+              pattern_descriptor: Use letters, numbers, or underscores.
               order: 0
               title: Name
             query:
@@ -985,7 +986,7 @@ spec:
               examples:
                 - avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)
         order: 9
-        title: Metric Queries
+        title: Metric queries
         default: []
       num_workers:
         type: integer
