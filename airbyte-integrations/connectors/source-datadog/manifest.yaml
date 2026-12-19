@@ -6,6 +6,12 @@ check:
   type: CheckStream
   stream_names:
     - dashboards
+  dynamic_streams_check_configs:
+    - type: DynamicStreamCheckConfig
+      dynamic_stream_name: metric_timeseries
+  config_overrides:
+    start_date: ""
+    end_date: ""
 
 definitions:
   streams:

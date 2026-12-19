@@ -27,7 +27,7 @@ An application key can be scoped: "Scoped application keys are granted only the 
 | `metric_timeseries_<name>` | `QueryMetrics` (v1) | `timeseries_query` |
 | `incident_teams` | none: `GET /api/v2/teams` is no longer in the spec | none declared |
 
-**Why this matters:** The connection check reads `dashboards` only, so a scoped key can pass the check and still fail on another stream. A new stream must declare `required_permission`, or its 403 message can only say "a permission that this stream requires".
+**Why this matters:** The connection check reads `dashboards` and one recent day of each metric query, so a scoped key can pass the check and still fail on another stream. `check.config_overrides` empties `start_date` and `end_date` for the check only, because a start date of today leaves no whole day to read. A new stream must declare `required_permission`, or its 403 message can only say "a permission that this stream requires".
 
 ## 2. Paging Differs per Endpoint, and `monitors` Has None
 
@@ -209,6 +209,8 @@ Read live on 2026-12-17:
 `end` and `to_date` were not read live. In the answer that Datadog's Python client recorded for `QueryMetrics` (`tests/v1/cassettes/test_scenarios/test_query_timeseries_points_returns_ok_response.yaml` at the same commit), `to_date` is the `to` of the request and `end` is the last second of the last bucket, both in milliseconds. That answer has an interval in seconds. How Datadog reports `end` for a calendar-aligned rollup, such as a daily rollup in another time zone, has not been read.
 
 `request_parameters.to` is computed from the epoch of the window end. `format_datetime` with `%s` on a datetime object uses the time zone of the machine, so it must be given the string.
+
+The connection check reads the first whole day of the last 30 for each query (`check.dynamic_streams_check_configs`), so a name used twice or a query that Datadog rejects fails the check and not the first sync. It sends one request for each query; `stream_count: 1` would check the first query only and miss a bad second one. The cost is that the platform normally runs the check again before a sync that follows a failed one, so a query that Datadog starts to reject then stops that whole sync and not only its own stream.
 
 The primary key is `query_index`, `scope` and `timestamp`. `query` is a column of every record and not part of the key: within one stream it adds nothing to the key, and the SQL Server destination types a string key column as `VARCHAR(200)`, so a longer query would fail every deduping sync there. `scope` has the same limit and has to stay, because it separates the series. Changing the key after a release is a breaking change.
 

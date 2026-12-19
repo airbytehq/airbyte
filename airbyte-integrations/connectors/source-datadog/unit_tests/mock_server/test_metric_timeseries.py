@@ -6,7 +6,7 @@ import logging
 from typing import Any
 from unittest import TestCase, mock
 
-from airbyte_cdk.models import FailureType, SyncMode
+from airbyte_cdk.models import FailureType, Status, SyncMode
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 from unit_tests.conftest import get_source, now_is, read_stream, saved_state, state_of, stream_errors
 from unit_tests.mock_server.config import ConfigBuilder
@@ -399,3 +399,52 @@ class TestMetricTimeseriesStream(TestCase):
             output = read_stream(_STREAM, config=_config(start_date="2026-01-03T00:00:00Z"), expecting_error=True)
 
         assert "lacks the timeseries_query permission" in stream_errors(output, _STREAM)[0].message
+
+    @HttpMocker()
+    def test_the_connection_check_reads_dashboards_only_without_queries(self, http_mocker: HttpMocker) -> None:
+        config = ConfigBuilder().build()
+        dashboards = DatadogRequestBuilder.dashboards_endpoint().with_any_query_params().build()
+        http_mocker.get(dashboards, HttpResponse("{}"))
+
+        status = get_source(config).check(logging.getLogger("airbyte"), config)
+
+        assert status.status == Status.SUCCEEDED
+        http_mocker.assert_number_of_calls(dashboards, 1)
+
+    @HttpMocker()
+    def test_the_connection_check_reads_one_day_of_each_query(self, http_mocker: HttpMocker) -> None:
+        config = _config(("jobs", _JOBS), ("cpu", _CPU))
+        http_mocker.get(DatadogRequestBuilder.dashboards_endpoint().with_any_query_params().build(), HttpResponse("{}"))
+        days = [_day("2025-12-06"), _day("2025-12-06", _CPU)]
+        for request in days:
+            http_mocker.get(request, _answer())
+
+        with now_is(_NOW):
+            status = get_source(config).check(logging.getLogger("airbyte"), config)
+
+        assert status.status == Status.SUCCEEDED
+        for request in days:
+            http_mocker.assert_number_of_calls(request, 1)
+
+    @HttpMocker()
+    def test_the_connection_check_refuses_a_name_used_twice(self, http_mocker: HttpMocker) -> None:
+        config = _config(("jobs", _JOBS), ("jobs", _CPU))
+
+        status = get_source(config).check(logging.getLogger("airbyte"), config)
+
+        assert status.status == Status.FAILED
+        assert "duplicate name: metric_timeseries_jobs" in status.message
+
+    @HttpMocker()
+    def test_the_connection_check_reads_each_query_whatever_the_start_date(self, http_mocker: HttpMocker) -> None:
+        # This start date leaves no whole day to sync yet, so the check reads a day of the last 30 instead.
+        config = _config(("jobs", _JOBS), ("cpu", _CPU), start_date="2026-01-04T00:00:00Z")
+        http_mocker.get(DatadogRequestBuilder.dashboards_endpoint().with_any_query_params().build(), HttpResponse("{}"))
+        http_mocker.get(_day("2025-12-06"), _answer())
+        http_mocker.get(_day("2025-12-06", _CPU), datadog_error(400, ["Error parsing query: unable to parse"]))
+
+        with now_is(_NOW):
+            status = get_source(config).check(logging.getLogger("airbyte"), config)
+
+        assert status.status == Status.FAILED
+        assert "metric_timeseries_cpu is not available: Datadog rejected a metric query" in status.message

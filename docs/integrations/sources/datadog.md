@@ -71,7 +71,7 @@ The Datadog source connector supports the following [sync modes](https://docs.ai
 
 ### Metric queries
 
-To sync the values of your metrics, add an entry to **Metric Queries** with a name and a Datadog metric query, such as `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`. Each entry becomes a stream with one record for each point of each series. The application key needs the `timeseries_query` permission.
+To sync the values of your metrics, add an entry to **Metric Queries** with a name and a Datadog metric query, such as `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`. Each entry becomes a stream with one record for each point of each series. The application key needs the `timeseries_query` permission. The connection test runs each query for one day, so a query that Datadog rejects or a name that is used twice fails the test.
 
 - The streams read complete UTC days. Today's values arrive with the first sync after midnight UTC.
 - End the query with a rollup that fits evenly into a day, such as 3600 (hourly) or 86400 (daily) seconds. Without a rollup, Datadog chooses the interval. A rollup that crosses midnight UTC, such as a daily rollup in another time zone or a weekly rollup, fails its stream with an error, because its values would cover only part of each period.
