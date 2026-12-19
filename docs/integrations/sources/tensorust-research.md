@@ -20,7 +20,7 @@ Airbyte sends the search fields or username to `tools.tensorust.com` in request 
 | `research_items` | `id` | Public cards with a stable, platform-prefixed ID, URL and publication date when available. Jobs include the employer, location and any displayed salary text. Posts include the profile and any visible like and comment counts. |
 | `sample_status` | `id` | One row per snapshot with the observation time, product, item count, coverage limit, warnings and review links. This stream still returns a row when a successful search has no matches. |
 
-Join `research_items.sample_id` to `sample_status.id`. The `observed_at` field records when Tensorust collected the sample. Use `published_at` for the original publication time. An absent count is unknown. A visible count of zero is preserved.
+Join `research_items.sample_id` to `sample_status.id`. The streams can fetch separately. If the public cache refreshes between reads, IDs may differ. Leave unmatched rows unjoined until a matching snapshot is available. The `observed_at` field records when Tensorust collected the sample. Use `published_at` for the original publication time. An absent count is unknown. A visible count of zero is preserved.
 
 ## Sync behavior and limits
 

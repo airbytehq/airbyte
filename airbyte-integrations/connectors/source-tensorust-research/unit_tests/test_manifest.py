@@ -14,7 +14,10 @@ from airbyte_cdk.test.catalog_builder import CatalogBuilder, ConfiguredAirbyteSt
 from airbyte_cdk.test.entrypoint_wrapper import read
 
 
-MANIFEST = yaml.safe_load((Path(__file__).parents[1] / "manifest.yaml").read_text())
+manifest_path = Path(__file__).parents[1] / "manifest.yaml"
+if not manifest_path.exists():
+    manifest_path = Path("/airbyte/integration_code/source_declarative_manifest/manifest.yaml")
+MANIFEST = yaml.safe_load(manifest_path.read_text())
 ROOT = "https://tools.tensorust.com/research-feeds/"
 
 
@@ -35,7 +38,8 @@ def _read(source_input, names=("research_items", "sample_status"), expect_error=
         ("instagram-posts", {"target": "example"}, {"id": "instagram:AbcDe", "likes": None, "comments": 0}),
     ],
 )
-def test_snapshots(requests_mock, product, fields, item):
+def test_snapshots(requests_mock, product, fields, item, tmp_path, monkeypatch):
+    monkeypatch.setenv("REQUEST_CACHE_PATH", str(tmp_path))
     observed = "2026-12-01T10:00:00.000Z"
     status = {
         "product": product,
@@ -68,6 +72,20 @@ def test_snapshots(requests_mock, product, fields, item):
         }
 
 
+def test_rollover_between_stream_reads_preserves_source_ids(requests_mock, tmp_path, monkeypatch):
+    monkeypatch.setenv("REQUEST_CACHE_PATH", str(tmp_path))
+    snapshots = [
+        {"json": {"items": [{"id": "instagram:A", "sample_id": key}], "sample_status": {"id": key}}}
+        for key in ("earlier", "later")
+    ]
+    requests_mock.get(ROOT + "instagram-posts", snapshots)
+    result = _read({"product": "instagram-posts", "target": "rollover"})
+    assert not result.errors
+    records = {message.record.stream: message.record.data for message in result.records}
+    assert requests_mock.call_count == 2
+    assert {records["research_items"]["sample_id"], records["sample_status"]["id"]} == {"earlier", "later"}
+
+
 def test_empty_sample_keeps_status(requests_mock):
     status = {"id": "empty", "item_count": 0, "cap_reached": False, "warnings": ["No matches"], "upgrade_url": None}
     requests_mock.get(ROOT + "linkedin-jobs", json={"items": [], "sample_status": status})
@@ -83,4 +101,5 @@ def test_failed_lookups_do_not_become_empty_snapshots(requests_mock, http_status
     requests_mock.get(ROOT + "instagram-posts", status_code=http_status, json={"error": "Unavailable"})
     output = _read({"product": "instagram-posts", "target": f"example{http_status}"}, ("research_items",), True)
     assert not output.records
+    assert requests_mock.call_count == 1
     assert failure in [error.trace.error.failure_type.value for error in output.errors]

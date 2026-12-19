@@ -6,7 +6,7 @@ check:
   stream_names:
     - sample_status
 
-# Both selectors read the same public snapshot. Allow reuse within one sync.
+# Serialize requests to the same cached public feed.
 concurrency_level:
   type: ConcurrencyLevel
   default_concurrency: 1
@@ -35,9 +35,14 @@ definitions:
           error_message: "Check the public search term and location or public profile name."
         - type: HttpResponseFilter
           action: FAIL
-          http_codes: [429, 502, 503]
+          http_codes: [502, 503]
           failure_type: transient_error
           error_message: "The sample is temporarily unavailable. Wait at least 15 minutes before syncing again."
+        - type: HttpResponseFilter
+          action: RATE_LIMITED
+          http_codes: [429]
+          failure_type: transient_error
+          error_message: "Wait at least 15 minutes before syncing again."
 
 streams:
   - type: DeclarativeStream

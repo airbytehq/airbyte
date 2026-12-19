@@ -18,6 +18,4 @@ acceptance_tests:
   incremental:
     bypass_reason: "The endpoint has no cursor or change history."
   full_refresh:
-    tests:
-      - config_path: "integration_tests/config.json"
-        configured_catalog_path: "integration_tests/configured_catalog.json"
+    bypass_reason: "The latest public sample can change membership, metrics and snapshot IDs between reads. Unit tests exercise full refresh with fixed snapshots."
