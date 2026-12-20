@@ -50,7 +50,47 @@ internal class PostgresRecordFormatterTest {
                 "10000-01-02T03:04:05",
                 "10000-01-02T03:04:05+07:00",
                 "2025-01-02",
-                "-0001-01-02",
+                "0002-01-02 BC",
+            ),
+            formatted,
+        )
+    }
+
+    @Test
+    fun `schema formatter converts proleptic BC years to Postgres era notation`() {
+        val record =
+            mapOf(
+                "bc_date" to DateValue("0000-07-01"),
+                "bc_date_previous_year" to DateValue("-0001-07-01"),
+                "bc_date_two_years_back" to DateValue("-0002-07-01"),
+                "bc_timestamp_without_timezone" to
+                    TimestampWithoutTimezoneValue("0000-07-01T12:34:56.123456"),
+                "bc_timestamp_with_timezone" to
+                    TimestampWithTimezoneValue("0000-07-01T12:34:56.123456+07:00"),
+                "ad_date" to DateValue("0001-07-01"),
+            )
+
+        val formatted =
+            PostgresSchemaRecordFormatter(
+                    listOf(
+                        "bc_date",
+                        "bc_date_previous_year",
+                        "bc_date_two_years_back",
+                        "bc_timestamp_without_timezone",
+                        "bc_timestamp_with_timezone",
+                        "ad_date",
+                    ),
+                )
+                .format(record)
+
+        assertEquals(
+            listOf(
+                "0001-07-01 BC",
+                "0002-07-01 BC",
+                "0003-07-01 BC",
+                "0001-07-01 12:34:56.123456 BC",
+                "0001-07-01 12:34:56.123456 BC +07:00",
+                "0001-07-01",
             ),
             formatted,
         )
