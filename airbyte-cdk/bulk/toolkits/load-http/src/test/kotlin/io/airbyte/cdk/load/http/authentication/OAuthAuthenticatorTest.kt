@@ -9,10 +9,12 @@ import io.airbyte.cdk.load.http.Response
 import io.micronaut.http.HttpHeaders
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -146,6 +148,35 @@ class OAuthAuthenticatorTest {
 
         // Without expires_in, token is never considered expired (backward compatible)
         verify(exactly = 1) { httpClient.send(any()) }
+    }
+
+    @Test
+    internal fun `test given credentials with reserved characters when performing a request then encode the form body`() {
+        val authenticator =
+            OAuthAuthenticator(
+                A_ENDPOINT,
+                A_CLIENT_ID,
+                "client+secret&value",
+                "refresh+token=value",
+                httpClient,
+            )
+        val originalRequest: Request = mockk()
+        val chain: Interceptor.Chain = mockChain(originalRequest)
+        mockBuilder(originalRequest)
+        val oauthResponse: Response = mockk()
+        every { oauthResponse.statusCode } returns 200
+        every { oauthResponse.body } returns
+            "{\"access_token\":\"${AN_ACCESS_TOKEN}\"}".byteInputStream(Charsets.UTF_8)
+        every { oauthResponse.close() } returns Unit
+        val requestSlot = slot<Request>()
+        every { httpClient.send(capture(requestSlot)) } returns oauthResponse
+
+        authenticator.intercept(chain)
+
+        assertEquals(
+            "grant_type=refresh_token&client_id=a_client_id&client_secret=client%2Bsecret%26value&refresh_token=refresh%2Btoken%3Dvalue",
+            String(requestSlot.captured.body!!, Charsets.UTF_8),
+        )
     }
 
     @Test
