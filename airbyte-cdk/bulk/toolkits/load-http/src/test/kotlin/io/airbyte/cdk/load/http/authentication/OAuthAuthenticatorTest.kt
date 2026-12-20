@@ -5,6 +5,7 @@
 package io.airbyte.cdk.load.http.authentication
 
 import io.airbyte.cdk.load.http.HttpClient
+import io.airbyte.cdk.load.http.Request as CdkRequest
 import io.airbyte.cdk.load.http.Response
 import io.micronaut.http.HttpHeaders
 import io.mockk.every
@@ -151,31 +152,25 @@ class OAuthAuthenticatorTest {
     }
 
     @Test
-    internal fun `test given credentials with reserved characters when performing a request then encode the form body`() {
-        val authenticator =
+    internal fun `test queryForAccessToken form encodes each credential as UTF-8`() {
+        val auth =
             OAuthAuthenticator(
                 A_ENDPOINT,
-                A_CLIENT_ID,
+                "café 100%",
                 "client+secret&value",
                 "refresh+token=value",
                 httpClient,
             )
-        val originalRequest: Request = mockk()
-        val chain: Interceptor.Chain = mockChain(originalRequest)
-        mockBuilder(originalRequest)
-        val oauthResponse: Response = mockk()
-        every { oauthResponse.statusCode } returns 200
-        every { oauthResponse.body } returns
-            "{\"access_token\":\"${AN_ACCESS_TOKEN}\"}".byteInputStream(Charsets.UTF_8)
-        every { oauthResponse.close() } returns Unit
-        val requestSlot = slot<Request>()
-        every { httpClient.send(capture(requestSlot)) } returns oauthResponse
+        mockCall()
 
-        authenticator.intercept(chain)
+        auth.queryForAccessToken()
 
+        val request = slot<CdkRequest>()
+        verify(exactly = 1) { httpClient.send(capture(request)) }
         assertEquals(
-            "grant_type=refresh_token&client_id=a_client_id&client_secret=client%2Bsecret%26value&refresh_token=refresh%2Btoken%3Dvalue",
-            String(requestSlot.captured.body!!, Charsets.UTF_8),
+            "grant_type=refresh_token&client_id=caf%C3%A9+100%25&" +
+                "client_secret=client%2Bsecret%26value&refresh_token=refresh%2Btoken%3Dvalue",
+            request.captured.body?.decodeToString(),
         )
     }
 

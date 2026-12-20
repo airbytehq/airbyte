@@ -77,8 +77,10 @@ class OAuthAuthenticator(
                     Constants.CLIENT_SECRET_FIELD_NAME to clientSecret,
                     Constants.REFRESH_TOKEN_FIELD_NAME to refreshToken,
                 )
-                .map { (key, value) -> "$key=${URLEncoder.encode(value, Charsets.UTF_8)}" }
-                .joinToString(separator = "&") { it }
+                .entries
+                .joinToString(separator = "&") { (key, value) ->
+                    "$key=${URLEncoder.encode(value, Charsets.UTF_8)}"
+                }
         val response: Response =
             httpClient.send(
                 Request(
