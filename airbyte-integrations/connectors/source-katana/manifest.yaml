@@ -1335,9 +1335,7 @@ schemas:
           - string
           - "null"
       id:
-        type:
-          - number
-          - "null"
+        type: number
       sales_order_id:
         type:
           - number
@@ -1346,6 +1344,8 @@ schemas:
         type:
           - number
           - "null"
+    required:
+      - id
   costs:
     type: object
     $schema: http://json-schema.org/schema#
