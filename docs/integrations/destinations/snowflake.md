@@ -1,5 +1,3 @@
-import KeypairExample from '@site/static/_snowflake_keypair_generation.md';
-
 # Snowflake
 
 Setting up the Snowflake destination connector involves setting up Snowflake entities (warehouse,
@@ -27,25 +25,37 @@ If you are currently using username and password authentication, see the [Snowfl
 
 ### Step 1: Set up key pair authentication
 
-<KeypairExample/>
+If you plan to use a [programmatic access token](#programmatic-access-token-authentication), skip to Step 2. For key pair authentication, you need an RSA key pair with a private key in PKCS#8 PEM format and a minimum key size of 2048 bits.
+
+#### 1. Generate a private key
+
+Use OpenSSL to generate an encrypted private key. When prompted, enter a passphrase and store it securely. You need it when you configure the destination.
+
+```bash
+openssl genrsa 2048 | openssl pkcs8 -topk8 -v2 aes-256-cbc -inform PEM -out rsa_key.p8
+```
+
+If you need an unencrypted private key, use `-nocrypt` instead of `-v2 aes-256-cbc`. Protect the private key file and don't share it. Only the public key goes into Snowflake.
+
+#### 2. Generate the matching public key
+
+```bash
+openssl rsa -in rsa_key.p8 -pubout -out rsa_key.pub
+```
+
+For more information, see Snowflake's [key pair authentication and rotation guide](https://docs.snowflake.com/en/user-guide/key-pair-auth).
 
 ### Step 2: Set up Airbyte-specific entities in Snowflake
 
-To set up the Snowflake destination connector, you need to create Airbyte-specific Snowflake
-entities (a warehouse, database, schema, service user, and role) with the `OWNERSHIP` permission to write
-data into Snowflake, track costs pertaining to Airbyte, and control permissions at a granular level.
+Create a warehouse, database, service user, and role for Airbyte in Snowflake. The example uses a dedicated database and gives the Airbyte role ownership of it so the connector can create schemas as needed.
 
 You can use the following script in a new
-[Snowflake worksheet](https://docs.snowflake.com/en/user-guide/ui-worksheet.html) to create the
+[Snowsight worksheet](https://docs.snowflake.com/en/user-guide/ui-snowsight-worksheets) to create the
 entities:
 
 1. [Log into your Snowflake account](https://www.snowflake.com/login/).
-2. Edit the following script to change the names of the resources if you so desire, and replace
-    `<public_key_value>` with the RSA public key you generated in Step 1.
-
-    **Note:** Make sure you follow the
-    [Snowflake identifier requirements](https://docs.snowflake.com/en/sql-reference/identifiers-syntax.html)
-    while renaming the resources.
+2. To use key pair authentication, replace `<public_key_value>` with the contents of `rsa_key.pub` from Step 1, excluding the header and footer. To use a programmatic access token instead, remove the `alter user` statement that assigns the public key.
+   If you rename any resources, follow the [Snowflake identifier requirements](https://docs.snowflake.com/en/sql-reference/identifiers-syntax.html).
 
 ```sql
 -- set variables (these need to be uppercase)
@@ -53,7 +63,6 @@ set airbyte_role = 'AIRBYTE_ROLE';
 set airbyte_username = 'AIRBYTE_USER';
 set airbyte_warehouse = 'AIRBYTE_WAREHOUSE';
 set airbyte_database = 'AIRBYTE_DATABASE';
-set airbyte_schema = 'AIRBYTE_SCHEMA';
 
 begin;
 
@@ -62,7 +71,7 @@ use role securityadmin;
 create role if not exists identifier($airbyte_role);
 grant role identifier($airbyte_role) to role SYSADMIN;
 
--- create Airbyte service user with key pair authentication
+-- create Airbyte service user
 create user if not exists identifier($airbyte_username)
 type = service
 default_role = $airbyte_role
@@ -102,8 +111,7 @@ to role identifier($airbyte_role);
 commit;
 ```
 
-3. Run the script using the [Worksheet page](https://docs.snowflake.com/en/user-guide/ui-worksheet.html) or [Snowsight](https://docs.snowflake.com/en/user-guide/ui-snowsight-gs.html).
-  Make sure to select the **All Queries** checkbox if using the Classic Console or select and highlight the entire query if you are using Snowsight.
+Run all statements in the worksheet.
 
 :::info
 Airbyte automatically creates the necessary schemas in your Snowflake destination database.
@@ -156,7 +164,7 @@ to load data.
 Airbyte creates its internal stages in the internal schema (`raw_data_schema`, default
 `airbyte_internal`), so the role needs `CREATE STAGE` on that schema only, not on the output schemas.
 
-Make sure the database and schema have the `USAGE` privilege.
+If you're granting privileges instead of transferring database ownership, give the Airbyte role `USAGE` on the database and internal schema, and `CREATE STAGE` on the internal schema. If the internal schema doesn't already exist, Airbyte needs `CREATE SCHEMA` on the database to create it.
 
 ### Step 5: Set up Snowflake as a destination in Airbyte
 
@@ -166,11 +174,11 @@ in [Step 1](#step-1-set-up-key-pair-authentication) to authenticate, or a
 
 | Field | Description |
 | :---- | :---------- |
-| [Host](https://docs.snowflake.com/en/user-guide/admin-account-identifier.html) | The host domain of the Snowflake instance, ending with `snowflakecomputing.com`. Use the format `accountname.snowflakecomputing.com` or, for accounts that use a region-based locator, `accountname.region.cloud.snowflakecomputing.com`. Example: `accountname.us-east-2.aws.snowflakecomputing.com` |
+| [Host](https://docs.snowflake.com/en/user-guide/admin-account-identifier) | The hostname of your Snowflake account, usually `orgname-account_name.snowflakecomputing.com`. For accounts using a region-based locator, use the full hostname, for example `accountlocator.us-east-2.aws.snowflakecomputing.com`. Starting with version 5.2.0, you can also use a custom domain, such as a proxy in front of Snowflake. |
 | [Role](https://docs.snowflake.com/en/user-guide/security-access-control-overview.html#roles) | The role you created in Step 2 for Airbyte to access Snowflake. Example: `AIRBYTE_ROLE` |
 | [Warehouse](https://docs.snowflake.com/en/user-guide/warehouses-overview.html#overview-of-warehouses) | The warehouse you created in Step 2 for Airbyte to sync data into. Example: `AIRBYTE_WAREHOUSE` |
 | [Database](https://docs.snowflake.com/en/sql-reference/ddl-database.html#database-schema-share-ddl) | The database you created in Step 2 for Airbyte to sync data into. Example: `AIRBYTE_DATABASE` |
-| [Schema](https://docs.snowflake.com/en/sql-reference/ddl-database.html#database-schema-share-ddl) | The default schema used as the target schema for all statements issued from the connection that do not explicitly specify a schema name. |
+| [Default Schema](https://docs.snowflake.com/en/sql-reference/ddl-database.html#database-schema-share-ddl) | The schema to use when a connection's destination namespace is set to **Destination Default**. Example: `AIRBYTE_SCHEMA`. |
 | Username | The service user you created in Step 2 to allow Airbyte to access the database. Example: `AIRBYTE_USER` |
 | Authorization Method | How Airbyte authenticates as the user above. Choose **Key Pair Authentication** (recommended) or **Programmatic Access Token**. **Username and Password** is deprecated; see the [migration guide](./snowflake-migrations.md). |
 | Private Key | For **Key Pair Authentication**. The private key from the key pair you generated in Step 1. Paste the full contents of your `rsa_key.p8` file, including the `-----BEGIN ... PRIVATE KEY-----` header and footer. |
@@ -180,8 +188,8 @@ in [Step 1](#step-1-set-up-key-pair-authentication) to authenticate, or a
 | [JDBC URL Params](https://docs.snowflake.com/en/user-guide/jdbc-parameters.html) (Optional) | Additional JDBC connection properties, formatted as `key=value` pairs separated by `&`. Example: `QUERY_TAG=airbyte&CLIENT_SESSION_KEEP_ALIVE=true`. See [JDBC URL Params](#jdbc-url-params) for the accepted names. |
 | Legacy raw tables (Optional) | Write the legacy raw tables format for backwards compatibility with older versions of this connector. See [Output schema](#output-schema). The data format in `_airbyte_data` is fairly stable but there are no guarantees that other metadata columns will remain the same in future versions. |
 | Airbyte Internal Table Dataset Name (Optional) | The schema used for Airbyte's internal tables. In legacy raw tables mode, the raw tables are stored in this schema. Defaults to `airbyte_internal`. |
-| Trim Whitespace from String Fields (Optional) | Whether Snowflake should trim leading and trailing whitespace from fields during data loading. Disable this option if leading or trailing whitespace in string fields is meaningful and should be preserved. |
-| [Data Retention Period](https://docs.snowflake.com/en/user-guide/data-time-travel#data-retention-period) (Optional) | The number of days of Snowflake Time Travel to enable on tables. A nonzero value incurs increased storage costs in your Snowflake instance. Defaults to `1`. |
+| Trim Whitespace from String Fields (Optional) | Whether Snowflake should trim leading and trailing whitespace from fields during data loading. Enabled by default. Disable this option if leading or trailing whitespace in string fields is meaningful and should be preserved. |
+| [Data Retention Period (days)](https://docs.snowflake.com/en/user-guide/data-time-travel#data-retention-period) (Optional) | The number of days of Snowflake Time Travel to enable on tables. A nonzero value incurs increased storage costs in your Snowflake instance. Defaults to `1`. |
 | Decimal Data Type (Optional) | Determines which Snowflake data type Airbyte uses for columns with the Airbyte `number` type: `NUMBER(38,9)` (recommended) or `FLOAT` (default). See [Data type map](#data-type-map) for guidance on choosing between them. |
 
 #### JDBC URL Params
@@ -207,7 +215,7 @@ Airbyte presents the token to Snowflake
 [in place of a password](https://docs.snowflake.com/en/user-guide/programmatic-access-tokens#using-a-programmatic-access-token-as-a-password)
 for the user you enter in **Username**.
 
-1. Create a PAT for the Airbyte user in Snowflake:
+1. Create a PAT for the Airbyte user in Snowflake. Use a role with the [`MODIFY PROGRAMMATIC AUTHENTICATION METHODS` privilege](https://docs.snowflake.com/en/sql-reference/sql/alter-user-modify-programmatic-access-token) on that user, such as `ACCOUNTADMIN`.
 
    ```sql
    ALTER USER <user_name> ADD PROGRAMMATIC ACCESS TOKEN <token_name>
@@ -227,9 +235,13 @@ Keep the following in mind when you use a PAT:
 
 ## Output schema
 
-Airbyte outputs each stream into its own raw table in `airbyte_internal` schema by default (you can
-override this with the **Airbyte Internal Table Dataset Name** setting) and a final table with typed columns. Contents in the raw table are _not_
-deduplicated.
+By default, Airbyte writes each stream directly into its own final table with typed columns. See
+[Final Table schema](#final-table-schema).
+
+If you enable **Legacy raw tables**, Airbyte instead writes each stream into a raw table in the
+`airbyte_internal` schema (you can override this with the **Airbyte Internal Table Dataset Name**
+setting) and doesn't create a final table. Contents in the raw table are _not_ deduplicated. See
+[Raw Table schema](#raw-table-schema).
 
 :::info
 By default, Airbyte creates permanent tables. If you prefer transient tables, create a dedicated
@@ -254,8 +266,8 @@ The raw table contains these fields:
 - `_airbyte_meta`
 - `_airbyte_data`
 
-`_airbyte_data` is a JSON blob with the event data. See [here](/platform/understanding-airbyte/airbyte-metadata-fields)
-for more information about the other fields.
+`_airbyte_data` is a JSON blob with the record data. For more information about the other fields, see
+[Airbyte metadata fields](/platform/understanding-airbyte/airbyte-metadata-fields).
 
 :::info
 Although the contents of the `_airbyte_data` are fairly stable, the schema of the raw table could
@@ -269,10 +281,20 @@ The final table contains these fields, in addition to the columns declared in yo
 - `_AIRBYTE_RAW_ID`
 - `_AIRBYTE_GENERATION_ID`
 - `_AIRBYTE_EXTRACTED_AT`
-- `_AIRBYTE_LOADED_AT`
 - `_AIRBYTE_META`
 
-Again, see [here](/platform/understanding-airbyte/airbyte-metadata-fields) for more information about these fields.
+For more information about these fields, see [Airbyte metadata fields](/platform/understanding-airbyte/airbyte-metadata-fields).
+
+### Table and column naming
+
+Snowflake identifiers aren't case-sensitive unless you quote them, so the connector writes the namespace, table, and column names in uppercase. A stream called `users` with a field called `created_at` becomes the table `USERS` with the column `CREATED_AT`.
+
+Two transformations change more than the case:
+
+- Snowflake rejects a small set of ANSI reserved words as column names, even when they're quoted. If a field is named `constraint`, `current_date`, `current_time`, `current_timestamp`, `current_user`, `localtime`, or `localtimestamp`, the connector prefixes the column with an underscore, so `current_date` becomes `_CURRENT_DATE`. Only exact matches are prefixed: `my_current_date` stays `MY_CURRENT_DATE`. For the full list of Snowflake restrictions, see [Reserved and limited keywords](https://docs.snowflake.com/en/sql-reference/reserved-keywords). Version 4.1.1 added this behavior; before that, a stream containing one of these fields failed with a SQL compilation error.
+- If a stream, namespace, or field name contains the `${` sequence, the connector replaces each `$`, `{`, and `}` in that name with an underscore. A field named `${foo}` becomes the column `__FOO_`.
+
+In **Legacy raw tables** mode, the connector doesn't transform column names. Record data stays in the `_airbyte_data` column with the original field names from the source.
 
 ## Data type map
 
@@ -308,7 +330,7 @@ The **Decimal Data Type** setting determines which Snowflake data type Airbyte u
 :::warning
 We recommend running a full refresh after changing this setting on an existing connection. Otherwise, on the next sync, Airbyte attempts to convert existing number columns in place. Because FLOAT and NUMBER(38,9) have different range and precision characteristics, this conversion can result in data loss, including reduced precision, truncated values, or values being set to NULL:
 
-- Switching to **NUMBER(38,9)**: Stored FLOAT values with more than 29 digits before the decimal point are set to NULL during the conversion. Because Snowflake converts the column in place, Airbyte does not process the individual rows, so no `_airbyte_meta` entry is added for these changes. Values that lost precision when they were originally loaded as FLOAT (rows flagged `TRUNCATED` in `_airbyte_meta`) remain imprecise, because the conversion cannot restore digits that were never stored. Only a full refresh re-syncs the original values from the source.
+- Switching to **NUMBER(38,9)**: Stored FLOAT values with more than 29 digits before the decimal point are set to NULL during the conversion, as are any `NaN` and infinity values in the column. Because Snowflake converts the column in place, Airbyte does not process the individual rows, so no `_airbyte_meta` entry is added for these changes. Values that lost precision when they were originally loaded as FLOAT (rows flagged `TRUNCATED` in `_airbyte_meta`) remain imprecise, because the conversion cannot restore digits that were never stored. Only a full refresh re-syncs the original values from the source.
 - Switching to **FLOAT**: Values silently become approximate again, and query results may differ slightly.
 
 :::
@@ -318,7 +340,7 @@ We recommend running a full refresh after changing this setting on an existing c
 Snowflake has precision limits for numeric types:
 
 - **FLOAT**: Standard 64-bit floating point value.
-- **NUMBER(38,9)** (if selected as the number data type): Maximum 29 digits before the decimal point. Larger values are nulled and flagged in `_airbyte_meta`; if your data contains values this large, use the FLOAT option instead. Values with more than 9 decimal places are truncated and flagged in `_airbyte_meta`.
+- **NUMBER(38,9)** (if selected as the number data type): Maximum 29 digits before the decimal point. Larger values are nulled and flagged in `_airbyte_meta`; if your data contains values this large, use the FLOAT option instead. Values with more than 9 decimal places are rounded to 9 decimal places, rounding half away from zero. When rounding changes the value, `_airbyte_meta` records a `TRUNCATED` change with the reason `DESTINATION_FIELD_SIZE_LIMITATION`.
 - **NUMBER (INTEGER)**: Maximum 38 digits.
 
 When a value exceeds the bounds of these types, Airbyte nulls it out. Values within the minimum/maximum boundaries but with excessive precision are rounded. In both cases, the `_airbyte_meta` column contains a `changes` entry to reflect this.
@@ -385,26 +407,25 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version         | Date       | Pull Request                                               | Subject                                                                                                                                                                                |
 |:----------------|:-----------|:-----------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 5.2.8           | 2026-12-16 | [94515](https://github.com/airbytehq/airbyte/pull/94515) | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. Malformed parameters, and a name repeated with different capitalization, are now refused instead of ignored. |
+| 5.2.8           | 2026-12-17 | [94515](https://github.com/airbytehq/airbyte/pull/94515) | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. Malformed parameters, and a name repeated with different capitalization, are now refused instead of ignored. |
 | 5.2.7           | 2026-12-09 | [94105](https://github.com/airbytehq/airbyte/pull/94105)   | Fusion sync copies are written to Google Cloud Storage with short-lived scoped credentials (off by default; no change for syncs without Fusion)                                        |
-| 5.2.6           | 2026-12-03 | [94082](https://github.com/airbytehq/airbyte/pull/94082) | Upgrade Snowflake JDBC driver from 3.26.1 to 4.4.1 to fix [CVE-2026-86597](https://nvd.nist.gov/vuln/detail/CVE-2026-86597) (driver logs could contain tokens, encryption keys, and pre-signed URLs; fixed in JDBC 4.3.4). |
-| 5.2.5           | 2026-12-03 | [94176](https://github.com/airbytehq/airbyte/pull/94176) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
+| 5.2.6           | 2026-12-08 | [94217](https://github.com/airbytehq/airbyte/pull/94217) | Upgrade Snowflake JDBC driver from 3.26.1 to 4.4.1 to fix [CVE-2026-86597](https://nvd.nist.gov/vuln/detail/CVE-2026-86597) (driver logs could contain tokens, encryption keys, and pre-signed URLs; fixed in JDBC 4.3.4). |
+| 5.2.5           | 2026-12-05 | [94176](https://github.com/airbytehq/airbyte/pull/94176) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 5.2.4           | 2026-12-03 | [94011](https://github.com/airbytehq/airbyte/pull/94011) | Update base image to java-connector-base 2.0.6 |
 | 5.2.3           | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 5.2.2           | 2026-10-30 | [90225](https://github.com/airbytehq/airbyte/pull/90225) | Create internal stages in the internal (`raw_data_schema`) schema instead of each output schema, so the role only needs CREATE STAGE on the internal schema. |
-| 5.2.1           | 2026-10-22 | [89645](https://github.com/airbytehq/airbyte/pull/89645) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139; pin jsoup 1.23.2. |
-| 5.2.0           | 2026-10-09 | [88417](https://github.com/airbytehq/airbyte/pull/88417) | Add Programmatic Access Token as an authorization method. The token is passed to Snowflake in place of a password. |
-| 5.1.2           | 2026-10-05 | [87720](https://github.com/airbytehq/airbyte/pull/87720) | Allow custom domains in destination connections, consistent with Snowflake sources. |
+| 5.2.1           | 2026-10-30 | [89645](https://github.com/airbytehq/airbyte/pull/89645) | Upgrade to Bulk CDK 1.1.9: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; netty 4.1.139; pin jsoup 1.23.2. |
+| 5.2.0           | 2026-10-09 | [88417](https://github.com/airbytehq/airbyte/pull/88417) | Add Programmatic Access Token as an authorization method. The token is passed to Snowflake in place of a password. Also ships custom domain support for **Host** from [87720](https://github.com/airbytehq/airbyte/pull/87720), which was never published as 5.1.2. |
 | 5.1.1           | 2026-10-06 | [88143](https://github.com/airbytehq/airbyte/pull/88143)   | Fix `HikariPool` "Connection is not available" failures during the final flush by restoring bounded concurrency for Snowflake PUT/COPY operations.                                     |
 | 5.1.0           | 2026-10-01 | [87611](https://github.com/airbytehq/airbyte/pull/87611)   | Add optional Fusion S3 sync copies of loaded batches (off by default; enabled through environment configuration). |
-| 5.0.1           | 2026-09-09 | [84953](https://github.com/airbytehq/airbyte/pull/84953)   | Add missing Airbyte meta columns (`_airbyte_meta`, `_airbyte_generation_id`) to tables created by connector versions prior to 3.10.0 when the `AIRBYTE_DESTINATION_SNOWFLAKE_META_COLUMN_REPAIR` env var is set to `true` (off by default), fixing "invalid identifier" sync failures after upgrading to 4.x. |
-| 5.0.0           | 2026-09-02 | [85314](https://github.com/airbytehq/airbyte/pull/85314)   | Deprecate username/password authentication; key pair authentication is now the only recommended auth method. Username/password will be removed in a future release.                      |
+| 5.0.1           | 2026-09-11 | [84953](https://github.com/airbytehq/airbyte/pull/84953)   | Add missing Airbyte meta columns (`_airbyte_meta`, `_airbyte_generation_id`) to tables created by connector versions prior to 3.10.0 when the `AIRBYTE_DESTINATION_SNOWFLAKE_META_COLUMN_REPAIR` env var is set to `true` (off by default), fixing "invalid identifier" sync failures after upgrading to 4.x. |
+| 5.0.0           | 2026-09-03 | [85314](https://github.com/airbytehq/airbyte/pull/85314)   | Deprecate username/password authentication; key pair authentication is now the only recommended auth method. Username/password will be removed in a future release.                      |
 | 4.1.2           | 2026-08-24 | [84979](https://github.com/airbytehq/airbyte/pull/84979)   | Upgrade CDK to 1.0.25 (prevents truncate-refresh retries from replacing a populated table with an empty one)                                                                            |
 | 4.1.1           | 2026-08-18 | [76313](https://github.com/airbytehq/airbyte/pull/76313)   | Handle ANSI reserved keywords as column names by prefixing with underscore                                                                                                             |
-| 4.1.0           | 2026-08-05 | [83713](https://github.com/airbytehq/airbyte/pull/83713)   | Add opt-in NUMBER(38,9) data type for number columns via the new "Decimal Data Type" option. |
+| 4.1.0           | 2026-08-18 | [83713](https://github.com/airbytehq/airbyte/pull/83713)   | Add opt-in NUMBER(38,9) data type for number columns via the new "Decimal Data Type" option. |
 | 4.0.49          | 2026-08-05 | [83740](https://github.com/airbytehq/airbyte/pull/83740)   | Upgrade CDK to 1.0.21                                                                                                                                                                  |
 | 4.0.48          | 2026-07-23 | [82272](https://github.com/airbytehq/airbyte/pull/82272)   | Columns removed from the source schema are now preserved in the destination table instead of being dropped to prevent unintentional data loss due to source schema changes. |
-| 4.0.47          | 2026-07-23 | [82294](https://github.com/airbytehq/airbyte/pull/82294)   | Replace ALTER TABLE SWAP WITH with CREATE OR REPLACE TABLE CLONE COPY GRANTS to preserve table grants |
+| 4.0.47          | 2026-07-23 | [82718](https://github.com/airbytehq/airbyte/pull/82718)   | Preserve table grants by using `CREATE OR REPLACE TABLE CLONE COPY GRANTS` instead of `ALTER TABLE SWAP WITH` ([82294](https://github.com/airbytehq/airbyte/pull/82294)). |
 | 4.0.46          | 2026-07-15 | [82104](https://github.com/airbytehq/airbyte/pull/82104)   | Use CREATE TABLE IF NOT EXISTS for non-replace table creation to prevent accidental data loss |
 | 4.0.45          | 2026-07-10 | [81530](https://github.com/airbytehq/airbyte/pull/81530)   | Restore NULL-safe primary-key matching in dedup MERGE to fix duplicate rows when composite PKs contain NULLs |
 | 4.0.44          | 2026-06-30 | [81346](https://github.com/airbytehq/airbyte/pull/81346)   | Remove unnecessary NULL PK equality checks from merge SQL |
@@ -415,7 +436,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 | 4.0.40 | 2026-05-01 | [77673](https://github.com/airbytehq/airbyte/pull/77673) | Update the CDK to a version with default timestamp parsing |
 | 4.0.39          | 2026-03-13 | [74715](https://github.com/airbytehq/airbyte/pull/74715)   | Drop temp table after successful upsert to prevent duplicate records                                                                                                                   |
 | 4.0.38          | 2026-02-25 | [74041](https://github.com/airbytehq/airbyte/pull/74041)   | Upgrade CDK to 1.0.2 and base image to 2.0.4 for CVE patches                                                                                                                           |
-| 4.0.37          | 2026-02-04 | [72854](https://github.com/airbytehq/airbyte/pull/72854)   | Internal interface changes                                                                                                                                                             |
+| 4.0.37          | 2026-02-05 | [72854](https://github.com/airbytehq/airbyte/pull/72854)   | Internal interface changes                                                                                                                                                             |
 | 4.0.36          | 2026-01-29 | [72417](https://github.com/airbytehq/airbyte/pull/72417)   | Handle exception in countTable correctly                                                                                                                                               |
 | 4.0.35          | 2026-01-26 | [72295](https://github.com/airbytehq/airbyte/pull/72295)   | Upgrade CDK to 0.2.0                                                                                                                                                                   |
 | 4.0.34          | 2026-01-09 | [71273](https://github.com/airbytehq/airbyte/pull/71273)   | Fix check operation in raw tables only mode.                                                                                                                                           |
