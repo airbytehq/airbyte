@@ -156,7 +156,7 @@ class OAuthAuthenticatorTest {
         val auth =
             OAuthAuthenticator(
                 A_ENDPOINT,
-                "café 100%",
+                "caf\u00e9 100%",
                 "client+secret&value",
                 "refresh+token=value",
                 httpClient,
