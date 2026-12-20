@@ -24,6 +24,7 @@ import javax.sql.DataSource
 
 private const val SOCKET_TIMEOUT_SECONDS = 3600
 private const val TEMPORARILY_UNAVAILABLE_RETRY_TIMEOUT_SECONDS = 300
+private const val HTTP_TIMEOUT_SECONDS = 60
 
 @Factory
 class DatabricksBeanFactory {
@@ -105,6 +106,7 @@ class DatabricksBeanFactory {
                         .setAuthType("pat")
                         .setHost("https://${config.hostname}")
                         .setToken(config.authType.personalAccessToken)
+                        .setHttpTimeoutSeconds(HTTP_TIMEOUT_SECONDS)
                 }
                 is OAuthConfiguration -> {
                     DatabricksConfig()
@@ -112,6 +114,7 @@ class DatabricksBeanFactory {
                         .setHost("https://${config.hostname}")
                         .setClientId(config.authType.clientId)
                         .setClientSecret(config.authType.secret)
+                        .setHttpTimeoutSeconds(HTTP_TIMEOUT_SECONDS)
                 }
             }
         return WorkspaceClient(databricksConfig)
