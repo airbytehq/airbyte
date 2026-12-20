@@ -15,6 +15,8 @@ import io.airbyte.cdk.load.util.Jsons
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal val RAW_META_COLUMNS =
     listOf(
@@ -36,30 +38,27 @@ private fun AirbyteValue?.toPostgresCsvValue(): Any =
         else -> toCsvValue()
     }
 
-private fun Int.padded(width: Int): String = toString().padStart(width, '0')
-
-private fun bcDate(year: Int, month: Int, day: Int): String =
-    "${(1 - year).padded(4)}-${month.padded(2)}-${day.padded(2)}"
+private val BC_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
 
 private fun LocalDate.toPostgresDate(): String =
     if (year > 0) {
         toString().removePrefix("+")
     } else {
-        "${bcDate(year, monthValue, dayOfMonth)} BC"
+        "${format(BC_DATE_FORMATTER)} BC"
     }
 
 private fun LocalDateTime.toPostgresTimestampWithoutTimezone(): String =
     if (year > 0) {
         toString().removePrefix("+")
     } else {
-        "${bcDate(year, monthValue, dayOfMonth)} ${toLocalTime()} BC"
+        "${format(BC_DATE_FORMATTER)} ${toLocalTime()} BC"
     }
 
 private fun OffsetDateTime.toPostgresTimestampWithTimezone(): String =
     if (year > 0) {
         toString().removePrefix("+")
     } else {
-        "${bcDate(year, monthValue, dayOfMonth)} ${toLocalTime()} BC $offset"
+        "${format(BC_DATE_FORMATTER)} ${toOffsetTime()} BC"
     }
 
 class PostgresSchemaRecordFormatter(

@@ -67,6 +67,7 @@ internal class PostgresRecordFormatterTest {
                     TimestampWithoutTimezoneValue("0000-07-01T12:34:56.123456"),
                 "bc_timestamp_with_timezone" to
                     TimestampWithTimezoneValue("0000-07-01T12:34:56.123456+07:00"),
+                "bc_timestamp_utc" to TimestampWithTimezoneValue("0000-02-29T00:00:00Z"),
                 "ad_date" to DateValue("0001-07-01"),
             )
 
@@ -78,6 +79,7 @@ internal class PostgresRecordFormatterTest {
                         "bc_date_two_years_back",
                         "bc_timestamp_without_timezone",
                         "bc_timestamp_with_timezone",
+                        "bc_timestamp_utc",
                         "ad_date",
                     ),
                 )
@@ -89,7 +91,8 @@ internal class PostgresRecordFormatterTest {
                 "0002-07-01 BC",
                 "0003-07-01 BC",
                 "0001-07-01 12:34:56.123456 BC",
-                "0001-07-01 12:34:56.123456 BC +07:00",
+                "0001-07-01 12:34:56.123456+07:00 BC",
+                "0001-02-29 00:00Z BC",
                 "0001-07-01",
             ),
             formatted,
