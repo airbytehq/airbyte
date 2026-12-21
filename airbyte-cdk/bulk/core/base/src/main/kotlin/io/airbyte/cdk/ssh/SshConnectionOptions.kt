@@ -107,7 +107,7 @@ data class SshConnectionOptions(
                 if (kind != null) {
                     when (invalidValue) {
                         SshInvalidKeepAliveValue.REFUSE ->
-                            throw ConfigErrorException(
+                            throw SshTunnelConfigErrorException(
                                 "The SSH tunnel setting '$key' $MUST_BE; the configuration has $kind.",
                             )
                         SshInvalidKeepAliveValue.WARN_AND_USE_DEFAULT ->

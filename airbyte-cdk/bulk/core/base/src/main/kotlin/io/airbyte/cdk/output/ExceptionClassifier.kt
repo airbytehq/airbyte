@@ -11,7 +11,10 @@ interface ExceptionClassifier : Ordered {
     /** Classifies [e] into a [ConnectorError] if possible, null otherwise. */
     fun classify(e: Throwable): ConnectorError?
 
-    /** Convenience val for [getOrder]. */
+    /**
+     * Convenience val for [getOrder]. Classifiers are asked in ascending order. [Int.MIN_VALUE] is
+     * reserved for [io.airbyte.cdk.ssh.SshTunnelExceptionClassifier], which is asked first.
+     */
     val orderValue: Int
 
     override fun getOrder(): Int = orderValue

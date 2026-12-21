@@ -1,0 +1,157 @@
+# Rules of the exception classifiers of three sources, for SshTunnelExceptionClassifierTest.
+#
+# Copied on 2026-12-21 from master at acb647688cf, with their text unchanged and in the order of each
+# file:
+#   airbyte-integrations/connectors/source-mysql/src/main/resources/application.yml
+#   airbyte-integrations/connectors/source-mssql/src/main/resources/application.yml
+#   airbyte-integrations/connectors/source-postgres/src/main/resources/application.yml
+# These are their rules for connections that fail, time out or are lost, for a change data capture
+# engine that stops, and for "Discovered zero tables.". The three sources order their regex
+# classifier at 0, ahead of the default classifier of the CDK, and so does this file.
+#
+# This is a copy for a test. It is not kept in step with the connectors.
+airbyte:
+  connector:
+    exception-classifiers:
+      regex:
+        order: 0
+        rules:
+          # source-mysql
+          - pattern: "(?i).*connection is not available, request timed out after.*"
+            input-example: "java.sql.SQLTransientConnectionException: HikariPool-x -  Connection is not available, request timed out after 10 ms"
+            error: transient
+            group: "Hikari Connection Pool Timeout"
+            output: "The sync encountered a database read failure due to a connection timeout, will retry."
+            reference-links:
+              - https://docs.oracle.com/javase/9/docs/api/java/sql/SQLTransientConnectionException.html
+          - pattern: "(?s).*Communications link failure.*The driver has not received any packets from the server.*"
+            input-example: "com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure The last packet sent successfully to the server was 0 milliseconds ago. The driver has not received any packets from the server."
+            error: config
+            output: "Airbyte could not reach the database at the configured host and port. Check the host and port, that MySQL accepts remote connections (bind-address, the user's host grants), and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/mysql
+          - pattern: "(?s).*Communications link failure.*The last packet successfully received from the server was.*The last packet sent successfully to the server was.*"
+            input-example: "com.mysql.cj.jdbc.exceptions.CommunicationsException: Communications link failure The last packet successfully received from the server was 36,254 milliseconds ago. The last packet sent successfully to the server was 36,251 milliseconds ago."
+            error: transient
+            group: "MySQL EOF Exception"
+            output: "The connection to the MySQL server was lost while reading data, will retry."
+            reference-links:
+              - https://docs.airbyte.com/integrations/sources/mysql
+          - pattern: "(?i).*UnknownHostException.*"
+            input-example: "java.net.UnknownHostException: nonexistent-host.invalid"
+            error: config
+            output: "Airbyte could not reach the database at the configured host and port. Check the host and port, that MySQL accepts remote connections (bind-address, the user's host grants), and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/mysql
+          - pattern: "(?i).*Connection refused.*"
+            input-example: "java.net.ConnectException: Connection refused"
+            error: config
+            output: "Airbyte could not reach the database at the configured host and port. Check the host and port, that MySQL accepts remote connections (bind-address, the user's host grants), and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/mysql
+          - pattern: "(?i)^Discovered zero tables\\.?$"
+            input-example: "Discovered zero tables."
+            error: config
+            output: "No tables are visible to the configured user in the configured database. Grant SELECT on the tables to sync (GRANT SELECT ON <database>.* TO '<user>'@'%'), check the database name, and check that no table filter excludes every table."
+            reference-links:
+              - https://docs.airbyte.com/integrations/sources/mysql#step-1-create-a-dedicated-read-only-mysql-user
+          - pattern: "(?i).*exception occurred in the change event produce.*"
+            input-example: "java.lang.RuntimeException: org.apache.kafka.connect.errors.ConnectException:  An exception occurred in the change event producer. This connector will be stopped."
+            error: config
+            group: "MySQL Connector Error"
+            output: "The sync encountered an unexpected error in the change event producer and has stopped. Please check the logs for details and troubleshoot accordingly."
+            reference-links:
+              - https://docs.oracle.com/javase/9/docs/api/java/lang/RuntimeException.html
+          # source-mssql
+          - pattern: "(?i).*the tcp\\/ip connection to the host.*has failed.*"
+            input-example: "com.microsoft.sqlserver.jdbc.SQLServerException: The TCP/IP connection to the host localhost, port 1433 has failed. Error: \"Connection refused. Verify the connection properties. Make sure that an instance of SQL Server is running on the host and accepting TCP/IP connections at the port. Make sure that TCP connections to the port are not blocked by a firewall.\"."
+            error: transient
+            group: "SQL Server Connection Error"
+            output: "Airbyte could not reach SQL Server at the configured host and port. Check the host and port, that the instance accepts remote TCP connections, and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/mssql
+              - https://docs.microsoft.com/en-us/sql/connect/jdbc/troubleshooting-connectivity
+          - pattern: "(?i).*login failed for user.*"
+            input-example: "com.microsoft.sqlserver.jdbc.SQLServerException: Login failed for user 'sa'."
+            error: config
+            group: "SQL Server Authentication Error"
+            output: "The sync failed because the provided credentials are invalid.  Please verify your username and password configuration."
+            reference-links:
+              - https://docs.microsoft.com/en-us/sql/relational-databases/security/authentication-access/troubleshoot-connecting-to-the-sql-server-database-engine
+          - pattern: "(?i).*timeout expired.*"
+            input-example: "com.microsoft.sqlserver.jdbc.SQLServerException: The query has timed out."
+            error: transient
+            group: "SQL Server Query Timeout"
+            output: "The sync was aborted because the query took too long to return results, will retry."
+            reference-links:
+              - https://docs.microsoft.com/en-us/sql/connect/jdbc/setting-the-connection-properties
+          - pattern: "(?i).*an exception occurred in the change event producer.*"
+            input-example: "java.lang.RuntimeException: org.apache.kafka.connect.errors.ConnectException:  An exception occurred in the change event producer. This connector will be stopped."
+            error: config
+            group: "SQL Server CDC Error"
+            output: "The sync encountered an unexpected error in the change event producer and has stopped.  Please ensure CDC is properly configured and the SQL Server Agent is running."
+            reference-links:
+              - https://docs.microsoft.com/en-us/sql/relational-databases/track-changes/enable-and-disable-change-data-capture-sql-server
+          # source-postgres
+          - pattern: "(?i).*timed out after [1-9]\\d* msec*"
+            input-example: "java.util.concurrent.TimeoutException: Timed out after 15000 msec"
+            error: transient
+            group: "Postgres connection timeout"
+            output: "Database connection timeout, will retry."
+          - pattern: "(?i).*SocketException.*(broken pipe|socket is closed).*"
+            input-example: "java.net.SocketException: Broken pipe\njava.net.SocketException: Socket is closed\n"
+            error: transient
+            group: "Postgres Debezium Connection Error"
+            output: "Database connection error when performing CDC reads, will retry."
+          - pattern: "(?i).*This connection has been closed.*"
+            input-example: "org.postgresql.util.PSQLException: This connection has been closed."
+            error: transient
+            group: "Postgres SQL Exception"
+            output: "The connection to the Postgres server was unexpectedly closed, will retry."
+          - pattern: "(?i).*Connection or outbound has closed.*"
+            input-example: "java.net.SocketException: Connection or outbound has closed"
+            error: transient
+            group: "Postgres Debezium Connection Error"
+            output: "The connection to the Postgres server was lost, will retry."
+          - pattern: "(?i).*An exception occurred in the change event producer. This connector will be stopped.*"
+            input-example: "io.airbyte.cdk.integrations.source.relationaldb.state.FailedRecordIteratorException: java.lang.RuntimeException:\njava.lang.RuntimeException: org.apache.kafka.connect.errors.ConnectException:\nAn exception occurred in the change event producer. This connector will be stopped.\n"
+            error: transient
+            group: "Postgres Debezium Connection Error"
+            output: "The sync encountered an unexpected error in the change event producer and has stopped. Please check the logs for details and troubleshoot accordingly."
+          - pattern: "(?i).*\\bconnect timed out\\b.*"
+            input-example: "java.net.SocketTimeoutException: Connect timed out"
+            error: transient
+            output: "Timed out connecting to the database at the configured host and port. If this keeps happening, check that the host and port are correct and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+          - pattern: "(?i).*Connection attempt timed out\\..*"
+            input-example: "org.postgresql.util.PSQLException: Connection attempt timed out."
+            error: transient
+            output: "Timed out connecting to the database at the configured host and port. If this keeps happening, check that the host and port are correct and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+          - pattern: "(?i).*The connection attempt failed\\..*"
+            input-example: "org.postgresql.util.PSQLException: The connection attempt failed."
+            error: config
+            output: "Airbyte could not reach the database at the configured host and port. Check the host and port, that Postgres accepts remote connections (listen_addresses, pg_hba.conf), and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/postgres
+          - pattern: "(?i).*Connection to \\S+ refused\\. Check that the hostname and port are correct.*"
+            input-example: "org.postgresql.util.PSQLException: Connection to localhost:5433 refused. Check that the hostname and port are correct and that the postmaster is accepting TCP/IP connections."
+            error: config
+            output: "Airbyte could not reach the database at the configured host and port. Check the host and port, that Postgres accepts remote connections (listen_addresses, pg_hba.conf), and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/postgres
+          - pattern: "(?i).*java\\.net\\.UnknownHostException.*"
+            input-example: "java.lang.RuntimeException: java.net.UnknownHostException: nonexistent-host.invalid"
+            error: config
+            output: "Airbyte could not reach the database at the configured host and port. Check the host and port, that Postgres accepts remote connections (listen_addresses, pg_hba.conf), and that your firewall or security group allows Airbyte's IP addresses."
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+              - https://docs.airbyte.com/integrations/sources/postgres

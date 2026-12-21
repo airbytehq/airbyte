@@ -132,7 +132,7 @@ internal object SshTrustedKeyParser {
             keys.add(parseLine(line, index + 1, setting))
         }
         if (keys.isEmpty()) {
-            throw ConfigErrorException(
+            throw SshTunnelConfigErrorException(
                 "${setting.displayName}: no public key was found, only comment lines. Paste at " +
                     "least one public key line, or leave the setting empty.",
             )
@@ -142,7 +142,7 @@ internal object SshTrustedKeyParser {
 
     private fun parseLine(line: String, lineNumber: Int, setting: Setting): PublicKey {
         fun refuse(reason: String): Nothing =
-            throw ConfigErrorException("${setting.displayName}, line $lineNumber: $reason")
+            throw SshTunnelConfigErrorException("${setting.displayName}, line $lineNumber: $reason")
 
         var tokens: List<String> = line.split(WHITESPACE)
         val hasMarker: Boolean = tokens.first().startsWith("@")

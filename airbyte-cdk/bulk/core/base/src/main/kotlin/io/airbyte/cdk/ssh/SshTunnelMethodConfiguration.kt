@@ -11,7 +11,6 @@ import com.kjetland.jackson.jsonSchema.annotations.JsonSchemaDefault
 import com.kjetland.jackson.jsonSchema.annotations.JsonSchemaDescription
 import com.kjetland.jackson.jsonSchema.annotations.JsonSchemaInject
 import com.kjetland.jackson.jsonSchema.annotations.JsonSchemaTitle
-import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.CONNECTOR_CONFIG_PREFIX
 import io.micronaut.context.annotation.ConfigurationProperties
 
@@ -215,7 +214,7 @@ private fun refuseMisspelling(name: String, settingsOfOtherVariants: Set<String>
             normalized.startsWith("trusted") -> listOf("trusted_host_keys", "trusted_host_ca_keys")
             else -> return
         }
-    throw ConfigErrorException(
+    throw SshTunnelConfigErrorException(
         "SSH Tunnel Method: '$name' is not a setting. Did you mean " +
             "${candidates.joinToString(" or ") { "'$it'" }}? Settings that are not known are " +
             "ignored, and ignoring this one would leave the jump server unverified or the " +
@@ -265,6 +264,6 @@ class MicronautPropertiesFriendlySshTunnelMethodConfigurationSpecification {
                     trustedHostKeys = trustedHostKeys,
                     trustedHostCaKeys = trustedHostCaKeys,
                 )
-            else -> throw ConfigErrorException("invalid value $tunnelMethod")
+            else -> throw SshTunnelConfigErrorException("invalid value $tunnelMethod")
         }
 }

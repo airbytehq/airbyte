@@ -71,6 +71,9 @@ data class SshTunnelEndpoint(
  *   port was taken) is in the exception of [endpoint], and in the log. A database driver only sees
  *   the refused connection. A connector that wants to report the reason calls [endpoint] again
  *   where it handles a failed database connection, and reports what it throws.
+ * - Every [ConfigErrorException] and [TransientErrorException] of the tunnel is an
+ *   [SshTunnelError]. The CDK classifies those itself, ahead of the exception classifiers of the
+ *   connector, see [SshTunnelExceptionClassifier]: a connector needs no rule for them.
  * - Connectors never close the manager. Tunnels are closed when the process exits.
  *
  * **One manager, one SSH session.** [of] returns the same manager for equal arguments (database
@@ -560,7 +563,7 @@ internal constructor(
         val outage: Outage = checkNotNull(outage)
         val last: SshTunnelAttemptFailure? = outage.lastFailure
         if (last?.kind == SshTunnelFailureKind.LOCAL_PORT_IN_USE) {
-            return TransientErrorException(
+            return SshTunnelTransientErrorException(
                 "The SSH tunnel through the bastion $bastion was lost, and it cannot be " +
                     "re-established on its local port ${endpoint.port}: the port is in use by " +
                     "something else. The database connections of this run point at that port, " +
@@ -575,7 +578,7 @@ internal constructor(
             } else {
                 "${outage.attempts} attempts failed, the latest because ${last.reason}"
             }
-        return TransientErrorException(
+        return SshTunnelTransientErrorException(
             "The SSH tunnel through the bastion $bastion was lost $seconds seconds ago and is " +
                 "not re-established yet: $progress. The connector keeps trying.",
             last,
@@ -767,6 +770,10 @@ internal class RememberedFailure(val failure: Throwable) {
  */
 private fun rethrowable(failure: Throwable): Throwable =
     when (failure) {
+        is SshTunnelConfigErrorException ->
+            SshTunnelConfigErrorException(failure.message.orEmpty(), failure.cause)
+        is SshTunnelTransientErrorException ->
+            SshTunnelTransientErrorException(failure.message.orEmpty(), failure.cause)
         is ConfigErrorException -> ConfigErrorException(failure.message.orEmpty(), failure.cause)
         is TransientErrorException ->
             TransientErrorException(failure.message.orEmpty(), failure.cause)

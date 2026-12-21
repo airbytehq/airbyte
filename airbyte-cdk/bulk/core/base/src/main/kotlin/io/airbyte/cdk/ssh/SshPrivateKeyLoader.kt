@@ -46,10 +46,10 @@ internal object SshPrivateKeyLoader {
                     .loadKeyPairs(null, RESOURCE, passphraseProvider, StringReader(key))
             } catch (e: Exception) {
                 log.debug { "The SSH private key was not read: ${e.javaClass.name}." }
-                throw ConfigErrorException(failureMessage(passphraseProvider, e))
+                throw SshTunnelConfigErrorException(failureMessage(passphraseProvider, e))
             }
         return keyPairs?.firstOrNull()
-            ?: throw ConfigErrorException(
+            ?: throw SshTunnelConfigErrorException(
                 "$SSH_PRIVATE_KEY_SETTING: no private key was found. Paste the whole private " +
                     "key file, including its '-----BEGIN ...-----' and '-----END ...-----' lines.",
             )

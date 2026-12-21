@@ -36,9 +36,9 @@ internal enum class SshTunnelFailureKind {
 
 /**
  * How the message of the [TransientErrorException] for a jump server that cannot be reached begins.
- * The host and the port of the jump server follow, as `host:port`, and then what to check. A
- * connector or a test that has to recognise this error compares with this constant, not with a copy
- * of the text.
+ * The host and the port of the jump server follow, as `host:port`, and then what to check. The
+ * error is recognised by its type, [SshTunnelTransientErrorException]; a test that compares the
+ * text uses this constant, not a copy of it.
  */
 const val SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX: String =
     "Airbyte could not connect to the SSH jump server at "
@@ -105,7 +105,7 @@ internal fun classifySshTunnelFailure(
     if (isTimeout(e)) {
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.TIMEOUT,
-            ConfigErrorException(SSH_TIMEOUT_DISPLAY_MESSAGE, e),
+            SshTunnelConfigErrorException(SSH_TIMEOUT_DISPLAY_MESSAGE, e),
             "the bastion did not answer in time",
         )
     }
@@ -115,7 +115,7 @@ internal fun classifySshTunnelFailure(
             describeSshHostKeyRefusal(decision, verifier.trustedHostKeys, verifier.trustedCaKeys)
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.HOST_KEY_REFUSED,
-            ConfigErrorException(refusal, e),
+            SshTunnelConfigErrorException(refusal, e),
             refusal,
         )
     }
@@ -129,7 +129,7 @@ internal fun classifySshTunnelFailure(
             )
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.HOST_KEY_REFUSED,
-            ConfigErrorException(refusal, e),
+            SshTunnelConfigErrorException(refusal, e),
             refusal,
         )
     }
@@ -142,14 +142,14 @@ internal fun classifySshTunnelFailure(
                 SSH_UNEXPECTED_HOST_KEY_ADVICE
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.HOST_KEY_REFUSED,
-            ConfigErrorException(refusal, e),
+            SshTunnelConfigErrorException(refusal, e),
             refusal,
         )
     }
     if (e.disconnectCode == SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE) {
         return SshTunnelAttemptFailure(
             SshTunnelFailureKind.LOGIN_REFUSED,
-            ConfigErrorException(
+            SshTunnelConfigErrorException(
                 "The SSH bastion refused the login of user '$user' with the configured " +
                     "$authentication. Check the user name and the $authentication, and that the " +
                     "bastion allows this kind of authentication.",
@@ -161,7 +161,7 @@ internal fun classifySshTunnelFailure(
     return SshTunnelAttemptFailure(
         SshTunnelFailureKind.NETWORK,
         if (isJumpServerUnreachable(e)) {
-            TransientErrorException(sshJumpServerUnreachableMessage(bastion), e)
+            SshTunnelTransientErrorException(sshJumpServerUnreachableMessage(bastion), e)
         } else {
             RuntimeException(e)
         },

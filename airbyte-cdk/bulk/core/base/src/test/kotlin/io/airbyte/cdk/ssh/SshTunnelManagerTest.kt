@@ -632,6 +632,7 @@ class SshTunnelManagerTest {
                         assertEquals(setOf(unreachable), shared.map { it.message }.toSet())
                         assertEquals(4, shared.toSet().size)
                         shared.forEach { assertInstanceOf(SshException::class.java, it.cause) }
+                        shared.forEach { assertInstanceOf(SshTunnelError::class.java, it) }
                         assertNull(patient.rememberedFailure(key))
 
                         // The bastion is back: the next call opens the tunnel, in the cool-down.
@@ -897,7 +898,7 @@ class SshTunnelManagerTest {
         assertEquals(
             listOf(
                 SshTunnelAttemptFailure::class.java,
-                TransientErrorException::class.java,
+                SshTunnelTransientErrorException::class.java,
                 SshException::class.java,
                 ConnectException::class.java,
             ),
@@ -1116,6 +1117,8 @@ class SshTunnelManagerTest {
                     }
                 assertEquals(1, first.map { it.message }.toSet().size)
                 assertEquals(5, first.toSet().size)
+                // Each of them is still recognised as an error of the tunnel.
+                first.forEach { assertInstanceOf(SshTunnelError::class.java, it) }
                 assertEquals(1, server.sessions.get())
                 assertEquals(listOf(PASSWORD), server.passwordAttempts)
                 assertEquals(1, clients.size)
