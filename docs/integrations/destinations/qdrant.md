@@ -96,7 +96,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                                                  |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :-------------------------------------------------------- | :----------------------------------------------------------------------- |
 | 0.2.0 | 2026-12-21 | [94564](https://github.com/airbytehq/airbyte/pull/94564) | Upgrade the Airbyte CDK to `7.52.0` and limit error message length. Validate destination addresses on Cloud. |
 | 0.1.42 | 2026-08-13 | [84360](https://github.com/airbytehq/airbyte/pull/84360) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
