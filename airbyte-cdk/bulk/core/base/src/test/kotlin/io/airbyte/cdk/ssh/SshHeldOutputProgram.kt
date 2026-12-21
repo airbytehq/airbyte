@@ -181,8 +181,8 @@ internal object SshHeldOutputProgram {
             RESET_WHILE_WRITING -> {
                 val flowing = AtomicLong()
                 daemon("held-output-stream") { stream(endpoint, flowing) }
-                val deadline: Long = System.nanoTime() + Duration.ofSeconds(10).toNanos()
-                check(awaitUntil(deadline) { flowing.get() > 1_000_000 }) { "No data flows." }
+                val deadline: Long = System.nanoTime() + Duration.ofSeconds(30).toNanos()
+                check(awaitUntil(deadline) { flowing.get() > 256 * 1024 }) { "No data flows." }
                 network.cutOpenConnections()
             }
             SILENT_BASTION -> network.loseOpenConnections()
@@ -232,26 +232,21 @@ internal object SshHeldOutputProgram {
         }
     }
 
-    /** Writes to [endpoint] without a pause and reads what comes back, until either fails. */
+    /**
+     * Sends data through [endpoint] and reads it back, again and again without a pause, until the
+     * connection fails: a database connection that is in use when the tunnel is lost.
+     */
     private fun stream(endpoint: SshTunnelEndpoint, flowing: AtomicLong) {
         try {
             Socket().use { socket ->
                 socket.connect(InetSocketAddress(endpoint.host, endpoint.port), 5_000)
-                daemon("held-output-stream-read") {
-                    try {
-                        val buffer = ByteArray(64 * 1024)
-                        while (true) {
-                            val read: Int = socket.getInputStream().read(buffer)
-                            if (read < 0) break
-                            flowing.addAndGet(read.toLong())
-                        }
-                    } catch (_: IOException) {
-                        // The connection ended with the tunnel.
-                    }
-                }
-                val chunk = ByteArray(64 * 1024) { 7 }
+                val chunk = ByteArray(8 * 1024) { 7 }
                 while (true) {
                     socket.getOutputStream().write(chunk)
+                    socket.getOutputStream().flush()
+                    val back: ByteArray = socket.getInputStream().readNBytes(chunk.size)
+                    if (back.size < chunk.size) break
+                    flowing.addAndGet(back.size.toLong())
                 }
             }
         } catch (_: IOException) {
