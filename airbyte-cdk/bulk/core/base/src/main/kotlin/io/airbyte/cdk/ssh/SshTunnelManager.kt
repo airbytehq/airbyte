@@ -134,7 +134,11 @@ data class SshTunnelEndpoint(
  * the time at which they are written. Later attempts log as they go: each comes after a pause and
  * after the line about the attempt before it. The lock of the manager is not held while a log call
  * is made, so a caller of [endpoint] never waits for one. The SSH library logs its own warnings on
- * its own threads as they happen; they are not held back.
+ * its own threads as they happen; they are not held back. The log configuration of the CDK,
+ * `log4j2.xml`, has an appender of its own for the loggers of that library, `org.apache.sshd` and
+ * `org.apache.mina`: a thread of the appender writes their lines, so that a thread of the library
+ * that closes a failed session does not wait for the standard output. While the output is not read,
+ * the lines wait, and those beyond 4096 are dropped.
  */
 class SshTunnelManager
 internal constructor(
