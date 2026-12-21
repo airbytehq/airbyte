@@ -4,7 +4,7 @@ For general guidance on contributing to Airbyte connectors, see the [Connector D
 
 ## Incremental Stream Considerations
 
-The Twilio REST API supports `DateCreated` filtering on many resource list endpoints. Every stream is declared in `manifest.yaml`; `components.py` only holds the schema-normalization type transformer and the state migrations.
+The Twilio REST API supports `DateCreated` filtering on many resource list endpoints. Every stream is declared in `manifest.yaml`; `components.py` only holds the state migrations.
 
 **Connector type:** Manifest-only, with custom components in `components.py`
 
@@ -13,6 +13,10 @@ The Twilio REST API supports `DateCreated` filtering on many resource list endpo
 ### Future incremental stream candidates
 
 None identified yet.
+
+## RFC2822 datetime normalization
+
+The connector rewrites Twilio's RFC2822 dates to UTC ISO 8601 by field name, so a date-time field with a new name stays raw until it is added to the list in `manifest.yaml`. See `AGENTS.md` for the rules on streams that override `transformations`.
 
 ## Alerts request window splitting
 

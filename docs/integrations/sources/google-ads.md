@@ -425,7 +425,8 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 6.2.3 | 2026-12-16 | [94511](https://github.com/airbytehq/airbyte/pull/94511) | Fail a stream with a configuration error when Google Ads denies access with HTTP 403. Accounts that are not enabled are still skipped. |
+| 6.2.4 | 2026-12-21 | [94511](https://github.com/airbytehq/airbyte/pull/94511) | Fail a stream with a configuration error when Google Ads denies access with HTTP 403. Accounts that are not enabled are still skipped. |
+| 6.2.3 | 2026-12-16 | [94499](https://github.com/airbytehq/airbyte/pull/94499) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
 | 6.2.0 | 2026-12-01 | [94123](https://github.com/airbytehq/airbyte/pull/94123) | Serialize custom query values in component mappings and validate custom query fields |
