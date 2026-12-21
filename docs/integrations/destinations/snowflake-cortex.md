@@ -107,6 +107,7 @@ This destination doesn't support [namespaces](https://docs.airbyte.com/platform/
 
 | Version | Date | Pull Request | Subject |
 | :-------- | :--------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.1 | 2026-12-21 | TBD | Upgrade `airbyte-cdk` to `7.53.0` to bound response text in error messages |
 | 0.3.0 | 2026-12-21 | [94569](https://github.com/airbytehq/airbyte/pull/94569) | Upgrade the Airbyte CDK to `7.52.0`. Validate destination addresses on Cloud. |
 | 0.2.31 | 2026-10-07 | [88166](https://github.com/airbytehq/airbyte/pull/88166) | Remove the ruff dev dependency so connector CI formats with the repository ruff version |
 | 0.2.30 | 2026-08-13 | [84363](https://github.com/airbytehq/airbyte/pull/84363) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
