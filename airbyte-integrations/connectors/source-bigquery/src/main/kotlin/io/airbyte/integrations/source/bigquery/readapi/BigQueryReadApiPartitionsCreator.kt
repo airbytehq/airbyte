@@ -288,9 +288,9 @@ class BigQueryReadApiPartitionsCreator(
  * where partitions are ordered primary key ranges, so applying their checkpoints in order always
  * moves the state forward. Here, read streams are independent and each checkpoint is a snapshot of
  * the whole table's progress, so the last partition's checkpoint is not always the most recent.
- * When a later partition finishes before an earlier one, its older snapshot is applied last and
- * the stream's state goes stale: completed read streams show old offsets, and the terminal state
- * is never saved. This final round fixes that.
+ * When a later partition finishes before an earlier one, its older snapshot is applied last and the
+ * stream's state goes stale: completed read streams show old offsets, and the terminal state is
+ * never saved. This final round fixes that.
  */
 class BigQueryReadApiTerminalStateCreator(
     private val streamFeedBootstrap: StreamFeedBootstrap,
