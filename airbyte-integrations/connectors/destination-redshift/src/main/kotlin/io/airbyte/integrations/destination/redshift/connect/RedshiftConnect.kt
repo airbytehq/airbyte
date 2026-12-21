@@ -102,7 +102,7 @@ class RedshiftConnect(
                 // TODO: change to FAIL on next major release
                 JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
             )
-        val userNames = userParams.keys.map { it.lowercase(Locale.ROOT) }.toSet()
+        val userParamNames = userParams.keys.map { it.lowercase(Locale.ROOT) }.toSet()
 
         val properties =
             mutableMapOf(
@@ -110,10 +110,10 @@ class RedshiftConnect(
                 "sslfactory" to SSL_FACTORY,
             )
         // sslmode and sslfactory are mutually exclusive in the Redshift JDBC driver.
-        if ("sslmode" in userNames) {
+        if ("sslmode" in userParamNames) {
             properties.remove("sslfactory")
         }
-        properties.keys.removeAll { it in userNames }
+        properties.keys.removeAll { it in userParamNames }
         properties.putAll(userParams)
         return properties
     }
