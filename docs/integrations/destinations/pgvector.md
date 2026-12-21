@@ -219,8 +219,8 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                                  | Subject                                                                                                                                              |
-|:--------| :--------- |:--------------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :-------- | :--------- | :-------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0.2.0 | 2026-12-21 | [94566](https://github.com/airbytehq/airbyte/pull/94566) | Upgrade the Airbyte CDK to `7.52.0`. Validate destination addresses on Cloud. |
 | 0.1.13 | 2026-10-07 | [88165](https://github.com/airbytehq/airbyte/pull/88165) | Remove the ruff dev dependency so connector CI formats with the repository ruff version |
 | 0.1.12 | 2026-08-13 | [84364](https://github.com/airbytehq/airbyte/pull/84364) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
