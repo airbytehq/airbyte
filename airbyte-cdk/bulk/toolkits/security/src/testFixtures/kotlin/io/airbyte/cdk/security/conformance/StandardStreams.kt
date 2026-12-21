@@ -66,10 +66,17 @@ internal object StandardStreams {
             }
     }
 
+    /**
+     * Called with [lock] held. It must not call a function of the two streams that this object put
+     * in front: a thread that prints holds the lock of such a stream while it waits for [lock] in
+     * [Tee], so a call that takes the lock of the stream here would wait for that thread forever.
+     * These streams keep no bytes between two calls, so there is nothing of them to flush; the
+     * earlier streams are flushed directly.
+     */
     private fun restore() {
         val now: Installed = installed ?: return
-        now.teeOut.flush()
-        now.teeErr.flush()
+        now.out.flush()
+        now.err.flush()
         // A stream that another class installed in the meantime is left as it is.
         if (System.out === now.teeOut) System.setOut(now.out)
         if (System.err === now.teeErr) System.setErr(now.err)
