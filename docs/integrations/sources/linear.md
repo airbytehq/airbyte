@@ -77,7 +77,7 @@ Streams that support incremental sync use the `updatedAt` field as the cursor. T
 
 That lower bound is inclusive, so a record whose `updatedAt` matches the stored cursor exactly is read again on the next sync. Overlap is also wider after a failed sync. Each stream gets its own cursor, and the connector advances a stream's cursor only once that stream finishes, so a stream interrupted by a failure re-reads everything updated since its own last successful run. Streams that finished before the failure keep their new cursor and aren't affected. In **Incremental - Append + Deduped** mode the destination collapses these repeats. In **Incremental - Append** mode they land as extra rows, so deduplicate on the primary key downstream if that matters to you.
 
-The following streams are full-refresh only because the Linear GraphQL API doesn't expose a filter argument that the connector can use to request only updated records: `project_statuses`, `issue_relations`, `customer_statuses`, `customer_tiers`, and `initiative_to_projects`. `issue_history` is full-refresh only for a different reason: Linear exposes an issue's history only through that issue, so the connector reads it issue by issue. See [Issue history](#issue-history).
+The following streams are full-refresh only because the Linear GraphQL API doesn't expose a filter argument that the connector can use to request only updated records: `project_statuses`, `issue_relations`, `customer_statuses`, `customer_tiers`, and `initiative_to_projects`. `issue_history` is incremental through its parent issues rather than through a cursor of its own, and its first sync ignores the Start Date. See [Issue history](#issue-history).
 
 ## Supported Streams
 
@@ -94,7 +94,7 @@ The Linear source connector supports the following streams. Streams marked as in
 | `cycles` | Yes | Cycles (sprints) for each team. |
 | `initiatives` | Yes | Strategic initiatives tracked across projects. |
 | `initiative_to_projects` | No | Relationships between initiatives and projects. |
-| `issue_history` | No | Changes made to issues over time. |
+| `issue_history` | Yes | Changes made to issues over time. See [Issue history](#issue-history) for how its incremental sync works. |
 | `issue_labels` | Yes | Labels that can be applied to issues. |
 | `issue_relations` | No | Relationships between issues (for example, blocks and duplicates). |
 | `issues` | Yes | Issues in every team. |
@@ -124,12 +124,17 @@ The `initiatives` and `initiative_to_projects` streams need Linear's `initiative
 
 ### Issue history
 
-`issue_history` is the only stream the connector reads through a parent stream. On every sync it pages through all your issues, then sends a separate query for each issue to collect that issue's history entries, 50 entries per page. Two consequences:
+`issue_history` is the only stream the connector reads through a parent stream. It pages through your issues, then sends a separate query for each issue to collect that issue's history entries, 50 entries per page. Request volume therefore scales with the number of issues the connector visits, and the queries count against the same hourly request and complexity budgets as every other stream. See [Rate limiting](#rate-limiting).
 
-- Request volume and sync time scale with your issue count, not with how much changed since the last sync, and the queries count against the same hourly request and complexity budgets as every other stream. On a workspace with many issues, selecting this stream can slow every other stream in the connection. See [Rate limiting](#rate-limiting).
-- The stream has no cursor, so each sync returns the complete history again. Sync it in **Full Refresh - Overwrite** mode unless you have a reason to keep the repeats. In **Full Refresh - Append** mode, every sync appends another full copy.
+Starting with connector version `1.1.0`, the stream supports incremental sync:
 
-The connector reads the parent issues itself, so you don't need to select the `issues` stream to sync `issue_history`. Each history record carries an `issueId` field that the connector adds from the parent issue; Linear's own response doesn't include it. The primary key is `issueId` and `id` together.
+- **Full Refresh syncs and the first Incremental sync** visit every issue and return its complete history, whatever Start Date you set. On a workspace with many issues this first read can take hours, and it can slow every other stream in the connection while it runs. The connector reads issues in monthly windows, starting in January 2019, and saves its progress through the completed months as the sync runs, so an Incremental sync that stops partway resumes from the last month it saved rather than from the first issue.
+- **Later Incremental syncs** visit only issues whose `updatedAt` or `archivedAt` is at or after the most recent `updatedAt` from the previous sync, and return the complete history of each issue they visit. Archiving an issue adds a history entry without changing its `updatedAt`, which is why `archivedAt` is checked as well.
+- Linear doesn't change an issue's `updatedAt` or `archivedAt` for every history entry. An entry that changes neither arrives the next time the issue changes, or with the next Full Refresh sync.
+
+Sync it in **Incremental - Append + Deduped** mode, so the repeated history of each re-visited issue collapses on the primary key. In **Full Refresh - Append** mode, every sync appends another full copy.
+
+The connector reads the parent issues itself, so you don't need to select the `issues` stream to sync `issue_history`. Each history record carries two fields that the connector adds from the parent issue, because Linear's own response doesn't include them: `issueId`, and `issueUpdatedAt`, the issue's `updatedAt` when the connector read it. The primary key is `issueId` and `id` together, and the cursor is `issueUpdatedAt`.
 
 ### Archived records
 
@@ -227,6 +232,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------- | ---- | ------------ | ------- |
+| 1.1.0 | 2026-12-21 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add incremental sync to `issue_history` through its parent issues |
 | 1.0.3 | 2026-09-15 | [85560](https://github.com/airbytehq/airbyte/pull/85560) | Update dependencies |
 | 1.0.2 | 2026-09-10 | [85793](https://github.com/airbytehq/airbyte/pull/85793) | Promote to certified support level |
 | 1.0.1 | 2026-09-09 | [85789](https://github.com/airbytehq/airbyte/pull/85789) | Fix bug in config migration that prevented rotated refresh tokens from being persisted |

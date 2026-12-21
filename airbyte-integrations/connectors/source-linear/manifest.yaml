@@ -222,6 +222,119 @@ definitions:
       type: InlineSchemaLoader
       schema:
         $ref: "#/schemas/issues"
+  # Parent of `issue_history`. It selects only the fields the child needs. Its cursor starts before Linear
+  # launched rather than at `start_date`, so a Full Refresh sync and the first Incremental sync read the
+  # history of every issue. Archiving an issue adds a history entry without advancing the issue's
+  # `updatedAt`, so the filter also returns issues archived within each window. Monthly windows let the
+  # parent state advance during a long first sync, so a sync that stops partway resumes from the last
+  # month whose state was emitted rather than from the first issue.
+  issue_history_parent_issues_stream:
+    type: DeclarativeStream
+    name: issue_history_parent_issues
+    primary_key:
+      - id
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/base_requester"
+        path: /
+        http_method: POST
+        request_headers:
+          Content-Type: application/json
+        request_body_json:
+          query: >-
+            query IssueHistoryParents($after: String, $filter: IssueFilter, $orderBy: PaginationOrderBy) {
+            issues(after: $after, first: 100, includeArchived: true, filter: $filter, orderBy: $orderBy) {
+            nodes { id updatedAt archivedAt } pageInfo { hasNextPage endCursor } } }
+          variables:
+            orderBy: updatedAt
+            filter:
+              # Each issue matches the one window that holds the later of its updatedAt and archivedAt.
+              or:
+                - and:
+                    - updatedAt:
+                        gte: "{{ stream_interval.start_time }}"
+                        lte: "{{ stream_interval.end_time }}"
+                    - or:
+                        - archivedAt:
+                            "null": true
+                        - archivedAt:
+                            lte: "{{ stream_interval.end_time }}"
+                - and:
+                    - archivedAt:
+                        gte: "{{ stream_interval.start_time }}"
+                        lte: "{{ stream_interval.end_time }}"
+                    - updatedAt:
+                        lt: "{{ stream_interval.start_time }}"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - data
+            - issues
+            - nodes
+      paginator:
+        type: DefaultPaginator
+        page_token_option:
+          type: RequestOption
+          inject_into: body_json
+          field_path:
+            - variables
+            - after
+        pagination_strategy:
+          type: CursorPagination
+          cursor_value: "{{ response.data.issues.pageInfo.endCursor or \"\" }}"
+          stop_condition: "{{ response.data.issues.pageInfo.hasNextPage is false }}"
+      decoder:
+        type: JsonDecoder
+    incremental_sync:
+      type: DatetimeBasedCursor
+      cursor_field: updatedAt
+      cursor_datetime_formats:
+        - "%Y-%m-%dT%H:%M:%S.%fZ"
+      datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+      start_datetime:
+        type: MinMaxDatetime
+        datetime: "2019-01-01T00:00:00.000Z"
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+      step: P1M
+      cursor_granularity: PT0.000001S
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        type: object
+        $schema: http://json-schema.org/schema#
+        additionalProperties: true
+        properties:
+          id:
+            type: string
+          updatedAt:
+            type: string
+            format: date-time
+          archivedAt:
+            type:
+              - string
+              - "null"
+            format: date-time
+  # `issue_history` is incremental only through its parent's state (incremental_dependency). This cursor
+  # holds state and is never sent to Linear. Its far-future end_datetime stops it from skipping an issue
+  # the parent returned when the stored cursor is later than the worker clock.
+  issue_history_incremental_sync:
+    type: DatetimeBasedCursor
+    cursor_field: issueUpdatedAt
+    cursor_datetime_formats:
+      - "%Y-%m-%dT%H:%M:%S.%fZ"
+    datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+    start_datetime:
+      type: MinMaxDatetime
+      datetime: "1970-01-01T00:00:00.000Z"
+      datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+    end_datetime:
+      type: MinMaxDatetime
+      datetime: "9999-12-31T00:00:00.000Z"
+      datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+    global_substream_cursor: true
   streams:
     issues:
       $ref: "#/definitions/base_issues_stream"
@@ -1628,7 +1741,10 @@ definitions:
               parent_key: id
               partition_field: issue_id
               stream:
-                $ref: "#/definitions/base_issues_stream"
+                $ref: "#/definitions/issue_history_parent_issues_stream"
+              incremental_dependency: true
+              extra_fields:
+                - - updatedAt
               request_option:
                 type: RequestOption
                 inject_into: body_json
@@ -1665,6 +1781,12 @@ definitions:
               path:
                 - issueId
               value: "{{ stream_partition['issue_id'] }}"
+            - type: AddedFieldDefinition
+              path:
+                - issueUpdatedAt
+              value: "{{ stream_slice.extra_fields['updatedAt'] }}"
+      incremental_sync:
+        $ref: "#/definitions/issue_history_incremental_sync"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3972,6 +4094,11 @@ schemas:
         type: string
       issueId:
         type: string
+      issueUpdatedAt:
+        type:
+          - string
+          - "null"
+        format: date-time
       removedLabelIds:
         type:
           - array

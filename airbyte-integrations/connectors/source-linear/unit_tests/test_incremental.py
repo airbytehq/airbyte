@@ -19,17 +19,20 @@ from typing import Any, Mapping
 from unittest.mock import MagicMock
 
 import pytest
+import requests_mock
 import yaml
 from requests import Response
 from test_incremental_boundary import _issue
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
+from airbyte_cdk.sources.streams.call_rate import APIBudget
 from airbyte_cdk.sources.streams.http.error_handlers import ResponseAction
 from airbyte_cdk.sources.types import StreamSlice
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
+from airbyte_cdk.test.state_builder import StateBuilder
 
 
 MANIFEST_PATH = str(Path(__file__).resolve().parents[1] / "manifest.yaml")
@@ -69,7 +72,6 @@ FULL_REFRESH_ONLY_STREAMS = [
     "customer_statuses",
     "customer_tiers",
     "initiative_to_projects",
-    "issue_history",
 ]
 
 STREAM_GRAPHQL_FIELDS: Mapping[str, str] = {
@@ -142,23 +144,17 @@ def test_stream_schema_date_formats(stream_name: str, manifest: Mapping[str, Any
                 assert property_schema["format"] == "date-time"
 
 
-def test_issue_history_parent_is_unfiltered_and_issues_remains_incremental(
-    streams_by_name: Mapping[str, Any],
-) -> None:
+def test_issue_history_is_incremental_through_its_parent(streams_by_name: Mapping[str, Any]) -> None:
     child_stream = streams_by_name["issue_history"]
-    parent_stream = child_stream._stream_partition_generator._partition_factory._retriever.request_option_provider.parent_stream_configs[
-        0
-    ].stream
-    parent_body = _build_full_request_body(parent_stream, next_page_token=None)
-    assert "filter" not in parent_body["variables"]
+    assert child_stream.cursor_field == "issueUpdatedAt"
+    assert set(child_stream.as_airbyte_stream().supported_sync_modes) == {
+        SyncMode.full_refresh,
+        SyncMode.incremental,
+    }
 
     issues = streams_by_name["issues"]
     issues_body = _build_full_request_body(issues, next_page_token=None)
     assert issues_body["variables"]["filter"]["updatedAt"]["gte"].startswith("2024-01-01T00:00:00")
-    assert set(issues.as_airbyte_stream().supported_sync_modes) == {
-        SyncMode.full_refresh,
-        SyncMode.incremental,
-    }
 
 
 @pytest.mark.parametrize("stream_name", ["issues", "projects"])
@@ -192,136 +188,200 @@ def _connection_response(
     )
 
 
-def _history_response(
-    records: list[Mapping[str, Any]],
-    *,
-    has_next_page: bool = False,
-    end_cursor: str | None = None,
-) -> HttpResponse:
-    return HttpResponse(
-        body=json.dumps(
-            {
+ISSUE_HISTORY_FIRST_WINDOW_START = "2019-01-01T00:00:00.000000Z"
+
+
+def _parse_datetime(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def _matches_date_comparator(value: str | None, comparator: Mapping[str, Any]) -> bool:
+    if "null" in comparator:
+        return (value is None) == comparator["null"]
+    if value is None:
+        return False
+    parsed = _parse_datetime(value)
+    checks = {
+        "gte": lambda bound: parsed >= bound,
+        "lte": lambda bound: parsed <= bound,
+        "gt": lambda bound: parsed > bound,
+        "lt": lambda bound: parsed < bound,
+    }
+    return all(checks[operator](_parse_datetime(bound)) for operator, bound in comparator.items())
+
+
+def _matches_issue_filter(issue: Mapping[str, Any], issue_filter: Mapping[str, Any]) -> bool:
+    for key, condition in issue_filter.items():
+        if key == "and":
+            if not all(_matches_issue_filter(issue, nested) for nested in condition):
+                return False
+        elif key == "or":
+            if not any(_matches_issue_filter(issue, nested) for nested in condition):
+                return False
+        elif not _matches_date_comparator(issue[key], condition):
+            return False
+    return True
+
+
+class _FakeLinearIssueHistory:
+    """Answers the `issue_history` parent query by evaluating its `IssueFilter`, and its child query per issue."""
+
+    def __init__(
+        self,
+        issues: list[Mapping[str, Any]],
+        history_pages: Mapping[str, list[list[Mapping[str, Any]]]] | None = None,
+        missing_issue_ids: frozenset[str] = frozenset(),
+    ) -> None:
+        self.issues = issues
+        self.history_pages = history_pages or {}
+        self.missing_issue_ids = missing_issue_ids
+        self.parent_bodies: list[Mapping[str, Any]] = []
+        self.child_bodies: list[Mapping[str, Any]] = []
+
+    def __call__(self, request: Any, context: Any) -> Mapping[str, Any]:
+        body = request.json()
+        variables = body["variables"]
+        if "issueId" in variables:
+            self.child_bodies.append(body)
+            issue_id = variables["issueId"]
+            if issue_id in self.missing_issue_ids:
+                return {"data": {"issue": None}}
+            pages = self.history_pages.get(issue_id, [[{"id": f"{issue_id}-history"}]])
+            page_index = int(variables.get("after") or 0)
+            has_next_page = page_index + 1 < len(pages)
+            return {
                 "data": {
                     "issue": {
                         "history": {
-                            "nodes": records,
-                            "pageInfo": {"hasNextPage": has_next_page, "endCursor": end_cursor},
+                            "nodes": pages[page_index],
+                            "pageInfo": {
+                                "hasNextPage": has_next_page,
+                                "endCursor": str(page_index + 1) if has_next_page else None,
+                            },
                         }
                     }
                 }
             }
-        )
-    )
+        self.parent_bodies.append(body)
+        nodes = [issue for issue in self.issues if _matches_issue_filter(issue, variables["filter"])]
+        return {"data": {"issues": {"nodes": nodes, "pageInfo": {"hasNextPage": False, "endCursor": None}}}}
+
+    def child_issue_ids(self) -> list[str]:
+        return [body["variables"]["issueId"] for body in self.child_bodies if "after" not in body["variables"]]
 
 
-def _missing_issue_history_response() -> HttpResponse:
-    return HttpResponse(body=json.dumps({"data": {"issue": None}}))
-
-
-def test_issue_history_reads_each_parent_with_exact_requests_and_paginates() -> None:
-    source = YamlDeclarativeSource(path_to_yaml=MANIFEST_PATH, config=CONFIG)
-    streams_by_name = {stream.name: stream for stream in source.streams(config=CONFIG)}
-    child_stream = streams_by_name["issue_history"]
-    parent_stream = child_stream._stream_partition_generator._partition_factory._retriever.request_option_provider.parent_stream_configs[
-        0
-    ].stream
-    parent_body = _build_full_request_body(parent_stream, next_page_token=None)
-    assert "filter" not in parent_body["variables"]
-    child_body_1 = _build_full_request_body(
-        child_stream,
-        partition={"issue_id": "issue-1"},
-        next_page_token=None,
-    )
-    child_body_1_page_2 = _build_full_request_body(
-        child_stream,
-        partition={"issue_id": "issue-1"},
-        next_page_token={"next_page_token": "HISTORY-PAGE-2"},
-    )
-    child_body_2 = _build_full_request_body(
-        child_stream,
-        partition={"issue_id": "issue-2"},
-        next_page_token=None,
-    )
-    parent_request = _request(parent_body)
-    child_request_1 = _request(child_body_1)
-    child_request_1_page_2 = _request(child_body_1_page_2)
-    child_request_2 = _request(child_body_2)
-
-    with HttpMocker() as http_mocker:
-        http_mocker.post(
-            parent_request,
-            _connection_response(
-                "issues",
-                [_issue("issue-1", "2023-12-15T00:00:00.000Z"), _issue("issue-2", "2024-05-01T02:00:00.000Z")],
-            ),
-        )
-        http_mocker.post(
-            child_request_1,
-            _history_response([{"id": "history-1"}], has_next_page=True, end_cursor="HISTORY-PAGE-2"),
-        )
-        http_mocker.post(child_request_1_page_2, _history_response([{"id": "history-2"}]))
-        http_mocker.post(child_request_2, _history_response([{"id": "history-3"}]))
-
-        output = read(
+def _read_issue_history(
+    fake_linear: _FakeLinearIssueHistory,
+    sync_mode: SyncMode,
+    stream_state: Mapping[str, Any] | None = None,
+) -> Any:
+    state = StateBuilder().with_stream_state("issue_history", stream_state).build() if stream_state else None
+    with requests_mock.Mocker() as mocker:
+        mocker.post("https://api.linear.app/graphql", json=fake_linear)
+        source = YamlDeclarativeSource(path_to_yaml=MANIFEST_PATH, config=CONFIG, state=state)
+        return read(
             source,
             config=CONFIG,
-            catalog=CatalogBuilder().with_stream("issue_history", SyncMode.full_refresh).build(),
+            catalog=CatalogBuilder().with_stream("issue_history", sync_mode).build(),
+            state=state,
         )
 
+
+@pytest.fixture
+def unpaced_requests(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A full `issue_history` read sends one parent request per month since 2019, more than the API budget allows in a test."""
+    monkeypatch.setattr(APIBudget, "acquire_call", lambda self, *args, **kwargs: None)
+
+
+@pytest.mark.usefixtures("unpaced_requests")
+def test_issue_history_full_refresh_reads_every_issue_once_across_monthly_windows() -> None:
+    fake_linear = _FakeLinearIssueHistory(
+        issues=[
+            {"id": "updated-only", "updatedAt": "2024-03-10T00:00:00.000Z", "archivedAt": None},
+            {"id": "archived-months-after-update", "updatedAt": "2023-02-01T00:00:00.000Z", "archivedAt": "2024-06-15T00:00:00.000Z"},
+            {"id": "archived-same-month", "updatedAt": "2024-05-02T00:00:00.000Z", "archivedAt": "2024-05-20T00:00:00.000Z"},
+            {"id": "updated-after-archive", "updatedAt": "2025-01-20T00:00:00.000Z", "archivedAt": "2024-11-01T00:00:00.000Z"},
+            {"id": "older-than-start-date", "updatedAt": "2019-07-04T00:00:00.000Z", "archivedAt": None},
+        ],
+        history_pages={"updated-only": [[{"id": "history-1"}], [{"id": "history-2"}]]},
+    )
+
+    output = _read_issue_history(fake_linear, SyncMode.full_refresh)
+
+    first_window = fake_linear.parent_bodies[0]
+    assert "includeArchived: true" in first_window["query"]
+    assert first_window["variables"]["orderBy"] == "updatedAt"
+    assert first_window["variables"]["filter"] == {
+        "or": [
+            {
+                "and": [
+                    {"updatedAt": {"gte": ISSUE_HISTORY_FIRST_WINDOW_START, "lte": "2019-01-31T23:59:59.999999Z"}},
+                    {"or": [{"archivedAt": {"null": True}}, {"archivedAt": {"lte": "2019-01-31T23:59:59.999999Z"}}]},
+                ]
+            },
+            {
+                "and": [
+                    {"archivedAt": {"gte": ISSUE_HISTORY_FIRST_WINDOW_START, "lte": "2019-01-31T23:59:59.999999Z"}},
+                    {"updatedAt": {"lt": ISSUE_HISTORY_FIRST_WINDOW_START}},
+                ]
+            },
+        ]
+    }
+    window_starts = [body["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] for body in fake_linear.parent_bodies]
+    assert window_starts[1] == "2019-02-01T00:00:00.000000Z"
+    assert window_starts == sorted(window_starts)
+
+    assert sorted(fake_linear.child_issue_ids()) == sorted(issue["id"] for issue in fake_linear.issues)
     records = {message.record.data["id"]: message.record.data for message in output.records}
-    assert {record["issueId"] for record in records.values()} == {"issue-1", "issue-2"}
-    assert records["history-1"]["issueId"] == "issue-1"
-    assert records["history-2"]["issueId"] == "issue-1"
-    assert records["history-3"]["issueId"] == "issue-2"
-    for request in (parent_request, child_request_1, child_request_1_page_2, child_request_2):
-        http_mocker.assert_number_of_calls(request, 1)
+    assert records["history-1"]["issueId"] == "updated-only"
+    assert records["history-2"]["issueId"] == "updated-only"
+    assert records["history-2"]["issueUpdatedAt"] == "2024-03-10T00:00:00.000Z"
+    assert records["archived-months-after-update-history"]["issueUpdatedAt"] == "2023-02-01T00:00:00.000Z"
+
+
+def test_issue_history_incremental_reads_only_issues_changed_since_parent_state() -> None:
+    fake_linear = _FakeLinearIssueHistory(
+        issues=[
+            {"id": "unchanged", "updatedAt": "2026-10-02T00:00:00.000Z", "archivedAt": None},
+            {"id": "updated-since", "updatedAt": "2026-11-20T00:00:00.000Z", "archivedAt": None},
+            {"id": "archived-since", "updatedAt": "2026-09-01T00:00:00.000Z", "archivedAt": "2026-11-25T00:00:00.000Z"},
+        ]
+    )
+    stream_state = {
+        "use_global_cursor": True,
+        "state": {"issueUpdatedAt": "2026-11-10T00:00:00.000000Z"},
+        "lookback_window": 0,
+        "parent_state": {"issue_history_parent_issues": {"updatedAt": "2026-11-10T00:00:00.000000Z"}},
+    }
+
+    output = _read_issue_history(fake_linear, SyncMode.incremental, stream_state)
+
+    assert fake_linear.parent_bodies[0]["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] == "2026-11-10T00:00:00.000000Z"
+    assert sorted(fake_linear.child_issue_ids()) == ["archived-since", "updated-since"]
+    final_state = output.state_messages[-1].state.stream.stream_state.__dict__
+    assert final_state["parent_state"] == {"issue_history_parent_issues": {"updatedAt": "2026-11-20T00:00:00.000000Z"}}
 
 
 def test_issue_history_skips_missing_parent_issue() -> None:
-    source = YamlDeclarativeSource(path_to_yaml=MANIFEST_PATH, config=CONFIG)
-    streams_by_name = {stream.name: stream for stream in source.streams(config=CONFIG)}
-    child_stream = streams_by_name["issue_history"]
-    parent_stream = child_stream._stream_partition_generator._partition_factory._retriever.request_option_provider.parent_stream_configs[
-        0
-    ].stream
-    parent_request = _request(_build_full_request_body(parent_stream, next_page_token=None))
-    child_request_1 = _request(
-        _build_full_request_body(
-            child_stream,
-            partition={"issue_id": "issue-1"},
-            next_page_token=None,
-        )
+    fake_linear = _FakeLinearIssueHistory(
+        issues=[
+            {"id": "issue-1", "updatedAt": "2026-11-20T00:00:00.000Z", "archivedAt": None},
+            {"id": "issue-2", "updatedAt": "2026-11-21T00:00:00.000Z", "archivedAt": None},
+        ],
+        missing_issue_ids=frozenset({"issue-2"}),
     )
-    child_request_2 = _request(
-        _build_full_request_body(
-            child_stream,
-            partition={"issue_id": "issue-2"},
-            next_page_token=None,
-        )
-    )
+    stream_state = {
+        "use_global_cursor": True,
+        "lookback_window": 0,
+        "parent_state": {"issue_history_parent_issues": {"updatedAt": "2026-11-10T00:00:00.000000Z"}},
+    }
 
-    with HttpMocker() as http_mocker:
-        http_mocker.post(
-            parent_request,
-            _connection_response(
-                "issues",
-                [_issue("issue-1", "2023-12-15T00:00:00.000Z"), _issue("issue-2", "2024-05-01T02:00:00.000Z")],
-            ),
-        )
-        http_mocker.post(child_request_1, _history_response([{"id": "history-1"}]))
-        http_mocker.post(child_request_2, _missing_issue_history_response())
-
-        output = read(
-            source,
-            config=CONFIG,
-            catalog=CatalogBuilder().with_stream("issue_history", SyncMode.full_refresh).build(),
-        )
+    output = _read_issue_history(fake_linear, SyncMode.incremental, stream_state)
 
     records = {message.record.data["id"]: message.record.data for message in output.records}
-    assert set(records) == {"history-1"}
-    assert records["history-1"]["issueId"] == "issue-1"
-    for request in (parent_request, child_request_1, child_request_2):
-        http_mocker.assert_number_of_calls(request, 1)
+    assert set(records) == {"issue-1-history"}
+    assert records["issue-1-history"]["issueId"] == "issue-1"
+    assert sorted(fake_linear.child_issue_ids()) == ["issue-1", "issue-2"]
 
 
 def test_initiative_to_projects_flattens_join_keys_and_paginates() -> None:

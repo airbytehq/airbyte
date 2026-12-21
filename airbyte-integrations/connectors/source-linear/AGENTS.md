@@ -14,7 +14,7 @@ The consent URL pins `actor=app`, which provides a rate-limit uplift but require
 
 ## Incremental Stream Considerations
 
-The Linear GraphQL API supports `updatedAt` filtering via `filter: { updatedAt: { gte: ... } }` on most entity types, which the connector uses extensively — 14 of the 20 streams are incremental (12 from PR airbytehq/airbyte#76429; `initiatives` and `project_updates` from PR airbytehq/airbyte#85056). The remaining 6 streams are full-refresh or child streams without a usable `updatedAt` filter.
+The Linear GraphQL API supports `updatedAt` filtering via `filter: { updatedAt: { gte: ... } }` on most entity types, which the connector uses extensively — 15 of the 20 streams are incremental (12 from PR airbytehq/airbyte#76429; `initiatives` and `project_updates` from PR airbytehq/airbyte#85056; `issue_history` through its parent). The remaining 5 streams are full-refresh because their endpoints have no usable `updatedAt` filter.
 
 | Stream | Volume Tier | Relationship | Cursor Field | API Incremental Support | Current Status | Notes |
 |---|---|---|---|---|---|---|
@@ -27,7 +27,7 @@ The Linear GraphQL API supports `updatedAt` filtering via `filter: { updatedAt: 
 | cycles | medium | top-level parent | updatedAt | updated_at | incremental | `filter.updatedAt.gte` via `incremental_sync_updated_at` |
 | initiatives | medium | top-level parent | updatedAt | updated_at | incremental | `filter.updatedAt.gte` via `incremental_sync_updated_at` |
 | initiative_to_projects | medium | top-level parent | none | none | deferred_no_api_support | `initiativeToProjects` rejects a `filter` argument; full refresh |
-| issue_history | medium | substream child | none | none | full_refresh_child | Parent `issues`; full parent read on each sync |
+| issue_history | medium | substream child | issueUpdatedAt | parent updated_at / archived_at | incremental_via_parent | `incremental_dependency` on a slim parent issues stream; monthly windows from 2019 placing each issue in the window of the later of `updatedAt` and `archivedAt` |
 | issue_labels | medium | top-level parent | updatedAt | updated_at | incremental | `filter.updatedAt.gte` via `incremental_sync_updated_at` |
 | issue_relations | medium | top-level parent | none | none | deferred_no_api_support | No documented `updatedAt` filter in GraphQL schema. Verify via introspection. |
 | issues | medium | top-level parent | updatedAt | updated_at | incremental | `filter.updatedAt.gte` via `incremental_sync_updated_at` |
@@ -39,7 +39,7 @@ The Linear GraphQL API supports `updatedAt` filtering via `filter: { updatedAt: 
 | users | medium | top-level parent | updatedAt | updated_at | incremental | `filter.updatedAt.gte` via `incremental_sync_updated_at` |
 | workflow_states | medium | top-level parent | updatedAt | updated_at | incremental | `filter.updatedAt.gte` via `incremental_sync_updated_at` |
 
-`issue_history` is the connector's first substream; each sync performs a full parent `issues` read. `initiativeToProjects` has no `updatedAt` filter.
+`issue_history` is the connector's only substream. It is incremental through `incremental_dependency` on a parent that selects only `id`, `updatedAt` and `archivedAt`. Archiving an issue adds a history entry without advancing `updatedAt`, so the parent filter also matches `archivedAt`, and each issue matches only the monthly window holding the later of the two, so a full read visits it once. The parent windows start in 2019 rather than at `start_date`, so Full Refresh and the first Incremental sync still return every issue's history, and the parent state advances month by month during that long first read. `initiativeToProjects` has no `updatedAt` filter.
 
 ### Future incremental stream candidates
 
