@@ -44,7 +44,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                   |
 | ------- | ---------- | -------------------------------------------------------- | ------------------------- |
-| 0.1.42 | 2026-12-18 | [94526](https://github.com/airbytehq/airbyte/pull/94526) | Wait 60 seconds after a rate limit response, or the `Retry-After` time when the response has it, so that a short rate limit does not fail the sync |
+| 0.1.42 | 2026-12-21 | [94526](https://github.com/airbytehq/airbyte/pull/94526) | Wait 60 seconds after a rate limit response, or the `Retry-After` time when the response has it, so that a short rate limit does not fail the sync. Update `airbyte-cdk` to 7.52.0. |
 | 0.1.41 | 2026-12-17 | [89553](https://github.com/airbytehq/airbyte/pull/89553) | Upgrade to airbyte-cdk 7 and Python 3.13 base image; fix stream initialization and empty-state handling; fail the sync when a catalog stream is missing; save the state of the form streams only after `zzz_case` saves its state |
 | 0.1.40 | 2026-06-02 | [78626](https://github.com/airbytehq/airbyte/pull/78626) | Update dependencies |
 | 0.1.39 | 2025-05-24 | [60382](https://github.com/airbytehq/airbyte/pull/60382) | Update dependencies |
