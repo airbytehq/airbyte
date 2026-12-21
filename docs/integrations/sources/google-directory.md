@@ -74,7 +74,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------------------------- |
-| 0.2.47 | 2026-12-17 | [94450](https://github.com/airbytehq/airbyte/pull/94450) | Upgrade to Python CDK 7.51.3, which requires Python 3.11 or later. Records omit top-level fields whose value is null; destinations still load them as null. |
+| 0.2.47 | 2026-12-21 | [94450](https://github.com/airbytehq/airbyte/pull/94450) | Upgrade to Python CDK 7.52.0, which requires Python 3.11 or later. Records omit top-level fields whose value is null; destinations still load them as null. |
 | 0.2.46 | 2026-12-08 | [94235](https://github.com/airbytehq/airbyte/pull/94235) | Validate service account key fields and use Google's token endpoint. |
 | 0.2.45 | 2025-07-07 | [62526](https://github.com/airbytehq/airbyte/pull/62526) | Add `group` and `email` fields to `group_members` stream |
 | 0.2.44 | 2025-05-17 | [60641](https://github.com/airbytehq/airbyte/pull/60641) | Update dependencies |
