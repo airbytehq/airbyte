@@ -234,13 +234,16 @@ jobs:
 
       - name: Configure git identity
         if: steps.resolve-vars.outputs.needs_pr == 'true'
+        id: git-identity
         env:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           APP_SLUG: ${{ steps.get-app-token.outputs.app-slug }}
         run: |
           bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          identity="${APP_SLUG}[bot] <${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com>"
           git config --global user.name "${APP_SLUG}[bot]"
           git config --global user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          echo "identity=${identity}" >> "${GITHUB_OUTPUT}"
 
       - name: "Version bump and rollout finalization"
         if: steps.resolve-vars.outputs.needs_pr == 'true'
@@ -262,6 +265,9 @@ jobs:
           CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
         with:
           token: ${{ steps.get-app-token.outputs.token }}
+          # The action sets its own author/committer unless told otherwise.
+          author: ${{ steps.git-identity.outputs.identity }}
+          committer: ${{ steps.git-identity.outputs.identity }}
           commit-message: "chore: finalize rollout for ${{ steps.resolve-vars.outputs.connector_name }}"
           branch: "finalize-rollout/promote/${{ steps.resolve-vars.outputs.connector_name }}"
           base: ${{ github.event.repository.default_branch }}
