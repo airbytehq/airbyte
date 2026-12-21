@@ -52,6 +52,11 @@ class ShopifyBulkExceptions:
     class BulkJobAccessDenied(BaseBulkException):
         """Raised when BULK Job has ACCESS_DENIED status"""
 
+    class BulkJobCreationAccessDenied(BaseBulkException):
+        def __repr__(self) -> str:
+            # The CDK uses repr() to compose its user-facing sync failure summary.
+            return str(self)
+
     class BulkJobCreationFailedConcurrentError(BaseBulkException):
         """Raised when an attempt to create a job as failed because of concurrency limits."""
 
