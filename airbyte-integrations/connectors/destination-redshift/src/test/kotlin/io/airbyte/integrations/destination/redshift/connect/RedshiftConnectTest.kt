@@ -173,32 +173,69 @@ class RedshiftConnectTest {
         assertEquals(4, props.size)
     }
 
-    // --- parseJdbcUrlParams tests ---
+    // --- allow list tests ---
 
     @Test
-    fun `parseJdbcUrlParams returns empty map for null`() {
-        assertEquals(emptyMap<String, String>(), RedshiftConnect.parseJdbcUrlParams(null))
-    }
-
-    @Test
-    fun `parseJdbcUrlParams returns empty map for blank`() {
-        assertEquals(emptyMap<String, String>(), RedshiftConnect.parseJdbcUrlParams("  "))
-    }
-
-    @Test
-    fun `parseJdbcUrlParams parses key-value pairs`() {
-        val result = RedshiftConnect.parseJdbcUrlParams("ssl=true&sslmode=require&timeout=30")
+    fun `Cloud keeps listed params and ignores others`() {
+        val props =
+            RedshiftConnect(
+                    config(
+                        jdbcUrlParams =
+                            "socketTimeout=60&queryGroup=etl&sslfactory=com.example.F&logpath=x&options=y",
+                    ),
+                    setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+                )
+                .buildConnectionProperties()
 
         assertEquals(
-            mapOf("ssl" to "true", "sslmode" to "require", "timeout" to "30"),
-            result,
+            mapOf(
+                "ssl" to "true",
+                "sslfactory" to RedshiftConnect.SSL_FACTORY,
+                "socketTimeout" to "60",
+                "queryGroup" to "etl",
+            ),
+            props,
         )
     }
 
     @Test
-    fun `parseJdbcUrlParams handles value containing equals sign`() {
-        val result = RedshiftConnect.parseJdbcUrlParams("options=-c statement_timeout=5000")
+    fun `Cloud ignores sslmode and keeps the connector's SSL settings`() {
+        val props =
+            RedshiftConnect(
+                    config(jdbcUrlParams = "sslmode=disable&ssl=false"),
+                    setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+                )
+                .buildConnectionProperties()
 
-        assertEquals(mapOf("options" to "-c statement_timeout=5000"), result)
+        assertEquals(mapOf("ssl" to "true", "sslfactory" to RedshiftConnect.SSL_FACTORY), props)
+    }
+
+    @Test
+    fun `user params replace defaults in any capitalization`() {
+        val props =
+            RedshiftConnect(config(jdbcUrlParams = "SSLFactory=com.example.CustomFactory"))
+                .buildConnectionProperties()
+
+        assertEquals(
+            mapOf("ssl" to "true", "SSLFactory" to "com.example.CustomFactory"),
+            props,
+        )
+    }
+
+    @Test
+    fun `values are URL-decoded`() {
+        val props =
+            RedshiftConnect(config(jdbcUrlParams = "ApplicationName=a%20b"))
+                .buildConnectionProperties()
+
+        assertEquals("a b", props["ApplicationName"])
+    }
+
+    @Test
+    fun `malformed params are refused`() {
+        assertThrows<ConfigErrorException> {
+            RedshiftConnect(config(jdbcUrlParams = "socketTimeout=60&tcpKeepAlive"))
+                .buildConnectionProperties()
+        }
     }
 }
