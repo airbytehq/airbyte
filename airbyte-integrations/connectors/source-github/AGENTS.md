@@ -287,11 +287,11 @@ override credentials, or a self-managed deployment) usually does.
   arrived plus `expires_in`, with no margin. A 401 before that (a request at the eight-hour mark,
   clock skew, early revocation) refreshes and retries through `unauthorized_fail_filter`. It does
   not help when another process refreshed first: the refresh token this sync holds is then spent,
-  and the refresh fails with `bad_refresh_token`.
+  and the refresh fails with `bad_refresh_token`. Its `refresh_token_error_messages` entry therefore
+  asks for a rerun before authenticating again.
 - GitHub documents the `bad_refresh_token` error of the refresh endpoint but not its HTTP status,
   and its other token endpoint errors come with HTTP 200. `refresh_token_error_status_codes`
-  lists 200, 400 and 401 so each ends in a config error that asks the user to authenticate again
-  and leaves the stored tokens untouched.
+  lists 200, 400 and 401 so each ends in a config error and leaves the stored tokens untouched.
 - A wrong client ID or client secret comes back as HTTP 200 with `error: incorrect_client_credentials`
   (checked live). It is in `refresh_token_error_values` too, and `refresh_token_error_messages`
   tells the user to check the OAuth app credentials, because signing in again does not fix it.

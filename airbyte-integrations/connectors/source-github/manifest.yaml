@@ -81,6 +81,12 @@ definitions:
       Accept: application/json
     # A wrong client ID or secret is not fixed by signing in again, so it gets its own message.
     refresh_token_error_messages:
+      # A refresh token works once. When another process of the same source (a parallel sync, or a test
+      # during a sync) refreshed first, it already saved a new token, so a rerun works without signing in.
+      bad_refresh_token: >-
+        GitHub rejected the refresh token: it was already used, has expired or was revoked. If another sync or a
+        test of this source ran at the same time, it has already saved a new token, so run the sync again first.
+        If it fails again, authenticate the source again.
       incorrect_client_credentials: >-
         GitHub rejected the client ID or client secret of the OAuth app. Check the OAuth app credentials, then
         authenticate the source again.

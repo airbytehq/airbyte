@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 import pytest
 from freezegun import freeze_time
 
-from airbyte_cdk.models import FailureType, Status, SyncMode
+from airbyte_cdk.models import FailureType, Status
 from airbyte_cdk.sources.utils.schema_helpers import check_config_against_spec_or_exit
 from airbyte_cdk.utils.datetime_helpers import ab_datetime_parse
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
@@ -142,8 +142,8 @@ def test_given_null_oauth_outputs_from_an_older_platform_when_check_then_config_
     requests_mock, rate_limit_mock_response, capsys
 ):
     """A platform without `optional_extract_output` support writes an OAuth output the token
-    response did not have as null. The spec (`type: string`) rejects null, so the normalized
-    config must leave both out and keep the token authenticator."""
+    response did not have as null. The OAuth authenticator cannot parse a null expiry date, so the
+    normalized config must leave both out and keep the token authenticator."""
     branches = mock_repository(requests_mock)
     refresh = mock_refresh(requests_mock)
     config = oauth_config(refresh_token=None, token_expiry_date=None)
@@ -251,7 +251,8 @@ def test_given_oauth_config_without_refresh_token_when_read_then_stored_token_is
 @pytest.mark.parametrize("status_code", [200, 400, 401])
 def test_given_rejected_refresh_token_when_read_then_config_error_and_nothing_is_saved(requests_mock, capsys, status_code):
     """GitHub reports a used or expired refresh token as `error: bad_refresh_token`. The stream
-    has to stop with a config error that asks the user to authenticate again."""
+    has to stop with a config error. Another process of the same source may have spent the token
+    and saved a new one, so the message asks for a rerun before authenticating again."""
     branches = mock_repository(requests_mock)
     refresh = mock_refresh(
         requests_mock,
@@ -269,6 +270,8 @@ def test_given_rejected_refresh_token_when_read_then_config_error_and_nothing_is
         read_branches(source)
 
     assert error.value.failure_type == FailureType.config_error
+    assert "run the sync again first" in error.value.message
+    assert "authenticate the source again" in error.value.message
     assert refresh.call_count == 1
     assert not branches.called
     assert emitted_configs(capsys) == []
