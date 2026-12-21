@@ -39,7 +39,7 @@ data:
             type: GSM
             alias: airbyte-connector-testing-secret-store
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.51.3@sha256:0a0d8aafeab32e19714a774dc909a52502d27b8fb99903c6eb61ef942b51c137
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.52.0@sha256:7c39c944ff5c04c60b2868d47c01ddd5d6f964d70da545002c6ae4cd42ffd0b6
   externalDocumentationUrls:
     - title: Dixa API reference
       url: https://docs.dixa.io/openapi/
