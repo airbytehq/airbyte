@@ -143,11 +143,14 @@ The connector uses OAuth 2.0 authentication through Airbyte's Salesforce app. Ma
 
 For each lookup or master-detail field, the field mapping also offers one `<relationship name>.<external ID field>` field for each external ID field of the parent object. For example, `Account__r.External_Id__c`. Map your warehouse's parent key to it and Salesforce finds the parent record, so you don't need to send Salesforce record IDs.
 
-- These fields appear only for parents that have an external ID field, are visible to the authenticated user, and are objects the connector can write to.
+- These fields appear only if the parent object has an external ID field that's visible to the authenticated user, and that user has **Create**, **Edit**, or **Delete** permission on the parent object. Read-only access to the parent isn't enough.
+- If you set up the connection before version 0.0.11, refresh the destination schema on the connection's **Mappings** page to see these fields.
 - Fields that can point at more than one object type, like `WhatId` on Task, don't get these fields.
 - In each row, set a parent by its record ID or by one external ID, not both. Salesforce rejects a row that fills in both, even when they point to the same parent. An empty value leaves the parent unchanged.
 - The parent record must already exist in Salesforce when the row is loaded. Salesforce rejects a row whose parent it can't find (`Foreign key external ID: … not found`), and the rest of the sync continues.
-- Streams are loaded one at a time, in the order the source sends them. When a connection loads both parents and children, a child row is rejected if its parent hasn't been loaded yet, and it loads on a later sync once the parent exists. Within one object, like an account whose parent is another account, a row whose parent is created in the same sync is rejected, so a hierarchy fills in one level per sync.
+- Streams are loaded one at a time, in the order the source sends them. A child row is rejected if its parent hasn't been loaded yet. This includes a parent in the same object, like an account whose parent is another account, when both are created in the same sync.
+  - With a full refresh, the row is sent again on the next sync and loads once its parent exists, so a hierarchy fills in one level per sync.
+  - With an incremental sync, a rejected row isn't sent again until it changes in the source, so load parents first.
 - Upsert offers a master-detail field even when it doesn't allow reparenting, so that new records can be created with their parent. For existing records, Salesforce accepts the value only when it matches the current parent. A row that would move an existing record to a different parent is rejected.
 - Other fields that can be set only when a record is created aren't offered for upsert, because Salesforce rejects them on existing records even when the value doesn't change. Use insert to set them.
 
@@ -218,7 +221,7 @@ Set up and authenticate this destination in the Airbyte UI. The public API's `in
 
 | Version | Date | Pull request | Subject |
 | :--- | :--- | :--- | :--- |
-| 0.0.11 | 2026-12-17 | [542](https://github.com/airbytehq/airbyte-enterprise/pull/542) | Offer `<relationship>.<external ID>` fields to set a parent record by its external ID, and offer master-detail fields that don't allow reparenting for upsert. |
+| 0.0.11 | 2026-12-21 | [542](https://github.com/airbytehq/airbyte-enterprise/pull/542) | Offer `<relationship>.<external ID>` fields to set a parent record by its external ID, and offer master-detail fields that don't allow reparenting for upsert. |
 | 0.0.10 | 2026-12-14 | [537](https://github.com/airbytehq/airbyte-enterprise/pull/537) | Avoid discover timeouts: skip objects that cannot be written, describe at most 8 Salesforce objects at a time, wait up to 120 seconds for a response, retry network errors and describe 5xx responses with backoff, and name the object that failed. |
 | 0.0.9 | 2026-12-09 | [529](https://github.com/airbytehq/airbyte-enterprise/pull/529) | On Airbyte Cloud, require an access key pair or a role ARN for S3 object storage. |
 | 0.0.8 | 2025-09-26 | [240](https://github.com/airbytehq/airbyte-enterprise/pull/240) | Pin Salesforce connector dependencies. |
