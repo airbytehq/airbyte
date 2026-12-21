@@ -85,7 +85,11 @@ data class SshTunnelEndpoint(
  *   the registry, so that the key or password of a tunnel that never opened is not kept). The next
  *   call tries again; after a refused host key or a refused login it does so only once
  *   [SshTunnelReconnectPolicy.failureCooldown] (30 seconds) is over, and until then the same error
- *   is thrown without contacting the bastion.
+ *   is thrown without contacting the bastion. A jump server that cannot be reached (connection
+ *   refused, a host name that does not resolve, a connection that is reset or closed before the
+ *   login is over) is a [TransientErrorException] whose message names its host and port and begins
+ *   with [SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX]; it is not remembered, and the next call
+ *   dials again.
  * - When the SSH session is lost (the bastion restarts, the connection is reset, the server ends
  *   the session, or the bastion stops answering the keep-alive requests), the manager re-connects
  *   in the background: at once, then with pauses of 1, 2, 4, 8 and 16 seconds, then every 16
@@ -217,9 +221,11 @@ internal constructor(
      * @throws ConfigErrorException when the tunnel settings are wrong: the bastion's identity is
      *   not trusted (first connection or reconnect), the login is refused or the connection timed
      *   out (first connection), a key cannot be read
-     * @throws TransientErrorException when a lost tunnel is not back within the wait: the bastion
-     *   stays away or refuses the login, or the local port is held by something else. The message
-     *   names the latest reason. The reconnect goes on in the background.
+     * @throws TransientErrorException when the jump server cannot be reached for the first
+     *   connection, with a message that begins with [SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX];
+     *   and when a lost tunnel is not back within the wait: the bastion stays away or refuses the
+     *   login, or the local port is held by something else. That message names the latest reason,
+     *   and the reconnect goes on in the background.
      * @throws IllegalStateException when the manager is closed or the process is exiting
      * @throws InterruptedException when the calling thread is interrupted while it waits
      */

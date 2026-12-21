@@ -2,6 +2,7 @@
 package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.TransientErrorException
 import io.airbyte.cdk.ssh.SshTestFixture.DECOY_HOST_ALIAS
 import io.airbyte.cdk.ssh.SshTestFixture.ECDSA
 import io.airbyte.cdk.ssh.SshTestFixture.ED25519
@@ -17,8 +18,16 @@ import io.airbyte.cdk.ssh.SshTestFixture.open
 import io.airbyte.cdk.ssh.SshTestFixture.passwordMethod
 import io.airbyte.cdk.ssh.SshTestFixture.startServer
 import io.airbyte.cdk.ssh.SshTestFixture.withTunnelSession
+import java.io.IOException
+import java.net.BindException
 import java.net.ConnectException
+import java.net.InetAddress
+import java.net.NoRouteToHostException
 import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 import java.security.KeyPair
 import java.security.PublicKey
 import java.util.concurrent.CopyOnWriteArrayList
@@ -28,6 +37,8 @@ import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier
 import org.apache.sshd.common.SshConstants
 import org.apache.sshd.common.SshException
 import org.apache.sshd.common.config.keys.KeyUtils
+import org.apache.sshd.common.session.Session
+import org.apache.sshd.common.session.SessionListener
 import org.apache.sshd.server.auth.keyboard.InteractiveChallenge
 import org.apache.sshd.server.auth.keyboard.KeyboardInteractiveAuthenticator
 import org.apache.sshd.server.session.ServerSession
@@ -322,6 +333,15 @@ class SshTunnelAuthenticationTest {
 
     private val verifier = SshHostKeyVerifier(SshTrustedHostMaterial.NONE, "localhost")
 
+    /** `host:port` of a jump server, as the failures are classified for. */
+    private val bastion = "bastion.example.com:2222"
+
+    private fun unreachableMessage(bastion: String): String =
+        "Airbyte could not connect to the SSH jump server at $bastion. The jump server may be " +
+            "down or unreachable at the moment. Check that it is running, that the SSH Tunnel " +
+            "Jump Server Host and SSH Connection Port are correct, and that its firewall or " +
+            "security group allows Airbyte's IP addresses."
+
     @Test
     fun `a timeout is the same config error as before`() {
         val timeout =
@@ -329,7 +349,8 @@ class SshTunnelAuthenticationTest {
                 "DefaultConnectFuture[user@bastion/10.0.0.7:22]: Failed to get operation result " +
                     "within specified timeout: 15000 msec",
             )
-        val mapped: RuntimeException = mapSshTunnelFailure(timeout, verifier, USER, "password")
+        val mapped: RuntimeException =
+            mapSshTunnelFailure(timeout, verifier, USER, "password", bastion)
         assertInstanceOf(ConfigErrorException::class.java, mapped)
         assertEquals(SSH_TIMEOUT_DISPLAY_MESSAGE, mapped.message)
         assertSame(timeout, mapped.cause)
@@ -337,7 +358,7 @@ class SshTunnelAuthenticationTest {
         // whatever the message says, and classifies it for a reconnect.
         val reworded = SshException("The operation took too long", TimeoutException("15000 msec"))
         val classified: SshTunnelAttemptFailure =
-            classifySshTunnelFailure(reworded, verifier, USER, "password")
+            classifySshTunnelFailure(reworded, verifier, USER, "password", bastion)
         assertEquals(SshTunnelFailureKind.TIMEOUT, classified.kind)
         assertEquals("the bastion did not answer in time", classified.reason)
         assertInstanceOf(ConfigErrorException::class.java, classified.failure)
@@ -346,7 +367,7 @@ class SshTunnelAuthenticationTest {
         val other = SshException("Connection reset")
         assertEquals(
             SshTunnelFailureKind.NETWORK,
-            classifySshTunnelFailure(other, verifier, USER, "password").kind,
+            classifySshTunnelFailure(other, verifier, USER, "password", bastion).kind,
         )
     }
 
@@ -374,7 +395,8 @@ class SshTunnelAuthenticationTest {
         for ((libraryMessage, reason) in refusals) {
             val failure =
                 SshException(SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED, libraryMessage)
-            val mapped: RuntimeException = mapSshTunnelFailure(failure, verifier, USER, "password")
+            val mapped: RuntimeException =
+                mapSshTunnelFailure(failure, verifier, USER, "password", bastion)
             assertInstanceOf(ConfigErrorException::class.java, mapped, libraryMessage)
             assertTrue(
                 mapped.message!!.startsWith(
@@ -387,7 +409,13 @@ class SshTunnelAuthenticationTest {
             // The same text under another disconnect code is not a certificate refusal.
             assertEquals(
                 RuntimeException::class.java,
-                mapSshTunnelFailure(SshException(libraryMessage), verifier, USER, "password")
+                mapSshTunnelFailure(
+                        SshException(libraryMessage),
+                        verifier,
+                        USER,
+                        "password",
+                        bastion,
+                    )
                     .javaClass,
             )
         }
@@ -397,7 +425,6 @@ class SshTunnelAuthenticationTest {
     fun `any other failure is wrapped in a RuntimeException as before`() {
         for (failure in
             listOf(
-                SshException("Session is being closed"),
                 SshException(SshConstants.SSH2_DISCONNECT_PROTOCOL_ERROR, "Protocol error"),
                 // A failed key exchange that is not about a host certificate.
                 SshException(
@@ -408,29 +435,206 @@ class SshTunnelAuthenticationTest {
                     SshConstants.SSH2_DISCONNECT_KEY_EXCHANGE_FAILED,
                     "KeyExchange signature verification failed for key type=ssh-ed25519",
                 ),
+                // The bastion ended the session with a disconnect message: it was reached.
+                SshException(
+                    SshConstants.SSH2_DISCONNECT_TOO_MANY_CONNECTIONS,
+                    "too many connections",
+                ),
+                SshException(
+                    SshConstants.SSH2_DISCONNECT_BY_APPLICATION,
+                    "Session is being closed",
+                ),
+                // What answered does not speak SSH.
+                SshException("Incorrect identification (bad line characters): HTTP/1.1 400"),
+                // Words about the network in a message, with no network failure underneath.
+                SshException("Connection refused"),
+                SshException(
+                    "Failed (IOException) to execute: Stream closed",
+                    IOException("Stream closed"),
+                ),
+                SshException(
+                    "Failed (IllegalStateException) to execute: Connection reset",
+                    IllegalStateException("Connection reset"),
+                ),
+                // A local address that cannot be bound is no failure of the jump server.
+                SshException(
+                    "Failed (BindException) to execute: Address already in use",
+                    BindException("Address already in use"),
+                ),
             )) {
-            val mapped: RuntimeException = mapSshTunnelFailure(failure, verifier, USER, "password")
-            assertEquals(RuntimeException::class.java, mapped.javaClass)
-            assertSame(failure, mapped.cause)
+            val classified: SshTunnelAttemptFailure =
+                classifySshTunnelFailure(failure, verifier, USER, "password", bastion)
+            assertEquals(SshTunnelFailureKind.NETWORK, classified.kind, failure.toString())
+            assertEquals(RuntimeException::class.java, classified.failure.javaClass)
+            assertSame(failure, classified.failure.cause)
+            assertFalse(isJumpServerUnreachable(failure), failure.toString())
         }
     }
 
+    /** What `future.verify()` of the library throws for [raised]: an exception around it. */
+    private fun asVerifyThrows(raised: Throwable): SshException =
+        if (raised is SshException) {
+            SshException(raised.disconnectCode, raised.message, raised)
+        } else {
+            SshException(
+                "DefaultConnectFuture[$USER@bastion.example.com/10.0.0.7:2222]: Failed " +
+                    "(${raised.javaClass.simpleName}) to execute: ${raised.message}",
+                raised,
+            )
+        }
+
     @Test
-    fun `a refused connection is not a config error`() {
-        val closedPort: Int = ServerSocket(0).use { it.localPort }
-        val error =
-            assertThrows(RuntimeException::class.java) {
+    fun `a jump server that cannot be reached is a transient error that names it`() {
+        assertEquals(
+            "Airbyte could not connect to the SSH jump server at ",
+            SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX,
+        )
+        assertTrue(
+            unreachableMessage(bastion).startsWith(SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX),
+        )
+        val unreachable: Map<String, Throwable> =
+            mapOf(
+                "connection refused" to ConnectException("Connection refused"),
+                "the operating system gave up" to ConnectException("Connection timed out"),
+                "unreachable host" to NoRouteToHostException("No route to host"),
+                "unreachable network" to SocketException("Network is unreachable"),
+                "reset while reading" to SocketException("Connection reset"),
+                "reset while writing" to IOException("Connection reset by peer"),
+                "closed while writing" to IOException("Broken pipe"),
+                "host name that does not resolve" to UnresolvedAddressException(),
+                "host name that is not known" to UnknownHostException("bastion.example.com"),
+                "closed in the banner or the key exchange" to
+                    SshException("Session is being closed"),
+                "closed in the login" to SshException("Session is closed"),
+                "a failure under another exception" to
+                    IllegalStateException(ConnectException("Connection refused")),
+            )
+        for ((what, raised) in unreachable) {
+            val failure: SshException = asVerifyThrows(raised)
+            val classified: SshTunnelAttemptFailure =
+                classifySshTunnelFailure(failure, verifier, USER, "password", bastion)
+            // The kind that a reconnect repeats, and that is never remembered as a refusal.
+            assertEquals(SshTunnelFailureKind.NETWORK, classified.kind, what)
+            assertEquals(describeRootCause(failure), classified.reason, what)
+            val thrown: TransientErrorException =
+                assertInstanceOf(TransientErrorException::class.java, classified.failure, what)
+            assertEquals(unreachableMessage(bastion), thrown.message, what)
+            // The library's exception is the cause, as it is: nothing is wrapped twice.
+            assertSame(failure, thrown.cause, what)
+        }
+        // A timeout stays the config error that it was, whatever is underneath it.
+        val timeout = SshException("Too slow", TimeoutException("15000 msec"))
+        assertInstanceOf(
+            ConfigErrorException::class.java,
+            mapSshTunnelFailure(timeout, verifier, USER, "password", bastion),
+        )
+        // So does a refused login, also when the connection ended right after it.
+        val refusedLogin =
+            SshException(
+                SshConstants.SSH2_DISCONNECT_NO_MORE_AUTH_METHODS_AVAILABLE,
+                "No more authentication methods available",
+                SocketException("Connection reset"),
+            )
+        assertInstanceOf(
+            ConfigErrorException::class.java,
+            mapSshTunnelFailure(refusedLogin, verifier, USER, "password", bastion),
+        )
+    }
+
+    private fun assertUnreachable(port: Int): TransientErrorException {
+        val error: TransientErrorException =
+            assertThrows(TransientErrorException::class.java) {
                 openTunnelSession(
                         SshTestFixture.remote,
-                        SshPasswordAuthTunnelMethod("localhost", closedPort, USER, PASSWORD),
+                        SshPasswordAuthTunnelMethod(" LocalHost ", port, USER, PASSWORD),
                         SshTestFixture.options,
                         SshTrustSettings.NONE,
                     )
                     .close()
             }
-        assertEquals(RuntimeException::class.java, error.javaClass)
-        val sshException = assertInstanceOf(SshException::class.java, error.cause)
-        assertInstanceOf(ConnectException::class.java, sshException.cause)
+        // The host as it is dialled, and nothing of the user or the password.
+        assertEquals(unreachableMessage("localhost:$port"), error.message)
+        assertFalse(error.message!!.contains(USER), error.message)
+        assertFalse(error.message!!.contains(PASSWORD), error.message)
+        assertInstanceOf(SshException::class.java, error.cause)
+        return error
+    }
+
+    /** A TCP server on a loopback port that hands every connection to [serve], then closes it. */
+    private fun rawServer(serve: (Socket) -> Unit): ServerSocket {
+        val listener = ServerSocket(0, 50, InetAddress.getLoopbackAddress())
+        val accept =
+            Thread(
+                {
+                    while (true) {
+                        val socket: Socket =
+                            try {
+                                listener.accept()
+                            } catch (_: IOException) {
+                                break
+                            }
+                        try {
+                            socket.use(serve)
+                        } catch (_: IOException) {
+                            // The client went away first.
+                        }
+                    }
+                },
+                "ssh-test-raw-server",
+            )
+        accept.isDaemon = true
+        accept.start()
+        return listener
+    }
+
+    @Test
+    fun `a refused connection is a transient error that names the jump server`() {
+        val closedPort: Int = ServerSocket(0).use { it.localPort }
+        val error: TransientErrorException = assertUnreachable(closedPort)
+        assertInstanceOf(ConnectException::class.java, error.cause!!.cause)
+    }
+
+    @Test
+    fun `a connection that ends before the login is over is the same transient error`() {
+        // Closed as soon as it is accepted: what a server does that takes no more connections.
+        rawServer {}.use { assertUnreachable(it.localPort) }
+        // Reset as soon as it is accepted.
+        rawServer { it.setSoLinger(true, 0) }.use { assertUnreachable(it.localPort) }
+        // Reset in the key exchange: the banner is sent, and what the client sends is not read
+        // to its end.
+        rawServer {
+            it.getOutputStream().write("SSH-2.0-NotABastion\r\n".toByteArray())
+            it.getOutputStream().flush()
+            it.getInputStream().read()
+            it.setSoLinger(true, 0)
+        }
+            .use { assertUnreachable(it.localPort) }
+    }
+
+    @Test
+    fun `a bastion that ends the session with a disconnect message is not unreachable`() {
+        startServer(hostKeys) {
+                addSessionListener(
+                    object : SessionListener {
+                        override fun sessionEvent(session: Session, event: SessionListener.Event) {
+                            if (event == SessionListener.Event.KexCompleted) {
+                                session.disconnect(
+                                    SshConstants.SSH2_DISCONNECT_TOO_MANY_CONNECTIONS,
+                                    "too many connections",
+                                )
+                            }
+                        }
+                    },
+                )
+            }
+            .use { server ->
+                val error = assertThrows(RuntimeException::class.java) { open(server).close() }
+                assertEquals(RuntimeException::class.java, error.javaClass)
+                assertEquals(
+                    SshConstants.SSH2_DISCONNECT_TOO_MANY_CONNECTIONS,
+                    assertInstanceOf(SshException::class.java, error.cause).disconnectCode,
+                )
+            }
     }
 
     // ---- identities and configuration of the user home ------------------------------------

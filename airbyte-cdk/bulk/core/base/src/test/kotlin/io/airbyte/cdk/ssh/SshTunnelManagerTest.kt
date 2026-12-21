@@ -23,6 +23,7 @@ import io.airbyte.cdk.ssh.SshTestFixture.roundTrip
 import io.airbyte.cdk.ssh.SshTestFixture.sshThreadsSince
 import io.airbyte.cdk.ssh.SshTestFixture.startServer
 import java.io.IOException
+import java.net.ConnectException
 import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.ServerSocket
@@ -44,6 +45,7 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toKotlinDuration
 import org.apache.sshd.client.SshClient
+import org.apache.sshd.common.SshException
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import org.apache.sshd.core.CoreModuleProperties
 import org.junit.jupiter.api.AfterEach
@@ -562,9 +564,14 @@ class SshTunnelManagerTest {
             ServerSocket(0, 1, InetAddress.getLoopbackAddress()).use { it.localPort }
         val unreachable = SshPasswordAuthTunnelMethod("localhost", freePort, USER, PASSWORD)
         val key = SshTunnelKey("db.internal", 5432, unreachable, SshConnectionOptions.DEFAULT)
-        val failure: RuntimeException =
-            assertThrows(RuntimeException::class.java) { registry.get(key).endpoint() }
-        assertFalse(failure is ConfigErrorException, failure.toString())
+        val failure: TransientErrorException =
+            assertThrows(TransientErrorException::class.java) { registry.get(key).endpoint() }
+        assertTrue(
+            failure.message!!.startsWith(
+                "${SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX}localhost:$freePort. ",
+            ),
+            failure.message,
+        )
         assertEquals(1, clients.size)
         assertAllClientsStopped()
         // A private key that cannot be read is reported before a client exists.
@@ -574,6 +581,71 @@ class SshTunnelManagerTest {
         }
         assertEquals(1, clients.size)
         assertNoSshClientThreads(before)
+    }
+
+    @Test
+    fun `a jump server that cannot be reached is not remembered, and every call dials again`() {
+        // A cool-down that never ends: what is remembered here is thrown without dialling.
+        val policy = quickPolicy.copy(failureCooldown = Duration.ofHours(1))
+        val patient = SshTunnelRegistry(policy = policy) { clients.add(it) }
+        EchoServer().use { echo ->
+            startServer(listOf(host)).use { server ->
+                Network(server.port).use { network ->
+                    try {
+                        // The bastion is down: its port takes a connection and closes it.
+                        network.mode = Network.Mode.DOWN
+                        val key = tunnelKey(server, echo.address, through(network))
+                        val unreachable =
+                            sshJumpServerUnreachableMessage("localhost:${network.port}")
+                        val manager: SshTunnelManager = patient.get(key)
+                        for (dials in 1..3) {
+                            val failure: TransientErrorException =
+                                assertThrows(TransientErrorException::class.java) {
+                                    manager.endpoint()
+                                }
+                            assertEquals(unreachable, failure.message)
+                            assertInstanceOf(SshException::class.java, failure.cause)
+                            // Each call contacted the bastion, and left nothing behind.
+                            assertEquals(dials, clients.size)
+                            assertAllClientsStopped()
+                            assertNull(patient.rememberedFailure(key))
+                            assertEquals(0, patient.size)
+                        }
+                        assertEquals(0, server.sessions.get())
+                        assertTrue(reconnectThreads().isEmpty())
+                        // Callers that wait for one attempt share its outcome: the same message,
+                        // each with an exception of its own.
+                        val gate = CountDownLatch(1)
+                        val waiting: List<Future<Throwable>> =
+                            (1..4).map {
+                                executor.submit(
+                                    Callable<Throwable> {
+                                        gate.await()
+                                        assertThrows(TransientErrorException::class.java) {
+                                            patient.get(key).endpoint()
+                                        }
+                                    },
+                                )
+                            }
+                        gate.countDown()
+                        val shared: List<Throwable> = waiting.map { it.get(30, TimeUnit.SECONDS) }
+                        assertEquals(setOf(unreachable), shared.map { it.message }.toSet())
+                        assertEquals(4, shared.toSet().size)
+                        shared.forEach { assertInstanceOf(SshException::class.java, it.cause) }
+                        assertNull(patient.rememberedFailure(key))
+
+                        // The bastion is back: the next call opens the tunnel, in the cool-down.
+                        network.mode = Network.Mode.UP
+                        val endpoint: SshTunnelEndpoint = manager.endpoint()
+                        assertEquals("up", roundTrip(endpoint, "up"))
+                        assertEquals(1, server.sessions.get())
+                        assertSame(manager, patient.get(key))
+                    } finally {
+                        patient.closeAll()
+                    }
+                }
+            }
+        }
     }
 
     // ---- reconnect ------------------------------------------------------------------------
@@ -818,6 +890,20 @@ class SshTunnelManagerTest {
             message,
         )
         assertTrue(message.endsWith(". The connector keeps trying."), message)
+        // The message is about the lost tunnel. The causes say what the latest attempt failed
+        // with, each once: the attempt, the unreachable jump server, and the library's exception.
+        assertFalse(message.contains(SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX), message)
+        val causes: List<Throwable> = generateSequence(failure.cause) { it.cause }.toList()
+        assertEquals(
+            listOf(
+                SshTunnelAttemptFailure::class.java,
+                TransientErrorException::class.java,
+                SshException::class.java,
+                ConnectException::class.java,
+            ),
+            causes.map { it.javaClass },
+        )
+        assertEquals(sshJumpServerUnreachableMessage(bastion), causes[1].message)
         // The wait of the policy, two seconds, and not much more.
         assertTrue(waited >= quickPolicy.callerWait, waited.toString())
         assertTrue(waited < Duration.ofSeconds(20), waited.toString())

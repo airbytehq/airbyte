@@ -2,7 +2,13 @@
 package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.TransientErrorException
+import java.io.IOException
 import java.io.InterruptedIOException
+import java.net.BindException
+import java.net.SocketException
+import java.net.UnknownHostException
+import java.nio.channels.UnresolvedAddressException
 import java.util.concurrent.TimeoutException
 import org.apache.sshd.common.SshConstants
 import org.apache.sshd.common.SshException
@@ -21,9 +27,31 @@ internal enum class SshTunnelFailureKind {
     /** The forwarder could not listen on the local port it was asked for: something else does. */
     LOCAL_PORT_IN_USE,
 
-    /** Everything else: connection refused, unknown host, a connection that is reset. */
+    /**
+     * Everything else. A jump server that cannot be reached is one of them, see
+     * [isJumpServerUnreachable]: connection refused, unknown host, a connection that is reset.
+     */
     NETWORK,
 }
+
+/**
+ * How the message of the [TransientErrorException] for a jump server that cannot be reached begins.
+ * The host and the port of the jump server follow, as `host:port`, and then what to check. A
+ * connector or a test that has to recognise this error compares with this constant, not with a copy
+ * of the text.
+ */
+const val SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX: String =
+    "Airbyte could not connect to the SSH jump server at "
+
+/**
+ * The message for a jump server at [bastion], its `host:port`, that cannot be reached. Both come
+ * from the configuration and are no secrets. Nothing else in the message varies.
+ */
+internal fun sshJumpServerUnreachableMessage(bastion: String): String =
+    "$SSH_JUMP_SERVER_UNREACHABLE_MESSAGE_PREFIX$bastion. The jump server may be down or " +
+        "unreachable at the moment. Check that it is running, that the SSH Tunnel Jump Server " +
+        "Host and SSH Connection Port are correct, and that its firewall or security group " +
+        "allows Airbyte's IP addresses."
 
 /**
  * One failed attempt of [SshTunnelConnector.connect], classified.
@@ -56,14 +84,22 @@ internal class SshTunnelAttemptFailure(
  *   the bastion does not allow. All of them are the same "No more authentication methods available"
  *   to the client.
  *
- * Everything else is wrapped in a [RuntimeException], as before. That includes network failures:
- * connection refused, unknown host, a connection that is reset.
+ * A jump server that cannot be reached, see [isJumpServerUnreachable], becomes a
+ * [TransientErrorException] with the one message of [sshJumpServerUnreachableMessage], which names
+ * [bastion]: trying again later is what resolves it. The library's exception is its cause.
+ *
+ * Everything else is wrapped in a [RuntimeException], as before: a disconnect message of the
+ * bastion with another code, a key exchange that fails for another reason, a peer that does not
+ * speak SSH.
+ *
+ * @param bastion `host:port` of the jump server, as configured
  */
 internal fun classifySshTunnelFailure(
     e: SshException,
     verifier: SshHostKeyVerifier,
     user: String,
     authentication: String,
+    bastion: String,
 ): SshTunnelAttemptFailure {
     val message: String = e.message.orEmpty()
     if (isTimeout(e)) {
@@ -124,7 +160,11 @@ internal fun classifySshTunnelFailure(
     }
     return SshTunnelAttemptFailure(
         SshTunnelFailureKind.NETWORK,
-        RuntimeException(e),
+        if (isJumpServerUnreachable(e)) {
+            TransientErrorException(sshJumpServerUnreachableMessage(bastion), e)
+        } else {
+            RuntimeException(e)
+        },
         describeRootCause(e),
     )
 }
@@ -135,8 +175,56 @@ internal fun mapSshTunnelFailure(
     verifier: SshHostKeyVerifier,
     user: String,
     authentication: String,
+    bastion: String,
 ): RuntimeException =
-    classifySshTunnelFailure(e, verifier, user, authentication).failure as RuntimeException
+    classifySshTunnelFailure(e, verifier, user, authentication, bastion).failure as RuntimeException
+
+/**
+ * True when [e], raised while a tunnel session was being opened, says that the jump server could
+ * not be reached over the network, or that the connection to it ended before the login was over.
+ * What the SSH library and the JDK raise for that, and nothing else:
+ * - a [SocketException] among the causes that is not a [BindException]. Connection refused and a
+ *   connection attempt that the operating system gave up are a `ConnectException`; an unreachable
+ *   host is a `NoRouteToHostException`; an unreachable network and a connection that is reset while
+ *   it is read are a plain [SocketException]. A [BindException] is about a local address;
+ * - an [UnresolvedAddressException] or an [UnknownHostException] among the causes: the host name of
+ *   the jump server does not resolve. The library dials an unresolved address, so the first of the
+ *   two is what it raises;
+ * - an [IOException] of exactly that class among the causes whose message is the operating system's
+ *   for a reset connection that was being written to, see [BROKEN_CONNECTION_MESSAGES];
+ * - the library's own "Session is being closed" or "Session is closed" without a disconnect code,
+ *   see [SESSION_ENDED_MESSAGES]: the connection ended, with no reason given, while the banner, the
+ *   key exchange or the login was under way.
+ *
+ * A timeout, a refused host key and a refused login are told apart before this is asked, see
+ * [classifySshTunnelFailure]. A disconnect message of the bastion carries a code and is not one of
+ * these.
+ */
+internal fun isJumpServerUnreachable(e: SshException): Boolean {
+    val causes: List<Throwable> = generateSequence<Throwable>(e) { it.cause }.take(16).toList()
+    if (causes.any { it is BindException }) return false
+    if (e.disconnectCode == 0 && e.message in SESSION_ENDED_MESSAGES) return true
+    return causes.any { cause ->
+        cause is SocketException ||
+            cause is UnresolvedAddressException ||
+            cause is UnknownHostException ||
+            (cause.javaClass == IOException::class.java &&
+                BROKEN_CONNECTION_MESSAGES.any { cause.message.orEmpty().startsWith(it) })
+    }
+}
+
+/**
+ * What the auth future of the library fails with when its session is closed under it, by
+ * `ClientSessionImpl.preClose` and by `ClientUserAuthService.preClose`.
+ */
+private val SESSION_ENDED_MESSAGES: Set<String> =
+    setOf("Session is being closed", "Session is closed")
+
+/**
+ * How the messages of the JDK begin for a write to a connection that the peer has reset: it raises
+ * a plain [IOException] with the text of the operating system.
+ */
+private val BROKEN_CONNECTION_MESSAGES: List<String> = listOf("Connection reset", "Broken pipe")
 
 /**
  * True when a wait for the bastion ran out. The library raises an [SshException] whose cause is a

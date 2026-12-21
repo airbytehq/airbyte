@@ -2,6 +2,7 @@
 package io.airbyte.cdk.ssh
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.TransientErrorException
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.net.BindException
 import java.net.InetSocketAddress
@@ -254,8 +255,8 @@ internal class SshHeldLog {
  *   [createClient] for what is switched off.
  * - A [connect] that fails throws an [SshTunnelAttemptFailure], which says what kind of failure it
  *   is and carries what the first connection of a tunnel throws: a [ConfigErrorException] for a
- *   configuration mistake, see [classifySshTunnelFailure]. An interrupted thread and an [Error] are
- *   thrown as they are.
+ *   configuration mistake and a [TransientErrorException] for a jump server that cannot be reached,
+ *   see [classifySshTunnelFailure]. An interrupted thread and an [Error] are thrown as they are.
  * - A [connect] that fails stops the client it started: no thread and no bound port is left.
  * - The password is sent to the bastion at most once per connection, by the `keyboard-interactive`
  *   method or by the `password` method, see [SshSessionPassword].
@@ -357,6 +358,7 @@ internal class SshTunnelConnector(
                         bastion.user,
                         authentication =
                             if (method is SshKeyAuthTunnelMethod) "private key" else "password",
+                        bastion = bastionAddress,
                     )
                 localPort != 0 &&
                     generateSequence<Throwable>(e) { it.cause }.any { it is BindException } ->
