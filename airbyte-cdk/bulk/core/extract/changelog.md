@@ -18,6 +18,8 @@ This version is released by the follow-up that moves extract to `bulk-cdk-core-b
 - `ensureTunnelSession()` keeps its signature, and `get()` builds the JDBC URL from its address as before. The returned `TunnelSession` is a snapshot of the endpoint: `close()` on it closes nothing, because the tunnel belongs to the manager.
 - The factory no longer keeps tunnel sessions in a static map. A test that opens a tunnel closes it with `tunnelManager.close()` or `SshTunnelManager.closeAll()`.
 
+The test fixtures of `bulk-cdk-toolkit-legacy-source-integration-tests` no longer contain `io.airbyte.cdk.ConnectorErrorException`, `ConfigErrorException`, `TransientErrorException` and `SystemErrorException`. They were copies of the classes of `bulk-cdk-core-base`, which the fixtures did not use, and the classes of the core are now the only ones with these names. A connector that uses the fixtures has `bulk-cdk-core-base` on its class path, so its tests compile and run as before, and nothing changes in the connector. With the copies, which were final, ahead of the core on a test class path, the SSH tunnel classes of base 1.2.0 did not load, because two of them extend `ConfigErrorException` and `TransientErrorException`. The fixtures keep their own `io.airbyte.cdk.test.fixtures.legacy.ConfigErrorException` and `TransientErrorException`. Use the fixtures at the version of the extract core, as the connector plugin does.
+
 The settings, timings and behavior changes of the tunnel are in the base 1.2.0 changelog.
 
 ### 1.4.0 — 2026-12-15
