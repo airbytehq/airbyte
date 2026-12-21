@@ -95,6 +95,8 @@ BAD_ANSWERS = [
     pytest.param({"status_code": 200, "text": "<html></html>"}, id="http_200_not_gzip"),
     pytest.param({"status_code": 200, "content": _content(1)[:-10]}, id="http_200_truncated_gzip"),
     pytest.param({"status_code": 200, "content": _content(1)[:10] + b"\xff" * 20}, id="http_200_corrupt_gzip"),
+    pytest.param({"status_code": 200, "content": b""}, id="http_200_empty_body"),
+    pytest.param({"status_code": 204, "content": b""}, id="http_204_empty_body"),
 ]
 
 

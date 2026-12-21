@@ -183,6 +183,10 @@ class KYVEStream(HttpStream, IncrementalMixin):
                 response = query_endpoint(f"{endpoint}{storage_id}")
                 if response is None:
                     continue
+                if not response.content:
+                    # gzip.decompress accepts an empty body without an error, and a bundle is never empty
+                    logger.warning(f"Bundle {storage_id} from {endpoint} has an empty body")
+                    continue
                 try:
                     return response.content, gzip.decompress(response.content)
                 except (OSError, EOFError, zlib.error) as e:
