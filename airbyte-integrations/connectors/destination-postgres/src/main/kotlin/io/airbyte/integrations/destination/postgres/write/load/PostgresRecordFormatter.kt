@@ -12,6 +12,11 @@ import io.airbyte.cdk.load.data.TimestampWithoutTimezoneValue
 import io.airbyte.cdk.load.data.csv.toCsvValue
 import io.airbyte.cdk.load.message.Meta
 import io.airbyte.cdk.load.util.Jsons
+import java.time.LocalDate
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 internal val RAW_META_COLUMNS =
     listOf(
@@ -27,10 +32,33 @@ interface PostgresRecordFormatter {
 
 private fun AirbyteValue?.toPostgresCsvValue(): Any =
     when (this) {
-        is DateValue -> value.toString().removePrefix("+")
-        is TimestampWithTimezoneValue -> value.toString().removePrefix("+")
-        is TimestampWithoutTimezoneValue -> value.toString().removePrefix("+")
+        is DateValue -> value.toPostgresDate()
+        is TimestampWithTimezoneValue -> value.toPostgresTimestampWithTimezone()
+        is TimestampWithoutTimezoneValue -> value.toPostgresTimestampWithoutTimezone()
         else -> toCsvValue()
+    }
+
+private val BC_DATE_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd", Locale.ROOT)
+
+private fun LocalDate.toPostgresDate(): String =
+    if (year > 0) {
+        toString().removePrefix("+")
+    } else {
+        "${format(BC_DATE_FORMATTER)} BC"
+    }
+
+private fun LocalDateTime.toPostgresTimestampWithoutTimezone(): String =
+    if (year > 0) {
+        toString().removePrefix("+")
+    } else {
+        "${format(BC_DATE_FORMATTER)} ${toLocalTime()} BC"
+    }
+
+private fun OffsetDateTime.toPostgresTimestampWithTimezone(): String =
+    if (year > 0) {
+        toString().removePrefix("+")
+    } else {
+        "${format(BC_DATE_FORMATTER)} ${toOffsetTime()} BC"
     }
 
 class PostgresSchemaRecordFormatter(
