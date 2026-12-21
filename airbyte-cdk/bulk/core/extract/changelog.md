@@ -9,7 +9,7 @@ The Extract CDK provides functionality for source connectors including schema di
 
 ### 1.4.1 — 2026-12-21
 
-[#PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
+[#94556](https://github.com/airbytehq/airbyte/pull/94556) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
 
 ### 1.4.0 — 2026-12-15
 

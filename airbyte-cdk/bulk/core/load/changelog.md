@@ -9,7 +9,7 @@ The Load CDK provides functionality for destination connectors including stream-
 
 ### 1.2.7 — 2026-12-21
 
-[#PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) - Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
+[#94556](https://github.com/airbytehq/airbyte/pull/94556) - Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
 
 ### 1.2.6 — 2026-12-15
 
