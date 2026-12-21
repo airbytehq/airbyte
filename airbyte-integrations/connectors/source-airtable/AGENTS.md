@@ -12,6 +12,8 @@ Airtable's OAuth implementation issues single-use refresh tokens. Every time an 
 
 In addition to the single-use refresh tokens above, Airtable access tokens expire **60 minutes after they are issued** ([Airtable token expiry docs](https://airtable.com/developers/web/api/oauth-reference#token-expiry-refresh-tokens)). This means tokens are refreshed frequently, and the single-use rotation in section 1 happens on every refresh.
 
+If Airtable returns HTTP 401 before the stored expiry time, `REFRESH_TOKEN_THEN_RETRY` lets the CDK refresh the OAuth token and retry the request. Concurrent requests that used the old token can reuse the rotated token instead of refreshing again. If the request that refreshed the token receives another 401, or if the token endpoint returns `invalid_grant`, the CDK reports a configuration error. `AirtableErrorHandler` keeps personal access token (PAT) 401s terminal because the CDK's refresh action would retry them without changing the token.
+
 **Why this matters:** During long syncs or extended local testing sessions, expect a token refresh (and refresh-token rotation) roughly every hour. This makes the persistence concern in section 1 more likely to surface than for connectors whose access tokens live for days.
 
 ## 3. Incremental Sync via filterByFormula

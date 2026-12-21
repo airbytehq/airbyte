@@ -264,7 +264,7 @@ Table "campaigns" {
     "name" string
     "objective" string
     "smart_promotion_type" string
-    "source_campaign_id" number
+    "source_campaign_id" string
     "special_ad_category" string
     "special_ad_category_country" array
     "spend_cap" number
