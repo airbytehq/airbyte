@@ -1,6 +1,6 @@
 ## Version 1.1.1
 
-[#PRNUMBER](https://github.com/airbytehq/airbyte/pull/PRNUMBER) — When an operation fails to start, in other words when Micronaut fails to create the operation or one of the beans it depends on, such as the connector configuration, `AirbyteConnectorRunnable` now reports the connector's own error on every operation. If the failure contains a `ConfigErrorException`, a `TransientErrorException` or a `SystemErrorException`, the outermost one is reported with its message, its failure type and its stack trace. A failure with none of them is still reported as the configuration error `Failed to initialize connector operation`. Check is unchanged. The full failure, dependency injection errors included, is still logged once.
+[#94577](https://github.com/airbytehq/airbyte/pull/94577) — When an operation fails to start, in other words when Micronaut fails to create the operation or one of the beans it depends on, such as the connector configuration, `AirbyteConnectorRunnable` now reports the connector's own error on every operation. If the failure contains a `ConfigErrorException`, a `TransientErrorException` or a `SystemErrorException`, the outermost one is reported with its message, its failure type and its stack trace. A failure with none of them is still reported as the configuration error `Failed to initialize connector operation`. Check is unchanged. The full failure, dependency injection errors included, is still logged once.
 
 #### Behavior changes
 
