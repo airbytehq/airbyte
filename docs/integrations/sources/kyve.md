@@ -57,7 +57,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request | Subject                                              |
 | :------ | :--------- | :----------- | :--------------------------------------------------- |
-| 0.2.56 | 2026-12-18 | [94528](https://github.com/airbytehq/airbyte/pull/94528) | Fix bundles that were skipped without a sync failure, including all bundles on the KYVE storage provider; fix incremental syncs that requested the same page again; emit the state after each 1000 records, so that a failed sync keeps the bundles that it read. Refresh the stream to get bundles that earlier versions skipped |
+| 0.2.56 | 2026-12-21 | [94528](https://github.com/airbytehq/airbyte/pull/94528) | Fix bundles that were skipped without a sync failure, including all bundles on the KYVE storage provider; fix incremental syncs that requested the same page again; emit the state after each 1000 records, so that a failed sync keeps the bundles that it read. Refresh the stream to get bundles that earlier versions skipped. Update `airbyte-cdk` to 7.52.0. |
 | 0.2.55 | 2026-12-15 | [89558](https://github.com/airbytehq/airbyte/pull/89558) | Upgrade to airbyte-cdk 7 and Python 3.13 (python-connector-base 4.1.1) |
 | 0.2.54 | 2026-10-07 | [88269](https://github.com/airbytehq/airbyte/pull/88269) | Skip hash verification for bundles without a `data_hash` instead of failing with `AssertionError`; raise a descriptive error on hash mismatch |
 | 0.2.53 | 2026-10-07 | [88168](https://github.com/airbytehq/airbyte/pull/88168) | Format unit test data with the repository ruff version |
