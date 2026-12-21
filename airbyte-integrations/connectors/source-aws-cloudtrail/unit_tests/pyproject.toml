@@ -15,7 +15,7 @@ airbyte-cdk = "7.52.0"
 
 [tool.poetry.group.dev.dependencies]
 requests-mock = "^1.9.3"
-pytest = "^8.0.0"
+pytest = "^9.0.3"
 
 [tool.pytest.ini_options]
 filterwarnings = ["ignore:This class is experimental*"]
