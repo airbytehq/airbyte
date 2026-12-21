@@ -284,10 +284,13 @@ class BigQueryReadApiPartitionsCreator(
  * The one round that publishes the terminal state of a table whose read streams all completed in
  * this READ, when the state the CDK applied last is still a session checkpoint.
  *
- * Every partition reader checkpoints the table's progress when it finishes, but the CDK applies the
- * checkpoints in partition order, not finish order. When a later partition finishes before an
- * earlier one, its older snapshot is applied last and the stream's state goes stale: completed read
- * streams show old offsets, and the terminal state is never saved. This round fixes that.
+ * The CDK applies partition checkpoints in partition order, not finish order. That works for JDBC,
+ * where partitions are ordered primary key ranges, so applying their checkpoints in order always
+ * moves the state forward. Here, read streams are independent and each checkpoint is a snapshot of
+ * the whole table's progress, so the last partition's checkpoint is not always the most recent.
+ * When a later partition finishes before an earlier one, its older snapshot is applied last and
+ * the stream's state goes stale: completed read streams show old offsets, and the terminal state
+ * is never saved. This final round fixes that.
  */
 class BigQueryReadApiTerminalStateCreator(
     private val streamFeedBootstrap: StreamFeedBootstrap,
