@@ -13,7 +13,7 @@ package-mode = false
 python = "^3.11,<3.13"
 airbyte-cdk = "^7"
 freezegun = "^1"
-pytest = "^8"
+pytest = "^9.0.3"
 requests-mock = "^1"
 
 [tool.pytest.ini_options]
