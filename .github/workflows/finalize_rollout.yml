@@ -283,14 +283,21 @@ jobs:
           --message "Promoted release candidate to GA"
           --pr-number "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
 
+      # Push with the Octavia App token, not the GITHUB_TOKEN that checkout
+      # persisted: pushes made with GITHUB_TOKEN don't start workflows, so the
+      # required checks would never run on this commit and auto-merge would
+      # wait forever. The empty extraheader drops checkout's credential.
       - name: "Push changelog to PR"
         if: steps.create-pr.outputs.pull-request-number
         env:
           CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
+          APP_TOKEN: ${{ steps.get-app-token.outputs.token }}
         run: |
           git add docs/
           git commit -m "chore: add changelog for ${CONNECTOR_NAME}"
-          git push origin "finalize-rollout/promote/${CONNECTOR_NAME}"
+          git -c "http.https://github.com/.extraheader=" push \
+            "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/finalize-rollout/promote/${CONNECTOR_NAME}"
 
       - name: Mark PR ready for review
         if: steps.create-pr.outputs.pull-request-number
@@ -299,37 +306,19 @@ jobs:
           STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
         run: gh pr ready "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
 
-      - name: Authenticate as GitHub App (Admin)
-        if: steps.create-pr.outputs.pull-request-number
-        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
-        id: get-admin-token
-        with:
-          owner: "airbytehq"
-          repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_ADMIN_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_ADMIN_PRIVATE_KEY }}
-
-      - name: Approve cleanup PR
+      # The PR is not approved or merged here: a person on the connector
+      # on-call reviews it. Auto-merge squashes it once that approval and the
+      # required checks are in, so nobody has to come back to merge it.
+      - name: Enable auto-merge on finalize PR
         if: steps.create-pr.outputs.pull-request-number
         env:
-          GH_TOKEN: ${{ steps.get-admin-token.outputs.token }}
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
         run: >
-          gh pr review "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
+          gh pr merge "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
           --repo "${{ github.repository }}"
-          --approve
-          --body "Auto-approved by finalize_rollout workflow."
-
-      - name: Force-merge cleanup PR
-        if: steps.create-pr.outputs.pull-request-number
-        env:
-          GH_TOKEN: ${{ steps.get-admin-token.outputs.token }}
-          STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
-        run: |
-          gh pr merge "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}" \
-            --repo "${{ github.repository }}" \
-            --squash \
-            --admin
+          --auto
+          --squash
 
       # --- Notifications ---
 
@@ -355,7 +344,7 @@ jobs:
               "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} — registry recompiled (no PR needed):\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             }
 
-      - name: Notify Slack on promote success (PR merged)
+      - name: Ask on-call to approve the finalize PR
         if: success() && steps.create-pr.outputs.pull-request-number
         uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
         with:
@@ -363,7 +352,7 @@ jobs:
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} — cleanup PR merged:\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} to GA (registry recompiled).\n:raising_hand: <!subteam^S0BJ4K3LC4X> *Approval needed on GitHub:* the PR that bumps the repo from the release candidate to GA needs one approval. It merges itself once approved and checks pass:\n${{ steps.create-pr.outputs.pull-request-url }}"
             }
 
       - name: Notify Slack on failure
