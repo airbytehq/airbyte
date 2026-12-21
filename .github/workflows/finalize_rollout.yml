@@ -30,6 +30,7 @@ env:
 permissions:
   contents: write
   pull-requests: write
+  id-token: write # keyless GCP auth (Workload Identity Federation)
 
 jobs:
   finalize-rollout:
@@ -43,7 +44,16 @@ jobs:
         uses: astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57 # v8.0.0
 
       - name: Install Ops CLI
-        run: uv tool install airbyte-internal-ops
+        run: uv tool install airbyte-internal-ops==0.149.2
+
+      # Keyless auth: exports Application Default Credentials, which the
+      # inline Python below (google-cloud-storage) and the airbyte-ops CLI
+      # both pick up when GCS_CREDENTIALS is unset.
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_REGISTRY_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_REGISTRY_SERVICE_ACCOUNT }}
 
       # Determine the RC version to operate on. If an explicit version is
       # provided (via workflow_dispatch input or client_payload), use it.
@@ -53,7 +63,6 @@ jobs:
         id: determine-version
         shell: bash
         env:
-          GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
           VERSION_INPUT: ${{ github.event.inputs.version || github.event.client_payload.version || '' }}
           CONNECTOR_NAME: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.connector_name || github.event.client_payload.connector_name }}
         run: |
@@ -64,16 +73,15 @@ jobs:
           fi
 
           RESOLVED=$(uv run --with google-cloud-storage --with packaging --with pyyaml python3 - <<'PYTHON'
-          import json, os, sys
+          import os, sys
           import yaml
           from packaging.version import Version
           from google.cloud import storage
 
-          creds_json = os.environ["GCS_CREDENTIALS"]
           connector = os.environ["CONNECTOR_NAME"]
           bucket_name = "prod-airbyte-cloud-connector-metadata-service"
 
-          client = storage.Client.from_service_account_info(json.loads(creds_json))
+          client = storage.Client()  # Application Default Credentials (WIF)
           bucket = client.bucket(bucket_name)
 
           # Find active progressive-rollout markers
@@ -174,7 +182,6 @@ jobs:
         if: steps.resolve-vars.outputs.action == 'promote'
         shell: bash
         env:
-          GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
           STEP_RESOLVE_VARS_CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
           STEP_RESOLVE_VARS_VERSION: ${{ steps.resolve-vars.outputs.version }}
         run: >
@@ -188,7 +195,6 @@ jobs:
         if: steps.resolve-vars.outputs.action == 'rollback'
         shell: bash
         env:
-          GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
           STEP_RESOLVE_VARS_CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
           STEP_RESOLVE_VARS_VERSION: ${{ steps.resolve-vars.outputs.version }}
         run: >
@@ -201,7 +207,6 @@ jobs:
       - name: "Recompile registry for ${{ steps.resolve-vars.outputs.connector_name }} v${{ steps.resolve-vars.outputs.version }}"
         shell: bash
         env:
-          GCS_CREDENTIALS: ${{ secrets.METADATA_SERVICE_PROD_GCS_CREDENTIALS }}
           STEP_RESOLVE_VARS_CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
         run: >
           airbyte-ops registry store compile
@@ -278,14 +283,21 @@ jobs:
           --message "Promoted release candidate to GA"
           --pr-number "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
 
+      # Push with the Octavia App token, not the GITHUB_TOKEN that checkout
+      # persisted: pushes made with GITHUB_TOKEN don't start workflows, so the
+      # required checks would never run on this commit and auto-merge would
+      # wait forever. The empty extraheader drops checkout's credential.
       - name: "Push changelog to PR"
         if: steps.create-pr.outputs.pull-request-number
         env:
           CONNECTOR_NAME: ${{ steps.resolve-vars.outputs.connector_name }}
+          APP_TOKEN: ${{ steps.get-app-token.outputs.token }}
         run: |
           git add docs/
           git commit -m "chore: add changelog for ${CONNECTOR_NAME}"
-          git push origin "finalize-rollout/promote/${CONNECTOR_NAME}"
+          git -c "http.https://github.com/.extraheader=" push \
+            "https://x-access-token:${APP_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" \
+            "HEAD:refs/heads/finalize-rollout/promote/${CONNECTOR_NAME}"
 
       - name: Mark PR ready for review
         if: steps.create-pr.outputs.pull-request-number
@@ -294,37 +306,19 @@ jobs:
           STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
         run: gh pr ready "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
 
-      - name: Authenticate as GitHub App (Admin)
-        if: steps.create-pr.outputs.pull-request-number
-        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
-        id: get-admin-token
-        with:
-          owner: "airbytehq"
-          repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_ADMIN_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_ADMIN_PRIVATE_KEY }}
-
-      - name: Approve cleanup PR
+      # The PR is not approved or merged here: a person on the connector
+      # on-call reviews it. Auto-merge squashes it once that approval and the
+      # required checks are in, so nobody has to come back to merge it.
+      - name: Enable auto-merge on finalize PR
         if: steps.create-pr.outputs.pull-request-number
         env:
-          GH_TOKEN: ${{ steps.get-admin-token.outputs.token }}
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
         run: >
-          gh pr review "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
+          gh pr merge "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
           --repo "${{ github.repository }}"
-          --approve
-          --body "Auto-approved by finalize_rollout workflow."
-
-      - name: Force-merge cleanup PR
-        if: steps.create-pr.outputs.pull-request-number
-        env:
-          GH_TOKEN: ${{ steps.get-admin-token.outputs.token }}
-          STEP_CREATE_PR_PULL_REQUEST_NUMBER: ${{ steps.create-pr.outputs.pull-request-number }}
-        run: |
-          gh pr merge "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}" \
-            --repo "${{ github.repository }}" \
-            --squash \
-            --admin
+          --auto
+          --squash
 
       # --- Notifications ---
 
@@ -350,7 +344,7 @@ jobs:
               "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} — registry recompiled (no PR needed):\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
             }
 
-      - name: Notify Slack on promote success (PR merged)
+      - name: Ask on-call to approve the finalize PR
         if: success() && steps.create-pr.outputs.pull-request-number
         uses: slackapi/slack-github-action@45a88b9581bfab2566dc881e2cd66d334e621e2c # v3.0.3
         with:
@@ -358,7 +352,7 @@ jobs:
           webhook-type: incoming-webhook
           payload: |
             {
-              "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} — cleanup PR merged:\n${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}"
+              "text": "↗️ Promoted `${{ steps.resolve-vars.outputs.connector_name }}` v${{ steps.resolve-vars.outputs.version }} to GA (registry recompiled).\n:raising_hand: <!subteam^S0BJ4K3LC4X> *Approval needed on GitHub:* the PR that bumps the repo from the release candidate to GA needs one approval. It merges itself once approved and checks pass:\n${{ steps.create-pr.outputs.pull-request-url }}"
             }
 
       - name: Notify Slack on failure

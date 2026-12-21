@@ -29,6 +29,8 @@ APIs.
 - Authentication retries on 401 to handle mid-sync token expiration. See section 8.
 - Values that the dynamic stream resolvers write into stream definitions are typed as text, and association
   stream settings that contain `{` or `\` are rejected. See section 10.
+- CRM Search streams save progress only after a whole date window (`crm_search_window_days`, default 30)
+  has been read. See section 11.
 
 
 This document describes the biggest non-obvious gotchas in `source-hubspot` that deviate from standard
@@ -316,6 +318,50 @@ The mappings follow these rules, and `unit_tests/test_dynamic_stream_values.py` 
   that already has a value, so these placeholders keep the resolved values off component fields.
 
 **Why this matters:** An untyped mapping can turn a config value or a name from HubSpot into a list, a mapping or a number, which changes the stream definition or fails `discover` for the whole source, and a value that ends up as the text of a string the CDK renders again is evaluated as a template. Do not change the association stream name mappings, do not add `'%r'` or `tojson` to any stream name mapping (both rename streams), and do not write config or API values into request body strings: read them from `$parameters` through an expression.
+
+## 11. CRM Search Windows: Progress Is Saved Only Per Window
+
+`base_crm_search_incremental_stream` slices each sync into date windows on the cursor property
+(`step`, 30 days by default). Within a window, records are sorted by `hs_object_id`, not by date, so the
+cursor cannot be saved part-way through a window. State is saved only when a window has been read
+completely, and the concurrent cursor only moves past the first unbroken run of finished windows. With
+`num_worker` > 1, several windows are read at the same time and share the 5-per-second search budget, so
+each one finishes later than it would alone.
+
+On accounts where most records were modified within a few weeks, a window can hold hundreds of thousands
+of records and take many hours. A sync that fails before the window finishes saves nothing for that
+stream, and the next attempt reads the window again (and an Append destination writes the records
+again). The optional `crm_search_window_days` setting (1 to 30, default 30) sets `step`; smaller windows
+save progress more often at the cost of about one extra search request per window, including empty
+ones. Each stream pays that cost separately against the shared search budget: with 1-day windows from
+the default 2006 start date, about 7,500 requests per stream, or about 75,000 (about 4 hours) for a new
+connection that syncs the ten search streams that have no list-endpoint first sync.
+
+The smallest window is 1 day. If more records were modified on one day than an attempt can read (an
+import, or a workflow that touched every record), that window still restarts on every attempt.
+
+The setting reaches only streams built on `base_crm_search_incremental_stream`: `companies`, `contacts`,
+`deals`, `deal_splits`, the five `engagements_*` search streams, `leads`, `listings` and `tickets`. It
+does not reach:
+
+- **Custom objects.** The `incremental_stream` in the custom object `DynamicDeclarativeStream` template
+  references `#/definitions/incremental_sync` with no `step`, so the CDK uses `timedelta.max` and each
+  incremental sync is a single window from the saved cursor to now. Adding a `step` there would change
+  the request pattern of every custom object connection, so it is not done here.
+  `test_custom_object_search_ignores_crm_search_window_days` pins this; update the docs if it changes.
+- **Association streams.** `base_crm_search_incremental_parent_stream` keeps its own `step: P30D`.
+
+The CDK reports the saved cursor as the most recent record in the first unbroken run of finished
+windows, or the run's start if it has no records (`_get_latest_complete_time`). Empty windows before the
+first window with records therefore leave the saved cursor at the start date.
+
+**Why this matters:** A small, rare failure (for example a destination error once every few hundred
+batches) can stop a large first sync from ever finishing, because every attempt restarts the same
+window. Do not raise the default without considering this. Saving a record ID inside a window would
+remove the limit but needs a custom cursor. `contacts` and `deals` without state read from the list
+endpoint, which has no windows (section 4), so the setting applies only to their later syncs.
+
+---
 
 ## Incremental Stream Considerations
 

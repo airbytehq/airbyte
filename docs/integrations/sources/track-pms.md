@@ -27,6 +27,8 @@ In Airbyte, select **Track PMS** as your source and enter **Customer Domain**, *
 
 Streams marked as incremental in the table below use `updatedAt` as their cursor and send an `updatedSince` filter to Track. The first incremental sync reads historical records from January 1, 1900; subsequent syncs use the saved cursor. You can't configure the start date. The `units`, `units_daily_pricing_parent`, and `units_taxes_parent` streams support full refresh only.
 
+Every stream adds an `_airbyte_record_md5` field, an MD5 hash of the record's other fields with keys sorted. The connector computes the hash after it removes fields such as `_links` and adds fields such as parent IDs, so a change only in a removed field doesn't change the hash. The hash covers every field of the record, including fields that you don't select in the connection. The `quotes` stream keeps `_links` in its records, so `_links` is part of its hash. Track doesn't reliably update `updatedAt` when a record changes, so compare `_airbyte_record_md5` between syncs to detect changed records. The hash can only be compared for records that a sync reads. Incremental streams still send `updatedSince` with the saved cursor, so a changed record whose `updatedAt` stays behind the cursor is not read, and its change goes undetected. To detect those changes, use a full refresh sync. The hash can also change without a change in the data: when Track sends a number in another format, such as `1.0` instead of `1`, when Track starts or stops sending a field as `null`, or when a connector version adds or removes fields in a stream.
+
 ### Rate limits and reservation substreams
 
 Track's [API rate limit](https://developer.trackhs.com/docs/rate-limits) is 10,000 requests per 5 minutes per IP address. Connections that send requests from the same IP address share this limit. After a rate-limit response (HTTP 429), the connector waits 305 seconds before retrying, with up to three retries.
@@ -141,6 +143,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Subject |
 | ------------------ | ------------ | ---------------- |
+| 4.6.0 | 2026-12-14 | [94344](https://github.com/airbytehq/airbyte/pull/94344): Added an `_airbyte_record_md5` field, a hash of the record contents, to every stream to detect changes that Track doesn't reflect in `updatedAt`. |
 | 4.5.0 | 2026-12-09 | [94094](https://github.com/airbytehq/airbyte/pull/94094): Added `units_availability` and `nodes_availability` streams and a `unit_id` field to `groups_blocks`. `reservations` and `reservations_v2` now restart from the first page when Track returns HTTP 422 "Scroll ID has expired." The `users` and `users_pii_redacted` streams now send `page=1` on the first request. |
 | 4.4.0 | 2026-11-11 | [91833](https://github.com/airbytehq/airbyte/pull/91833): Added housekeeping zones and reservation fees and tags streams. `units_daily_pricing_parent` and `units_types_daily_pricing_parent` no longer drop units and unit types without a lodging type, so they now emit the same records as `units` and `units_types`; `units_daily_pricing_v2` and `units_types_daily_pricing_v2` now include those units' rates. |
 | 4.3.22 | 2026-10-20 | Update dependencies |

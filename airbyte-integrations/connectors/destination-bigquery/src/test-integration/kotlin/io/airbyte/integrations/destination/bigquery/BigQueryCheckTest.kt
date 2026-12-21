@@ -36,7 +36,9 @@ class BigQueryCheckTest :
                     name = "no service account key on Airbyte Cloud",
                 ) to
                     Pattern.compile(
-                        Pattern.quote("The Service Account Key JSON is required on Airbyte Cloud."),
+                        Pattern.quote(
+                            "The Service Account Key JSON is required on Airbyte-hosted data planes.",
+                        ),
                     ),
                 // these tests somehow hang in CI.
                 // CheckTestConfig(
