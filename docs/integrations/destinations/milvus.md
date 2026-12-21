@@ -101,8 +101,8 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                                                                                                                             |
-|:--------| :--------- | :-------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Version | Date | Pull Request | Subject |
+| :-------- | :--------- | :-------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 0.1.0 | 2026-12-21 | [94568](https://github.com/airbytehq/airbyte/pull/94568) | Upgrade the Airbyte CDK to `7.52.0` and limit error message length. Validate destination addresses on Cloud. |
 | 0.0.64 | 2026-12-16 | [94490](https://github.com/airbytehq/airbyte/pull/94490) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). The minimum Python version is now 3.11. |
 | 0.0.63 | 2026-10-14 | [88972](https://github.com/airbytehq/airbyte/pull/88972) | Preserve the platform-provided state message `id` so syncs no longer fail with "State message does not contain id" |
