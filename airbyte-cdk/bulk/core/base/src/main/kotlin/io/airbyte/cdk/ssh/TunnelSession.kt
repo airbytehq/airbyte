@@ -116,7 +116,12 @@ fun createTunnelSession(
                 SshdSocketAddress(InetSocketAddress.createUnresolved(localhost, 0)),
                 remote,
             )
-        log.info { "Port forwarding started on $address." }
+        val writeTimeoutSeconds: Int =
+            minaWriteTimeoutSeconds(connectionOptions.localForwardWriteTimeout)
+        log.info {
+            "Port forwarding started on $address, write timeout on forwarded sockets: " +
+                if (writeTimeoutSeconds == 0) "none." else "${writeTimeoutSeconds}s."
+        }
         return TunnelSession(address.toInetSocketAddress(), client, session)
     } catch (e: SshException) {
         if (
@@ -140,6 +145,10 @@ private val tunnelSessionTimeout: Duration = Duration.ofMillis(15_000)
 private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
     Security.addProvider(BouncyCastleProvider())
     val client: SshClient = SshClient.setUpDefaultClient()
+    // MINA I/O whose forwarded local sockets use the configured write timeout instead of MINA's
+    // 60 seconds, which tears the tunnel down when the connector pauses reading for a minute.
+    client.ioServiceFactoryFactory =
+        LocalForwardMinaServiceFactoryFactory(connectionOptions.localForwardWriteTimeout)
     client.forwardingFilter = AcceptAllForwardingFilter.INSTANCE
     client.serverKeyVerifier = AcceptAllServerKeyVerifier.INSTANCE
     // Session level heartbeat using SSH_MSG_IGNORE every second.

@@ -10,6 +10,13 @@ data class SshConnectionOptions(
     val sessionHeartbeatInterval: Duration,
     val globalHeartbeatInterval: Duration,
     val idleTimeout: Duration,
+    /**
+     * How long a write to a forwarded local socket may make no progress before the tunnel closes
+     * that socket. The connector reads those sockets, so a write stalls whenever the connector
+     * stops reading, for instance while it waits for the destination. [ZERO] means no limit, as on
+     * a direct connection.
+     */
+    val localForwardWriteTimeout: Duration = ZERO,
 ) {
     companion object {
         fun fromAdditionalProperties(map: Map<String, Any>) =
@@ -24,6 +31,10 @@ data class SshConnectionOptions(
                 },
                 when (val millis = map["idle_timeout"]) {
                     is Long -> millis.milliseconds
+                    else -> ZERO
+                },
+                when (val millis = map["local_forward_write_timeout"]) {
+                    is Number -> millis.toLong().milliseconds
                     else -> ZERO
                 },
             )
