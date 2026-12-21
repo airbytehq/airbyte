@@ -115,7 +115,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                                                                                                      |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :-------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
 | 0.2.0 | 2026-12-21 | [94567](https://github.com/airbytehq/airbyte/pull/94567) | Upgrade the Airbyte CDK to `7.52.0` and limit error message length. Validate destination addresses on Cloud. |
 | 0.1.53 | 2026-12-16 | [94491](https://github.com/airbytehq/airbyte/pull/94491) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). The minimum Python version is now 3.11. |
