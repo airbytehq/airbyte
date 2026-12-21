@@ -125,6 +125,9 @@ _LEFTOVER_OAUTH_FIELDS = {
             "disabled",
             id="pat_option_title_with_leftover_oauth_fields",
         ),
+        pytest.param(
+            oauth_config(personal_access_token="leftover-pat"), "enabled", id="oauth_option_title_with_leftover_personal_access_token"
+        ),
     ],
 )
 def test_token_refresh_is_enabled_only_for_a_complete_github_com_oauth_config(config, expected):

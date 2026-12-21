@@ -328,7 +328,7 @@ Your token should have at least the `repo` scope. Depending on which streams you
 
 #### OAuth apps with expiring user access tokens
 
-GitHub turns on **Expire user access tokens** by default for newly registered OAuth apps. Such an app issues an access token that [expires after eight hours](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens) and a refresh token to replace it.
+GitHub turns on **Expire user access tokens** by default for newly registered OAuth apps, and on GitHub.com and GHE.com an OAuth app registered [from January 5, 2027](https://github.blog/changelog/2026-12-04-require-expiring-user-tokens-for-new-github-apps-and-oauth-apps-ga-ga/) can't turn it off. Such an app issues an access token that [expires after eight hours](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/authorizing-oauth-apps#expiring-access-tokens) and a refresh token to replace it.
 
 This applies only when Airbyte authenticates through a GitHub OAuth app that you registered yourself: OAuth override credentials for a [workspace](https://reference.airbyte.com/reference/workspaceoauthcredentials) or an [organization](https://reference.airbyte.com/reference/createorupdateorganizationoauthcredentials) in Airbyte Cloud, or your own OAuth app on a self-managed deployment. The default **Authenticate your GitHub account** flow in Airbyte Cloud and personal access tokens are not affected.
 
@@ -343,7 +343,7 @@ Starting with version 2.9.0, the connector stores the refresh token when you aut
 
 If the connector cannot refresh the token in your setup, do one of the following:
 
-- Turn off **Expire user access tokens** for the app on GitHub, then authenticate a source to get a token that does not expire. When you [register a new OAuth app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app), clear this checkbox before you save the app.
+- Turn off **Expire user access tokens** for the app on GitHub (or clear it when you [register the app](https://docs.github.com/en/apps/oauth-apps/building-oauth-apps/creating-an-oauth-app)), then authenticate a source to get a token that does not expire. This works for an app registered before January 5, 2027, or on GitHub Enterprise Server. An app registered on GitHub.com or GHE.com from that date can't turn this setting off.
 - Authenticate with a personal access token instead.
 
 ### Troubleshooting
