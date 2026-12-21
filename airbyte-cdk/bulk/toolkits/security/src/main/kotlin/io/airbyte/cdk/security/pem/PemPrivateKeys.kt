@@ -52,8 +52,9 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo
  *   these other schemes the first way is UTF-8 already, and one passphrase is tried.
  * - An encrypted key whose cipher or key derivation the reader does not have is refused with a
  *   message that says so. It is not reported as a wrong passphrase. The same holds for a key whose
- *   scrypt parameters need more than 64 MiB of memory: the key derivation takes that memory from
- *   the heap of the connector, and the parameters come from the pasted key.
+ *   scrypt parameters (N, r, p) need more than 64 MiB of memory or more work than N × r × p = 2^22:
+ *   the key derivation takes that memory from the heap of the connector and that time from the
+ *   operation, and the parameters come from the pasted key.
  * - A SEC1 key without its curve takes the curve from the `EC PARAMETERS` block before it. When the
  *   key contains its public point, which the tools write by default, the reader computes the point
  *   from the private value on that curve and refuses a block that gives another point. A key
@@ -73,10 +74,20 @@ object PemPrivateKeys {
     private const val ASCII_LIMIT = 0x80
     private const val BYTE_MASK = 0xFF
     private val PROBE = byteArrayOf(1)
-    private val SCRYPT_BLOCK_BYTES = BigInteger.valueOf(128)
+    private const val SCRYPT_BLOCK_BYTES = 128L
+    private const val INT_BITS = 31
 
-    /** 64 MiB: four times what the scrypt parameters of OpenSSL need by default. */
-    private val MAXIMUM_SCRYPT_MEMORY = BigInteger.valueOf(64L * 1024 * 1024)
+    /**
+     * 64 MiB. The scrypt parameters that OpenSSL writes by default (N = 16384, r = 8, p = 1) need
+     * 16 MiB, and the default memory limit of OpenSSL for scrypt is 32 MiB.
+     */
+    internal const val MAXIMUM_SCRYPT_MEMORY = 64L * 1024 * 1024
+
+    /**
+     * N × r × p = 2^22: 32 times the work of the parameters that OpenSSL writes by default, which
+     * is 2^17. The time of the key derivation grows with this product.
+     */
+    internal const val MAXIMUM_SCRYPT_WORK = 1L shl 22
     private val SUPPORTED_LABELS =
         setOf(
             PRIVATE_KEY,
@@ -170,7 +181,7 @@ object PemPrivateKeys {
         algorithm: AlgorithmIdentifier,
         passphrase: CharArray,
     ): InputDecryptorProvider {
-        if (scryptMemory(algorithm) > MAXIMUM_SCRYPT_MEMORY) throw UnsupportedEncryption()
+        if (!withinScryptLimits(algorithm)) throw UnsupportedEncryption()
         val decryptor: InputDecryptor =
             try {
                 JceOpenSSLPKCS8DecryptorProviderBuilder()
@@ -184,26 +195,60 @@ object PemPrivateKeys {
     }
 
     /**
-     * The bytes of memory that the key derivation of [algorithm] needs when it is scrypt: 128 times
-     * the block size times the cost parameter. Zero for another key derivation, and for parameters
-     * that cannot be read, which the decryption then refuses.
+     * False when the key derivation of [algorithm] is scrypt and its parameters are outside the
+     * limits of [withinScryptLimits]. True for another key derivation, and for parameters that
+     * cannot be read, which the decryption then refuses.
      */
-    private fun scryptMemory(algorithm: AlgorithmIdentifier): BigInteger =
-        try {
-            val derivation =
+    private fun withinScryptLimits(algorithm: AlgorithmIdentifier): Boolean {
+        val parameters: ScryptParams? =
+            try {
                 algorithm
                     .takeIf { it.algorithm == PKCSObjectIdentifiers.id_PBES2 }
                     ?.let { PBES2Parameters.getInstance(it.parameters).keyDerivationFunc }
                     ?.takeIf { it.algorithm == MiscObjectIdentifiers.id_scrypt }
-            if (derivation == null) {
-                BigInteger.ZERO
-            } else {
-                val parameters = ScryptParams.getInstance(derivation.parameters)
-                SCRYPT_BLOCK_BYTES.multiply(parameters.blockSize).multiply(parameters.costParameter)
+                    ?.let { ScryptParams.getInstance(it.parameters) }
+            } catch (_: Exception) {
+                null
             }
-        } catch (_: Exception) {
-            BigInteger.ZERO
+        return parameters == null ||
+            withinScryptLimits(
+                parameters.costParameter,
+                parameters.blockSize,
+                parameters.parallelizationParameter,
+            )
+    }
+
+    /**
+     * True when a scrypt key derivation with the cost parameter N, the block size r and the
+     * parallelization parameter p stays inside both limits of the reader:
+     * - memory: 128 × r × N bytes for the mixing buffer and 128 × r × p bytes for the blocks that
+     *   are mixed, together at most [MAXIMUM_SCRYPT_MEMORY];
+     * - work: N × r × p at most [MAXIMUM_SCRYPT_WORK].
+     *
+     * The three values come from the pasted key. A value that is missing, not positive or larger
+     * than an `Int` is outside the limits, and so is a product that does not fit a `Long`.
+     */
+    internal fun withinScryptLimits(
+        costParameter: BigInteger?,
+        blockSize: BigInteger?,
+        parallelization: BigInteger?,
+    ): Boolean {
+        val (n: Long, r: Long, p: Long) =
+            listOf(costParameter, blockSize, parallelization).map { value ->
+                if (value == null || value.signum() <= 0 || value.bitLength() > INT_BITS) {
+                    return false
+                }
+                value.toLong()
+            }
+        return try {
+            val memory: Long =
+                Math.multiplyExact(SCRYPT_BLOCK_BYTES, Math.multiplyExact(r, Math.addExact(n, p)))
+            val work: Long = Math.multiplyExact(Math.multiplyExact(n, r), p)
+            memory <= MAXIMUM_SCRYPT_MEMORY && work <= MAXIMUM_SCRYPT_WORK
+        } catch (_: ArithmeticException) {
+            false
         }
+    }
 
     /**
      * True when the PKCS#8 decryption turns the passphrase into its UTF-8 bytes: PBES2 with scrypt,

@@ -13,6 +13,7 @@ import java.security.PrivateKey
 import java.security.Security
 import java.security.interfaces.DSAPublicKey
 import java.security.spec.ECGenParameterSpec
+import java.time.Duration
 import java.util.stream.Stream
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
 import org.bouncycastle.asn1.DERNull
@@ -31,6 +32,7 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo
 import org.bouncycastle.pkcs.PKCSException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertTimeoutPreemptively
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
@@ -382,7 +384,7 @@ class PemPrivateKeysTest {
     }
 
     @Test
-    fun `a key encrypted with scrypt opens, and one whose parameters need too much memory does not`() {
+    fun `a key encrypted with scrypt opens`() {
         val pkcs8 = PemTestSupport.der(RSA.keyPem())
         // The passphrase is read as UTF-8 in the first place: one way is tried.
         for (passphrase in listOf(PASSPHRASE, "pässwörd-ключ-鍵")) {
@@ -404,46 +406,59 @@ class PemPrivateKeysTest {
                 )
             }
         }
+    }
 
-        // The same key with the parameters of a derivation that needs 64 MiB, which is read,
-        // and with those of one that needs twice as much, which is refused before it runs.
-        val ordinary = PemTestSupport.encryptPkcs8Scrypt(pkcs8, PASSPHRASE.toCharArray())
-        fun withCost(costParameter: Int): String =
-            PemTestSupport.withEncryptionAlgorithm(ordinary) { algorithm ->
-                val parameters = PBES2Parameters.getInstance(algorithm.parameters)
-                val scrypt = ScryptParams.getInstance(parameters.keyDerivationFunc.parameters)
-                AlgorithmIdentifier(
-                    algorithm.algorithm,
-                    PBES2Parameters(
-                        KeyDerivationFunc(
-                            MiscObjectIdentifiers.id_scrypt,
-                            ScryptParams(
-                                scrypt.salt,
-                                BigInteger.valueOf(costParameter.toLong()),
-                                scrypt.blockSize,
-                                scrypt.parallelizationParameter,
-                                scrypt.keyLength,
-                            ),
-                        ),
-                        parameters.encryptionScheme,
-                    ),
-                )
-            }
-        // 128 bytes × block size 8 × 65536 = 64 MiB: derived, and then the wrong key for the
-        // content, because the content was encrypted with another cost parameter.
-        val atTheLimit = withCost(SIXTY_FOUR_MEBIBYTES / (128 * PemTestSupport.SCRYPT_BLOCK_SIZE))
-        assertConfigError(WRONG_PASSPHRASE, listOf(atTheLimit), listOf(PASSPHRASE)) {
-            PemPrivateKeys.parse(
-                atTheLimit,
-                KEY_SETTING,
+    /**
+     * The content of a key that was encrypted with the default scrypt parameters, with other
+     * parameters written into it. A reader that derives a key from them gets another key than the
+     * one of the content.
+     */
+    private fun scryptContent(n: BigInteger, r: BigInteger, p: BigInteger): String {
+        val ordinary =
+            PemTestSupport.encryptPkcs8Scrypt(
+                PemTestSupport.der(RSA.keyPem()),
                 PASSPHRASE.toCharArray(),
-                PASSPHRASE_SETTING,
+            )
+        return PemTestSupport.withEncryptionAlgorithm(ordinary) { algorithm ->
+            val parameters = PBES2Parameters.getInstance(algorithm.parameters)
+            val scrypt = ScryptParams.getInstance(parameters.keyDerivationFunc.parameters)
+            AlgorithmIdentifier(
+                algorithm.algorithm,
+                PBES2Parameters(
+                    KeyDerivationFunc(
+                        MiscObjectIdentifiers.id_scrypt,
+                        ScryptParams(scrypt.salt, n, r, p, scrypt.keyLength),
+                    ),
+                    parameters.encryptionScheme,
+                ),
             )
         }
-        val aboveTheLimit =
-            withCost(2 * SIXTY_FOUR_MEBIBYTES / (128 * PemTestSupport.SCRYPT_BLOCK_SIZE))
-        val large = withCost(ONE_GIBIBYTE / (128 * PemTestSupport.SCRYPT_BLOCK_SIZE))
-        for (content in listOf(aboveTheLimit, large)) {
+    }
+
+    @ParameterizedTest(name = "N={0} r={1} p={2}")
+    @MethodSource("scryptParametersInsideTheLimits")
+    fun `scrypt parameters inside the limits are derived`(n: Long, r: Long, p: Long) {
+        // Derived, and then the wrong key for the content, which was encrypted with other
+        // parameters.
+        val content = scryptContent(n.toBigInteger(), r.toBigInteger(), p.toBigInteger())
+        assertConfigError(WRONG_PASSPHRASE, listOf(content), listOf(PASSPHRASE)) {
+            PemPrivateKeys.parse(content, KEY_SETTING, PASSPHRASE.toCharArray(), PASSPHRASE_SETTING)
+        }
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("scryptParametersOutsideTheLimits")
+    fun `scrypt parameters outside the limits are refused before the derivation runs`(
+        case: String,
+        n: BigInteger,
+        r: BigInteger,
+        p: BigInteger,
+    ) {
+        assertFalse(PemPrivateKeys.withinScryptLimits(n, r, p), case)
+        val content = scryptContent(n, r, p)
+        // A derivation with these parameters takes memory or time that the test does not have:
+        // the time limit fails the test when one starts.
+        assertTimeoutPreemptively(REFUSAL_TIME_LIMIT) {
             assertConfigError(UNSUPPORTED_ENCRYPTION, listOf(content), listOf(PASSPHRASE)) {
                 PemPrivateKeys.parse(
                     content,
@@ -453,6 +468,50 @@ class PemPrivateKeysTest {
                 )
             }
         }
+    }
+
+    @Test
+    fun `the scrypt limits count the three parameters`() {
+        fun within(n: Long, r: Long, p: Long): Boolean =
+            PemPrivateKeys.withinScryptLimits(n.toBigInteger(), r.toBigInteger(), p.toBigInteger())
+        val memory: Long = PemPrivateKeys.MAXIMUM_SCRYPT_MEMORY
+        val work: Long = PemPrivateKeys.MAXIMUM_SCRYPT_WORK
+        assertEquals(64L * 1024 * 1024, memory)
+        assertEquals(1L shl 22, work)
+
+        // The parameters that OpenSSL writes by default: 16 MiB, and 1/32 of the work limit.
+        assertTrue(within(SCRYPT_COST, SCRYPT_BLOCK_SIZE, 1))
+        assertEquals(work, 32 * SCRYPT_COST * SCRYPT_BLOCK_SIZE)
+
+        // Memory is 128 × r × (N + p): exactly the limit, and one block more.
+        assertEquals(memory, 128 * 2 * (262_142L + 2))
+        assertTrue(within(262_142, 2, 2))
+        assertFalse(within(262_143, 2, 2))
+        assertFalse(within(262_142, 2, 3))
+        // A mixing buffer of 64 MiB leaves no room for the blocks that are mixed.
+        assertFalse(within(65_536, 8, 1))
+        // The parallelization parameter alone takes memory too.
+        assertTrue(within(2, 8, 65_534))
+        assertFalse(within(2, 8, 65_535))
+
+        // Work is N × r × p: exactly the limit, and above it with little memory.
+        assertTrue(within(SCRYPT_COST, SCRYPT_BLOCK_SIZE, 32))
+        assertFalse(within(SCRYPT_COST, SCRYPT_BLOCK_SIZE, 33))
+        assertTrue(within(1024, 1, 4096))
+        assertFalse(within(1024, 1, 4097))
+
+        // Values that are missing, not positive, or too large for the arithmetic.
+        val one = BigInteger.ONE
+        assertFalse(PemPrivateKeys.withinScryptLimits(null, one, one))
+        assertFalse(PemPrivateKeys.withinScryptLimits(one, null, one))
+        assertFalse(PemPrivateKeys.withinScryptLimits(one, one, null))
+        for (value in listOf(BigInteger.ZERO, one.negate(), one.shiftLeft(31), one.shiftLeft(64))) {
+            assertFalse(PemPrivateKeys.withinScryptLimits(value, one, one), "N=$value")
+            assertFalse(PemPrivateKeys.withinScryptLimits(one, value, one), "r=$value")
+            assertFalse(PemPrivateKeys.withinScryptLimits(one, one, value), "p=$value")
+        }
+        val largestInt = BigInteger.valueOf(Int.MAX_VALUE.toLong())
+        assertFalse(PemPrivateKeys.withinScryptLimits(largestInt, largestInt, largestInt))
     }
 
     @Test
@@ -712,8 +771,55 @@ class PemPrivateKeysTest {
             "Client key: the private key is encrypted with a cipher or a key derivation that " +
                 "is not supported. Use a key in PKCS#8 format that is encrypted with AES-256, " +
                 "or a key that is not encrypted."
-        private const val SIXTY_FOUR_MEBIBYTES = 64 * 1024 * 1024
-        private const val ONE_GIBIBYTE = 1024 * 1024 * 1024
+        private const val SCRYPT_COST: Long = PemTestSupport.SCRYPT_COST.toLong()
+        private const val SCRYPT_BLOCK_SIZE: Long = PemTestSupport.SCRYPT_BLOCK_SIZE.toLong()
+
+        /** Loose: a refusal takes milliseconds, and a derivation that is refused takes minutes. */
+        private val REFUSAL_TIME_LIMIT: Duration = Duration.ofSeconds(20)
+
+        @JvmStatic
+        fun scryptParametersInsideTheLimits(): Stream<Arguments> =
+            Stream.of(
+                // Twice the memory of the default parameters.
+                Arguments.of(2 * SCRYPT_COST, SCRYPT_BLOCK_SIZE, 1L),
+                // The work limit, with the memory of the default parameters.
+                Arguments.of(SCRYPT_COST, SCRYPT_BLOCK_SIZE, 32L),
+            )
+
+        @JvmStatic
+        fun scryptParametersOutsideTheLimits(): Stream<Arguments> {
+            fun big(value: Long): BigInteger = value.toBigInteger()
+            fun case(name: String, n: BigInteger, r: BigInteger, p: BigInteger): Arguments =
+                Arguments.of(name, n, r, p)
+            val one = BigInteger.ONE
+            val cost = big(SCRYPT_COST)
+            val blockSize = big(SCRYPT_BLOCK_SIZE)
+            val largestInt = big(Int.MAX_VALUE.toLong())
+            return Stream.of(
+                case("large N: a mixing buffer of 64 MiB", big(65_536), blockSize, one),
+                case("large N: 128 MiB", big(131_072), blockSize, one),
+                case("large N: 1 GiB", big(1_048_576), blockSize, one),
+                case("small N, huge p: 128 MiB of blocks", big(2), blockSize, big(131_072)),
+                case("small N, huge p: the largest p of r = 8", big(2), blockSize, big(262_143)),
+                case("small N, huge p: the largest p of r = 1", big(2), one, big(2_097_151)),
+                case("memory inside the limit, work one step above it", cost, blockSize, big(33)),
+                case(
+                    "memory inside the limit, work of minutes",
+                    big(32_768),
+                    blockSize,
+                    big(32_767),
+                ),
+                case("N that is 16384 as an Int", one.shiftLeft(32).add(cost), blockSize, one),
+                case("r that is 8 as an Int", cost, one.shiftLeft(32).add(blockSize), one),
+                case("p that is 1 as an Int", cost, blockSize, one.shiftLeft(32).add(one)),
+                case("N of 2^63", one.shiftLeft(63), blockSize, one),
+                case("three values of 2^31 - 1", largestInt, largestInt, largestInt),
+                case("N of zero", BigInteger.ZERO, blockSize, one),
+                case("p of zero", cost, blockSize, BigInteger.ZERO),
+                case("a negative r", cost, blockSize.negate(), one),
+            )
+        }
+
         private const val UNSUPPORTED_ALGORITHM =
             "Client key: this kind of private key is not supported. Use an RSA key, an EC key " +
                 "on the curve P-256, P-384 or P-521, an Ed25519 key or a DSA key."
