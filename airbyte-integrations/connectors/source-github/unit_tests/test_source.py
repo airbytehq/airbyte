@@ -3,7 +3,6 @@
 #
 
 import logging
-import os
 from unittest.mock import MagicMock
 from urllib.parse import urljoin
 
@@ -60,20 +59,20 @@ def test_check_start_date(config, expected, rate_limit_mock_response, requests_m
 
 
 @pytest.mark.parametrize(
-    "api_url, deployment_env, expected_message",
+    "api_url, edition, expected_message",
     (
         ("github.my.company.org", "CLOUD", "Please enter a full url for `API URL` field starting with `http`"),
         (
             "http://github.my.company.org",
-            "CLOUD",
+            " cLoUd ",
             "HTTP connection is insecure and is not allowed in this environment. Please use `https` instead.",
         ),
-        ("http:/github.my.company.org", "NOT_CLOUD", "Please provide a correct API URL."),
+        ("http:/github.my.company.org", "COMMUNITY", "Please provide a correct API URL."),
         ("https:/github.my.company.org", "CLOUD", "Please provide a correct API URL."),
     ),
 )
-def test_check_fail_due_to_config_error(api_url, deployment_env, expected_message):
-    os.environ["DEPLOYMENT_MODE"] = deployment_env
+def test_check_fail_due_to_config_error(api_url, edition, expected_message, monkeypatch):
+    monkeypatch.setenv("AIRBYTE_EDITION", edition)
     config = {"access_token": "test_token", "repository": "airbyte/test", "api_url": api_url}
     status = make_source(config=config).check(logging.getLogger("airbyte"), config)
     assert status.status == Status.FAILED
