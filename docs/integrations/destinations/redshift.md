@@ -152,6 +152,21 @@ Navigate to the Airbyte UI to set up Redshift as a destination:
 | [SSH Tunnel Method](#optional-ssh-bastion-host) (Optional)                                                       | Whether to initiate an SSH tunnel before connecting to the database, and if so, which kind of authentication to use.                                                                   |
 | Drop tables and columns with CASCADE (Optional)                                                                  | Whether to use `CASCADE` when dropping tables and columns. **Warning:** This deletes data in all dependent objects (views, etc.), including during schema evolution. Default: `false`. |
 
+### JDBC URL Params
+
+**JDBC URL Params** takes `name=value` pairs separated by `&`, for example `socketTimeout=600&ApplicationName=airbyte`. Each pair must have a name and a value, and values are URL-decoded. A name can't appear twice with different capitalization. The Redshift JDBC driver matches names without regard to case.
+
+On Airbyte Cloud, the connector accepts the following parameter names. Starting with version 4.1.1, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. JDBC authentication parameters are refused on Airbyte Cloud, as before. Self-managed Airbyte accepts any name.
+
+| Purpose | Parameters |
+| :--- | :--- |
+| Timeouts and keep-alive | `connectTimeout`, `loginTimeout`, `socketTimeout`, `cancelSignalTimeout`, `tcpKeepAlive` |
+| Network | `receiveBufferSize`, `sendBufferSize`, `compression` |
+| Statements and caching | `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB`, `enableStatementCache`, `defaultRowFetchSize`, `maxResultBuffer`, `reWriteBatchedInserts`, `reWriteBatchedInsertsSize` |
+| Labels and logging | `ApplicationName`, `queryGroup`, `logServerErrorDetail` |
+
+On Airbyte Cloud, the connector's own SSL settings always apply. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, in any capitalization.
+
 ## Output schema
 
 Airbyte writes each stream directly into a final table in Redshift with typed columns.
@@ -298,6 +313,7 @@ This is by design for performance reasons.
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                          |
 |:--------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 4.1.1   | 2026-12-21 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD)       | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. JDBC URL parameter values are now URL-decoded, and a pair without `=` or a name repeated with different capitalization is now refused instead of ignored. Upgrade to Bulk CDK load 1.2.6. |
 | 4.1.0 | 2026-12-09 | [94353](https://github.com/airbytehq/airbyte/pull/94353) | Support keyless S3 staging on self-managed deployments: the AWS default credential chain for uploads and `IAM_ROLE` (configured ARN or cluster default) for COPY when no access key is set. Airbyte Cloud still requires the S3 access key pair and configured database credentials instead of JDBC authentication overrides. An access key pair with only one key is rejected with a configuration error. |
 | 4.0.17  | 2026-12-08 | [94250](https://github.com/airbytehq/airbyte/pull/94250)   | Allow custom hostnames (load balancer, CNAME, VPC endpoint) in the Host field.                                                                                                                                   |
 | 4.0.16  | 2026-12-03 | [94178](https://github.com/airbytehq/airbyte/pull/94178)   | Fix Append+Dedup syncs failing when a stream has a column named `row_number`.                                                                                                                                    |
