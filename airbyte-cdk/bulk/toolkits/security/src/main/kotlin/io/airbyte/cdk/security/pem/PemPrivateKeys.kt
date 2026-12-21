@@ -79,7 +79,8 @@ object PemPrivateKeys {
 
     /**
      * 64 MiB. The scrypt parameters that OpenSSL writes by default (N = 16384, r = 8, p = 1) need
-     * 16 MiB, and the default memory limit of OpenSSL for scrypt is 32 MiB.
+     * 16 MiB. OpenSSL itself reads and writes a PKCS#8 key with scrypt only when the derivation
+     * needs at most 32 MiB, unless it was built with another limit (`SCRYPT_MAX_MEM`).
      */
     internal const val MAXIMUM_SCRYPT_MEMORY = 64L * 1024 * 1024
 
