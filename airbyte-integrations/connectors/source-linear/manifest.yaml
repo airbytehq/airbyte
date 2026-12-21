@@ -225,9 +225,11 @@ definitions:
   # Parent of `issue_history`. It selects only the fields the child needs. Its cursor starts before Linear
   # launched rather than at `start_date`, so a Full Refresh sync and the first Incremental sync read the
   # history of every issue. Archiving an issue adds a history entry without advancing the issue's
-  # `updatedAt`, so the filter also returns issues archived within each window. Monthly windows let the
-  # parent state advance during a long first sync, so a sync that stops partway resumes from the last
-  # month whose state was emitted rather than from the first issue.
+  # `updatedAt`, so the filter also returns issues archived within each window, and the cursor is the
+  # later of the two timestamps. Monthly windows let the parent state advance during a long first sync,
+  # so a sync that stops partway resumes from the last month whose state was emitted rather than from
+  # the first issue. The last window ends a month after the sync starts, so an issue updated while the
+  # sync runs still matches a window.
   issue_history_parent_issues_stream:
     type: DeclarativeStream
     name: issue_history_parent_issues
@@ -288,15 +290,25 @@ definitions:
           stop_condition: "{{ response.data.issues.pageInfo.hasNextPage is false }}"
       decoder:
         type: JsonDecoder
+    transformations:
+      - type: AddFields
+        fields:
+          - path:
+              - updatedOrArchivedAt
+            value: "{{ record['archivedAt'] if record['archivedAt'] and record['archivedAt'] > record['updatedAt'] else record['updatedAt'] }}"
     incremental_sync:
       type: DatetimeBasedCursor
-      cursor_field: updatedAt
+      cursor_field: updatedOrArchivedAt
       cursor_datetime_formats:
         - "%Y-%m-%dT%H:%M:%S.%fZ"
       datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
       start_datetime:
         type: MinMaxDatetime
         datetime: "2019-01-01T00:00:00.000Z"
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+      end_datetime:
+        type: MinMaxDatetime
+        datetime: "{{ format_datetime(now_utc() + duration('P1M'), '%Y-%m-%dT%H:%M:%S.%fZ') }}"
         datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
       step: P1M
       cursor_granularity: PT0.000001S
@@ -316,6 +328,9 @@ definitions:
             type:
               - string
               - "null"
+            format: date-time
+          updatedOrArchivedAt:
+            type: string
             format: date-time
   # `issue_history` is incremental only through its parent's state (incremental_dependency). This cursor
   # holds state and is never sent to Linear. Its far-future end_datetime stops it from skipping an issue

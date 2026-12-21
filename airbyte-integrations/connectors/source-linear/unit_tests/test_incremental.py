@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Mapping
@@ -25,6 +26,7 @@ from requests import Response
 from test_incremental_boundary import _issue
 
 from airbyte_cdk.models import SyncMode
+from airbyte_cdk.sources.declarative.incremental.concurrent_partition_cursor import ConcurrentPerPartitionCursor
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.sources.streams.call_rate import APIBudget
 from airbyte_cdk.sources.streams.http.error_handlers import ResponseAction
@@ -191,6 +193,10 @@ def _connection_response(
 ISSUE_HISTORY_FIRST_WINDOW_START = "2019-01-01T00:00:00.000000Z"
 
 
+def _linear_datetime(value: datetime) -> str:
+    return value.strftime("%Y-%m-%dT%H:%M:%S.") + f"{value.microsecond // 1000:03d}Z"
+
+
 def _parse_datetime(value: str) -> datetime:
     return datetime.fromisoformat(value.replace("Z", "+00:00"))
 
@@ -231,10 +237,12 @@ class _FakeLinearIssueHistory:
         issues: list[Mapping[str, Any]],
         history_pages: Mapping[str, list[list[Mapping[str, Any]]]] | None = None,
         missing_issue_ids: frozenset[str] = frozenset(),
+        failing_issue_ids: frozenset[str] = frozenset(),
     ) -> None:
         self.issues = issues
         self.history_pages = history_pages or {}
         self.missing_issue_ids = missing_issue_ids
+        self.failing_issue_ids = failing_issue_ids
         self.parent_bodies: list[Mapping[str, Any]] = []
         self.child_bodies: list[Mapping[str, Any]] = []
 
@@ -246,6 +254,9 @@ class _FakeLinearIssueHistory:
             issue_id = variables["issueId"]
             if issue_id in self.missing_issue_ids:
                 return {"data": {"issue": None}}
+            if issue_id in self.failing_issue_ids:
+                context.status_code = 401
+                return {"errors": [{"message": "Authentication required", "extensions": {"code": "AUTHENTICATION_ERROR"}}]}
             pages = self.history_pages.get(issue_id, [[{"id": f"{issue_id}-history"}]])
             page_index = int(variables.get("after") or 0)
             has_next_page = page_index + 1 < len(pages)
@@ -274,6 +285,7 @@ def _read_issue_history(
     fake_linear: _FakeLinearIssueHistory,
     sync_mode: SyncMode,
     stream_state: Mapping[str, Any] | None = None,
+    expecting_exception: bool = False,
 ) -> Any:
     state = StateBuilder().with_stream_state("issue_history", stream_state).build() if stream_state else None
     with requests_mock.Mocker() as mocker:
@@ -284,6 +296,7 @@ def _read_issue_history(
             config=CONFIG,
             catalog=CatalogBuilder().with_stream("issue_history", sync_mode).build(),
             state=state,
+            expecting_exception=expecting_exception,
         )
 
 
@@ -291,6 +304,16 @@ def _read_issue_history(
 def unpaced_requests(monkeypatch: pytest.MonkeyPatch) -> None:
     """A full `issue_history` read sends one parent request per month since 2019, more than the API budget allows in a test."""
     monkeypatch.setattr(APIBudget, "acquire_call", lambda self, *args, **kwargs: None)
+
+
+@pytest.fixture
+def unthrottled_state_messages(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cursor emits state at most every 10 minutes; emitting it at every opportunity makes checkpoints deterministic."""
+    monkeypatch.setattr(ConcurrentPerPartitionCursor, "_throttle_state_message", lambda self: time.time())
+
+
+def _final_stream_state(output: Any) -> Mapping[str, Any]:
+    return output.state_messages[-1].state.stream.stream_state.__dict__
 
 
 @pytest.mark.usefixtures("unpaced_requests")
@@ -302,6 +325,11 @@ def test_issue_history_full_refresh_reads_every_issue_once_across_monthly_window
             {"id": "archived-same-month", "updatedAt": "2024-05-02T00:00:00.000Z", "archivedAt": "2024-05-20T00:00:00.000Z"},
             {"id": "updated-after-archive", "updatedAt": "2025-01-20T00:00:00.000Z", "archivedAt": "2024-11-01T00:00:00.000Z"},
             {"id": "older-than-start-date", "updatedAt": "2019-07-04T00:00:00.000Z", "archivedAt": None},
+            {
+                "id": "updated-during-sync",
+                "updatedAt": _linear_datetime(datetime.now(timezone.utc) + timedelta(hours=1)),
+                "archivedAt": None,
+            },
         ],
         history_pages={"updated-only": [[{"id": "history-1"}], [{"id": "history-2"}]]},
     )
@@ -330,6 +358,8 @@ def test_issue_history_full_refresh_reads_every_issue_once_across_monthly_window
     window_starts = [body["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] for body in fake_linear.parent_bodies]
     assert window_starts[1] == "2019-02-01T00:00:00.000000Z"
     assert window_starts == sorted(window_starts)
+    last_window_end = fake_linear.parent_bodies[-1]["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["lte"]
+    assert _parse_datetime(last_window_end) > datetime.now(timezone.utc) + timedelta(days=7)
 
     assert sorted(fake_linear.child_issue_ids()) == sorted(issue["id"] for issue in fake_linear.issues)
     records = {message.record.data["id"]: message.record.data for message in output.records}
@@ -351,15 +381,19 @@ def test_issue_history_incremental_reads_only_issues_changed_since_parent_state(
         "use_global_cursor": True,
         "state": {"issueUpdatedAt": "2026-11-10T00:00:00.000000Z"},
         "lookback_window": 0,
-        "parent_state": {"issue_history_parent_issues": {"updatedAt": "2026-11-10T00:00:00.000000Z"}},
+        "parent_state": {"issue_history_parent_issues": {"updatedOrArchivedAt": "2026-11-10T00:00:00.000000Z"}},
     }
 
     output = _read_issue_history(fake_linear, SyncMode.incremental, stream_state)
 
     assert fake_linear.parent_bodies[0]["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] == "2026-11-10T00:00:00.000000Z"
     assert sorted(fake_linear.child_issue_ids()) == ["archived-since", "updated-since"]
-    final_state = output.state_messages[-1].state.stream.stream_state.__dict__
-    assert final_state["parent_state"] == {"issue_history_parent_issues": {"updatedAt": "2026-11-20T00:00:00.000000Z"}}
+    records = {message.record.data["id"]: message.record.data for message in output.records}
+    assert set(records) == {"archived-since-history", "updated-since-history"}
+    assert records["archived-since-history"]["issueUpdatedAt"] == "2026-09-01T00:00:00.000Z"
+    assert _final_stream_state(output)["parent_state"] == {
+        "issue_history_parent_issues": {"updatedOrArchivedAt": "2026-11-25T00:00:00.000000Z"}
+    }
 
 
 def test_issue_history_skips_missing_parent_issue() -> None:
@@ -373,7 +407,7 @@ def test_issue_history_skips_missing_parent_issue() -> None:
     stream_state = {
         "use_global_cursor": True,
         "lookback_window": 0,
-        "parent_state": {"issue_history_parent_issues": {"updatedAt": "2026-11-10T00:00:00.000000Z"}},
+        "parent_state": {"issue_history_parent_issues": {"updatedOrArchivedAt": "2026-11-10T00:00:00.000000Z"}},
     }
 
     output = _read_issue_history(fake_linear, SyncMode.incremental, stream_state)
@@ -382,6 +416,30 @@ def test_issue_history_skips_missing_parent_issue() -> None:
     assert set(records) == {"issue-1-history"}
     assert records["issue-1-history"]["issueId"] == "issue-1"
     assert sorted(fake_linear.child_issue_ids()) == ["issue-1", "issue-2"]
+
+
+@pytest.mark.usefixtures("unpaced_requests", "unthrottled_state_messages")
+def test_issue_history_resumes_after_a_failed_history_request_without_skipping_issues() -> None:
+    issues = [
+        {"id": "february", "updatedAt": "2024-02-10T00:00:00.000Z", "archivedAt": None},
+        {"id": "may", "updatedAt": "2024-05-10T00:00:00.000Z", "archivedAt": None},
+        {"id": "september", "updatedAt": "2024-09-10T00:00:00.000Z", "archivedAt": None},
+        {"id": "january", "updatedAt": "2025-01-10T00:00:00.000Z", "archivedAt": None},
+    ]
+    failed_sync = _FakeLinearIssueHistory(issues=issues, failing_issue_ids=frozenset({"september"}))
+
+    failed_output = _read_issue_history(failed_sync, SyncMode.incremental, expecting_exception=True)
+
+    assert "september" in failed_sync.child_issue_ids()
+    checkpoint = _final_stream_state(failed_output)
+    assert checkpoint["parent_state"] == {"issue_history_parent_issues": {"updatedOrArchivedAt": "2024-05-10T00:00:00.000000Z"}}
+
+    resumed_sync = _FakeLinearIssueHistory(issues=issues)
+    resumed_output = _read_issue_history(resumed_sync, SyncMode.incremental, checkpoint)
+
+    assert resumed_sync.parent_bodies[0]["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] == "2024-05-10T00:00:00.000000Z"
+    assert sorted(resumed_sync.child_issue_ids()) == ["january", "may", "september"]
+    assert {message.record.data["issueId"] for message in resumed_output.records} == {"january", "may", "september"}
 
 
 def test_initiative_to_projects_flattens_join_keys_and_paginates() -> None:
