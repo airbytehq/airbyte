@@ -8,6 +8,9 @@ from urllib.parse import urlparse
 from airbyte_cdk import AirbyteTracedException, FailureType
 
 
+INVALID_SERVICE_ACCOUNT_INFO_MESSAGE = "Invalid service_account_info."
+
+
 def get_folder_id(url_string: str) -> str:
     """
     Extract the folder ID from a Google Drive folder URL.
@@ -32,9 +35,9 @@ def parse_service_account_info(value: str) -> Dict[str, Any]:
     try:
         info = json.loads(value)
     except (ValueError, TypeError):
-        raise AirbyteTracedException(message="Invalid service_account_info.", failure_type=FailureType.config_error) from None
+        raise AirbyteTracedException(message=INVALID_SERVICE_ACCOUNT_INFO_MESSAGE, failure_type=FailureType.config_error) from None
     if not isinstance(info, dict):
-        raise AirbyteTracedException(message="Invalid service_account_info.", failure_type=FailureType.config_error)
+        raise AirbyteTracedException(message=INVALID_SERVICE_ACCOUNT_INFO_MESSAGE, failure_type=FailureType.config_error)
     if info.get("type") != "service_account":
         raise AirbyteTracedException(message="Invalid service account field: type.", failure_type=FailureType.config_error)
     if "token_uri" in info and info["token_uri"] not in (

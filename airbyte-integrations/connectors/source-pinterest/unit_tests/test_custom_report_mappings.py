@@ -372,7 +372,12 @@ def test_request_body_list_keeps_only_its_strings(field, probe):
     definition = _resolve(_report(**{field: [probe, 7, {"key": "value"}]}))
 
     assert _request_body(definition)[field] == [probe]
-    assert _changed_paths(baseline, definition) == {(*BODY_PATH, field, 0)}
+    expected_paths = {(*BODY_PATH, field, 0)}
+    if field == "columns":
+        # The status router also receives the columns, to report a custom report left with no columns.
+        assert _status_router(definition)[field] == [probe]
+        expected_paths.add((*ROUTER_PATH, field, 0))
+    assert _changed_paths(baseline, definition) == expected_paths
 
 
 @pytest.mark.parametrize("probe", PROBES)
@@ -425,7 +430,9 @@ def test_name_only_changes_the_stream_name(probe):
         return
 
     assert type(definition["name"]) is str
-    assert _changed_paths(baseline, definition) <= {("name",)}
+    # The status router keeps the configured name as is, to name the report in its error message.
+    assert _status_router(definition)["report_name"] == probe
+    assert _changed_paths(baseline, definition) <= {("name",), (*ROUTER_PATH, "report_name")}
 
 
 @pytest.mark.parametrize(

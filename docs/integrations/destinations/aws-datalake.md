@@ -52,6 +52,12 @@ UI. You'll need the following information to configure the destination:
   create a new Lakeformation Database
   [here](https://docs.aws.amazon.com/lake-formation/latest/dg/creating-database.html).
 
+**Authentication requirements**
+
+- "IAM User" authentication requires a non-empty Access Key Id and Secret Access Key.
+- "IAM Role" authentication requires a non-empty Target Role Arn.
+- On Airbyte Cloud, "IAM Role" authentication is available only in workspaces that are enabled for roles assumed by Airbyte. In those workspaces Airbyte assumes the Target Role Arn with its own AWS credentials and sends the workspace ID as the [external ID](https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_common-scenarios_third-party.html), so the trust policy of the role can require it in an `sts:ExternalId` condition. In other workspaces the connection check fails with a configuration error; use "IAM User" authentication there.
+
 **Assigning proper permissions**
 
 The policy used by the user or the role must have access to the following services:
@@ -99,6 +105,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                              |
 |:--------| :--------- | :--------------------------------------------------------- | :--------------------------------------------------- |
+| 0.1.59 | 2026-12-08 | [94262](https://github.com/airbytehq/airbyte/pull/94262) | Require non-blank IAM User access keys and IAM Role ARNs. On Airbyte Cloud, enforce these requirements in the spec and assume IAM roles with the platform credentials and external ID. |
 | 0.1.58 | 2025-05-24 | [59824](https://github.com/airbytehq/airbyte/pull/59824) | Update dependencies |
 | 0.1.57 | 2025-05-03 | [59366](https://github.com/airbytehq/airbyte/pull/59366) | Update dependencies |
 | 0.1.56 | 2025-04-26 | [58711](https://github.com/airbytehq/airbyte/pull/58711) | Update dependencies |

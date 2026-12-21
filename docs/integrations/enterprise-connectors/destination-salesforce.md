@@ -206,6 +206,7 @@ Set up and authenticate this destination in the Airbyte UI. The public API's `in
 
 | Version | Date | Pull request | Subject |
 | :--- | :--- | :--- | :--- |
+| 0.0.10 | 2026-12-14 | [537](https://github.com/airbytehq/airbyte-enterprise/pull/537) | Avoid discover timeouts: skip objects that cannot be written, describe at most 8 Salesforce objects at a time, wait up to 120 seconds for a response, retry network errors and describe 5xx responses with backoff, and name the object that failed. |
 | 0.0.9 | 2026-12-09 | [529](https://github.com/airbytehq/airbyte-enterprise/pull/529) | On Airbyte Cloud, require an access key pair or a role ARN for S3 object storage. |
 | 0.0.8 | 2025-09-26 | [240](https://github.com/airbytehq/airbyte-enterprise/pull/240) | Pin Salesforce connector dependencies. |
 | 0.0.7 | 2025-09-15 | [226](https://github.com/airbytehq/airbyte-enterprise/pull/226) | Use a declarative specification. |

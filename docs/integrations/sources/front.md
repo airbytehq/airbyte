@@ -66,6 +66,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------ | --- | ---------------- |
+| 1.0.1 | 2026-12-17 | [85892](https://github.com/airbytehq/airbyte/pull/85892) | Migrate `contact_groups`, `teammates_contact_groups`, and `teams_contact_groups` streams to the `contact_lists` endpoints (Front deprecated `contact_groups` on 2025-09-01). The `_links.self` and `_links.related.contacts` URLs may now contain `/contact_lists/` instead of `/contact_groups/` |
 | 1.0.0 | 2026-12-08 | [94141](https://github.com/airbytehq/airbyte/pull/94141) | `events` and `contacts`: send `start_date` and the incremental cursor to the API (`q[after]`, `q[updated_after]`, one-day lookback). Syncs without a state now start at `start_date` for these streams. See the [migration guide](/integrations/sources/front-migrations#upgrading-to-100) |
 | 0.0.66 | 2026-11-17 | [93196](https://github.com/airbytehq/airbyte/pull/93196) | Update dependencies |
 | 0.0.65 | 2026-11-10 | [91517](https://github.com/airbytehq/airbyte/pull/91517) | Update dependencies |

@@ -317,6 +317,7 @@ When using the **Copy raw files** [delivery method](/platform/using-airbyte/deli
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                      |
 |:-----------|:-----------|:---------------------------------------------------------|:---------------------------------------------------------------------------------------------|
+| 0.8.45 | 2026-12-16 | [94494](https://github.com/airbytehq/airbyte/pull/94494) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). Avro `time-millis` and `time-micros` values with a fraction from 0.010 to 0.099 seconds are now written correctly. |
 | 0.8.44 | 2026-12-08 | [94313](https://github.com/airbytehq/airbyte/pull/94313) | Update the CDK to 7.50.5: file transfer refuses a file whose path resolves outside its staging folder |
 | 0.8.43 | 2026-11-17 | [93059](https://github.com/airbytehq/airbyte/pull/93059) | Update dependencies |
 | 0.8.42 | 2026-11-10 | [91353](https://github.com/airbytehq/airbyte/pull/91353) | Update dependencies |

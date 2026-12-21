@@ -20,6 +20,14 @@ takes the declarative streams from `manifest.yaml` and then appends a Python `Ex
 export behavior belong in `streams.py`; the other five streams are defined declaratively in `manifest.yaml`
 with Python custom components in `components.py`.
 
+**Reading `export` on CDK 7:** The concurrent declarative reader cannot run the Python `Export` stream.
+`SourceMixpanel.read()` splits the catalog, reads the declarative streams with `super().read()`, then
+reads `export` through `_ExportSource`, a minimal `AbstractSource` in `source.py`.
+
+**Migrating legacy credentials on CDK 7:** `run.py` runs `MigrateProjectId.migrate` before constructing
+`SourceMixpanel`. The CDK keeps the config passed to the constructor, so migrating the file afterward
+still leaves the source with the unmigrated config and causes legacy configurations to fail validation.
+
 ---
 
 ## 2. Two Different Rate-Limit Enforcement Mechanisms (60 Queries/Hour)
@@ -98,12 +106,11 @@ The declarative `engage` stream uses Python custom components. The engage/engage
 properties as a dict keyed by field name rather than as an array; `EngagePropertiesDpathExtractor`
 (`components.py`) flattens this by injecting each key back into its value object as `name` and yielding the
 resulting list. `EngagePaginationStrategy` paginates engage using both a `session_id` (returned on the first
-page) and an incrementing `page`, tracking `total` from the first page to decide when to stop, and resets
-that `total` on `reset()`.
+page) and an incrementing `page`. It carries `total` from the first page in each partition's pagination
+token to decide when to stop, but the requester does not send `total` to Mixpanel.
 
-**Why this matters:** Engage pagination is stateful across pages (`session_id` + running `total`), unlike
-simple page/offset pagination. Any refactor must preserve the first-page `total` capture and the `reset()`
-behavior, or pagination will terminate early or loop.
+**Why this matters:** Cohort partitions share one paginator. Keeping `total` on the paginator instance
+instead of in each partition's token lets another partition overwrite it and can silently drop records.
 
 ## Incremental Stream Considerations
 
