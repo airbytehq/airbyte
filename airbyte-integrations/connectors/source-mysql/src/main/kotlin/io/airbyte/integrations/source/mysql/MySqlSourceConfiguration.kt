@@ -59,6 +59,24 @@ data class MySqlSourceConfiguration(
     // TODO: change to FAIL on next major release
     override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN
 
+    /**
+     * A `sessionVariables` pair in [jdbcUrlParams] would replace the connector's own session
+     * variables. The connector's are appended instead: the driver sends them in one `SET`, and
+     * MySQL applies its assignments in order, so the connector's values win. The driver splits on
+     * `,`, and on `;` only when there is no `,`, so the user's separator is reused.
+     */
+    override val jdbcProperties: Map<String, String>
+        get() {
+            val properties: Map<String, String> = super<JdbcSourceConfiguration>.jdbcProperties
+            val variables: String = properties[SESSION_VARIABLES]?.trimEnd(',', ';', ' ') ?: ""
+            if (variables.isEmpty() || variables == CONNECTOR_SESSION_VARIABLES) {
+                return properties + (SESSION_VARIABLES to CONNECTOR_SESSION_VARIABLES)
+            }
+            val separator: Char = if (';' in variables && ',' !in variables) ';' else ','
+            return properties +
+                (SESSION_VARIABLES to "$variables$separator$CONNECTOR_SESSION_VARIABLES")
+        }
+
     override val global = incrementalConfiguration is CdcIncrementalConfiguration
     override val maxSnapshotReadDuration: Duration?
         get() = (incrementalConfiguration as? CdcIncrementalConfiguration)?.initialLoadTimeout
@@ -83,6 +101,9 @@ data class MySqlSourceConfiguration(
  * also reads a property under its alias, so `serverTimezone` is listed next to
  * `connectionTimeZone`.
  */
+private const val SESSION_VARIABLES = "sessionVariables"
+private const val CONNECTOR_SESSION_VARIABLES = "autocommit=0"
+
 internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
     setOf(
         // Timeouts and keep-alive.
@@ -201,7 +222,7 @@ constructor(
         val address = "%s:%d"
         val jdbcUrlFmt = "jdbc:mysql://${address}"
         jdbcProperties["useCursorFetch"] = "true"
-        jdbcProperties["sessionVariables"] = "autocommit=0"
+        jdbcProperties[SESSION_VARIABLES] = CONNECTOR_SESSION_VARIABLES
 
         val treatTinyint1AsInteger: Boolean = pojo.treatTinyint1AsInteger ?: false
         if (treatTinyint1AsInteger) {

@@ -51,6 +51,32 @@ class MySqlSourceConfigurationJdbcUrlParamsTest {
     }
 
     @Test
+    fun connectorSessionVariablesFollowTheUsersOffCloud() {
+        val properties =
+            jdbcProperties(
+                "sessionVariables=max_execution_time%3D1000%2Cautocommit%3D1",
+                emptySet(),
+            )
+        assertEquals(
+            "max_execution_time=1000,autocommit=1,autocommit=0",
+            properties["sessionVariables"],
+        )
+    }
+
+    @Test
+    fun connectorSessionVariablesReuseASemicolonSeparator() {
+        val properties =
+            jdbcProperties(
+                "sessionVariables=max_execution_time%3D1000%3Bwait_timeout%3D60",
+                emptySet(),
+            )
+        assertEquals(
+            "max_execution_time=1000;wait_timeout=60;autocommit=0",
+            properties["sessionVariables"],
+        )
+    }
+
+    @Test
     fun restrictedJdbcUrlParamIsRefusedOnCloud() {
         assertThrows<ConfigErrorException> {
             jdbcProperties("socketTimeout=30&allowLoadLocalInfile=true", CLOUD)

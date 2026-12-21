@@ -190,7 +190,7 @@ On Airbyte Cloud, the connector accepts the following parameter names. Starting 
 | Authentication | `allowPublicKeyRetrieval` |
 | Labels | `connectionAttributes` |
 
-Set the SSL mode, certificates and credentials in their own fields. To read `TINYINT(1)` columns as integers, turn on **Treat TINYINT(1) Columns as Integers** instead of setting `tinyInt1isBit`. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, including `sslMode`, `useCursorFetch` and `sessionVariables`.
+Set the SSL mode, certificates and credentials in their own fields. To read `TINYINT(1)` columns as integers, turn on **Treat TINYINT(1) Columns as Integers** instead of setting `tinyInt1isBit`. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, including `sslMode` and `useCursorFetch`. Variables in `sessionVariables` are set before the connector's own `autocommit=0`.
 
 ## Limitations & Troubleshooting
 
