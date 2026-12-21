@@ -67,7 +67,7 @@ airbyte:
               - https://docs.oracle.com/javase/9/docs/api/java/lang/RuntimeException.html
           # source-mssql
           - pattern: "(?i).*the tcp\\/ip connection to the host.*has failed.*"
-            input-example: "com.microsoft.sqlserver.jdbc.SQLServerException: The TCP/IP connection to the host localhost, port 1433 has failed. Error: \"Connection refused. Verify the connection properties. Make sure that an instance of SQL Server is running on the host and accepting TCP/IP connections at the port. Make sure that TCP connections to the port are not blocked by a firewall.\"."
+            input-example: 'com.microsoft.sqlserver.jdbc.SQLServerException: The TCP/IP connection to the host localhost, port 1433 has failed. Error: "Connection refused. Verify the connection properties. Make sure that an instance of SQL Server is running on the host and accepting TCP/IP connections at the port. Make sure that TCP connections to the port are not blocked by a firewall.".'
             error: transient
             group: "SQL Server Connection Error"
             output: "Airbyte could not reach SQL Server at the configured host and port. Check the host and port, that the instance accepts remote TCP connections, and that your firewall or security group allows Airbyte's IP addresses."
