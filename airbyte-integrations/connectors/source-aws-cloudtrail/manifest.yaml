@@ -1,4 +1,4 @@
-version: "7.50.5"
+version: "7.52.0"
 definitions:
   selector:
     type: RecordSelector
