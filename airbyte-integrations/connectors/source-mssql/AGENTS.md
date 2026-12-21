@@ -26,6 +26,12 @@ A cold CDC start reads `sys.fn_cdc_get_max_lsn()` as its starting point. For war
 
 **Why this matters:** The cold-start position and capture-instance checks define whether CDC can safely resume. Do not conflate missing permissions or capture instances with an expired LSN and automatically reset state.
 
+## 5. Idle CDC syncs advance the saved LSN to the server's max LSN
+
+Debezium only moves `commit_lsn` to real transactions (`cdc.lsn_time_mapping` rows with `tran_id <> 0x00`). When the captured tables have no changes, SQL Server still adds no-change rows (`tran_id = 0x00`) about every 5 minutes, and the CDC cleanup job moves each capture instance's `start_lsn` onto them. A saved LSN that never moves eventually falls below `start_lsn`. On an idle sync, `serializeState` therefore advances the offset to the sync's upper bound (`sys.fn_cdc_get_max_lsn()` at the start of the read), but only when the LSN did not move, `change_lsn` is null (the saved transaction was fully read), and `cdc.lsn_time_mapping` has no real transaction in `(commit_lsn, upper bound]`. The advanced offset sets `snapshot_completed: true`, and the connector keeps that flag while the LSN has not moved, because Debezium drops it when it writes a heartbeat offset.
+
+**Why this matters:** Without `snapshot_completed`, Debezium starts the next read *at* the saved LSN. From a no-change LSN that is past Debezium's own read target, so `fn_cdc_get_all_changes` fails ("insufficient number of arguments") when `max_iteration_transactions` is 0. Removing any of the guards can skip changes. Debezium's `when_needed` snapshot check requires the saved LSN to be strictly above the oldest `start_lsn`, while the connector's own validation accepts equality.
+
 ## Reproducing bugs and testing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#reproducing-bugs-locally) for the merged local harness, troubleshooting, and comparison-mode guidance. The harness skills are
