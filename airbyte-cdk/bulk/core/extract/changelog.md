@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.4.1 — 2026-12-21
+
+[#PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
+
 ### 1.4.0 — 2026-12-15
 
 [#94481](https://github.com/airbytehq/airbyte/pull/94481) — Pick up `bulk-cdk-core-base` 1.1.0. `JdbcSourceConfiguration` passes the connector's `jdbcUrlParamsEnforcement` to `JdbcUrlParams.parse`, so a connector can ignore names outside its allow list on Airbyte Cloud, with a warning, instead of failing. A name that repeats in `jdbc_url_params` with different capitalization is now refused. Depends on base 1.1.0.
