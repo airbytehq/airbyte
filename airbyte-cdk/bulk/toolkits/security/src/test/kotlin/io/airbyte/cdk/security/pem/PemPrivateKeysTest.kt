@@ -15,8 +15,12 @@ import java.security.interfaces.DSAPublicKey
 import java.security.spec.ECGenParameterSpec
 import java.time.Duration
 import java.util.stream.Stream
+import org.bouncycastle.asn1.ASN1Encodable
+import org.bouncycastle.asn1.ASN1Integer
 import org.bouncycastle.asn1.ASN1ObjectIdentifier
+import org.bouncycastle.asn1.ASN1Sequence
 import org.bouncycastle.asn1.DERNull
+import org.bouncycastle.asn1.DERSequence
 import org.bouncycastle.asn1.misc.MiscObjectIdentifiers
 import org.bouncycastle.asn1.misc.ScryptParams
 import org.bouncycastle.asn1.pkcs.EncryptionScheme
@@ -37,6 +41,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
+import org.junit.jupiter.params.provider.EnumSource
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.ValueSource
 
@@ -514,6 +519,106 @@ class PemPrivateKeysTest {
         assertFalse(PemPrivateKeys.withinScryptLimits(largestInt, largestInt, largestInt))
     }
 
+    /** The kinds of key encryption that carry an iteration count. */
+    enum class IterationScheme {
+        PBKDF2_HMAC_SHA256,
+        PBKDF2_HMAC_SHA1,
+        PKCS12_SHA1_3DES,
+    }
+
+    /**
+     * The content of a key that was encrypted with the iteration count that the library writes,
+     * with another count written into it. A reader that derives a key from that count gets another
+     * key than the one of the content.
+     */
+    private fun iterationContent(scheme: IterationScheme, iterations: BigInteger): String {
+        val pkcs8 = PemTestSupport.der(RSA.keyPem())
+        val passphrase = PASSPHRASE.toCharArray()
+        // Both parameter structures are a sequence of the salt, the iteration count and the rest.
+        fun withCount(parameters: ASN1Encodable): ASN1Sequence {
+            val fields: Array<ASN1Encodable> = ASN1Sequence.getInstance(parameters).toArray()
+            fields[1] = ASN1Integer(iterations)
+            return DERSequence(fields)
+        }
+        fun pbkdf2(function: AlgorithmIdentifier): String =
+            PemTestSupport.withEncryptionAlgorithm(
+                PemTestSupport.encryptPkcs8(pkcs8, passphrase, function),
+            ) { algorithm ->
+                val parameters = PBES2Parameters.getInstance(algorithm.parameters)
+                AlgorithmIdentifier(
+                    algorithm.algorithm,
+                    PBES2Parameters(
+                        KeyDerivationFunc(
+                            PKCSObjectIdentifiers.id_PBKDF2,
+                            withCount(parameters.keyDerivationFunc.parameters),
+                        ),
+                        parameters.encryptionScheme,
+                    ),
+                )
+            }
+        return when (scheme) {
+            IterationScheme.PBKDF2_HMAC_SHA256 -> pbkdf2(PKCS8Generator.PRF_HMACSHA256)
+            IterationScheme.PBKDF2_HMAC_SHA1 -> pbkdf2(PKCS8Generator.PRF_HMACSHA1)
+            IterationScheme.PKCS12_SHA1_3DES ->
+                PemTestSupport.withEncryptionAlgorithm(
+                    PemTestSupport.encryptPkcs8(
+                        pkcs8,
+                        passphrase,
+                        cipher = PKCS8Generator.PBE_SHA1_3DES,
+                    ),
+                ) {
+                    AlgorithmIdentifier(it.algorithm, withCount(it.parameters))
+                }
+        }
+    }
+
+    /**
+     * The reader has no limit of its own for the iteration count: BouncyCastle refuses a count
+     * above 10,000,000 (`org.bouncycastle.pbe.max_iteration_count`), and the reader reports that as
+     * an encryption that it does not have. This test fails when a version of the library derives a
+     * key from such a count; the reader then needs a limit of its own.
+     */
+    @ParameterizedTest(name = "{0}, {1} iterations")
+    @MethodSource("iterationCountsThatAreRefused")
+    fun `an iteration count above ten million is refused before the derivation runs`(
+        scheme: IterationScheme,
+        iterations: BigInteger,
+    ) {
+        val content = iterationContent(scheme, iterations)
+        // A derivation with such a count takes minutes: the time limit fails the test when one
+        // starts.
+        assertTimeoutPreemptively(REFUSAL_TIME_LIMIT) {
+            assertConfigError(UNSUPPORTED_ENCRYPTION, listOf(content), listOf(PASSPHRASE)) {
+                PemPrivateKeys.parse(
+                    content,
+                    KEY_SETTING,
+                    PASSPHRASE.toCharArray(),
+                    PASSPHRASE_SETTING,
+                )
+            }
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(IterationScheme::class)
+    fun `an iteration count far above what the tools write is derived`(scheme: IterationScheme) {
+        // Derived, and then the wrong key for the content, which was encrypted with another count.
+        val content = iterationContent(scheme, BigInteger.valueOf(1_000_000))
+        assertConfigError(WRONG_PASSPHRASE, listOf(content), listOf(PASSPHRASE)) {
+            PemPrivateKeys.parse(content, KEY_SETTING, PASSPHRASE.toCharArray(), PASSPHRASE_SETTING)
+        }
+    }
+
+    /** The largest count that is derived. It takes some seconds. */
+    @Test
+    fun `ten million iterations are derived`() {
+        val content =
+            iterationContent(IterationScheme.PBKDF2_HMAC_SHA256, BigInteger.valueOf(10_000_000))
+        assertConfigError(WRONG_PASSPHRASE, listOf(content), listOf(PASSPHRASE)) {
+            PemPrivateKeys.parse(content, KEY_SETTING, PASSPHRASE.toCharArray(), PASSPHRASE_SETTING)
+        }
+    }
+
     @Test
     fun `an encryption that the reader does not have is not a wrong passphrase`() {
         val pkcs8 = PemTestSupport.der(RSA.keyPem())
@@ -785,6 +890,23 @@ class PemPrivateKeysTest {
                 // The work limit, with the memory of the default parameters.
                 Arguments.of(SCRYPT_COST, SCRYPT_BLOCK_SIZE, 32L),
             )
+
+        @JvmStatic
+        fun iterationCountsThatAreRefused(): Stream<Arguments> {
+            val one = BigInteger.ONE
+            val counts: List<BigInteger> =
+                listOf(
+                    BigInteger.valueOf(10_000_001),
+                    BigInteger.valueOf(Int.MAX_VALUE.toLong()),
+                    one.shiftLeft(31),
+                    // 2048 as an Int.
+                    one.shiftLeft(32).add(BigInteger.valueOf(2048)),
+                    one.shiftLeft(64),
+                )
+            return IterationScheme.entries
+                .flatMap { scheme -> counts.map { Arguments.of(scheme, it) } }
+                .stream()
+        }
 
         @JvmStatic
         fun scryptParametersOutsideTheLimits(): Stream<Arguments> {

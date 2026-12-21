@@ -55,6 +55,11 @@ import org.bouncycastle.pkcs.PKCS8EncryptedPrivateKeyInfo
  *   scrypt parameters (N, r, p) need more than 64 MiB of memory or more work than N × r × p = 2^22:
  *   the key derivation takes that memory from the heap of the connector and that time from the
  *   operation, and the parameters come from the pasted key.
+ * - A key whose iteration count (PBKDF2, or a PKCS#12 scheme) is above 10,000,000 is refused in the
+ *   same way. This limit is the one of the BouncyCastle version that derives the key; the reader
+ *   has no limit of its own for it, and a test of this module fails if the library stops refusing
+ *   such a key. OpenSSL writes 2048 iterations by default. The encryption of OpenSSL with a
+ *   `DEK-Info` line has no iteration count.
  * - A SEC1 key without its curve takes the curve from the `EC PARAMETERS` block before it. When the
  *   key contains its public point, which the tools write by default, the reader computes the point
  *   from the private value on that curve and refuses a block that gives another point. A key
