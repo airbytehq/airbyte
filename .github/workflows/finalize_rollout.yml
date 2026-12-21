@@ -36,6 +36,8 @@ jobs:
   finalize-rollout:
     name: "Finalize Rollout (${{ github.event_name == 'workflow_dispatch' && github.event.inputs.action || github.event.client_payload.action }})"
     runs-on: ubuntu-24.04
+    # Holds the airbyte-rollout-finalizer App key; only master may use it.
+    environment: rollout-finalize
     steps:
       - name: Checkout Airbyte repo
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -215,6 +217,9 @@ jobs:
 
       # --- PR Creation (promote + repo version contains -rc only) ---
 
+      # airbyte-rollout-finalizer: a GitHub App installed only on this repo, with
+      # Contents and Pull requests write and nothing else. The token is narrowed
+      # to those two again here, and lives for this job only.
       - name: Authenticate as GitHub App
         if: steps.resolve-vars.outputs.needs_pr == 'true'
         uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
@@ -222,14 +227,20 @@ jobs:
         with:
           owner: "airbytehq"
           repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
+          app-id: ${{ vars.ROLLOUT_FINALIZE_APP_ID }}
+          private-key: ${{ secrets.ROLLOUT_FINALIZE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Configure git identity
         if: steps.resolve-vars.outputs.needs_pr == 'true'
+        env:
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          APP_SLUG: ${{ steps.get-app-token.outputs.app-slug }}
         run: |
-          git config --global user.name "Octavia Squidington III"
-          git config --global user.email "octavia-squidington-iii@users.noreply.github.com"
+          bot_id="$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)"
+          git config --global user.name "${APP_SLUG}[bot]"
+          git config --global user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
 
       - name: "Version bump and rollout finalization"
         if: steps.resolve-vars.outputs.needs_pr == 'true'
@@ -283,7 +294,7 @@ jobs:
           --message "Promoted release candidate to GA"
           --pr-number "${STEP_CREATE_PR_PULL_REQUEST_NUMBER}"
 
-      # Push with the Octavia App token, not the GITHUB_TOKEN that checkout
+      # Push with the finalizer App token, not the GITHUB_TOKEN that checkout
       # persisted: pushes made with GITHUB_TOKEN don't start workflows, so the
       # required checks would never run on this commit and auto-merge would
       # wait forever. The empty extraheader drops checkout's credential.
