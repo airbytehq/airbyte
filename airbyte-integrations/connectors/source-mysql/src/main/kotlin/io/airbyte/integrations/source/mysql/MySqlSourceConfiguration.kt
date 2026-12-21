@@ -6,6 +6,7 @@ import io.airbyte.cdk.command.CdcSourceConfiguration
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.command.TableFilter
@@ -25,8 +26,6 @@ import jakarta.inject.Singleton
 import java.net.MalformedURLException
 import java.net.URI
 import java.net.URL
-import java.net.URLDecoder
-import java.nio.charset.StandardCharsets
 import java.nio.file.FileSystems
 import java.nio.file.Path
 import java.time.Duration
@@ -41,7 +40,9 @@ data class MySqlSourceConfiguration(
     override val sshTunnel: SshTunnelMethodConfiguration?,
     override val sshConnectionOptions: SshConnectionOptions,
     override val jdbcUrlFmt: String,
-    override val jdbcProperties: Map<String, String>,
+    override val connectorJdbcProperties: Map<String, String>,
+    override val jdbcUrlParams: String?,
+    override val featureFlags: Set<FeatureFlag>,
     val debeziumSslProperties: Map<String, String>,
     override val namespaces: Set<String>,
     override val tableFilters: List<TableFilter>,
@@ -54,6 +55,10 @@ data class MySqlSourceConfiguration(
     override val debeziumHeartbeatInterval: Duration = Duration.ofSeconds(10),
     val debeziumKeepAliveInterval: Duration = Duration.ofMinutes(1),
 ) : JdbcSourceConfiguration, CdcSourceConfiguration {
+    override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
+    // TODO: change to FAIL on next major release
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN
+
     override val global = incrementalConfiguration is CdcIncrementalConfiguration
     override val maxSnapshotReadDuration: Duration?
         get() = (incrementalConfiguration as? CdcIncrementalConfiguration)?.initialLoadTimeout
@@ -72,6 +77,52 @@ data class MySqlSourceConfiguration(
         ): MySqlSourceConfiguration = factory.make(supplier.get())
     }
 }
+
+/**
+ * `jdbc_url_params` names accepted on Airbyte Cloud. Connector/J matches names case-sensitively and
+ * also reads a property under its alias, so `serverTimezone` is listed next to
+ * `connectionTimeZone`.
+ */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        // Timeouts and keep-alive.
+        "connectTimeout",
+        "socketTimeout",
+        "tcpKeepAlive",
+        "netTimeoutForStreamingResults",
+        "interactiveClient",
+        // Network.
+        "tcpNoDelay",
+        "tcpRcvBuf",
+        "tcpSndBuf",
+        "tcpTrafficClass",
+        "useCompression",
+        "maxAllowedPacket",
+        "useUnbufferedInput",
+        "useReadAheadInput",
+        // Fetching and caching.
+        "defaultFetchSize",
+        "largeRowSizeThreshold",
+        "cachePrepStmts",
+        "prepStmtCacheSize",
+        "prepStmtCacheSqlLimit",
+        "useServerPrepStmts",
+        "cacheResultSetMetadata",
+        "metadataCacheSize",
+        "cacheServerConfiguration",
+        "maintainTimeStats",
+        "dontTrackOpenResources",
+        // Date and time values.
+        "connectionTimeZone",
+        "serverTimezone",
+        "forceConnectionTimeZoneToSession",
+        "preserveInstants",
+        "zeroDateTimeBehavior",
+        // Authentication handshake.
+        "allowPublicKeyRetrieval",
+        // Labels.
+        "connectionAttributes",
+    )
 
 sealed interface IncrementalConfiguration
 
@@ -98,8 +149,6 @@ constructor(
     val socketPaths: List<String> = emptyList(),
 ) : SourceConfigurationFactory<MySqlSourceConfigurationSpecification, MySqlSourceConfiguration> {
 
-    constructor() : this(emptySet(), STDIO.name, emptyList())
-
     override fun makeWithoutExceptionHandling(
         pojo: MySqlSourceConfigurationSpecification,
     ): MySqlSourceConfiguration {
@@ -110,22 +159,16 @@ constructor(
         jdbcProperties["user"] = pojo.username
         pojo.password?.let { jdbcProperties["password"] = it }
 
-        // Parse URL parameters.
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
-            }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                rejectRestrictedJdbcUrlParam(key)
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-            }
-        }
+        // Parsed as off Airbyte Cloud, so that restricted names are refused everywhere instead of
+        // being ignored by the Cloud allow list.
+        JdbcUrlParams.parse(
+                pojo.jdbcUrlParams,
+                allowed = emptySet(),
+                featureFlags = emptySet(),
+                cloudEnforcement = JdbcUrlParams.Enforcement.FAIL,
+            )
+            .keys
+            .forEach(::rejectRestrictedJdbcUrlParam)
 
         // Configure SSH tunneling.
         val sshTunnel: SshTunnelMethodConfiguration? = pojo.getTunnelMethodValue()
@@ -214,22 +257,28 @@ constructor(
             }
         log.info { "Effective concurrency: $maxConcurrency" }
 
-        return MySqlSourceConfiguration(
-            realHost = realHost,
-            realPort = realPort,
-            sshTunnel = sshTunnel,
-            sshConnectionOptions = sshOpts,
-            jdbcUrlFmt = jdbcUrlFmt,
-            jdbcProperties = jdbcProperties,
-            debeziumSslProperties = sslProperties.debezium,
-            namespaces = setOf(pojo.database),
-            tableFilters = jdbcTableFilters,
-            incrementalConfiguration = incremental,
-            checkpointTargetInterval = checkpointTargetInterval,
-            maxConcurrency = maxConcurrency,
-            checkPrivileges = pojo.checkPrivileges ?: true,
-            treatTinyint1AsInteger = treatTinyint1AsInteger,
-        )
+        val configuration =
+            MySqlSourceConfiguration(
+                realHost = realHost,
+                realPort = realPort,
+                sshTunnel = sshTunnel,
+                sshConnectionOptions = sshOpts,
+                jdbcUrlFmt = jdbcUrlFmt,
+                connectorJdbcProperties = jdbcProperties,
+                jdbcUrlParams = pojo.jdbcUrlParams,
+                featureFlags = featureFlags,
+                debeziumSslProperties = sslProperties.debezium,
+                namespaces = setOf(pojo.database),
+                tableFilters = jdbcTableFilters,
+                incrementalConfiguration = incremental,
+                checkpointTargetInterval = checkpointTargetInterval,
+                maxConcurrency = maxConcurrency,
+                checkPrivileges = pojo.checkPrivileges ?: true,
+                treatTinyint1AsInteger = treatTinyint1AsInteger,
+            )
+        // Refuse invalid JDBC URL parameters now rather than at the first connection.
+        configuration.jdbcProperties
+        return configuration
     }
 
     private fun fromIncrementalSpec(

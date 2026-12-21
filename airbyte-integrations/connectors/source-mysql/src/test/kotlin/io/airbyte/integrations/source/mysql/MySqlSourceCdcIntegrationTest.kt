@@ -58,7 +58,10 @@ class MySqlSourceCdcIntegrationTest {
                         }
 
                     val nonCdcConnectionFactory =
-                        JdbcConnectionFactory(MySqlSourceConfigurationFactory().make(invalidConfig))
+                        JdbcConnectionFactory(
+                            MySqlSourceConfigurationFactory(featureFlags = emptySet())
+                                .make(invalidConfig),
+                        )
 
                     provisionTestContainer(nonCdcDbContainer, nonCdcConnectionFactory)
 
@@ -151,7 +154,9 @@ class MySqlSourceCdcIntegrationTest {
             MySqlContainerFactory.config(dbContainer).apply { setIncrementalValue(Cdc()) }
 
         val connectionFactory: JdbcConnectionFactory by lazy {
-            JdbcConnectionFactory(MySqlSourceConfigurationFactory().make(config()))
+            JdbcConnectionFactory(
+                MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config()),
+            )
         }
 
         val configuredCatalog: ConfiguredAirbyteCatalog by lazy {
@@ -166,7 +171,7 @@ class MySqlSourceCdcIntegrationTest {
             val stream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(config()),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config()),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =

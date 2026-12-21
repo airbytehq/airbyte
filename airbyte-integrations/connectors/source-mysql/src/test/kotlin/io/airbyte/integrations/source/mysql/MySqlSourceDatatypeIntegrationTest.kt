@@ -78,7 +78,8 @@ class MySqlSourceDatatypeIntegrationTest {
             }
 
         val cdcConfigSpec = configSpec(cdc = true)
-        val cdcConfig = MySqlSourceConfigurationFactory().make(cdcConfigSpec)
+        val cdcConfig =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(cdcConfigSpec)
         JdbcConnectionFactory(cdcConfig).get().use { connection: Connection ->
             connection.isReadOnly = false
             connection.createStatement().use { it.execute("USE $database") }
@@ -111,7 +112,7 @@ class MySqlSourceDatatypeIntegrationTest {
             val airbyteStream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(spec),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(spec),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =
@@ -215,7 +216,8 @@ class MySqlSourceDatatypeIntegrationTest {
             }
 
         val cdcConfigSpec = configSpec()
-        val cdcConfig = MySqlSourceConfigurationFactory().make(cdcConfigSpec)
+        val cdcConfig =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(cdcConfigSpec)
         JdbcConnectionFactory(cdcConfig).get().use { connection: Connection ->
             connection.isReadOnly = false
             connection.createStatement().use { it.execute("USE $database") }
@@ -258,7 +260,7 @@ class MySqlSourceDatatypeIntegrationTest {
             val airbyteStream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(spec),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(spec),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =
@@ -332,7 +334,8 @@ class MySqlSourceDatatypeIntegrationTest {
             }
 
         val cdcConfigSpec = configSpec()
-        val cdcConfig = MySqlSourceConfigurationFactory().make(cdcConfigSpec)
+        val cdcConfig =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(cdcConfigSpec)
         JdbcConnectionFactory(cdcConfig).get().use { connection: Connection ->
             connection.isReadOnly = false
             connection.createStatement().use { it.execute("USE $database") }
@@ -369,7 +372,7 @@ class MySqlSourceDatatypeIntegrationTest {
             val airbyteStream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(spec),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(spec),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =
@@ -432,7 +435,8 @@ class MySqlSourceDatatypeIntegrationTest {
             }
 
         val cdcConfigSpec = configSpec()
-        val cdcConfig = MySqlSourceConfigurationFactory().make(cdcConfigSpec)
+        val cdcConfig =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(cdcConfigSpec)
         JdbcConnectionFactory(cdcConfig).get().use { connection: Connection ->
             connection.isReadOnly = false
             connection.createStatement().use { it.execute("USE $database") }
@@ -470,7 +474,7 @@ class MySqlSourceDatatypeIntegrationTest {
             val airbyteStream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(spec),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(spec),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =
@@ -539,7 +543,8 @@ class MySqlSourceDatatypeIntegrationTest {
             }
 
         val cdcConfigSpec = configSpec()
-        val cdcConfig = MySqlSourceConfigurationFactory().make(cdcConfigSpec)
+        val cdcConfig =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(cdcConfigSpec)
         JdbcConnectionFactory(cdcConfig).get().use { connection: Connection ->
             connection.isReadOnly = false
             connection.createStatement().use { it.execute("USE $database") }
@@ -571,7 +576,7 @@ class MySqlSourceDatatypeIntegrationTest {
             val airbyteStream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(spec),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(spec),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =
@@ -650,7 +655,8 @@ object MySqlSourceDatatypeTestOperations :
     ): MySqlSourceConfigurationSpecification =
         MySqlContainerFactory.config(container).also { it.setIncrementalValue(Cdc()) }
 
-    override val configFactory: MySqlSourceConfigurationFactory = MySqlSourceConfigurationFactory()
+    override val configFactory: MySqlSourceConfigurationFactory =
+        MySqlSourceConfigurationFactory(featureFlags = emptySet())
 
     override fun createStreams(config: MySqlSourceConfiguration) {
         JdbcConnectionFactory(config).get().use { connection: Connection ->
