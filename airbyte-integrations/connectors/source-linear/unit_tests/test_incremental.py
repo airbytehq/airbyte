@@ -431,15 +431,22 @@ def test_issue_history_resumes_after_a_failed_history_request_without_skipping_i
     failed_output = _read_issue_history(failed_sync, SyncMode.incremental, expecting_exception=True)
 
     assert "september" in failed_sync.child_issue_ids()
+    failed_sync_issue_ids = {message.record.data["issueId"] for message in failed_output.records}
+    assert {"february", "may"} <= failed_sync_issue_ids
+    assert "september" not in failed_sync_issue_ids
     checkpoint = _final_stream_state(failed_output)
     assert checkpoint["parent_state"] == {"issue_history_parent_issues": {"updatedOrArchivedAt": "2024-05-10T00:00:00.000000Z"}}
 
     resumed_sync = _FakeLinearIssueHistory(issues=issues)
     resumed_output = _read_issue_history(resumed_sync, SyncMode.incremental, checkpoint)
 
-    assert resumed_sync.parent_bodies[0]["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] == "2024-05-10T00:00:00.000000Z"
+    resumed_window_starts = [body["variables"]["filter"]["or"][0]["and"][0]["updatedAt"]["gte"] for body in resumed_sync.parent_bodies]
+    assert resumed_window_starts[0] == "2024-05-10T00:00:00.000000Z"
+    assert min(resumed_window_starts) == resumed_window_starts[0]
     assert sorted(resumed_sync.child_issue_ids()) == ["january", "may", "september"]
-    assert {message.record.data["issueId"] for message in resumed_output.records} == {"january", "may", "september"}
+    resumed_sync_issue_ids = {message.record.data["issueId"] for message in resumed_output.records}
+    assert resumed_sync_issue_ids == {"january", "may", "september"}
+    assert failed_sync_issue_ids | resumed_sync_issue_ids == {issue["id"] for issue in issues}
 
 
 def test_initiative_to_projects_flattens_join_keys_and_paginates() -> None:
