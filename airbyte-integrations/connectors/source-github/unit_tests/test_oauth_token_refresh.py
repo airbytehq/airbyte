@@ -301,6 +301,25 @@ def test_given_wrong_client_credentials_when_read_then_config_error_that_names_t
     assert emitted_configs(capsys) == []
 
 
+def test_given_unknown_client_id_when_read_then_config_error_that_names_the_oauth_app(requests_mock, capsys):
+    """GitHub answers an unknown client ID (a deleted OAuth app or a typo) with HTTP 404 and
+    `{"error": "Not Found"}` (checked live). It must be a config error that points at the OAuth app,
+    not a system error about a failed request."""
+    branches = mock_repository(requests_mock)
+    refresh = mock_refresh(requests_mock, status_code=404, json={"error": "Not Found"})
+    source = make_source(config=oauth_config())
+    capsys.readouterr()
+
+    with pytest.raises(AirbyteTracedException) as error:
+        read_branches(source)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert "Check that the OAuth app still exists" in error.value.message
+    assert refresh.call_count == 1
+    assert not branches.called
+    assert emitted_configs(capsys) == []
+
+
 def test_given_rejected_refresh_token_when_check_then_check_fails(requests_mock, capsys):
     mock_repository(requests_mock)
     mock_refresh(

@@ -296,6 +296,9 @@ override credentials, or a self-managed deployment) usually does.
   (checked live). It is in `refresh_token_error_values` too, and `refresh_token_error_messages`
   tells the user to check the OAuth app credentials, because signing in again does not fix it.
   Without it, the response has no `access_token` and the sync fails with a system error.
+- An unknown client ID (the OAuth app was deleted, or the ID is mistyped) comes back as HTTP 404 with
+  `{"error": "Not Found"}` (checked live). 404 and `Not Found` are listed too, with their own message,
+  so it is a config error that points at the OAuth app instead of a system error about a failed request.
 - The rotated tokens are saved through a `CONNECTOR_CONFIG` control message that carries the
   whole normalized config. It therefore also holds `api_url` with its default and trailing
   slash, and `oauth_token_refresh`. Both are recomputed on every run, so a saved value is never

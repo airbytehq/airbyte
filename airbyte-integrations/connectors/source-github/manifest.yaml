@@ -84,12 +84,17 @@ definitions:
       incorrect_client_credentials: >-
         GitHub rejected the client ID or client secret of the OAuth app. Check the OAuth app credentials, then
         authenticate the source again.
+      # An unknown client ID (a deleted app or a typo) comes back as HTTP 404 with `error: Not Found`.
+      Not Found: >-
+        GitHub does not know the client ID of the OAuth app. Check that the OAuth app still exists and that the
+        client ID is correct, then authenticate the source again.
     refresh_token_updater:
       refresh_token_name: refresh_token
-      # GitHub documents these errors but not their HTTP status; a wrong client ID or secret comes with HTTP 200.
-      refresh_token_error_status_codes: [200, 400, 401]
+      # GitHub documents these errors but not their HTTP status; a wrong client ID or secret comes with HTTP 200,
+      # an unknown client ID with HTTP 404.
+      refresh_token_error_status_codes: [200, 400, 401, 404]
       refresh_token_error_key: error
-      refresh_token_error_values: ["bad_refresh_token", "incorrect_client_credentials"]
+      refresh_token_error_values: ["bad_refresh_token", "incorrect_client_credentials", "Not Found"]
 
   requester_base:
     type: HttpRequester
