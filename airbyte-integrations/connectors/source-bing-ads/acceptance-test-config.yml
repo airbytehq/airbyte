@@ -1,5 +1,6 @@
 connector_image: airbyte/source-bing-ads:dev
 test_strictness_level: high
+
 acceptance_tests:
   spec:
     tests:
