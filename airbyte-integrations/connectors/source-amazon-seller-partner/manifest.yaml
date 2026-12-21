@@ -3645,19 +3645,30 @@ definitions:
       request_headers:
         content-type: "application/json"
       error_handler:
-        type: CompositeErrorHandler
-        error_handlers:
-          - type: DefaultErrorHandler
-            response_filters:
-              - type: HttpResponseFilter
-                action: RETRY
-                http_codes:
-                  - 403
-            backoff_strategies:
-              - class_name: "source_declarative_manifest.components.AmazonSellerPartnerWaitTimeFromHeaderBackoffStrategy"
-                type: CustomBackoffStrategy
-                header: x-amzn-RateLimit-Limit
-                default_backoff_time: 60
+        # 429s get 30 retries / 1h: waiting on the 1/min getReportDocument API budget counts toward max_time, so the 600s
+        # default gave up after a few tries. 403s, 5xx and connection errors keep the CDK default of 5 retries / 10 min,
+        # which a single max_retries / max_time (or a CompositeErrorHandler) cannot express; see the class docstring.
+        type: CustomErrorHandler
+        class_name: source_declarative_manifest.components.RateLimitRetryBudgetErrorHandler
+        max_retries: 30
+        max_time: 3600
+        other_errors_max_retries: 5
+        other_errors_max_time: 600
+        response_filters:
+          - type: HttpResponseFilter
+            action: RETRY
+            http_codes:
+              - 429
+            error_message: "Rate limit exceeded for report document lookup. The request will be retried with backoff."
+          - type: HttpResponseFilter
+            action: RETRY
+            http_codes:
+              - 403
+        backoff_strategies:
+          - class_name: "source_declarative_manifest.components.AmazonSellerPartnerWaitTimeFromHeaderBackoffStrategy"
+            type: CustomBackoffStrategy
+            header: x-amzn-RateLimit-Limit
+            default_backoff_time: 60
 
     download_requester:
       type: HttpRequester
@@ -5510,6 +5521,11 @@ schemas:
         - 'null'
         - string
         format: date-time
+      Store:
+        description: The Amazon store associated with the inventory event
+        type:
+        - 'null'
+        - string
       dataEndTime:
         description: End time of the data collection period
         type:
@@ -5625,6 +5641,11 @@ schemas:
         - string
       Location:
         description: Location of the warehouse
+        type:
+        - 'null'
+        - string
+      Store:
+        description: The Amazon store associated with the inventory balance
         type:
         - 'null'
         - string
@@ -7441,6 +7462,31 @@ schemas:
       afn-future-supply-buyable:
         description: The quantity of FBA inventory that is on order but not yet received
           by Amazon
+        type:
+        - 'null'
+        - string
+      afn-fulfillable-quantity-local:
+        description: The quantity of fulfillable FBA inventory in fulfillment centers in the marketplace's own country (European marketplaces)
+        type:
+        - 'null'
+        - string
+      afn-fulfillable-quantity-remote:
+        description: The quantity of fulfillable FBA inventory in fulfillment centers in other countries that serve the marketplace (European marketplaces)
+        type:
+        - 'null'
+        - string
+      afn-fc-transfer-quantity:
+        description: The quantity of FBA inventory being transferred between fulfillment centers
+        type:
+        - 'null'
+        - string
+      afn-onhand-buyable-quantity:
+        description: The quantity of FBA inventory on hand and available for purchase
+        type:
+        - 'null'
+        - string
+      store:
+        description: The Amazon store associated with the inventory record
         type:
         - 'null'
         - string
@@ -11609,6 +11655,12 @@ schemas:
           - 'null'
           - string
       changedBefore:
+        description: The timestamp indicating the maximum creation date of the status data to be fetched.
+        type:
+          - 'null'
+          - string
+        format: date-time
+      createdBefore:
         description: The timestamp indicating the maximum creation date of the status data to be fetched.
         type:
           - 'null'

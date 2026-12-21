@@ -359,6 +359,46 @@ def test_contributor_activity_other_errors_are_not_swallowed(rate_limit_mock_res
 
     assert records == [] and statuses[-1] == "INCOMPLETE"
     assert error is not None and "401" in str(error)
+    assert len([request for request in requests_mock.request_history if "/stats/" in request.path]) == 1
+    messages, _ = _read_messages(config, "contributor_activity")
+    trace_errors = [message.trace.error.message for message in messages if message.type == Type.TRACE and message.trace.error]
+    assert any("GitHub authentication failed (HTTP 401)" in message for message in trace_errors)
+
+
+@patch("time.sleep")
+def test_contributor_activity_401_on_a_refreshing_source_refreshes_once_and_retries(sleep_mock, requests_mock):
+    """`contributor_activity` has its own error handler; it must refresh on a 401 like every other stream."""
+    config = _config(
+        _REPO,
+        credentials={
+            "option_title": "OAuth Credentials",
+            "access_token": "stored-access-token",
+            "client_id": "client-id",
+            "client_secret": "client-secret",
+            "refresh_token": "stored-refresh-token",
+            "token_expiry_date": "2099-01-01T00:00:00Z",
+        },
+    )
+    _mock_repository_resolution(requests_mock, _REPO)
+    stats = requests_mock.get(
+        f"{_API}/repos/{_REPO}/stats/contributors",
+        [
+            {"status_code": 401, "json": {"message": "Bad credentials"}},
+            {"json": [{"author": {"login": "octo", "id": 7}, "total": 3, "weeks": []}]},
+        ],
+    )
+    refresh = requests_mock.post(
+        "https://github.com/login/oauth/access_token",
+        json={"access_token": "new-access-token", "expires_in": 28800, "refresh_token": "new-refresh-token", "token_type": "bearer"},
+    )
+
+    records, statuses, _, error = _read(config, "contributor_activity")
+
+    assert error is None and statuses[-1] == "COMPLETE"
+    assert [record["login"] for record in records] == ["octo"]
+    assert refresh.call_count == 1
+    assert stats.call_count == 2
+    assert stats.last_request.headers["Authorization"] == "Bearer new-access-token"
 
 
 # ----------------------------------------------------------------------------------- workflow_runs

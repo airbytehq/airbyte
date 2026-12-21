@@ -35,7 +35,7 @@ API Key (which acts as bearer token) is mandate for this connector to work, It c
 
 ## Supported sync modes
 
-The FullStory source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The FullStory source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |
@@ -77,6 +77,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                       | Subject        |
 | :------ | :--------- | :------------------------------------------------- | :------------- |
+| 0.2.25 | 2026-12-21 | [91377](https://github.com/airbytehq/airbyte/pull/91377) | Upgrade to `source-declarative-manifest` base image 7.52.0 |
 | 0.2.24 | 2026-10-07 | [88221](https://github.com/airbytehq/airbyte/pull/88221) | Fix settings streams returning no records, fix `webhooks` extraction, apply pagination to `segments`, `operations` and `webhooks` |
 | 0.2.23 | 2025-05-24 | [60356](https://github.com/airbytehq/airbyte/pull/60356) | Update dependencies |
 | 0.2.22 | 2025-05-10 | [59932](https://github.com/airbytehq/airbyte/pull/59932) | Update dependencies |

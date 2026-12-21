@@ -31,7 +31,7 @@ You can find your Project ID and find or create an API key within [Lokalise](htt
 
 ## Supported sync modes
 
-The Lokalise source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Lokalise source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |
@@ -68,6 +68,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject              |
 | :------ | :--------- | :------------------------------------------------------- | :------------------- |
+| 0.2.23 | 2026-12-21 | [91396](https://github.com/airbytehq/airbyte/pull/91396) | Upgrade base image to source-declarative-manifest 7.52.0 |
 | 0.2.22 | 2025-05-10 | [59262](https://github.com/airbytehq/airbyte/pull/59262) | Update dependencies |
 | 0.2.21 | 2025-04-26 | [58805](https://github.com/airbytehq/airbyte/pull/58805) | Update dependencies |
 | 0.2.20 | 2025-04-19 | [58212](https://github.com/airbytehq/airbyte/pull/58212) | Update dependencies |

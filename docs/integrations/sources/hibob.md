@@ -53,7 +53,7 @@ To set up HiBob as a source in Airbyte Open Source:
 
 ## Supported Sync Modes
 
-The HiBob source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The HiBob source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -83,6 +83,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version  | Date       | Pull Request                                             | Subject                                                                                                                              |
 |:---------|:-----------|:---------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------|
+| 0.2.70 | 2026-11-17 | [93231](https://github.com/airbytehq/airbyte/pull/93231) | Update dependencies |
 | 0.2.69 | 2026-11-10 | [91572](https://github.com/airbytehq/airbyte/pull/91572) | Update dependencies |
 | 0.2.68 | 2026-11-03 | [90600](https://github.com/airbytehq/airbyte/pull/90600) | Update dependencies |
 | 0.2.67 | 2026-10-27 | [89946](https://github.com/airbytehq/airbyte/pull/89946) | Update dependencies |
