@@ -251,14 +251,14 @@ dev = ["pylint (==3.1.0)"]
 
 [[package]]
 name = "airbyte-cdk"
-version = "7.52.0"
+version = "7.53.0"
 description = "A framework for writing Airbyte Connectors."
 optional = false
 python-versions = "<3.15,>=3.11"
 groups = ["main"]
 files = [
-    {file = "airbyte_cdk-7.52.0-py3-none-any.whl", hash = "sha256:8faeefc0d6aaff275ec47e5bd5dae96869d56e45edb99a69fda88a40b98c46ce"},
-    {file = "airbyte_cdk-7.52.0.tar.gz", hash = "sha256:efe890a502accf8db30016c5ff98f9a90678fe4b3e9f175b875ae5677bfb309e"},
+    {file = "airbyte_cdk-7.53.0-py3-none-any.whl", hash = "sha256:e18e3baec7aeee0c80a85cbd1ea2cec8e57d5538eb3e0fa1e160d3e2bca4d017"},
+    {file = "airbyte_cdk-7.53.0.tar.gz", hash = "sha256:4a11305947f93cb08b7c8b44f8e459ae292e81f1057d9914a973a2f4e984745a"},
 ]
 
 [package.dependencies]
@@ -7973,4 +7973,4 @@ cffi = ["cffi (>=1.17,<2.0) ; platform_python_implementation != \"PyPy\" and pyt
 [metadata]
 lock-version = "2.1"
 python-versions = ">=3.11,<3.12"
-content-hash = "5b778359a5be712276159f5064bf24daba5207bcbfa67e95d009e341156809a8"
+content-hash = "ed7aa14505043a0dd50efe65ec06beb75a76873776a47f83309e7b3f3af1dd87"
