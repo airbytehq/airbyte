@@ -92,6 +92,13 @@ _LEFTOVER_OAUTH_FIELDS = {
         pytest.param({**oauth_config(), "api_url": "https://github.example.com/api/v3"}, "disabled", id="github_enterprise_server_api_url"),
         pytest.param({**oauth_config(), "api_url": "https://api.octocorp.ghe.com"}, "disabled", id="data_residency_api_url"),
         pytest.param({**oauth_config(), "api_url": "https://api.github.com"}, "enabled", id="github_com_api_url_without_slash"),
+        pytest.param({**oauth_config(), "api_url": "https://API.GITHUB.COM/"}, "enabled", id="github_com_api_url_upper_case"),
+        pytest.param({**oauth_config(), "api_url": "https://api.github.com:443/"}, "enabled", id="github_com_api_url_with_port"),
+        pytest.param(
+            {**oauth_config(), "api_url": "https://api.github.com.example.net/"}, "disabled", id="host_that_starts_with_api_github_com"
+        ),
+        pytest.param({**oauth_config(), "api_url": "https://evilgithub.com/"}, "disabled", id="host_that_ends_with_github_com"),
+        pytest.param({**oauth_config(), "api_url": "https://github.com/"}, "disabled", id="github_com_web_host"),
         pytest.param(
             {"credentials": {"option_title": "PAT Credentials", "personal_access_token": "pat"}, "repositories": ["org/repo"]},
             "disabled",
@@ -336,7 +343,13 @@ def test_given_empty_lists_next_to_legacy_strings_when_token_is_refreshed_then_s
     config is serialized to JSON."""
     mock_repository(requests_mock)
     mock_refresh(requests_mock)
-    config = {**oauth_config(), "repositories": [], "repository": "org/repo org/repo", "branches": [], "branch": "org/repo/main"}
+    config = {
+        **oauth_config(),
+        "repositories": [],
+        "repository": "org/repo org/repo",
+        "branches": [],
+        "branch": "org/repo/main org/repo/f org/repo/dev org/repo/e org/repo/b org/repo/main org/repo/c",
+    }
     source = make_source(config=config)
     capsys.readouterr()
 
@@ -344,8 +357,44 @@ def test_given_empty_lists_next_to_legacy_strings_when_token_is_refreshed_then_s
 
     (emitted,) = emitted_configs(capsys)
     assert emitted["repositories"] == ["org/repo"]
-    assert emitted["branches"] == ["org/repo/main"]
+    # Sorted, so the same input always saves the same config.
+    assert emitted["branches"] == ["org/repo/b", "org/repo/c", "org/repo/dev", "org/repo/e", "org/repo/f", "org/repo/main"]
     assert emitted["credentials"]["refresh_token"] == "new-refresh-token"
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        pytest.param(oauth_config(refresh_token=None, token_expiry_date="not-a-date"), id="oauth_without_refresh_token"),
+        pytest.param(
+            {
+                "credentials": {"option_title": "PAT Credentials", "personal_access_token": "pat", "token_expiry_date": "not-a-date"},
+                "repositories": ["org/repo"],
+            },
+            id="personal_access_token",
+        ),
+    ],
+)
+def test_given_unparseable_token_expiry_date_on_a_non_refreshing_config_when_streams_are_built_then_date_is_dropped(config):
+    """The selector builds the OAuth authenticator for every config, and it parses the expiry date
+    while it is built. A value that is not a date must not stop a source that never refreshes."""
+    source = make_source(config=config)
+
+    assert source._config["oauth_token_refresh"] == "disabled"
+    assert "token_expiry_date" not in source._config["credentials"]
+    assert source.streams(source._config)
+
+
+def test_given_unparseable_token_expiry_date_when_read_then_token_is_refreshed_before_the_first_request(requests_mock, capsys):
+    branches = mock_repository(requests_mock)
+    refresh = mock_refresh(requests_mock)
+    source = make_source(config=oauth_config(token_expiry_date="not-a-date"))
+    capsys.readouterr()
+
+    read_branches(source)
+
+    assert refresh.call_count == 1
+    assert branches.last_request.headers["Authorization"] == "Bearer new-access-token"
 
 
 def test_given_no_token_expiry_date_when_read_then_token_is_refreshed_before_the_first_request(requests_mock, capsys):

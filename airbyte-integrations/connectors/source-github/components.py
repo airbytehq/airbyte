@@ -796,8 +796,21 @@ class ConfigNormalization(ConfigTransformation):
             for key in ("refresh_token", "token_expiry_date"):
                 if key in credentials and credentials[key] is None:
                     del credentials[key]
+            # Same for an expiry date that is not a date: the OAuth authenticator parses it while the
+            # streams are built, so it would fail every config, personal access tokens included. A missing
+            # expiry date counts as expired, so a refreshing source refreshes once.
+            if credentials.get("token_expiry_date") and not self._is_parseable_date(credentials["token_expiry_date"]):
+                del credentials["token_expiry_date"]
         # Selects the manifest's authenticator. Recomputed on every run, so a saved value is never trusted.
         config["oauth_token_refresh"] = "enabled" if self._can_refresh_oauth_token(config) else "disabled"
+
+    @staticmethod
+    def _is_parseable_date(value: Any) -> bool:
+        try:
+            ab_datetime_parse(str(value))
+        except ValueError:
+            return False
+        return True
 
     @staticmethod
     def _can_refresh_oauth_token(config: Mapping[str, Any]) -> bool:
