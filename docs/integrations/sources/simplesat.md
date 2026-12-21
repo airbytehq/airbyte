@@ -22,7 +22,7 @@ For the `answers` and `responses` endpoint, you can specify a `start_date` and `
 
 ## Supported sync modes
 
-The source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 
@@ -51,6 +51,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.0.72 | 2026-11-17 | [93373](https://github.com/airbytehq/airbyte/pull/93373) | Update dependencies |
 | 0.0.71 | 2026-11-10 | [91704](https://github.com/airbytehq/airbyte/pull/91704) | Update dependencies |
 | 0.0.70 | 2026-11-03 | [90740](https://github.com/airbytehq/airbyte/pull/90740) | Update dependencies |
 | 0.0.69 | 2026-10-20 | [89394](https://github.com/airbytehq/airbyte/pull/89394) | Update dependencies |

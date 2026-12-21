@@ -111,7 +111,7 @@
             "type": "string"
           },
           "nothing": {
-            "type": "null"
+            "type": "string"
           },
           "re": {
             "type": "string"

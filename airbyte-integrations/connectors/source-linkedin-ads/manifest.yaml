@@ -18,6 +18,18 @@ definitions:
         class_name: source_declarative_manifest.components.LinkedInAdsDataVolumeBackoffStrategy
       - type: ExponentialBackoffStrategy
         factor: 5
+  auth_error_response_filters:
+    - type: HttpResponseFilter
+      http_codes: [401]
+      action: FAIL
+      failure_type: config_error
+      error_message: LinkedIn authentication failed because the access token is invalid or expired. Re-authenticate the source.
+    - type: HttpResponseFilter
+      http_codes: [403]
+      action: FAIL
+      failure_type: config_error
+      error_message: >-
+        LinkedIn ad account access is denied. Re-authenticate with the {{ (response | string | regex_search('(?<![a-zA-Z0-9_])((?:r|rw)_[a-z_]{1,60})(?![a-zA-Z0-9_])')) or 'r_ads' }} scope and ensure the authorized member has access to the ad account.
   streams:
     accounts:
       type: DeclarativeStream
@@ -33,30 +45,20 @@ definitions:
           request_parameters:
             q: search
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
           error_handler:
-            type: CustomErrorHandler
-            class_name: source_declarative_manifest.components.LinkedInAdsErrorHandler
+            type: DefaultErrorHandler
             response_filters:
-              - type: HttpResponseFilter
-                http_codes: [401]
-                action: FAIL
-                failure_type: config_error
-                error_message: LinkedIn authentication failed because the access token is invalid or expired. Re-authenticate the source.
-              - type: HttpResponseFilter
-                http_codes: [403]
-                action: FAIL
-                failure_type: config_error
-                error_message: >-
-                  LinkedIn ad account access is denied. Re-authenticate with the {{ (response | string | regex_search('(?<![a-zA-Z0-9_])((?:r|rw)_[a-z_]{1,60})(?![a-zA-Z0-9_])')) or 'r_ads' }} scope and ensure the authorized member has access to the ad account.
+              $ref: "#/definitions/auth_error_response_filters"
             backoff_strategies:
               - type: ExponentialBackoffStrategy
                 factor: 5
         record_selector:
           type: RecordSelector
           extractor:
-            type: CustomRecordExtractor
-            class_name: source_declarative_manifest.components.LinkedInAdsRecordExtractor
+            type: DpathExtractor
+            field_path:
+              - elements
           record_filter:
             condition: "{{ record['id'] in config['account_ids'] if config.get('account_ids') else True }}"
         paginator:
@@ -74,6 +76,21 @@ definitions:
             page_size: 500
             cursor_value: '{{ response.get("metadata", {}).get("nextPageToken", {}) }}'
             stop_condition: '{{ not response.get("metadata", {}).get("nextPageToken", {}) }}'
+      transformations:
+        - type: AddFields
+          condition: "{{ value != '' }}"
+          fields:
+            - path:
+                - created
+              value: "{{ format_datetime(record['changeAuditStamps']['created']['time'], '%Y-%m-%dT%H:%M:%S+00:00', '%ms') if ((record.get('changeAuditStamps') or {}).get('created') or {}).get('time') is not none else '' }}"
+              value_type: string
+            - path:
+                - lastModified
+              value: "{{ format_datetime(record['changeAuditStamps']['lastModified']['time'], '%Y-%m-%dT%H:%M:%S+00:00', '%ms') if ((record.get('changeAuditStamps') or {}).get('lastModified') or {}).get('time') is not none else '' }}"
+              value_type: string
+        - type: RemoveFields
+          field_pointers:
+            - - changeAuditStamps
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -97,7 +114,7 @@ definitions:
             # support pageToken); count must match the OffsetIncrement page_size below.
             count: "500"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
           error_handler:
             type: CustomErrorHandler
             class_name: source_declarative_manifest.components.LinkedInAdsErrorHandler
@@ -149,7 +166,7 @@ definitions:
             count: "500"
             accounts: "urn:li:sponsoredAccount:{{ stream_slice.get('account_id') }}"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
           error_handler:
             type: CustomErrorHandler
             class_name: source_declarative_manifest.components.LinkedInAdsErrorHandler
@@ -214,7 +231,7 @@ definitions:
             q: search
             search: "(status:(values:List(ACTIVE,PAUSED,ARCHIVED,COMPLETED,CANCELED,DRAFT,PENDING_DELETION,REMOVED)))"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -286,7 +303,7 @@ definitions:
             q: search
             search: "(status:(values:List(ACTIVE,ARCHIVED,CANCELED,DRAFT,PAUSED,PENDING_DELETION,REMOVED)))"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -354,10 +371,16 @@ definitions:
           request_parameters:
             q: criteria
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-RestLi-Method: FINDER
           error_handler:
-            $ref: "#/definitions/streams/accounts/retriever/requester/error_handler"
+            type: CustomErrorHandler
+            class_name: source_declarative_manifest.components.LinkedInAdsErrorHandler
+            response_filters:
+              $ref: "#/definitions/auth_error_response_filters"
+            backoff_strategies:
+              - type: ExponentialBackoffStrategy
+                factor: 5
         record_selector:
           type: RecordSelector
           extractor:
@@ -419,7 +442,7 @@ definitions:
             account: urn:li:sponsoredAccount:{{stream_slice.get('account_id')}}
             count: "500"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -482,7 +505,7 @@ definitions:
             q: owner
             count: "500"
           request_headers:
-            LinkedIn-Version: "202601"
+            LinkedIn-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -534,7 +557,7 @@ definitions:
             q: owner
             count: "500"
           request_headers:
-            LinkedIn-Version: "202601"
+            LinkedIn-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -587,7 +610,7 @@ definitions:
           path: posts/{{ stream_slice.get('post_urn') | replace(':', '%3A') }}
           http_method: GET
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -679,7 +702,7 @@ definitions:
           # those duplicate GETs into one API call (a record is still emitted per reference).
           use_cache: true
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             type: CustomErrorHandler
@@ -710,6 +733,15 @@ definitions:
               partition_field: video_urn
               stream:
                 $ref: "#/definitions/streams/videos_creative_posts"
+      transformations:
+        # post_urn is the creative's content.reference the post was requested with (not the id the Posts API
+        # returns), so it always matches the creatives it joins to.
+        - type: AddFields
+          fields:
+            - path:
+                - post_urn
+              value: "{{ stream_slice.parent_slice.post_urn }}"
+              value_type: string
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -740,7 +772,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -819,7 +851,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -899,7 +931,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/impression_device_analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -979,7 +1011,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1054,7 +1086,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1129,7 +1161,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1204,7 +1236,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1279,7 +1311,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1354,7 +1386,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1429,7 +1461,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1504,7 +1536,7 @@ definitions:
             dateRange: "(start:(year:{{ str_to_datetime(stream_interval.get('start_time')).year }},month:{{ str_to_datetime(stream_interval.get('start_time')).month }},day:{{ str_to_datetime(stream_interval.get('start_time')).day }}),end:(year:{{ str_to_datetime(stream_interval.get('end_time')).year }},month:{{ str_to_datetime(stream_interval.get('end_time')).month }},day:{{ str_to_datetime(stream_interval.get('end_time')).day }}))"
             fields: "#/definitions/analytics_query_properties"
           request_headers:
-            Linkedin-Version: "202601"
+            Linkedin-Version: "202609"
             X-Restli-Protocol-Version: 2.0.0
           error_handler:
             $ref: "#/definitions/ad_analytics_error_handler"
@@ -1659,7 +1691,7 @@ definitions:
       schema_loader:
         $ref: "#/definitions/custom_report_schema_loader"
   custom_report_request_headers:
-    Linkedin-Version: "202601"
+    Linkedin-Version: "202609"
     X-Restli-Protocol-Version: 2.0.0
   custom_report_error_handler:
     type: CustomErrorHandler
@@ -3422,13 +3454,20 @@ schemas:
     title: "Videos"
     description: |
       Videos referenced by the sponsored accounts' ad creatives, including their duration and other media metadata.
-      Joinable with the creatives stream through the post referenced in creative.content.reference.
+      One record per creative reference: a video is emitted once for each creative whose post embeds it, so several
+      creatives on the same post yield identical (id, post_urn) records. Join to the creatives stream on
+      post_urn = creative.content.reference, and deduplicate on (id, post_urn) for one row per video and post.
       For details: https://learn.microsoft.com/en-us/linkedin/marketing/community-management/shares/videos-api
     additionalProperties: true
     properties:
       id:
         description: The unique video URN (e.g. urn:li:video:C4E10AQGUkQY7trgh-Q).
         type:
+          - string
+      post_urn:
+        description: URN of the post the video was resolved from (urn:li:share or urn:li:ugcPost), exactly as referenced by creative.content.reference.
+        type:
+          - "null"
           - string
       owner:
         description: URN of the entity that owns this asset. Can be a person or organization URN.

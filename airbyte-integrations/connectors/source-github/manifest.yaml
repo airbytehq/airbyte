@@ -13,58 +13,111 @@ definitions:
   # Hardcoded legacy default; `page_size_for_large_streams` left the spec in 1.0.1. See AGENTS.md "Page sizes" before raising it.
   large_stream_page_size: "10"
 
+  # Signs every request with the stored token(s) and tracks each token's quota. Used unless the config can refresh
+  # its OAuth token. See AGENTS.md "Authentication".
+  token_authenticator:
+    type: RateLimitedMultipleTokenAuthenticator
+    # Token precedence: legacy root-level `access_token` first, then
+    # `credentials.access_token`, then `credentials.personal_access_token` — the
+    # legacy `get_access_token` accepted all three, so the authenticator does too.
+    tokens: "{{ config.get('access_token', config.get('credentials', {}).get('access_token', config.get('credentials', {}).get('personal_access_token', ''))) }}"
+    token_delimiter: ","
+    auth_method: "token"
+    header: "Authorization"
+    # `is not none`, not a `.get` default or `or 120`: a null value renders "PTNoneM" and fails every
+    # command, and `check`'s small override must not read as absent.
+    max_wait_time: "PT{{ config['max_waiting_time'] if config.get('max_waiting_time') is not none else 120 }}M"
+    quota_status_source:
+      type: QuotaStatusSource
+      url: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') }}/rate_limit"
+      request_headers:
+        Accept: "application/vnd.github+json"
+        X-GitHub-Api-Version: "2022-11-28"
+      # GHES with rate limiting disabled answers `GET /rate_limit` with 404: seed that token as untracked instead of
+      # failing every command. 404 only: untracked lasts the whole sync, so no transient status (5xx, 429), and never
+      # 401/403 (a revoked token would look untracked). See AGENTS.md "Authenticator quota pools".
+      unavailable_status_codes: [404]
+    quotas:
+      - type: TokenQuota
+        name: rest
+        remaining_path: ["resources", "core", "remaining"]
+        reset_path: ["resources", "core", "reset"]
+        limit_path: ["resources", "core", "limit"]
+        # Reconcile the pool from every response's headers, not only the initial /rate_limit seeding.
+        # See AGENTS.md "Authenticator quota pools".
+        remaining_header: "X-RateLimit-Remaining"
+        reset_header: "X-RateLimit-Reset"
+        limit_header: "X-RateLimit-Limit"
+        # No `exhaustion_status_codes` on purpose: GitHub's 403 also means secondary limit or missing scope.
+        # Primary exhaustion arrives as `X-RateLimit-Remaining: 0`, which the header reconciliation picks up.
+        # See AGENTS.md "Authenticator quota pools".
+      - type: TokenQuota
+        name: graphql
+        remaining_path: ["resources", "graphql", "remaining"]
+        reset_path: ["resources", "graphql", "reset"]
+        limit_path: ["resources", "graphql", "limit"]
+        # /graphql answers with the same header names, scoped to the separate GraphQL
+        # point budget, so the pool reconciles the same way as `rest`.
+        remaining_header: "X-RateLimit-Remaining"
+        reset_header: "X-RateLimit-Reset"
+        limit_header: "X-RateLimit-Limit"
+        # POST: only GraphQL posts; a path match alone also books REST GETs for an org/repo named `graphql`.
+        matchers:
+          - type: HttpRequestRegexMatcher
+            method: POST
+            url_path_pattern: "/graphql"
+
+  # For an OAuth app that issues expiring user access tokens (an 8 hour access token and a single-use refresh token).
+  # No quota tracking: rate limits are handled by the backoff strategies only. See AGENTS.md "Refreshing OAuth tokens".
+  refreshing_oauth_authenticator:
+    type: OAuthAuthenticator
+    token_refresh_endpoint: https://github.com/login/oauth/access_token
+    client_id: "{{ (config.get('credentials') or {}).get('client_id', '') }}"
+    client_secret: "{{ (config.get('credentials') or {}).get('client_secret', '') }}"
+    refresh_token: "{{ (config.get('credentials') or {}).get('refresh_token', '') }}"
+    grant_type: refresh_token
+    # GitHub answers this endpoint form-encoded unless JSON is asked for.
+    refresh_request_headers:
+      Accept: application/json
+    # A wrong client ID or secret is not fixed by signing in again, so it gets its own message.
+    refresh_token_error_messages:
+      # A refresh token works once. When another process of the same source (a parallel sync, or a test
+      # during a sync) refreshed first, it already saved a new token, so a rerun works without signing in.
+      bad_refresh_token: >-
+        GitHub rejected the refresh token: it was already used, has expired or was revoked. If another sync or a
+        test of this source ran at the same time, it has already saved a new token, so run the sync again first.
+        If it fails again, authenticate the source again.
+      incorrect_client_credentials: >-
+        GitHub rejected the client ID or client secret of the OAuth app. Check the OAuth app credentials, then
+        authenticate the source again.
+      # An unknown client ID (a deleted app or a typo) comes back as HTTP 404 with `error: Not Found`.
+      Not Found: >-
+        GitHub does not know the client ID of the OAuth app. Check that the OAuth app still exists and that the
+        client ID is correct, then authenticate the source again.
+    refresh_token_updater:
+      refresh_token_name: refresh_token
+      # GitHub documents these errors but not their HTTP status; a wrong client ID or secret comes with HTTP 200,
+      # an unknown client ID with HTTP 404.
+      refresh_token_error_status_codes: [200, 400, 401, 404]
+      refresh_token_error_key: error
+      refresh_token_error_values: ["bad_refresh_token", "incorrect_client_credentials", "Not Found"]
+
   requester_base:
     type: HttpRequester
     url_base: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') }}"
     authenticator:
-      type: RateLimitedMultipleTokenAuthenticator
-      # Token precedence: legacy root-level `access_token` first, then
-      # `credentials.access_token`, then `credentials.personal_access_token` — the
-      # legacy `get_access_token` accepted all three, so the authenticator does too.
-      tokens: "{{ config.get('access_token', config.get('credentials', {}).get('access_token', config.get('credentials', {}).get('personal_access_token', ''))) }}"
-      token_delimiter: ","
-      auth_method: "token"
-      header: "Authorization"
-      # `is not none`, not a `.get` default or `or 120`: a null value renders "PTNoneM" and fails every
-      # command, and `check`'s small override must not read as absent.
-      max_wait_time: "PT{{ config['max_waiting_time'] if config.get('max_waiting_time') is not none else 120 }}M"
-      quota_status_source:
-        type: QuotaStatusSource
-        url: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') }}/rate_limit"
-        request_headers:
-          Accept: "application/vnd.github+json"
-          X-GitHub-Api-Version: "2022-11-28"
-        # GHES with rate limiting disabled answers `GET /rate_limit` with 404: seed that token as untracked instead of
-        # failing every command. 404 only: untracked lasts the whole sync, so no transient status (5xx, 429), and never
-        # 401/403 (a revoked token would look untracked). See AGENTS.md "Authenticator quota pools".
-        unavailable_status_codes: [404]
-      quotas:
-        - type: TokenQuota
-          name: rest
-          remaining_path: ["resources", "core", "remaining"]
-          reset_path: ["resources", "core", "reset"]
-          limit_path: ["resources", "core", "limit"]
-          # Reconcile the pool from every response's headers, not only the initial /rate_limit seeding.
-          # See AGENTS.md "Authenticator quota pools".
-          remaining_header: "X-RateLimit-Remaining"
-          reset_header: "X-RateLimit-Reset"
-          limit_header: "X-RateLimit-Limit"
-          # No `exhaustion_status_codes` on purpose: GitHub's 403 also means secondary limit or missing scope.
-          # Primary exhaustion arrives as `X-RateLimit-Remaining: 0`, which the header reconciliation picks up.
-          # See AGENTS.md "Authenticator quota pools".
-        - type: TokenQuota
-          name: graphql
-          remaining_path: ["resources", "graphql", "remaining"]
-          reset_path: ["resources", "graphql", "reset"]
-          limit_path: ["resources", "graphql", "limit"]
-          # /graphql answers with the same header names, scoped to the separate GraphQL
-          # point budget, so the pool reconciles the same way as `rest`.
-          remaining_header: "X-RateLimit-Remaining"
-          reset_header: "X-RateLimit-Reset"
-          limit_header: "X-RateLimit-Limit"
-          matchers:
-            - type: HttpRequestRegexMatcher
-              url_path_pattern: "/graphql"
+      # `oauth_token_refresh` is set by `components.ConfigNormalization` on every run; it is not a spec field.
+      type: SelectiveAuthenticator
+      authenticator_selection_path: ["oauth_token_refresh"]
+      authenticators:
+        disabled:
+          # Fails a 401 at once: see `unauthorized_fail_filter`.
+          type: CustomAuthenticator
+          class_name: source_declarative_manifest.components.FailOnRefreshTokenAuthenticator
+          authenticator:
+            $ref: "#/definitions/token_authenticator"
+        enabled:
+          $ref: "#/definitions/refreshing_oauth_authenticator"
     request_headers:
       User-Agent: "PostmanRuntime/7.28.0"
     error_handler:
@@ -94,7 +147,7 @@ definitions:
       $ref: "#/definitions/skip_inaccessible_error_handler"
 
   # --- Error handling -------------------------------------------------------------
-  # First matching filter wins: `success_filter`, then rate-limit filters, then terminal 404/403/409/410.
+  # First matching filter wins (REST): unparseable-body retry, `success_filter`, then rate-limit filters, then terminal 404/403/409/410.
   # Deliberate divergences from legacy (502/504, 404/409, skip logging): AGENTS.md "Error handling".
   rate_limit_backoff_strategies:
     # Both waits are capped by Max Waiting Time (`check` overrides it to 1, a 61s cap). Needs CDK >= 7.28.1.
@@ -114,8 +167,28 @@ definitions:
           # 60s floor from the legacy backoff. Waited out only when rotating cannot help
           # (no spare token, or a secondary limit). See AGENTS.md "Backoff floor".
 
-  # Must stay first: filters run before `response.ok`, so a 200 with `Retry-After` would be rate-limited.
-  # 200 only: a 202 is `contributor_activity`'s "still computing, retry" signal.
+  # REST handlers only; GraphQL uses `graphql_unparseable_body_reduce_page_size_filter`.
+  # A JSON response whose body does not parse (cut off in transit, or empty) reaches every predicate as `{}`.
+  # Without this, `success_filter` accepts it and the page reads as empty. The `Link` header still leads to the
+  # next page, so that one page's records are dropped while the sync reports success (airbytehq/oncall#13264).
+  # Retrying sends the same request again, so the same page. On a `use_cache: true` requester the retry is
+  # answered from the cached bad page, so there it fails the attempt instead of recovering; the next attempt
+  # starts with an empty cache. `Content-Type` scopes it to bodies GitHub says are JSON (not 204s or HTML error
+  # pages); `Retry-After` leaves rate limits to their filters. Not on `contributor_activity_error_handler`: its
+  # 202 carries a real `{}`. See AGENTS.md "Unparseable response bodies".
+  unparseable_json_body_retry_filter:
+    type: HttpResponseFilter
+    predicate: >-
+      {{ response is mapping and not response
+         and 'json' in ((headers.get('Content-Type') or '') | lower)
+         and 'Retry-After' not in headers }}
+    action: RETRY
+    error_message: >-
+      GitHub returned a response whose body is empty or not valid JSON (most likely cut off in
+      transit), so the page was retried rather than read as empty.
+
+  # Must stay first (after `unparseable_json_body_retry_filter`): filters run before `response.ok`, so a 200
+  # with `Retry-After` would be rate-limited. 200 only: a 202 is `contributor_activity`'s "still computing, retry" signal.
   success_filter:
     type: HttpResponseFilter
     http_codes: [200]
@@ -124,10 +197,13 @@ definitions:
   # Sits right after the rate-limit filters in every handler: a revoked credential must fail
   # with this message rather than reaching the generic 403/404 filters and being skipped
   # (skip_inaccessible) or reported without the guidance (strict_access).
+  # A refreshing OAuth source gets a new token and retries once (a 401 after that is a config error).
+  # The token authenticator cannot refresh: `FailOnRefreshTokenAuthenticator` fails it at once with this
+  # message. Error handlers get no config, so the authenticator, not the filter, tells the two apart.
   unauthorized_fail_filter:
     type: HttpResponseFilter
     http_codes: [401]
-    action: FAIL
+    action: REFRESH_TOKEN_THEN_RETRY
     failure_type: config_error
     error_message: >-
       GitHub authentication failed (HTTP 401). Please verify your Personal Access Token or OAuth
@@ -237,6 +313,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -253,6 +330,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -272,6 +350,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -297,6 +376,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -338,6 +418,7 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
+      - $ref: "#/definitions/unparseable_json_body_retry_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
@@ -15526,6 +15607,7 @@ definitions:
       - $ref: "#/definitions/primary_rate_limit_filter"
       - $ref: "#/definitions/secondary_rate_limit_filter"
       - $ref: "#/definitions/exhausted_quota_filter"
+      - $ref: "#/definitions/unauthorized_fail_filter"
       - $ref: "#/definitions/computing_statistics_retry_filter"
       - $ref: "#/definitions/disabled_feature_skip_filter"
       - $ref: "#/definitions/not_found_skip_filter"
@@ -18218,6 +18300,22 @@ definitions:
       GitHub could not resolve the GraphQL query within its deadline. Retrying the same page
       with a smaller page size.
 
+  # `unparseable_json_body_retry_filter`'s predicate, but shrinking the page: GitHub cuts off the bodies of expensive
+  # queries (airbytehq/oncall#13264: consistently ~215-219K characters, amid 502/504s), so a same-size retry would
+  # likely be cut off again. Without it the partition ended at that page, because the cursor is in the body.
+  # Below `graphql_reduce_page_size_filter` and shares its budget. See AGENTS.md "Unparseable response bodies".
+  graphql_unparseable_body_reduce_page_size_filter:
+    type: HttpResponseFilter
+    predicate: >-
+      {{ response is mapping and not response
+         and 'json' in ((headers.get('Content-Type') or '') | lower)
+         and 'Retry-After' not in headers }}
+    action: REDUCE_PAGE_SIZE
+    failure_type: transient_error
+    error_message: >-
+      GitHub returned a GraphQL response whose body is empty or not valid JSON (most likely cut off
+      in transit). Retrying the same page with a smaller page size.
+
   # 200 + `data.repository: null` + a NOT_FOUND/FORBIDDEN error: skip the repository like a REST 404/403.
   # `selectattr('type', 'defined')` because `errors` is not always a list of objects.
   graphql_body_not_found_skip_filter:
@@ -18255,23 +18353,28 @@ definitions:
     backoff_strategies:
       $ref: "#/definitions/rate_limit_backoff_strategies"
     response_filters:
-      # Order is the contract: body filters (rate limit, page-size reduction, not-found, generic), then
-      # `success_filter`, then status-only filters. See AGENTS.md "GraphQL error handling" before reordering.
+      # Order is the contract: body filters (rate limit, page-size reduction, not-found, generic, unparseable),
+      # then `success_filter`, then status-only filters. See AGENTS.md "GraphQL error handling" before reordering.
       - $ref: "#/definitions/graphql_body_rate_limited_filter"
       - $ref: "#/definitions/graphql_reduce_page_size_filter"
       - $ref: "#/definitions/graphql_body_not_found_skip_filter"
       - $ref: "#/definitions/graphql_body_error_filter"
+      - $ref: "#/definitions/graphql_unparseable_body_reduce_page_size_filter"
       - $ref: "#/definitions/success_filter"
       - $ref: "#/definitions/retry_after_rate_limit_filter"
       - $ref: "#/definitions/primary_rate_limit_filter"
       - $ref: "#/definitions/secondary_rate_limit_filter"
       - $ref: "#/definitions/exhausted_quota_filter"
+      - $ref: "#/definitions/unauthorized_fail_filter"
       - $ref: "#/definitions/not_found_skip_filter"
       - $ref: "#/definitions/forbidden_skip_filter"
       - $ref: "#/definitions/gone_fail_filter"
 
   graphql_requester:
     $ref: "#/definitions/requester_base"
+    # GHES serves REST under /api/v3 but GraphQL at /api/graphql; GitHub.com and GHE.com use <api_url>/graphql.
+    # Only a trailing /api/v3 is rewritten. See AGENTS.md "Manifest design notes › GraphQL endpoint".
+    url_base: "{{ config.get('api_url', 'https://api.github.com').rstrip('/') | regex_replace('/api/v3$', '/api') }}"
     http_method: POST
     path: "graphql"
     error_handler:
@@ -18285,7 +18388,7 @@ definitions:
     minimum_page_size: 1
     max_attempts: 5
     reset_policy: NEVER
-    # The whole GraphQL 502/504 retry contract (bypasses the error handler's retries and backoff).
+    # The whole GraphQL 502/504 and cut-off-body retry contract (bypasses the error handler's retries and backoff).
     # From 10: 10, 5, 2, 1, then three more attempts at 1, about two minutes.
     backoff_seconds: 10
     retries_at_minimum_page_size: 3
@@ -20104,6 +20207,23 @@ spec:
                 title: Client secret
                 description: OAuth Client secret
                 airbyte_secret: true
+              # Nullable: a platform without `optional_extract_output` support writes a missing OAuth output as null and
+              # validates the config before the connector runs. `ConfigNormalization` drops the null.
+              refresh_token:
+                type:
+                  - string
+                  - "null"
+                title: Refresh Token
+                description: OAuth refresh token. GitHub issues one only when the OAuth app has expiring user access tokens turned on.
+                airbyte_secret: true
+                airbyte_hidden: true
+              token_expiry_date:
+                type:
+                  - string
+                  - "null"
+                title: Token Expiry Date
+                description: The date and time when the OAuth access token expires. Set only together with a refresh token.
+                airbyte_hidden: true
           - type: object
             title: Personal Access Token
             required:
@@ -20157,12 +20277,12 @@ spec:
       api_url:
         type: string
         examples:
-          - https://github.com
-          - https://github.company.org
+          - https://api.github.com/
           - https://github.company.org/api/v3/
+          - https://api.octocorp.ghe.com/
         title: API URL
         default: https://api.github.com/
-        description: Please enter your basic URL from self-hosted GitHub instance or leave it empty to use GitHub.
+        description: The REST API base URL. Leave it empty to use GitHub.com. For GitHub Enterprise Server, enter the URL ending in `/api/v3/`, for example `https://github.company.org/api/v3/`. For GHE.com, enter `https://api.<subdomain>.ghe.com/`.
         order: 3
       branch:
         type: string
@@ -20223,6 +20343,10 @@ spec:
         access_token_url: https://github.com/login/oauth/access_token?{{client_id_param}}&{{client_secret_param}}&{{auth_code_param}}&{{redirect_uri_param}}
         extract_output:
           - access_token
+        # Returned only by an OAuth app with expiring user access tokens turned on.
+        optional_extract_output:
+          - refresh_token
+          - expires_in
       complete_oauth_output_specification:
         type: object
         additionalProperties: false
@@ -20232,6 +20356,16 @@ spec:
             path_in_connector_config:
               - credentials
               - access_token
+          refresh_token:
+            type: string
+            path_in_connector_config:
+              - credentials
+              - refresh_token
+          token_expiry_date:
+            type: string
+            path_in_connector_config:
+              - credentials
+              - token_expiry_date
       complete_oauth_server_input_specification:
         type: object
         additionalProperties: false

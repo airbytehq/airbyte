@@ -443,6 +443,94 @@ class TestFullRefresh:
         assert len(output.records) == DEFAULT_EXPECTED_NUMBER_OF_RECORDS
         assert output.records[0].record.data.get(date_field) == expected_date_value
 
+    @HttpMocker()
+    def test_seller_feedback_uk_four_digit_year(self, http_mocker: HttpMocker) -> None:
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        stream_name = "GET_SELLER_FEEDBACK_DATA"
+        marketplace_id = "A1F83G8C2ARO7P"
+        config_builder = config()
+        config_builder.build()["region"] = "UK"
+
+        def uk_request(request: RequestBuilder):
+            request.with_base_url("https://sellingpartnerapi-eu.amazon.com")
+            request._headers["host"] = "sellingpartnerapi-eu.amazon.com"
+            return request.build()
+
+        request_body = {
+            "reportType": stream_name,
+            "marketplaceIds": [marketplace_id],
+            "dataStartTime": CONFIG_START_DATE,
+            "dataEndTime": CONFIG_END_DATE,
+        }
+        http_mocker.get(uk_request(_get_reports_request()), _get_reports_response())
+        http_mocker.post(
+            uk_request(_create_report_request(stream_name).with_body(json.dumps(request_body))), _create_report_response(_REPORT_ID)
+        )
+        http_mocker.get(
+            uk_request(_check_report_status_request(_REPORT_ID)),
+            _check_report_status_response(stream_name, report_document_id=_REPORT_DOCUMENT_ID),
+        )
+        http_mocker.get(
+            uk_request(_get_document_download_url_request(_REPORT_DOCUMENT_ID)),
+            _get_document_download_url_response(_DOCUMENT_DOWNLOAD_URL, _REPORT_DOCUMENT_ID),
+        )
+        http_mocker.get(
+            _download_document_request(_DOCUMENT_DOWNLOAD_URL).build(),
+            HttpResponse(
+                body="Date\tRating\tComments\tYour Response\tOrder ID\tRater Email\n16/09/2026\t5\tGreat\t\torder-1\t\n",
+                status_code=HTTPStatus.OK,
+            ),
+        )
+
+        output = self._read(stream_name, config_builder)
+        assert len(output.records) == 1
+        assert output.records[0].record.data["date"] == "2026-09-16"
+        assert output.records[0].record.data["order_id"] == "order-1"
+
+    @pytest.mark.parametrize(
+        ("stream_name", "new_columns", "expected_values"),
+        (
+            (
+                "GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA",
+                (
+                    "afn-fulfillable-quantity-local",
+                    "afn-fulfillable-quantity-remote",
+                    "afn-fc-transfer-quantity",
+                    "afn-onhand-buyable-quantity",
+                    "store",
+                ),
+                [["2", "1", "3", "25", "US"], ["0", "4", "0", "12", "US"]],
+            ),
+            ("GET_LEDGER_DETAIL_VIEW_DATA", ("Store",), [["US"], ["US"]]),
+            ("GET_LEDGER_SUMMARY_VIEW_DATA", ("Store",), [["US"], ["US"]]),
+        ),
+    )
+    @HttpMocker()
+    def test_given_report_with_new_documented_columns_when_read_then_columns_emitted_and_declared(
+        self, stream_name: str, new_columns: tuple, expected_values: list, http_mocker: HttpMocker
+    ) -> None:
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        http_mocker.post(_create_report_request(stream_name).build(), _create_report_response(_REPORT_ID))
+        http_mocker.get(
+            _check_report_status_request(_REPORT_ID).build(),
+            _check_report_status_response(stream_name, report_document_id=_REPORT_DOCUMENT_ID),
+        )
+        http_mocker.get(
+            _get_document_download_url_request(_REPORT_DOCUMENT_ID).build(),
+            _get_document_download_url_response(_DOCUMENT_DOWNLOAD_URL, _REPORT_DOCUMENT_ID),
+        )
+        http_mocker.get(_download_document_request(_DOCUMENT_DOWNLOAD_URL).build(), _download_document_response(stream_name))
+
+        output = self._read(stream_name, config())
+        values = [[record.record.data[column] for column in new_columns] for record in output.records]
+        assert values == expected_values
+
+        properties = get_stream_by_name(stream_name, config().build()).get_json_schema()["properties"]
+        assert {column: properties.get(column, {}).get("type") for column in new_columns} == dict.fromkeys(new_columns, ["null", "string"])
+
     @pytest.mark.parametrize(("stream_name", "data_format"), STREAMS)
     @HttpMocker()
     def test_given_http_error_500_on_create_report_when_read_then_no_records_and_error_logged(

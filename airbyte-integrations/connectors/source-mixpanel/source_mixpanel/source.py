@@ -6,14 +6,16 @@ import copy
 import logging
 import os
 from functools import wraps
-from typing import Any, List, Mapping, MutableMapping, Optional
+from typing import Any, Iterator, List, Mapping, MutableMapping, Optional
 
 import pendulum
 
-from airbyte_cdk.models import ConfiguredAirbyteCatalog, FailureType
+from airbyte_cdk.models import AirbyteMessage, AirbyteStateMessage, ConfiguredAirbyteCatalog, FailureType
+from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.sources.source import TState
 from airbyte_cdk.sources.streams import Stream
+from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
 from airbyte_cdk.sources.streams.http.requests_native_auth import BasicHttpAuthenticator, TokenAuthenticator
 from airbyte_cdk.utils import AirbyteTracedException
 from source_mixpanel.streams import Export
@@ -50,6 +52,17 @@ class TokenAuthenticatorBase64(TokenAuthenticator):
     def __init__(self, token: str):
         token = base64.b64encode(token.encode("utf8")).decode("utf8")
         super().__init__(token=token, auth_method="Basic")
+
+
+class _ExportSource(AbstractSource):
+    def __init__(self, stream: Export):
+        self._stream = stream
+
+    def streams(self, config: Mapping[str, Any]) -> List[Stream]:
+        return [self._stream]
+
+    def check_connection(self, logger: logging.Logger, config: Mapping[str, Any]) -> tuple[bool, Any]:
+        raise NotImplementedError
 
 
 class SourceMixpanel(YamlDeclarativeSource):
@@ -137,7 +150,7 @@ class SourceMixpanel(YamlDeclarativeSource):
             return BasicHttpAuthenticator(username=username, password=secret)
         return TokenAuthenticatorBase64(token=credentials["api_secret"])
 
-    def streams(self, config: Mapping[str, Any]) -> List[Stream]:
+    def streams(self, config: Mapping[str, Any]) -> List[AbstractStream | Stream]:
         credentials = config.get("credentials")
         if not credentials.get("option_title"):
             if credentials.get("api_secret"):
@@ -145,12 +158,23 @@ class SourceMixpanel(YamlDeclarativeSource):
             else:
                 credentials["option_title"] = "Service Account"
 
-        streams = super().streams(config=config)
+        export = self._export_stream(config)
+        return [*super().streams(config=config), export]
 
-        config_transformed = copy.deepcopy(config)
-        config_transformed = self._validate_and_transform(config_transformed)
-        auth = self.get_authenticator(config)
+    def _export_stream(self, config: Mapping[str, Any]) -> Export:
+        config_transformed = self._validate_and_transform(copy.deepcopy(config))
+        return Export(authenticator=self.get_authenticator(config), **config_transformed)
 
-        streams.append(Export(authenticator=auth, **config_transformed))
-
-        return streams
+    def read(
+        self,
+        logger: logging.Logger,
+        config: Mapping[str, Any],
+        catalog: ConfiguredAirbyteCatalog,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ) -> Iterator[AirbyteMessage]:
+        declarative = [stream for stream in catalog.streams if stream.stream.name != "export"]
+        export = [stream for stream in catalog.streams if stream.stream.name == "export"]
+        if declarative:
+            yield from super().read(logger, config, ConfiguredAirbyteCatalog(streams=declarative), state)
+        if export:
+            yield from _ExportSource(self._export_stream(config)).read(logger, config, ConfiguredAirbyteCatalog(streams=export), state)

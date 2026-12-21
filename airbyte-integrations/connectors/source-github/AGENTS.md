@@ -198,9 +198,21 @@ Things worth knowing before touching either half:
   turned out to define the same test name twice, so only the second body ran — worth grepping
   for that in the other `integration/test_*.py` files before trusting their coverage.
 
-## Authentication: one shared authenticator, always
+## Authentication: one token authenticator instance, always
 
-Every stream now comes from `manifest.yaml`, and the repository/organization resolution the
+`requester_base.authenticator` is a `SelectiveAuthenticator` over two definitions.
+`components.ConfigNormalization` sets `config["oauth_token_refresh"]` on every run, and that key
+picks one of them for every requester:
+
+- `disabled`: `token_authenticator`, the `RateLimitedMultipleTokenAuthenticator` described in
+  this section. Personal access tokens, a legacy root-level `access_token`, an OAuth token
+  without a refresh token and every `api_url` other than github.com use it.
+- `enabled`: `refreshing_oauth_authenticator`, see "Refreshing OAuth tokens" below.
+
+The CDK builds both members before it selects one, so both must construct from any config the
+spec allows.
+
+Every stream comes from `manifest.yaml`, and the repository/organization resolution the
 routers perform issues HTTP too — all of it through the same authenticator
 instance the streams use. `RateLimitedMultipleTokenAuthenticator` tracks each token's remaining
 REST/GraphQL quota in local counters; two instances over the same tokens each believe they own
@@ -208,11 +220,15 @@ the full budget, so the connector plans for twice the quota GitHub grants and ov
 limit.
 
 `unit_tests/utils.py::get_authenticator` gets that instance by asking the manifest's component
-factory for `definitions.requester_base.authenticator`. This reads like it constructs a new
+factory for `definitions.token_authenticator`. This reads like it constructs a new
 one but does not: `ModelToComponentFactory` caches these by resolved constructor arguments
 specifically so every stream shares one set of counters. The cache key is value-based, so pass
 the **transformed** config — a different `api_url`, token list or `max_waiting_time` produces a
-different instance. Do not add a second authenticator.
+different instance. Do not add a second token authenticator.
+
+Any other component a test builds from the manifest reaches `requester_base.authenticator`, so it
+needs the transformed config (`source._config`): the raw one has no `oauth_token_refresh` key and
+the selector raises.
 
 Reactive token rotation is the CDK's job, not the connector's. Each `TokenQuota` pool in the
 manifest declares `remaining_header`/`reset_header`/`limit_header`, so `HttpClient` feeds
@@ -234,6 +250,65 @@ including null and zero.
 Not rotated, deliberately: a secondary rate limit, where the token's counters stay positive.
 GitHub scopes secondary limits per account, so another token of the same account gets rejected
 the same way; the reset wait is the correct response there.
+
+## Refreshing OAuth tokens
+
+GitHub turns on "Expire user access tokens" by default for newly registered OAuth apps. Such an
+app returns an access token that lasts 8 hours and a single-use refresh token that lasts 6
+months. Airbyte Cloud's own app does not expire tokens; an app a customer registers (OAuth
+override credentials, or a self-managed deployment) usually does.
+
+- The fields arrive through `advanced_auth`: `optional_extract_output: [refresh_token,
+  expires_in]`. The platform skips an optional key the token response does not have, and turns
+  `expires_in` into `token_expiry_date`. Both land under `credentials` as hidden spec fields. A
+  platform without `optional_extract_output` support may write both as `null` instead of leaving
+  them out, and validates that config against the spec itself before the connector runs. So both
+  fields are `type: [string, "null"]` in the spec, and `ConfigNormalization` drops a `null`
+  `refresh_token` or `token_expiry_date`: the OAuth authenticator, which the selector builds for
+  every config, cannot parse a `null` expiry date. Such a source then works as before, with
+  `access_token` only.
+- The refresh endpoint is on `github.com`, not `api.github.com`, so `metadata.yaml` lists it in
+  `allowedHosts`.
+- `ConfigNormalization._can_refresh_oauth_token` enables the refresh only when `credentials`
+  has `refresh_token`, `client_id` and `client_secret`, the config has no root-level
+  `access_token` (it outranks `credentials` in the token precedence), `credentials` is not the
+  personal access token option (no `option_title: PAT Credentials`, no `personal_access_token`: the
+  spec does not close either option, so OAuth fields can linger after a switch to a token), and the
+  `api_url` host is `api.github.com`. The refresh endpoint is hard-coded to github.com, so the client secret and
+  refresh token are never sent to a host the config does not name. GitHub Enterprise Server and
+  GitHub Enterprise Cloud with data residency keep the stored token; nobody has tested a refresh
+  against either.
+- No quota tracking when refreshing. `RateLimitedMultipleTokenAuthenticator` takes a fixed token
+  list, so it cannot wrap a token that changes. A refreshing source sends requests until GitHub
+  answers with a rate limit and then waits through `rate_limit_backoff_strategies`. It also sends
+  `Authorization: Bearer`, not `token`; GitHub accepts both.
+- A missing `token_expiry_date` reads as expired, so the first request refreshes.
+- The CDK refreshes only once the clock passes the saved expiry, which is the time the response
+  arrived plus `expires_in`, with no margin. A 401 before that (a request at the eight-hour mark,
+  clock skew, early revocation) refreshes and retries through `unauthorized_fail_filter`. It does
+  not help when another process refreshed first: the refresh token this sync holds is then spent,
+  and the refresh fails with `bad_refresh_token`. Its `refresh_token_error_messages` entry therefore
+  asks for a rerun before authenticating again.
+- GitHub documents the `bad_refresh_token` error of the refresh endpoint but not its HTTP status,
+  and its other token endpoint errors come with HTTP 200. `refresh_token_error_status_codes`
+  lists 200, 400 and 401 so each ends in a config error and leaves the stored tokens untouched.
+- A wrong client ID or client secret comes back as HTTP 200 with `error: incorrect_client_credentials`
+  (checked live). It is in `refresh_token_error_values` too, and `refresh_token_error_messages`
+  tells the user to check the OAuth app credentials, because signing in again does not fix it.
+  Without it, the response has no `access_token` and the sync fails with a system error.
+- An unknown client ID (the OAuth app was deleted, or the ID is mistyped) comes back as HTTP 404 with
+  `{"error": "Not Found"}` (checked live). 404 and `Not Found` are listed too, with their own message,
+  so it is a config error that points at the OAuth app instead of a system error about a failed request.
+- The rotated tokens are saved through a `CONNECTOR_CONFIG` control message that carries the
+  whole normalized config. It therefore also holds `api_url` with its default and trailing
+  slash, and `oauth_token_refresh`. Both are recomputed on every run, so a saved value is never
+  trusted. Everything `ConfigNormalization` puts into the config must be JSON-serializable.
+- `check` uses `config_overrides` together with the token updater. The CDK keeps the override
+  out of the saved config.
+- Known gap: when a user turns token expiry off on the app and authenticates the same source
+  again, the new token response has no refresh token, and the source may keep the old hidden
+  `refresh_token`. The connector then tries the old refresh token and fails with the
+  authenticate-again error. Creating a new source avoids it.
 
 ## Organizations must be payload-confirmed, never taken from config text
 
@@ -392,8 +467,16 @@ ahead of the 404/403/409 filters:
    to be kept. `response.get('message') is not none` is required because InterpolatedBoolean
    compares the rendered string against a false-values list that does not include `"None"`.
 
-Every REST handler fails 401 as a config error through `unauthorized_fail_filter`; only
-`graphql_error_handler` leaves 401 to the CDK default mapping. Other unmatched responses (429,
+Every handler, REST and GraphQL, sends 401 through `unauthorized_fail_filter`. Its action is
+`REFRESH_TOKEN_THEN_RETRY`: a refreshing OAuth source gets a new token and retries once, and a
+second 401 is a config error. The token authenticator cannot refresh, so the selector wraps it in
+`FailOnRefreshTokenAuthenticator`, whose refresh hook raises the filter's config error on the first
+401. Without that hook the CDK would fall back to an ordinary retry and fail a revoked token only
+after the whole backoff. The wrapper also makes `get_auth_header()` return `{}`: the CDK skips the
+hook when that header differs from the one the request was sent with, which a rotation between several
+tokens would cause (`__call__` sets the real header on every request). `contributor_activity_error_handler`
+waits its 90 s constant backoff before the retry after a refresh. Error handlers get no config (a filter `predicate` is evaluated with
+`config=None`), so the authenticator, not the filter, tells the two paths apart. Other unmatched responses (429,
 5xx, ...) fall back to that mapping on every handler. The terminal 403/404/409/410 handling differs
 per requester (fail or skip, stargazers and attempt-chain messages, which handlers carry the 410
 skip), so the filters are separate definitions composed into the handlers.
@@ -607,6 +690,30 @@ ends pagination.
   shape stays unbounded (no usable `run_attempt` plus a same-run link with a numeric segment);
   bounding it would mean stopping on a payload the connector cannot reason about.
 
+### GraphQL endpoint
+
+- GitHub.com (`https://api.github.com`) and GHE.com (`https://api.<subdomain>.ghe.com`) serve
+  GraphQL at `<api_url>/graphql`. GitHub Enterprise Server serves REST under `/api/v3` and
+  GraphQL beside it at `/api/graphql`, so `api_url` + `graphql` gives `/api/v3/graphql`, which
+  GHES answers with 404. `graphql_requester` therefore rewrites a trailing `/api/v3` to `/api`
+  in its own `url_base`, the same rule `@octokit/graphql` applies. Before 2.8.8 the legacy and
+  manifest connectors alike sent `/api/v3/graphql`, and every GraphQL stream on GHES finished
+  COMPLETE with zero records: `not_found_skip_filter` skips the 404 at INFO.
+- Only the GraphQL requester rewrites the URL. REST stays on `api_url`, and the GraphQL streams
+  still resolve their repositories through the REST `repository_partition_router`.
+- The pattern is anchored at the end (`/api/v3$`, after `rstrip('/')`), so only a trailing
+  `/api/v3` is rewritten: a path prefix (`https://proxy/gh/api/v3`) is kept and an `/api/v3`
+  earlier in the URL is left alone (test case `api_v3_not_at_the_end`).
+- The shared authenticator is unaffected: the factory's cache key does not include `url_base`.
+- The `graphql` quota pool matches `method: POST` plus `/graphql` (a `re.search`, so it matches
+  `/api/graphql`). The path alone also booked REST GETs for an org or repository named `graphql`
+  (`/orgs/graphql`, `/repos/graphql/graphql-js/pulls`) into the GraphQL pool, and `/graphql$`
+  would still catch `/orgs/graphql`; only `graphql_requester` posts.
+  `test_requests_are_charged_to_their_quota_pool` pins both pools.
+- `test_graphql_url_is_derived_from_the_rest_api_url` pins the mapping for GitHub.com, GHE.com
+  and GHES; `test_graphql_streams_post_to_the_github_enterprise_graphql_endpoint` reads all six
+  GraphQL streams against a GHES host.
+
 ### GraphQL error handling
 
 - The GraphQL streams post a parameterized document and the paginator injects
@@ -636,7 +743,9 @@ ends pagination.
   stops at the first match and a query timeout arrives as `errors` on a 200 _and_ on a 502/504:
   1. body predicates: rate limit first (a page-size reduction is the wrong answer to a spent
      quota), then page-size reduction (above the generic body filter, or a timed-out page is
-     retried at the same size), then not-found skip, then the generic body error;
+     retried at the same size), then not-found skip, then the generic body error, then
+     `graphql_unparseable_body_reduce_page_size_filter` (below the 502/504 reduction, so a
+     502/504 with an empty body keeps that filter's message);
   2. `success_filter`, which would stop the chain on every 200 but still has to run for a 200 with
      no `errors` to keep `Retry-After` on a 200 from reading as a rate limit;
   3. status-only filters, last because a 502/504 reaching one first would be retried unchanged or
@@ -650,7 +759,7 @@ ends pagination.
   50, 25, 12, 6, 3 and the sixth reduction is one past `max_attempts`, so those streams fail at 3
   and never reach the floor; no message may assume it was reached. Raising `max_attempts` to 6
   would let them reach it, but changes how long a stuck partition holds a sync open. `REDUCE_PAGE_SIZE` bypasses the error handler's retry
-  budget and backoff, so these settings are the whole GraphQL 502/504 contract, kept comparable
+  budget and backoff, so these settings are the whole GraphQL 502/504 and cut-off-body contract, kept comparable
   to other streams' (a 502/504 looks the same whether the query was too slow or GitHub had a
   passing problem). `reset_policy: NEVER` keeps the reduced size for the partition, since
   restoring it re-triggers the timeout on the next page; the size is local to one `_read_pages`
@@ -659,6 +768,51 @@ ends pagination.
   point at, and the smallest size tried differs per stream (the CDK's sentence states it). A more
   recent start date is deliberately not suggested: these streams filter client-side, so it would
   not make the query cheaper.
+
+### Unparseable response bodies
+
+- GitHub sometimes answers 200 with a body cut off in transit, or with an empty body
+  (airbytehq/oncall#13264: bodies cut off at a consistent ~215–219K characters, amid a run of
+  GraphQL 502/504s, plus one empty body). The CDK reads a body it cannot parse as `{}` in two
+  places: `HttpResponseFilter` hands `{}` to every predicate, and `JsonDecoder` yields `{}` as the
+  page. So `success_filter` accepted the page and the extractor found no records:
+  - GraphQL streams on the standard paginator (`releases`, `projects_v2`, `pull_request_stats`)
+    take the cursor from the body, so the paginator found no next page. The partition ended at
+    that page and the sync reported success with every later page missing and nothing logged.
+  - `reviews`, `issue_reactions` and `pull_request_comment_reactions` crashed instead, on
+    `response.json()` in their custom paginators.
+  - REST streams take the next page from the `Link` header, which arrives intact, so pagination
+    went on. Only that page's records (up to 100) were dropped, and the sync still reported
+    success. On an incremental stream the cursor then moves past them, so they are not reread.
+- Both filters claim the same responses: an empty mapping, a `Content-Type` containing `json`,
+  and no `Retry-After`. Both guards exist because the predicate cannot see the status code. The
+  `Content-Type` guard keeps 204s and HTML error pages from proxies on their status filters, so
+  a GHES 404 page is still skipped. The `Retry-After` guard leaves rate limits to the rate-limit
+  filters. A literal `{}` is never a valid page on these endpoints; the only place it is real is
+  `contributor_activity`'s 202 "still computing", so `contributor_activity_error_handler` has
+  neither filter.
+- REST: `unparseable_json_body_retry_filter` (`RETRY`) sits first in every REST handler, ahead of
+  `success_filter`, which matches on status alone. The retry replays the same prepared request,
+  so it is the same page. On a `use_cache: true` requester (`issues`, `pull_requests`,
+  `comments`, ...) the CDK request cache stored the bad 200 and answers every retry with it
+  (still with the usual exponential backoff between attempts). There the filter cannot recover
+  within the attempt; it fails the attempt once the retries run out, and the next attempt starts
+  in a fresh process with an empty cache. Recovering in place would need the CDK to evict a
+  cached response its error handler retried. A RETRY filter cannot set `failure_type` (the CDK
+  applies it to FAIL only), so exhausted retries surface as `system_error`.
+- GraphQL: `graphql_unparseable_body_reduce_page_size_filter` (`REDUCE_PAGE_SIZE`) sits just
+  above `success_filter` in `graphql_error_handler`. GitHub terminates queries that use too many
+  resources with partial results, and the oncall's bodies were cut at nearly the same length
+  every time, so a cut is most likely size-dependent and a same-size retry would be cut again.
+  Reducing keeps the cursor and shrinks `first`; it shares `graphql_page_size_reduction` (budget,
+  backoff, `reset_policy: NEVER`, terminal `transient_error`) with the 502/504 filter. GraphQL
+  requests are POSTs and are never cached.
+- `_graphql_response_body` in `components.py` is the fallback for the two custom GraphQL
+  paginators. A body the filter does not claim (no JSON `Content-Type`) fails with a
+  `transient_error` instead of an uncaught `JSONDecodeError`. It must not return "no next page",
+  which is the silent loss again. Known gap: on the standard-paginator GraphQL streams, such a
+  body (no JSON `Content-Type`) still ends the partition. GitHub labels its GraphQL 200s JSON, so
+  this has not been observed.
 
 ### GraphQL streams
 

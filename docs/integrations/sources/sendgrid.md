@@ -41,7 +41,7 @@ For simplicity, you can create an API key with **Full Access** to ensure all str
 
 ## Supported sync modes
 
-The Sendgrid source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Sendgrid source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -109,6 +109,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                           |
 |:--------|:-----------| :------------------------------------------------------- |:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 1.3.53 | 2026-11-30 | [94091](https://github.com/airbytehq/airbyte/pull/94091) | Use only the `config.json` test secret in acceptance and live tests |
+| 1.3.52 | 2026-11-17 | [93358](https://github.com/airbytehq/airbyte/pull/93358) | Update dependencies |
 | 1.3.51 | 2026-11-10 | [91697](https://github.com/airbytehq/airbyte/pull/91697) | Update dependencies |
 | 1.3.50 | 2026-11-03 | [90744](https://github.com/airbytehq/airbyte/pull/90744) | Update dependencies |
 | 1.3.49 | 2026-10-20 | [89397](https://github.com/airbytehq/airbyte/pull/89397) | Update dependencies |

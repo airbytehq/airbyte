@@ -47,7 +47,7 @@ This page contains the setup guide and reference information for the Yandex Metr
 
 ## Supported sync modes
 
-The Yandex Metrica source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Yandex Metrica source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -96,6 +96,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 1.0.45 | 2026-12-21 | [89531](https://github.com/airbytehq/airbyte/pull/89531) | Upgrade to Python 3.13 and airbyte-cdk 7 |
 | 1.0.44 | 2025-05-24 | [60755](https://github.com/airbytehq/airbyte/pull/60755) | Update dependencies |
 | 1.0.43 | 2025-05-10 | [59961](https://github.com/airbytehq/airbyte/pull/59961) | Update dependencies |
 | 1.0.42 | 2025-05-04 | [59547](https://github.com/airbytehq/airbyte/pull/59547) | Update dependencies |

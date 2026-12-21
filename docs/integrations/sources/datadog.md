@@ -19,12 +19,11 @@ An API key is required as well as an API application key. See the [Datadog API a
 5. Enter your `application_key` - Datadog application key.
 6. Enter your `query` - Optional. Type your query to filter records when collecting data from Logs and AuditLogs stream.
 7. Enter your `limit` - Number of records to collect per request.
-8. Enter your `start_date` - Optional. Start date to filter records when collecting data from Logs and AuditLogs stream.
-9. Enter your `end_date` - Optional. End date to filter records when collecting data from Logs and AuditLogs stream.
-10. Enter your `queries` - Optional. Multiple queries resulting in multiple streams.
-    1. Enter the `name`- Optional. Query Name.
-    2. Select the `data_source` from dropdown - Optional. Supported data sources - metrics, cloud_cost, logs, rum.
-    3. Enter the `query`- Optional. A classic query string. Example - `"kubernetes_state.node.count{*}"`, `"@type:resource @resource.status_code:>=400 @resource.type:(xhr OR fetch)"`
+8. Enter your `start_date` - Optional. Start date to filter records when collecting data from the Logs, AuditLogs and metric query streams. The first sync sends one request per day since this date for each metric query.
+9. Enter your `end_date` - Optional. End date to filter records when collecting data from the Logs, AuditLogs and metric query streams.
+10. Enter your `metric_queries` - Optional. Each query becomes a stream with the values of the metric. See [Metric queries](#metric-queries). Leave the older `queries` field empty: no stream reads it.
+    1. Enter the `name` - Required. Letters, digits and underscores only.
+    2. Enter the `query` - Required. A Datadog metric query. Example - `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`
 11. Click **Set up source**.
 
 ### For Airbyte OSS:
@@ -35,17 +34,16 @@ An API key is required as well as an API application key. See the [Datadog API a
 4. Enter your `application_key` - Datadog application key.
 5. Enter your `query` - Optional. Type your query to filter records when collecting data from Logs and AuditLogs stream.
 6. Enter your `limit` - Number of records to collect per request.
-7. Enter your `start_date` - Optional. Start date to filter records when collecting data from Logs and AuditLogs stream.
-8. Enter your `end_date` - Optional. End date to filter records when collecting data from Logs and AuditLogs stream.
-9. Enter your `queries` - Optional. Multiple queries resulting in multiple streams.
-   1. Enter the `name`- Required. Query Name.
-   2. Select the `data_source` - Required. Supported data sources - metrics, cloud_cost, logs, rum.
-   3. Enter the `query`- Required. A classic query string. Example - `"kubernetes_state.node.count{*}"`, `"@type:resource @resource.status_code:>=400 @resource.type:(xhr OR fetch)"`
+7. Enter your `start_date` - Optional. Start date to filter records when collecting data from the Logs, AuditLogs and metric query streams. The first sync sends one request per day since this date for each metric query.
+8. Enter your `end_date` - Optional. End date to filter records when collecting data from the Logs, AuditLogs and metric query streams.
+9. Enter your `metric_queries` - Optional. Each query becomes a stream with the values of the metric. See [Metric queries](#metric-queries). Leave the older `queries` field empty: no stream reads it.
+   1. Enter the `name` - Required. Letters, digits and underscores only.
+   2. Enter the `query` - Required. A Datadog metric query. Example - `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`
 10. Click **Set up source**.
 
 ## Supported sync modes
 
-The Datadog source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Datadog source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 |:------------------|:-----------|
@@ -67,7 +65,19 @@ The Datadog source connector supports the following [sync modes](https://docs.ai
 - [ServiceLevelObjectives](https://docs.datadoghq.com/api/latest/service-level-objectives/#get-all-slos)
 - [SyntheticTests](https://docs.datadoghq.com/api/latest/synthetics/#get-the-list-of-all-tests)
 - [Users](https://docs.datadoghq.com/api/latest/users/#list-all-users)
-- [Series](https://docs.datadoghq.com/api/latest/metrics/?code-lang=curl#query-timeseries-data-across-multiple-products)
+- [Metric queries](https://docs.datadoghq.com/api/latest/metrics/#query-timeseries-points): one `metric_timeseries_<name>` stream for each query in **Metric queries**
+
+### Metric queries
+
+To sync the values of your metrics, add an entry to **Metric queries** with a name and a Datadog metric query, such as `avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)`. Each entry becomes a stream with one record for each point of each series. The application key needs the `timeseries_query` permission. The connection test runs each query for one day, so a query that Datadog rejects or a name that is used twice fails the test.
+
+- The streams read complete UTC days. Today's values arrive with the first sync after midnight UTC.
+- End the query with a rollup in seconds that divides 86400, such as 3600 (hourly) or 86400 (daily). Without a rollup, Datadog chooses the interval. Any other length in seconds, such as 25200 or 172800, and a [calendar-aligned](https://docs.datadoghq.com/dashboards/functions/rollup/#rollup-with-calendar-aligned-queries) `weekly` or `monthly` rollup fail the stream with an error, because their periods do not fit into the UTC days that the streams read.
+- A calendar-aligned `daily` rollup also works, with or without a time zone, such as `.rollup(sum, daily, 'America/Los_Angeles')`. With a time zone, Datadog returns one point for each day in that time zone, stamped at midnight there, with the value of the whole day. If a sync runs before that day has ended in the time zone, the newest point is incomplete, and a later sync loads the complete value when it reads the last two days again.
+- The connector queries each UTC day separately, so `cumsum()` and `integral()` start again at every midnight UTC. For a running total over more than one day, leave the function out and calculate the total in your destination.
+- Each incremental sync reads the last two days again to pick up late points. Use a deduping sync mode to keep one record for each point.
+- Points that arrive later than that are not picked up. Datadog accepts them only for metrics with [Historical Metrics Ingestion](https://docs.datadoghq.com/metrics/custom_metrics/historical_metrics/) turned on. Refresh the stream after you submit such points.
+- If you change a query but keep its name, refresh the stream to load the history of the new query.
 
 ## IP allow list
 
@@ -78,8 +88,11 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                             | Subject                                                                      |
-|:--------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :-------- | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------- |
+| 2.2.0 | 2026-12-17 | [94521](https://github.com/airbytehq/airbyte/pull/94521) | Add the `metric_queries` option: each metric query becomes a stream with the values of the metric |
+| 2.1.1 | 2026-11-17 | [78670](https://github.com/airbytehq/airbyte/pull/78670) | Update dependencies |
+| 2.1.0 | 2026-11-16 | [92985](https://github.com/airbytehq/airbyte/pull/92985) | The `logs` cursor now advances between syncs; `audit_logs` is incremental and now follows `start_date` and `end_date`; every list stream is paged at the vendor's page size, and `max_records_per_request` now sets the page size of `logs`; `metrics` covers the last 60 days; `dashboards` and `service_level_objectives` include deleted records, with a `deleted` flag; errors on keys, permissions and the log query say what to fix; new `num_workers` option |
 | 2.0.25 | 2026-11-10 | [91324](https://github.com/airbytehq/airbyte/pull/91324) | Upgrade base image to `source-declarative-manifest:7.47.0` |
 | 2.0.24 | 2025-05-24 | [60420](https://github.com/airbytehq/airbyte/pull/60420) | Update dependencies |
 | 2.0.23 | 2025-05-10 | [59399](https://github.com/airbytehq/airbyte/pull/59399) | Update dependencies |

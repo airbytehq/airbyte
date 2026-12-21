@@ -59,6 +59,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                 |
 | :------ | :--------- | :------------------------------------------------------- | :---------------------- |
+| 0.2.17 | 2026-12-08 | [94284](https://github.com/airbytehq/airbyte/pull/94284) | Validate `account_id` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
+| 0.2.16 | 2026-11-17 | [78577](https://github.com/airbytehq/airbyte/pull/78577) | Update dependencies |
 | 0.2.15 | 2026-11-10 | [91325](https://github.com/airbytehq/airbyte/pull/91325) | Upgrade to source-declarative-manifest 7.47.0 |
 | 0.2.14 | 2026-11-10 | [89534](https://github.com/airbytehq/airbyte/pull/89534) | Migrate `acceptance-test-config.yml` to the `acceptance_tests` layout read by the standard tests |
 | 0.2.13 | 2025-05-17 | [60647](https://github.com/airbytehq/airbyte/pull/60647) | Update dependencies |
