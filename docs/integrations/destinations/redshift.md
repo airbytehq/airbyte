@@ -162,7 +162,7 @@ On Airbyte Cloud, the connector accepts the following parameter names. Starting 
 | :--- | :--- |
 | Timeouts and keep-alive | `connectTimeout`, `loginTimeout`, `socketTimeout`, `cancelSignalTimeout`, `tcpKeepAlive` |
 | Network | `receiveBufferSize`, `sendBufferSize`, `compression` |
-| Statements and caching | `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB`, `enableStatementCache`, `defaultRowFetchSize`, `maxResultBuffer`, `reWriteBatchedInserts`, `reWriteBatchedInsertsSize` |
+| Statements and caching | `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB`, `defaultRowFetchSize`, `maxResultBuffer`, `reWriteBatchedInserts`, `reWriteBatchedInsertsSize` |
 | Labels and logging | `ApplicationName`, `queryGroup`, `logServerErrorDetail` |
 
 On Airbyte Cloud, the connector's own SSL settings always apply. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, in any capitalization.

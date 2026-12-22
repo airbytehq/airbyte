@@ -173,7 +173,6 @@ internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
         "preparedStatementCacheSizeMiB",
         "databaseMetadataCacheFields",
         "databaseMetadataCacheFieldsMiB",
-        "enableStatementCache",
         "defaultRowFetchSize",
         "maxResultBuffer",
         "reWriteBatchedInserts",
