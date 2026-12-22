@@ -38,3 +38,4 @@ acceptance_tests:
     tests:
       - config_path: "secrets/config.json"
         configured_catalog_path: "integration_tests/configured_catalog_without_email_activities.json"
+# Temporary no-op change to trigger source-mailchimp Connector CI (DO NOT MERGE)
