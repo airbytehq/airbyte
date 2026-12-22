@@ -1,0 +1,98 @@
+#!/usr/bin/env -S uv run --script --python 3.12
+# /// script
+# requires-python = ">=3.12,<3.14"
+# dependencies = ["pyyaml==6.0.3"]
+# ///
+
+import argparse
+import re
+import subprocess
+import sys
+from collections.abc import Iterator
+from pathlib import Path
+
+import yaml
+from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
+
+
+FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
+DIFF_HUNK = re.compile(r"^@@ .* \+(\d+)(?:,(\d+))? @@")
+
+
+def fields(node: Node | None) -> dict[str, Node]:
+    if not isinstance(node, MappingNode):
+        return {}
+    return {key.value: value for key, value in node.value if isinstance(key, ScalarNode)}
+
+
+def action_refs(node: Node | None) -> Iterator[tuple[str, range]]:
+    if not isinstance(node, MappingNode):
+        return
+    for key, value in node.value:
+        if isinstance(key, ScalarNode) and key.value == "uses" and isinstance(value, ScalarNode):
+            first_line = key.start_mark.line + 1
+            last_line = value.end_mark.line + bool(value.end_mark.column)
+            yield value.value.strip(), range(first_line, max(first_line, last_line) + 1)
+
+
+def step_refs(node: Node | None) -> Iterator[tuple[str, range]]:
+    if isinstance(node, SequenceNode):
+        for step in node.value:
+            yield from action_refs(step)
+
+
+def added_lines(base: str, path: Path) -> set[int]:
+    diff = subprocess.check_output(
+        ["git", "diff", "--no-ext-diff", "--no-textconv", "--unified=0", base, "--", str(path)],
+        text=True,
+    )
+    lines = set()
+    for hunk in diff.splitlines():
+        if match := DIFF_HUNK.match(hunk):
+            start, count = match.groups()
+            lines.update(range(int(start), int(start) + int(count or 1)))
+    return lines
+
+
+def is_sha_pinned(ref: str) -> bool:
+    _, separator, version = ref.rpartition("@")
+    return bool(separator and FULL_SHA.fullmatch(version))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Check GitHub Actions reference policy.")
+    parser.add_argument("--base", default="", help="PR base commit to check for newly added workflow SHA pins.")
+    args = parser.parse_args()
+    errors = []
+
+    for path in sorted(Path(".github/actions").rglob("action.y*ml")):
+        if path.suffix not in {".yaml", ".yml"}:
+            continue
+        runs = fields(fields(yaml.compose(path.read_text())).get("runs"))
+        for ref, lines in step_refs(runs.get("steps")):
+            if not ref.startswith(("./", "$/", "docker://")) and not is_sha_pinned(ref):
+                errors.append(f"{path}:{lines.start}: Composite action reference {ref!r} requires a full 40-character commit SHA.")
+
+    if args.base:
+        for path in sorted(Path(".github/workflows").glob("*.y*ml")):
+            if path.suffix not in {".yaml", ".yml"} or not (added := added_lines(args.base, path)):
+                continue
+            jobs = fields(fields(yaml.compose(path.read_text())).get("jobs"))
+            for job in jobs.values():
+                refs = [*action_refs(job), *step_refs(fields(job).get("steps"))]
+                for ref, lines in refs:
+                    if added.intersection(lines) and not ref.startswith(("./", "$/", "docker://")) and is_sha_pinned(ref):
+                        errors.append(
+                            f"{path}:{lines.start}: Workflow reference {ref!r} uses a commit SHA. Use a release tag and update actions.lock."
+                        )
+
+    for error in errors:
+        print(error, file=sys.stderr)
+    if errors:
+        return 1
+    print("Action reference policy checks passed.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
