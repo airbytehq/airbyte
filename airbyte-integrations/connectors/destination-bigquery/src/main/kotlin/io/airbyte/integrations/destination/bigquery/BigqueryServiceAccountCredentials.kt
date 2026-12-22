@@ -17,7 +17,7 @@ import java.nio.charset.StandardCharsets
 private const val SERVICE_ACCOUNT_TYPE = "service_account"
 
 internal const val INVALID_SERVICE_ACCOUNT_KEY_JSON_MESSAGE =
-    "The Service Account Key JSON is not valid JSON. " +
+    "Provided Service Account Key is not valid JSON. " +
         "Paste a single valid JSON object from the service account key file that Google Cloud created."
 
 internal const val NOT_A_SERVICE_ACCOUNT_KEY_MESSAGE =
