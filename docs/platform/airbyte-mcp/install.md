@@ -63,7 +63,7 @@ If you develop an MCP client and control its callback domain, you can ask Airbyt
 
    - **Company or app name**: Enter the name of your company or client.
    - **Domain to verify**: Enter the domain you control in lowercase, such as `example.com`.
-   - `Redirect URIs`: Enter one exact HTTPS callback URL per line, up to 10 URLs on five hosts. Each URL must be on your domain or one of its subdomains and include a callback path other than `/`. Don't include wildcards, explicit ports, user information, query strings, or fragments.
+   - **Redirect URIs**: Enter one exact HTTPS callback URL per line, up to 10 URLs on five hosts. Each URL must be on your domain or one of its subdomains and include a callback path other than `/`. Don't include wildcards, explicit ports, user information, query strings, or fragments.
    - **Public documentation link**: Enter an HTTPS link to your client or integration documentation that shows how the callback domain relates to your app.
 
    Submit the form to create a public issue. Don't include credentials or other private information.
