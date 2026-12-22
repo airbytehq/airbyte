@@ -167,6 +167,7 @@ Starting in version 0.1.29, the connector counts these skipped records per strea
 
 - When a stream skips at least one record, the sync logs a warning like `Stream journalentry: 25 of 100 records skipped due to USER_ERROR (records locked by user-defined workflows)` and continues, as long as no more than half of the records requested so far were skipped. The records that NetSuite did return are emitted normally.
 - When more than half of the records requested for a stream so far are skipped, the sync fails with `Stream journalentry has incomplete data`. Failing is deliberate: it stops a sync from reporting success while most of a stream's data is missing.
+- Starting in version 0.1.30, a record that was deleted during the sync is skipped and isn't part of this count.
 
 Earlier versions dropped these records without any message, so a stream could appear complete while being mostly empty.
 
@@ -193,6 +194,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                   |
 |:--------|:-----------|:---------------------------------------------------------|:----------------------------------------------------------|
+| 0.1.30 | 2026-12-17 | [89537](https://github.com/airbytehq/airbyte/pull/89537) | Upgrade to Python 3.13 and airbyte-cdk 7, limit the saved state for records edited during the sync, list all records of a date window before the first one is read, and skip records deleted during the sync |
 | 0.1.29 | 2026-09-16 | [79191](https://github.com/airbytehq/airbyte/pull/79191) | Emit warning and fail sync when >50% of records are silently skipped due to NetSuite workflow locks (USER_ERROR) |
 | 0.1.28 | 2026-08-20 | [79654](https://github.com/airbytehq/airbyte/pull/79654) | Fix incremental sync permanently dropping records modified between the sync time and account-local midnight; retry a rejected date format on the same slice instead of skipping it |
 | 0.1.27 | 2025-10-14 | [67787](https://github.com/airbytehq/airbyte/pull/67787) | Update dependencies |
