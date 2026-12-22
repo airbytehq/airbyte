@@ -73,6 +73,32 @@ def convert_type(fb_type: str, nullable: bool) -> Dict[str, Union[str, Dict]]:
     return result
 
 
+def _format_struct_value(value: Any) -> Any:
+    """
+    Convert a value from a Firebolt STRUCT to a type that JSON supports.
+    The output is the same as the Pydantic v1 JSON encoder of airbyte-cdk 0.x gave:
+    the connector did not convert these values, the CDK did. The CDK now serializes
+    records with orjson, which does not convert them.
+
+    :param value: STRUCT (dict), or a value from a STRUCT.
+
+    :return: The same value with JSON-compatible types.
+    """
+
+    if type(value) == dict:
+        return {key: _format_struct_value(item) for key, item in value.items()}
+    if type(value) == list:
+        return [_format_struct_value(item) for item in value]
+    if type(value) in (datetime, date):
+        return value.isoformat()
+    if type(value) == Decimal:
+        # An integral value becomes an integer, all other values become a float
+        return int(value) if value.as_tuple().exponent >= 0 else float(value)
+    if type(value) == bytes:
+        return value.decode()
+    return value
+
+
 def format_fetch_result(data: List[Any]) -> List[List[Any]]:
     """
     Format data from a firebolt query to be compatible with Airbyte,
@@ -96,6 +122,11 @@ def format_fetch_result(data: List[Any]) -> List[List[Any]]:
             data[idx] = format_fetch_result(item)
         elif type(item) == Decimal:
             data[idx] = str(item)
+        elif type(item) == bytes:
+            # BYTEA: emit UTF-8 text. Data that is not UTF-8 raises UnicodeDecodeError.
+            data[idx] = item.decode()
+        elif type(item) == dict:
+            data[idx] = _format_struct_value(item)
     return data
 
 

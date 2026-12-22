@@ -1,7 +1,9 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.cdk.h2source
 
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.command.TableFilter
@@ -28,9 +30,13 @@ data class H2SourceConfiguration(
     override val maxConcurrency: Int,
     override val checkpointTargetInterval: Duration,
     override val maxSnapshotReadDuration: Duration? = null,
+    override val jdbcUrlParams: String? = null,
+    override val featureFlags: Set<FeatureFlag> = emptySet(),
 ) : JdbcSourceConfiguration {
     override val global: Boolean = cursor is CdcCursor
-    override val jdbcProperties: Map<String, String> = mapOf()
+    override val connectorJdbcProperties: Map<String, String> = mapOf()
+    override val allowedJdbcUrlParams: Set<String> = emptySet()
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
     override val resourceAcquisitionHeartbeat: Duration
         get() = Duration.ofMillis(10)
@@ -65,8 +71,8 @@ class H2SourceConfigurationFactory :
             cursor = pojo.getCursorConfigurationValue() ?: UserDefinedCursor,
             resumablePreferred = pojo.resumablePreferred != false,
             maxConcurrency = 1,
-            checkpointTargetInterval = Duration.parse(pojo.timeout).takeIf { it.isPositive }
-                    ?: Duration.ofDays(100L),
+            checkpointTargetInterval =
+                Duration.parse(pojo.timeout).takeIf { it.isPositive } ?: Duration.ofDays(100L),
         )
     }
 }

@@ -30,10 +30,11 @@ application {
     ]
 }
 
+def bouncyCastleVersion = "1.86"
 def hikariCpVersion = "7.0.2"
 def junitVersion = "5.13.4"
 def junitPlatformVersion = "1.13.4"
-def postgresqlVersion = "42.7.2"
+def postgresqlVersion = "42.7.14"
 def testContainersVersion = "1.21.4"
 
 dependencies {
@@ -43,10 +44,11 @@ dependencies {
     // WARNING: Below deps are _not_ versioned and are compiled from source.
     // Provides JdbcUtils.parseJdbcParameters() for parsing JDBC URL params
     implementation(project(":airbyte-cdk:java:airbyte-cdk:airbyte-cdk-core"))
-    // Provides PostgresSslConnectionUtils for SSL connection setup
-    implementation(project(":airbyte-cdk:java:airbyte-cdk:airbyte-cdk-datastore-postgres"))
+    // PEM parsing for the SSL key store. Same versions as the Bulk CDK resolves.
+    implementation("org.bouncycastle:bcprov-jdk18on:$bouncyCastleVersion")
+    implementation("org.bouncycastle:bcpkix-jdk18on:$bouncyCastleVersion")
 
-    testImplementation("io.mockk:mockk:1.14.5")
+    testImplementation("io.mockk:mockk:1.14.11")
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testRuntimeOnly("org.junit.platform:junit-platform-engine:$junitPlatformVersion")

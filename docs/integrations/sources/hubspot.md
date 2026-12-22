@@ -12,7 +12,7 @@ This page contains the setup guide and reference information for the [HubSpot](h
 
 <!-- env:oss -->
 
-- **For Airbyte Open Source**: Private App with Access Token
+- **For Airbyte Open Source**: a Private App access token, a Service Key, or OAuth credentials (client ID, client secret, and refresh token)
 <!-- /env:oss -->
 
 ## Setup guide
@@ -25,7 +25,7 @@ This page contains the setup guide and reference information for the [HubSpot](h
 
 **- OAuth** (Recommended). We highly recommend you use OAuth rather than Private App authentication, as it significantly simplifies the setup process.
 
-**- Private App:** If you are using a Private App, you will need to use your Access Token to set up the connector. Please refer to the [official HubSpot documentation](https://developers.hubspot.com/docs/api/private-apps) to learn how to obtain the access token.
+**- Private App:** If you are using a Private App, you will need to use your Access Token to set up the connector. Please refer to the [official HubSpot documentation](https://developers.hubspot.com/docs/apps/legacy-apps/private-apps/overview) to learn how to obtain the access token. If your HubSpot account can no longer create Private Apps, create a [Service Key](#service-keys) instead and enter it in the same **Access token** field.
 
 <!-- /env:cloud -->
 
@@ -33,7 +33,7 @@ This page contains the setup guide and reference information for the [HubSpot](h
 
 **For Airbyte Open Source:**
 
-**- Private App setup** (Recommended): If you are authenticating via a Private App, you will need to use your Access Token to set up the connector. Please refer to the [official HubSpot documentation](https://developers.hubspot.com/docs/api/private-apps) to learn how to obtain the access token.
+**- Private App setup** (Recommended): If you are authenticating via a Private App, you will need to use your Access Token to set up the connector. Please refer to the [official HubSpot documentation](https://developers.hubspot.com/docs/apps/legacy-apps/private-apps/overview) to learn how to obtain the access token. If your HubSpot account can no longer create Private Apps, create a [Service Key](#service-keys) instead and enter it in the same **Access token** field.
 
 **- OAuth setup:** If you are using OAuth to authenticate on Airbyte Open Source, please refer to [HubSpot's detailed walkthrough](https://developers.hubspot.com/docs/api/working-with-oauth). To set up the connector, you will need to acquire your:
 
@@ -42,13 +42,32 @@ This page contains the setup guide and reference information for the [HubSpot](h
 - Refresh Token
 <!-- /env:oss -->
 
-For more details, refer to [HubSpot's authentication documentation](https://developers.hubspot.com/docs/api/intro-to-auth).
+For more details, refer to [HubSpot's authentication documentation](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/overview).
 
-### Step 2: Configure the scopes for your streams (Private App only)
+#### Service keys
 
-These instructions are only relevant if you are using a **Private App** for authentication. You can ignore this if you are authenticating via OAuth.
+HubSpot is [retiring the creation of legacy Private Apps](https://developers.hubspot.com/changelog/legacy-private-app-creation-sunset): accounts created on or after September 28, 2026 can't create new Private Apps from that date, and all other accounts lose the ability on October 26, 2026. Existing Private Apps and their access tokens keep working.
 
-To set up a Private App, you must manually configure scopes to ensure Airbyte can sync all available data. Each scope relates to a specific stream or streams. Refer to [HubSpot's documentation on scopes](https://developers.hubspot.com/docs/api/working-with-oauth#scopes) for instructions.
+For accounts that can't create a Private App, use a HubSpot [Service Key](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys) (public beta). A Service Key is a static bearer token with the same `pat-` format and the same per-object scopes as a Private App access token, so the connector accepts it without any special configuration:
+
+To create or manage a Service Key, you must be a HubSpot Super Admin or have the **Developer tools access** permission.
+
+1. In HubSpot, go to **Development**, then **Keys** > **Service keys**, and click **Create service key**.
+2. Add the scopes for the streams you want to sync (see [Step 2](#step-2-configure-the-scopes-for-your-streams-private-app-only)). HubSpot has deprecated the legacy `tickets` and `e-commerce` scopes, so the Service Key scope picker might not offer them; Step 2 lists their granular replacements.
+3. Create the key, click **Show**, and copy it.
+4. In Airbyte, choose the **Private App** authentication method and paste the Service Key into the **Access token** field.
+
+If you rotate the Service Key in HubSpot, update the **Access token** in Airbyte before the old key expires. HubSpot can rotate Service Keys automatically, but Airbyte doesn't retrieve the replacement key for you.
+
+A Service Key can only carry scopes that your HubSpot account and user already have. If HubSpot returns `403` for a stream, first confirm that the key has the scope listed in Step 2. If the scope is present, your account's subscription tier most likely doesn't include that object (for example, the `leads` stream needs the Leads object, which requires Sales Hub Professional or Enterprise).
+
+### Step 2: Configure the scopes for your streams (Private App and Service Key only) {#step-2-configure-the-scopes-for-your-streams-private-app-only}
+
+These instructions are only relevant if you are using a **Private App** or a **Service Key** for authentication. You can ignore this if you are authenticating via OAuth.
+
+To set up a Private App or Service Key, you must manually configure scopes to ensure Airbyte can sync all available data. Each scope relates to a specific stream or streams. Refer to [HubSpot's documentation on scopes](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/scopes) for instructions.
+
+The legacy `tickets` and `e-commerce` scopes are deprecated and might not be available when you create a Service Key. Where the table lists `tickets`, grant `crm.objects.tickets.read` (and `crm.schemas.tickets.read` for ticket properties and pipelines). Where it lists `e-commerce`, grant `crm.objects.products.read`, `crm.objects.line_items.read`, and `crm.schemas.line_items.read`.
 
 <details>
   <summary>Expand to review scopes</summary>
@@ -70,12 +89,14 @@ To set up a Private App, you must manually configure scopes to ensure Airbyte ca
 | `email_subscriptions`       | `content`                                                                                                    |
 | `engagements`               | `crm.objects.companies.read`, `crm.objects.contacts.read`, `crm.objects.deals.read`, `tickets`, `e-commerce` |
 | `engagements_emails`        | `sales-email-read`                                                                                           |
+| `engagements_task_pipelines` | `crm.objects.contacts.read`                                                                                 |
 | `forms`                     | `forms`                                                                                                      |
 | `form_submissions`          | `forms`                                                                                                      |
 | `goals`                     | `crm.objects.goals.read`                                                                                     |
 | `leads`                     | `crm.objects.leads.read`, `crm.schemas.leads.read`                                                   |
 | `list_memberships`          | `crm.lists.read`                                                                                             |
-| `line_items`                | `e-commerce`                                                                                                 |
+| `line_items`                | `e-commerce`, `crm.objects.line_items.read`                                                                  |
+| `listings`                  | `crm.objects.listings.read`                                                                                  |
 | `owners`                    | `crm.objects.owners.read`                                                                                    |
 | `products`                  | `e-commerce`                                                                                                 |
 | `contacts_property_history` | `crm.objects.contacts.read`                                                                                  |
@@ -88,6 +109,7 @@ To set up a Private App, you must manually configure scopes to ensure Airbyte ca
 | `deal_splits`               | `crm.objects.deals.read`                                                                                     |
 | `properties`                | No additional scopes required                                                                                |
 | `workflows`                 | `automation`                                                                                                 |
+| `flows`                     | `automation`. Flows that reference sensitive data properties also need the matching sensitive data read scope. See [Flows vs. workflows](#flows-vs-workflows). |
 | `contacts_web_analytics`    | `business-intelligence`, `crm.objects.contacts.read`                                                         |
 | `companies_web_analytics`   | `business-intelligence`, `crm.objects.companies.read`                                                        |
 | `deals_web_analytics`       | `business-intelligence`, `crm.objects.deals.read`                                                            |
@@ -119,20 +141,24 @@ To set up a Private App, you must manually configure scopes to ensure Airbyte ca
      :::note HubSpot Authentication issues
      You may encounter an error during the authentication process in the popup window with the message `An invalid scope name was provided`. To resolve this, close the window and retry authentication.
      :::
-   - (Not Recommended) To authenticate using a Private App, select **Private App** and enter the Access Token for your HubSpot account.
-
-<FieldAnchor field="start_date">
-
-6. (Optional) For **Start date**, use the provided datepicker or enter the date in the following format: `yyyy-mm-ddThh:mm:ssZ`. Data added on and after this date will be replicated. If this is not set, "2006-06-01T00:00:00Z" (the date HubSpot was created) will be used as a start date.
-
-</FieldAnchor>
+   - (Not Recommended) To authenticate using a Private App, select **Private App** and enter the Access Token for your HubSpot account. A [Service Key](#service-keys) goes in the same field.
 
 <!-- markdownlint-disable MD029 -->
 
-7. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams.
-8. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
-9. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
-10. Click **Set up source** and wait for the tests to complete.
+<FieldAnchor field="start_date">
+
+6. (Optional) For **Start date**, use the provided datepicker or enter a UTC timestamp, such as `2026-01-01T00:00:00Z`. For incremental streams, this sets the earliest cursor timestamp to sync. For `contacts` and `deals`, the cursor tracks last-modified time, so records created before this date can still be synced if they were modified afterward. If this is not set, `2006-06-01T00:00:00Z` is used as the start date.
+
+</FieldAnchor>
+
+7. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams. For `contacts`, `deals`, and custom objects, set it to at least the duration of the first incremental sync. See [Missing records](#limitations--troubleshooting) in Troubleshooting.
+8. (Optional) Set the **CRM Search Window Size** in days (1 to 30, default 30). CRM Search streams read records in date windows of this size and save progress only after a whole window has been read. If a large share of your records was modified within a few weeks, lower this value (for example to `7` or `1`) so that a failed sync keeps more of its progress. Custom object and association streams don't use this setting. See [Syncs that never save progress](#limitations--troubleshooting).
+9. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
+10. (Optional) To sync history for only some properties, list their internal names in **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties**. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
+11. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
+12. (Optional) Enable **Prefix custom objects that share a name with a built-in stream** if connection setup fails with a duplicate stream name error. See [Custom objects that share a name with a built-in stream](#custom-objects-that-share-a-name-with-a-built-in-stream).
+13. (Optional) Set the **Number of concurrent threads** between 1 and 40. The default is 10. See [Sync concurrency](#sync-concurrency).
+14. Click **Set up source** and wait for the tests to complete.
 
 <!-- markdownlint-enable MD029 -->
 <!-- /env:cloud -->
@@ -145,35 +171,83 @@ To set up a Private App, you must manually configure scopes to ensure Airbyte ca
 2. From the Airbyte UI, click **Sources**, then click on **+ New Source** and select **HubSpot** from the list of available sources.
 3. Enter a **Source name** of your choosing.
 4. From the **Authentication** dropdown, select your chosen authentication method:
-   - (Recommended) To authenticate using a Private App, select **Private App** and enter the Access Token for your HubSpot account.
+   - (Recommended) To authenticate using a Private App, select **Private App** and enter the Access Token for your HubSpot account. A [Service Key](#service-keys) goes in the same field.
    - (Not Recommended:) To authenticate using OAuth, select **OAuth** and enter your Client ID, Client Secret, and Refresh Token.
-5. (Optional) For **Start date**, use the provided datepicker or enter the date in the following format:
-   `yyyy-mm-ddThh:mm:ssZ`. The data added on and after this date will be replicated. If not set, "2006-06-01T00:00:00Z" (HubSpot creation date) will be used as start date. It's recommended to provide a start date relevant to your data to optimize synchronization.
-6. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams.
-7. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
-8. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
-9. Click **Set up source** and wait for the tests to complete.
+5. (Optional) For **Start date**, use the provided datepicker or enter a UTC timestamp, such as `2026-01-01T00:00:00Z`. For incremental streams, this sets the earliest cursor timestamp to sync. For `contacts` and `deals`, the cursor tracks last-modified time, so records created before this date can still be synced if they were modified afterward. If this is not set, `2006-06-01T00:00:00Z` is used as the start date.
+6. (Optional) Set the **CRM Search Lookback Window** in minutes to re-fetch data for CRM Search streams (e.g. contacts, companies, deals, tickets) for a specified number of minutes before the state from the previous sync. This helps capture missing records in CRM Search streams. For `contacts`, `deals`, and custom objects, set it to at least the duration of the first incremental sync. See [Missing records](#limitations--troubleshooting) in Troubleshooting.
+7. (Optional) Set the **CRM Search Window Size** in days (1 to 30, default 30). CRM Search streams read records in date windows of this size and save progress only after a whole window has been read. If a large share of your records was modified within a few weeks, lower this value (for example to `7` or `1`) so that a failed sync keeps more of its progress. Custom object and association streams don't use this setting. See [Syncs that never save progress](#limitations--troubleshooting).
+8. (Optional) Set the **Property History Lookback Window** in minutes to re-fetch data for property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`). This helps capture records that may be missed due to cursor drift caused by HubSpot calculated properties. A value of `43200` (30 days) is a reasonable starting point.
+9. (Optional) To sync history for only some properties, list their internal names in **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties**. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
+10. (Optional) Enable **Treat dynamic number and boolean properties as strings** if your destination rejects records because HubSpot returns values that don't match the declared `number` or `boolean` type. See [Destination type conversion errors](#limitations--troubleshooting) in Troubleshooting for details.
+11. (Optional) Enable **Prefix custom objects that share a name with a built-in stream** if connection setup fails with a duplicate stream name error. See [Custom objects that share a name with a built-in stream](#custom-objects-that-share-a-name-with-a-built-in-stream).
+12. (Optional) Set the **Number of concurrent threads** between 1 and 40. The default is 10. See [Sync concurrency](#sync-concurrency).
+13. Click **Set up source** and wait for the tests to complete.
+
+<!-- /env:oss -->
+
+<FieldAnchor field="num_worker">
+
+### Sync concurrency
+
+**Number of concurrent threads** sets how many streams and partitions the connector reads at the same time. It accepts a value from 1 to 40, and defaults to 10.
+
+The connector paces its own requests to stay inside HubSpot's limits: 5 requests per second for CRM search endpoints, and 10 per second for everything else. More threads don't raise those ceilings, so they help most on streams whose runtime is dominated by HubSpot's response times rather than by the request budget. That includes streams that make extra requests behind each page or record, such as `deals` and the other CRM search streams, which fetch associations for every page, and `campaigns` and `flows`, which fetch details for every record.
+
+Lower the value if other integrations share the same HubSpot account and you see repeated 429 responses in your sync logs. Fewer threads spread the same requests over a longer time, but they don't change how many requests a sync makes, so lowering this value won't help if you're exhausting your account's [daily request limit](#rate-limiting). Enable fewer streams or shorten the backfill window instead.
+
+Versions before 6.8.1 ignored this field and always used 10 threads, so upgrade before you tune it.
+
+</FieldAnchor>
 
 <FieldAnchor field="enable_experimental_streams">
 
 ### Experimental streams
 
-Enable the **Enable experimental streams** toggle to sync the Web Analytics streams. These read HubSpot's [Events API](https://developers.hubspot.com/docs/api/events/web-analytics) (`/events/event-occurrences/2026-03`) and emit web analytics events (page views and form submissions) for each parent object:
+Enable the **Enable experimental streams** toggle to add the `flows` stream and 12 Web Analytics streams to the catalog.
 
-- `contacts_web_analytics`
-- `companies_web_analytics`
-- `deals_web_analytics`
-- `tickets_web_analytics`
-- `engagements_calls_web_analytics`
-- `engagements_emails_web_analytics`
-- `engagements_meetings_web_analytics`
-- `engagements_notes_web_analytics`
-- `engagements_tasks_web_analytics`
-- `goals_web_analytics`
-- `line_items_web_analytics`
-- `products_web_analytics`
+The `flows` stream syncs full workflow definitions from HubSpot's [Automation v4 workflows API](https://developers.hubspot.com/docs/reference/api/automation/create-manage-workflows). See [Flows vs. workflows](#flows-vs-workflows).
 
-These streams require HubSpot Marketing Hub Enterprise and the `business-intelligence` scope in addition to each stream's parent-object read scope (see the scopes table in [Step 2](#step-2-configure-the-scopes-for-your-streams-private-app-only)). They begin syncing from the configured **Start date** with fresh state.
+The rest of this section covers the Web Analytics streams. Each Web Analytics stream reads HubSpot's [event occurrences endpoint](https://developers.hubspot.com/docs/api-reference/latest/events/retrieve-events/get-events) (`GET /events/event-occurrences/2026-03`) and emits the page views (`e_visited_page`) and form submissions (`e_submitted_form`) that HubSpot attributes to records of one CRM object type.
+
+| Stream                               | Records read for each                | HubSpot `objectType` |
+| :----------------------------------- | :----------------------------------- | :------------------- |
+| `contacts_web_analytics`             | record in `contacts`                 | `contact`            |
+| `companies_web_analytics`            | record in `companies`                | `company`            |
+| `deals_web_analytics`                | record in `deals`                    | `deal`               |
+| `tickets_web_analytics`              | record in `tickets`                  | `ticket`             |
+| `engagements_calls_web_analytics`    | record in `engagements_calls`        | `calls`              |
+| `engagements_emails_web_analytics`   | record in `engagements_emails`       | `emails`             |
+| `engagements_meetings_web_analytics` | record in `engagements_meetings`     | `meetings`           |
+| `engagements_notes_web_analytics`    | record in `engagements_notes`        | `notes`              |
+| `engagements_tasks_web_analytics`    | record in `engagements_tasks`        | `tasks`              |
+| `goals_web_analytics`                | record in `goals`                    | `goal_targets`       |
+| `line_items_web_analytics`           | record in `line_items`               | `line_item`          |
+| `products_web_analytics`             | record in `products`                 | `product`            |
+
+#### Access requirements
+
+Check the [Events API's supported products](https://developers.hubspot.com/docs/api/events/web-analytics) for the HubSpot subscription needed to read event occurrences. Seeing an event type in HubSpot's API responses doesn't prove your account can read its occurrences: HubSpot returns event types even when your subscription doesn't include the associated feature.
+
+These streams need the `business-intelligence` scope in addition to the parent object's read scope, which the connector uses to list the parent records. See the scopes table in [Step 2](#step-2-configure-the-scopes-for-your-streams-private-app-only) for the exact scope per stream.
+
+If you authenticate with OAuth, `business-intelligence` and `crm.objects.line_items.read` were added to the scopes Airbyte requests in version 6.8.0. Sources authorized before that version may not have them. If these streams return 403 errors, open the HubSpot source's settings and re-authenticate, then refresh the source schema.
+
+The OAuth app must also be registered for these scopes. For Airbyte Cloud's managed OAuth, Airbyte must enable them on the shared HubSpot app; re-authenticating cannot grant scopes that the app isn't registered for. If the required scopes aren't available through managed OAuth, use a Private App or Service Key with the required scopes, or use your own OAuth app on Airbyte Open Source.
+
+#### Sync behavior
+
+These streams sync incrementally on the `occurredAt` timestamp, and Airbyte keeps a separate cursor for each parent record and event type. Because HubSpot returns events for one object at a time, the initial backfill issues at least one request per parent record, per event type, per 30-day window between your **Start date** and now. On a portal with tens of thousands of contacts, that first sync adds up quickly against your account's [daily API limit](#rate-limiting). Later syncs resume from each parent-record/event-type partition's saved cursor, so they only request the windows after that partition's last event.
+
+To keep the volume manageable:
+
+- Enable only the Web Analytics streams you plan to use. All 12 appear in the catalog once the toggle is on, and each one fans out over its own parent object.
+- Set **Start date** to the earliest date you actually need events for. If you leave it empty, the connector backfills from `2006-06-01T00:00:00Z`. Keep in mind that **Start date** also limits which parent records the connector finds: it lists parents from the parent object stream, which filters on the parent's own last-modified date, so a recent **Start date** omits events for older records that haven't been modified since then.
+
+These streams don't reuse state from connector versions 5.7.0 and earlier, so the first sync after you enable them backfills from **Start date** even if the same stream synced before version 5.8.0 removed it.
+
+#### Record shape
+
+Each record contains the event's `id`, `objectId`, `objectType`, `eventType`, and `occurredAt`, plus the event's `hs_` properties flattened to the top level as `properties_hs_page_url`, `properties_hs_referrer`, `properties_hs_utm_source`, and so on. Unlike other HubSpot streams, which keep both the nested `properties` object and its flattened copies, these streams emit only the flattened fields.
 
 </FieldAnchor>
 
@@ -187,7 +261,7 @@ Configure these fields for each association stream:
 
 - **From Object**: The source object type, such as `tickets`, `deals`, or `contacts`.
 - **To Object**: The target object type, such as `companies` or `contacts`.
-- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`.
+- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`. A stream name can't contain `{{`, `{%` or `{#`. A name that contains `{` or `\`, such as `Budget {FY26}`, also can't be wrapped in quotes, start or end with a space, span more than one line or contain ` #`.
 
 For example, set **From Object** to `tickets` and **To Object** to `companies` to create the `associations_tickets_companies` stream. After you add or edit association stream settings, refresh the source schema so the generated streams appear in the catalog.
 
@@ -199,9 +273,9 @@ Association stream records include:
 - `category`: The association category, such as `HUBSPOT_DEFINED` or `USER_DEFINED`.
 - `label`: The association label. This is `null` for unlabeled associations.
 
-Association streams sync incrementally. Only associations for records modified since the last sync are fetched.
+Association streams sync in Full Refresh mode: the stream itself tracks no incremental cursor. Each sync reads every parent record modified since the configured start date and fetches its associations.
 
-If you authenticate with a Private App, grant read scopes for both selected objects. For example, a tickets-to-companies association stream needs the `tickets` and `crm.objects.companies.read` scopes.
+If you authenticate with a Private App or Service Key, grant read scopes for both selected objects. For example, a tickets-to-companies association stream needs the `tickets` (or, for a Service Key, `crm.objects.tickets.read`) and `crm.objects.companies.read` scopes.
 
 </FieldAnchor>
 
@@ -215,7 +289,7 @@ Configure these fields for each custom object association stream:
 
 - **From Object**: The source object name or identifier.
 - **To Object**: The target object name or identifier.
-- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`.
+- **Stream Name**: Optional. If you leave this empty, Airbyte names the stream `associations_<from_object>_<to_object>`. A stream name can't contain `{{`, `{%` or `{#`. A name that contains `{` or `\`, such as `Budget {FY26}`, also can't be wrapped in quotes, start or end with a space, span more than one line or contain ` #`.
 
 After you add or edit custom object association stream settings, refresh the source schema so the generated streams appear in the catalog.
 
@@ -224,11 +298,15 @@ For custom objects, use either:
 - The custom object's `fullyQualifiedName`, such as `p_my_custom_object`.
 - The custom object's `objectTypeId`, such as `2-12345`.
 
+Don't use the custom object's display name or the bare name without the `p_` prefix. HubSpot can't resolve those, and the sync fails with a configuration error that names the `from_object` or `to_object` field. To find both identifiers, call HubSpot's [`GET /crm/v3/schemas`](https://developers.hubspot.com/docs/api-reference/crm-schemas-v3/core/get-crm-v3-schemas) endpoint, which returns `objectTypeId` and `fullyQualifiedName` for every custom object in your account.
+
 You can use standard object names, such as `contacts`, `companies`, or `deals`, for the standard-object side of the relationship.
 
-Custom object association streams emit the same fields as standard association streams: `from_id`, `to_id`, `association_type_id`, `category`, and `label`. They also sync incrementally, the same way as standard association streams.
+Enter each object name or identifier as it is, without quotes. Object names and identifiers can't contain `{`, `\` or `#`.
 
-If you authenticate with a Private App, grant `crm.objects.custom.read` and the read scope for any standard object in the relationship.
+Custom object association streams emit the same fields as standard association streams: `from_id`, `to_id`, `association_type_id`, `category`, and `label`. Like standard association streams, they sync in Full Refresh mode.
+
+If you authenticate with a Private App or Service Key, grant `crm.objects.custom.read` and the read scope for any standard object in the relationship.
 
 </FieldAnchor>
 
@@ -236,7 +314,7 @@ If you authenticate with a Private App, grant `crm.objects.custom.read` and the 
 
 ## Supported sync modes
 
-The HubSpot source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The HubSpot source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental
@@ -269,12 +347,14 @@ The HubSpot source connector supports the following streams:
 - [Engagements Meetings](https://developers.hubspot.com/docs/api/crm/meetings) \(Incremental\)
 - [Engagements Notes](https://developers.hubspot.com/docs/api/crm/notes) \(Incremental\)
 - [Engagements Tasks](https://developers.hubspot.com/docs/api/crm/tasks) \(Incremental\)
+- [Engagements Task Pipelines](https://developers.hubspot.com/docs/api/crm/pipelines) \(Client-Side Incremental\)
 - [Forms](https://developers.hubspot.com/docs/api/marketing/forms) \(Client-Side Incremental\)
 - [Form Submissions](https://developers.hubspot.com/docs/api/marketing/forms) \(Client-Side Incremental\)
 - [Goals](https://developers.hubspot.com/docs/api/crm/goals) \(Incremental\)
 - [Leads](https://developers.hubspot.com/docs/api/crm/leads) \(Incremental\)
 - [List Memberships](https://developers.hubspot.com/docs/reference/api/crm/lists#retrieve-records-with-list-memberships) \(Full Refresh\)
 - [Line Items](https://developers.hubspot.com/docs/api/crm/line-items) \(Incremental\)
+- [Listings](https://developers.hubspot.com/docs/api-reference/latest/crm/objects/listings/guide) \(Incremental\)
 - [Marketing Emails](https://developers.hubspot.com/docs/api-reference/marketing-marketing-emails-v3-v3/marketing-emails/get-marketing-v3-emails-) \(Incremental\)
 - [Owners](https://developers.hubspot.com/docs/api/crm/owners) \(Client-Side Incremental\)
 - [Owners Archived](https://developers.hubspot.com/docs/api/crm/owners) \(Client-Side Incremental)
@@ -288,12 +368,43 @@ The HubSpot source connector supports the following streams:
 - [Tickets](https://developers.hubspot.com/docs/api/crm/tickets) \(Incremental\)
 - [Ticket Pipelines](https://developers.hubspot.com/docs/api/crm/pipelines) \(Client-Side Incremental\)
 - [Workflows](https://developers.hubspot.com/docs/api/automation/workflows) \(Client-Side Incremental\)
+- [Flows](https://developers.hubspot.com/docs/reference/api/automation/create-manage-workflows) \(Client-Side Incremental, experimental\)
+- [Web Analytics](https://developers.hubspot.com/docs/api-reference/latest/events/retrieve-events/get-events) for contacts, companies, deals, tickets, goals, line items, products, and each engagement type, such as `contacts_web_analytics` \(Incremental\). These streams only appear when you enable [experimental streams](#experimental-streams).
 - [Account Details](https://developers.hubspot.com/docs/api-reference/account-account-info-v3/details/get-account-info-v3-details) \(Full Refresh\)
-- [Association streams](https://developers.hubspot.com/docs/api-reference/latest/crm/associations/associate-records/batch/get-associations) for standard objects, such as `associations_tickets_companies` \(Incremental\)
-- [Custom object association streams](https://developers.hubspot.com/docs/api-reference/latest/crm/associations/associate-records/batch/get-associations) for custom-to-standard or custom-to-custom associations \(Incremental\)
+- [Association streams](https://developers.hubspot.com/docs/api-reference/latest/crm/associations/associate-records/batch/get-associations) for standard objects, such as `associations_tickets_companies` \(Full Refresh\)
+- [Custom object association streams](https://developers.hubspot.com/docs/api-reference/latest/crm/associations/associate-records/batch/get-associations) for custom-to-standard or custom-to-custom associations \(Full Refresh\)
 
 ### Entity-Relationship Diagram (ERD)
+
 <EntityRelationshipDiagram></EntityRelationshipDiagram>
+
+### Notes on the `contacts` and `deals` streams
+
+Starting with version 6.14.1 for `contacts` and 6.14.2 for `deals`, Full Refresh syncs and incremental syncs without saved state read from HubSpot's CRM list endpoints. This avoids omitting records that are modified after the connector generates its CRM Search date ranges. Subsequent incremental syncs with saved state use CRM Search, filtering on `lastmodifieddate` for contacts and `hs_lastmodifieddate` for deals. The `contacts_web_analytics` and `deals_web_analytics` streams continue to use CRM Search to find parent records.
+
+If an earlier connector version omitted records, upgrade to 6.14.2 or later and [refresh the data](/platform/operator-guides/refreshes) for the affected `contacts` or `deals` stream to recover records that might fall before its saved cursor. Before the sync, set **CRM Search Lookback Window** to at least the duration of the initial sync, in minutes, to capture edits made while that sync runs. See [Missing records](#limitations--troubleshooting) for details.
+
+### Flows vs. workflows
+
+The connector exposes HubSpot automations through two independent streams. Neither replaces the other, and both can be synced at the same time.
+
+| | `workflows` | `flows` |
+| --- | --- | --- |
+| HubSpot API | Legacy `GET /automation/v3/workflows` | `GET /automation/v4/flows` |
+| Availability | Always available | Requires **Enable experimental streams** |
+| Content | Inventory metadata only (name, type, enabled, counters, migration status) | Full workflow definitions |
+| `id` type | Integer | String |
+| Cursor format | Epoch milliseconds | ISO 8601 date-time |
+
+Use `flows` when you need the workflow definition itself rather than an inventory: the `actions` action graph, `enrollmentCriteria`, `dataSources`, `enrollmentSchedule`, `timeWindows`, `blockedDates`, goal and suppression filter branches, and un-enrollment settings.
+
+A few things to know about the `flows` stream:
+
+- **It costs one extra API call per flow.** The list endpoint returns summaries only, so the connector fetches `GET /automation/v4/flows/{flowId}` for every flow it emits. Because filtering happens before enrichment, incremental syncs only pay this cost for flows that changed since the previous sync.
+- **It covers more than contact-based workflows.** The v4 API returns contact-based workflows (`type` of `CONTACT_FLOW`), workflows based on other objects such as deals or tickets (`type` of `PLATFORM_FLOW`), and action sets (`flowType` of `ACTION_SET`). Filter on `type` and `flowType` downstream if you only want some of them.
+- **Flows are not joinable to workflows by `id`.** The two APIs use different identifier spaces. HubSpot exposes `POST /automation/v4/workflow-id-mappings/batch/read` to translate between them; the connector does not call it.
+- **Inaccessible flows degrade rather than fail.** HubSpot requires a sensitive data read scope for workflows that reference [sensitive data](https://knowledge.hubspot.com/account-security/store-sensitive-data) properties: `crm.objects.contacts.sensitive.read`, `crm.objects.companies.sensitive.read`, `crm.objects.deals.sensitive.read`, or `crm.objects.custom.sensitive.read`, depending on the workflow's object type. If a detail request fails for any reason, the connector logs a warning naming the flow and emits only the summary fields from the list endpoint (`id`, `name`, `flowType`, `isEnabled`, `objectTypeId`, `revisionId`, `createdAt`, `updatedAt`, `uuid`), so one restricted flow doesn't fail the whole stream. To recover full definitions for previously synced summaries, add the missing scope to your app and [refresh the data](/platform/operator-guides/refreshes) for the `flows` stream. An incremental sync alone can skip those flows because the connector filters on `updatedAt` before fetching details.
+- **The upstream API is in beta.** HubSpot documents the v4 workflows API as a beta that's subject to change, which is why the stream sits behind the experimental toggle. The `actions`, `enrollmentCriteria`, `dataSources`, and filter-branch fields are typed as free-form objects so that new HubSpot action or criteria subtypes do not break syncs.
 
 ### Notes on the `property_history` streams
 
@@ -302,6 +413,12 @@ The property history streams (`contacts_property_history`, `companies_property_h
 HubSpot calculated properties — formula fields, rollup summaries, and analytics properties such as `hs_analytics_*` — always have a timestamp that mirrors the time of the latest sync, not the time of the last user-initiated change. This causes the sync cursor to advance past records that have not yet been synced, which can result in missing records.
 
 To mitigate this, configure the **Property History Lookback Window** in the source settings. A value of `43200` (30 days) is a reasonable starting point. Because these streams use Append + Deduped sync mode, duplicate records from the lookback period are handled automatically.
+
+By default, these streams request history for every property on the object, which can generate many API requests and a large volume of records. To sync history for only the properties you need, set **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties** to a list of property internal names, such as `dealstage` or `lifecyclestage`. Each setting applies only to its own stream. If a list is empty or not set, that stream syncs history for all properties.
+
+- Use the property's internal name, not its label. Names must match exactly, including case. Custom properties work the same way as default properties. For default internal names, see HubSpot's default [deal](https://knowledge.hubspot.com/properties/hubspots-default-deal-properties), [contact](https://knowledge.hubspot.com/properties/hubspots-default-contact-properties), and [company](https://knowledge.hubspot.com/properties/hubspot-crm-default-company-properties) properties.
+- The connector drops any name that doesn't match a property on the object. If none of the names match, the sync doesn't fail, but the stream emits no property history.
+- If you add a property to the list after the stream has already synced, the connector only emits that property's changes that are newer than the saved cursor, minus any **Property History Lookback Window**. To backfill the full history of a newly added property, clear the stream's data or run a **Refresh data** sync for it.
 
 ### Notes on the `engagements` stream
 
@@ -321,6 +438,27 @@ To mitigate this, configure the **Property History Lookback Window** in the sour
 - **EngagementsAll** if either of these criteria are not met.
 
 Because of this, the `engagements` stream can be slow to sync if it hasn't synced within the last 30 days and/or is generating large volumes of new data. To accommodate for this limitation, we recommend scheduling more frequent syncs.
+
+### Notes on the `deal_pipelines` stream
+
+Upgrade to version 6.13.3 or later before HubSpot [retires Pipelines API V1 on December 4, 2026](https://developers.hubspot.com/changelog/pipelines-api-v1-sunset). Earlier connector versions use the V1 endpoint for `deal_pipelines`, which stops working after that date.
+
+Starting with version 6.13.3, the stream reads from HubSpot's [Pipelines API `2026-09`](https://developers.hubspot.com/docs/api-reference/latest/crm/pipelines/get-pipelines). The connector converts the records back to the V1 shape, preserving the `pipelineId` primary key, the `updatedAt` cursor in epoch milliseconds, and saved state. You don't need to reset the stream when upgrading. A few details of the output differ from earlier versions:
+
+- The new API doesn't return `default`. The connector sets it to `true` when `pipelineId` is `default`, which is HubSpot's built-in deal pipeline, and to `false` for every other pipeline.
+- The new API doesn't return `objectType` or `objectTypeId`. The connector sets them to `DEAL` and `0-3`, the values V1 returned for deal pipelines.
+- Each item in `stages` has a new `writePermissions` field.
+- Stages of the built-in pipeline can have `updatedAt` set to `0` instead of `null`.
+- Stages within a pipeline can be listed in a different order.
+
+### Notes on the `engagements_task_pipelines` stream
+
+The `engagements_task_pipelines` stream reads HubSpot's `GET /crm/v3/pipelines/tasks` endpoint and emits one record per task pipeline, with that pipeline's stages nested in the `stages` array. Tasks in `engagements_tasks` only store a stage ID in the `hs_pipeline_stage` property, so use this stream to look up each task's stage label and whether the stage counts as open or closed:
+
+- Join `stages[].id` to `properties_hs_pipeline_stage` (or `properties.hs_pipeline_stage`) on `engagements_tasks`. Both are strings. HubSpot's default task stages have UUID IDs, but stages you add later in HubSpot get numeric IDs such as `5996831934`, so don't cast the join key to an integer.
+- Each stage's `metadata` object stores its state as strings, not booleans or enums: `isClosed` is `"true"` or `"false"`, and `state` is `"OPEN"` or `"CLOSED"`. Task stages don't use the `ticketState` key that ticket stages use.
+
+The connector requests all task pipelines in a single call on every sync. In incremental mode, it then emits only the pipelines whose `updatedAt` is newer than the saved cursor, and uses `createdAt` for any pipeline that HubSpot returns without an `updatedAt`.
 
 ### Notes on the `Forms` and `Form Submissions` stream
 
@@ -344,9 +482,21 @@ First you need to give the connector some additional permissions:
 
 - **If you are using OAuth on Airbyte Cloud** go to the HubSpot source settings page in the Airbyte UI and re-authenticate via OAuth to allow Airbyte the permissions to access custom objects.
 
-- **If you are using OAuth on OSS or Private App auth** go into the HubSpot UI where you created your Private App or OAuth application and add the `crm.objects.custom.read` scope to your app's scopes. See [HubSpot's scopes documentation](https://developers.hubspot.com/docs/api/working-with-oauth#scopes).
+- **If you are using OAuth on OSS, Private App, or Service Key auth** go into the HubSpot UI where you created your Private App, Service Key, or OAuth application and add the `crm.objects.custom.read` scope to its scopes. See [HubSpot's scopes documentation](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/scopes).
 
 Then, go to the schema tab of your connection and click **refresh source schema** to pull in those new streams for syncing.
+
+<FieldAnchor field="prefix_colliding_custom_objects">
+
+#### Custom objects that share a name with a built-in stream
+
+The connector names each custom object stream after the custom object's `name`. If that name matches a built-in stream, such as a custom object named `form_submissions`, the catalog contains two streams with the same name, and connection setup fails with a duplicate stream name error.
+
+To fix this, enable **Prefix custom objects that share a name with a built-in stream** (`prefix_colliding_custom_objects`), then refresh the source schema. The connector renames each colliding custom object stream to `custom_object_<name>`, for example `custom_object_form_submissions`. Custom objects whose names don't collide keep their names. The setting is off by default, so existing stream names don't change when you upgrade.
+
+If an existing connection used a colliding stream name, inspect its destination data before you continue syncing with the new catalog. Select `custom_object_<name>` if you want the custom object's data. Because the renamed stream has a different name, it usually writes to a different destination table.
+
+</FieldAnchor>
 
 ## Limitations & Troubleshooting
 
@@ -357,7 +507,10 @@ Expand to see details about HubSpot connector limitations and troubleshooting.
 
 ### Rate limiting
 
-The connector is restricted by normal HubSpot [rate limits](https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines). The burst limit applies per app, and the daily limit is shared across all apps within the same HubSpot account.
+HubSpot's [rate limits](https://developers.hubspot.com/docs/developer-tooling/platform/usage-guidelines) depend on your authentication method and subscription:
+
+- Public OAuth apps, including Airbyte Cloud's OAuth integration, are limited to 110 requests per 10 seconds per installed HubSpot account, excluding CRM Search requests.
+- Private Apps and Service Keys use the limits below. The burst limit applies per app or key, and the daily limit is shared across the HubSpot account.
 
 | Product tier               | Burst (per 10 seconds) | Daily (per account)           |
 | :------------------------- | :--------------------- | :---------------------------- |
@@ -365,6 +518,8 @@ The connector is restricted by normal HubSpot [rate limits](https://developers.h
 | Professional               | 190                    | 625,000                       |
 | Enterprise                 | 190                    | 1,000,000                     |
 | API Limit Increase add-on  | 250                    | +1,000,000 per add-on (max 2) |
+
+CRM Search requests have a separate limit of 5 requests per second. The connector throttles CRM Search requests to that rate and other requests to 100 per 10 seconds, even if your HubSpot plan allows more. It retries `429` responses using `Retry-After` when available, with exponential backoff as a fallback.
 
 ### Custom properties sync slowly
 
@@ -406,9 +561,9 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
   }
   ```
 
-- **401 Unauthorized Error (Private App Token)**
+- **401 Unauthorized Error (Private App Token or Service Key)**
 
-  If you authenticate using a Private App access token and receive a 401 Unauthorized error, the connector fails immediately with a configuration error asking you to update your token. Private App tokens are static and cannot be refreshed, so retrying won't help. To resolve this, generate a new access token in your [HubSpot Private App settings](https://developers.hubspot.com/docs/api/private-apps) and update the connector configuration.
+  If you authenticate using a Private App access token or a Service Key and receive a 401 Unauthorized error, the connector fails immediately with a configuration error asking you to update your token. These tokens are static and cannot be refreshed, so retrying won't help. To resolve this, generate a new access token in your [HubSpot Private App settings](https://developers.hubspot.com/docs/apps/legacy-apps/private-apps/overview) or [rotate your Service Key](https://developers.hubspot.com/docs/apps/developer-platform/build-apps/authentication/account-service-keys) and update the connector configuration.
 
   If you authenticate using OAuth, the connector automatically refreshes expired tokens and retries the request. No action is needed unless the error persists, in which case you should re-authenticate the connector.
 
@@ -421,19 +576,31 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
 
     `feedback_submissions`: Service Hub Professional account
 
-    `marketing_emails`: Market Hub Starter account
+    `marketing_emails`: Marketing Hub Starter account
 
     `workflows`: Sales, Service, and Marketing Hub Professional accounts
+
+    `flows`: a Professional or Enterprise subscription to Marketing Hub, Sales Hub, Service Hub, Content Hub, Commerce Hub, or Data Hub
 
 - Check out common troubleshooting issues for the HubSpot source connector on our [Airbyte Forum](https://github.com/airbytehq/airbyte/discussions).
 
 - **Missing records** in CRM Search streams (`deals`, `companies`, `engagements_calls`, `engagements_emails`, `engagements_meetings`, `engagements_notes`, `engagements_tasks`, `contacts`, `deal_splits`, `leads`, `tickets`):
   - If you notice missing records during incremental syncs, it may be due to irregularities in HubSpot's API behavior.
   - To mitigate this, configure the **CRM Search Lookback Window** in the source settings. This re-fetches data for a specified number of minutes before the state from the previous sync, helping to capture missing records.
+  - `contacts`, `deals`, and custom objects read their first incremental sync (and any sync after a reset or refresh) from the list endpoint instead of CRM Search. That sync can save a cursor later than the time it started. A record that was already read and was then edited before the sync finished is not picked up by the next sync. Set the **CRM Search Lookback Window** to at least the duration of that first sync, in minutes. With **Incremental | Append + Deduped**, the records fetched again are deduplicated.
+
+- **Syncs that never save progress** in CRM Search streams (`companies`, `contacts`, `deals`, `deal_splits`, `engagements_calls`, `engagements_emails`, `engagements_meetings`, `engagements_notes`, `engagements_tasks`, `leads`, `listings` and `tickets`):
+  - These streams read records in date windows (30 days by default) and save progress only after a whole window has been read. When many records were modified within the same few weeks, a single window can take many hours to read. If the sync fails before the window is finished, the next attempt reads that window again from the beginning, and with an Append sync mode the records it already wrote are written again.
+  - To make each attempt keep more of its progress, lower the **CRM Search Window Size** (for example to `7` or `1`). Smaller windows make more requests: about one per window, even when a window is empty. Each stream pays this separately, and all of them share HubSpot's limit of 5 search requests per second. A stream pays it once, while its saved cursor moves from the start date to recent data. For example, with 1-day windows and the default start date (2006), each stream makes about 7,500 requests. A new connection that syncs ten of these streams makes about 75,000, which takes about 4 hours. To avoid this, set a **Start date** close to your oldest records.
+  - The smallest window is 1 day. If more records were modified on a single day than one sync attempt can read (for example after an import or a workflow that updated every record), that day's window still starts over on every attempt, and lowering the setting doesn't help.
+  - Until the first window that contains records is finished, the saved cursor stays at the start date even when earlier, empty windows have been read.
+  - `contacts` and `deals` read a sync without saved state (the first sync, or one after a reset or refresh) from the list endpoint, which doesn't use windows. The setting applies to their later syncs.
+  - Custom object streams and association streams don't use this setting. A custom object stream reads each incremental sync as a single window, from its saved cursor to the time of the sync, so it saves progress only when the sync finishes. Association streams always read their parent objects in 30-day windows.
 
 - **Missing records** in property history streams (`deals_property_history`, `contacts_property_history`, `companies_property_history`):
   - HubSpot calculated properties (formula fields, rollup summaries, analytics properties) can emit timestamps ahead of user-initiated changes, causing the sync cursor to advance past records that have not yet been synced.
   - To mitigate this, configure the **Property History Lookback Window** in the source settings. A value of `43200` (30 days) is recommended. Since these streams use Append + Deduped sync mode, duplicate records from the lookback period are handled automatically.
+  - If you don't need the history of calculated properties, leave them out of **Deals Property History Properties**, **Contacts Property History Properties**, or **Companies Property History Properties** so their timestamps don't advance the cursor. See [Notes on the `property_history` streams](#notes-on-the-property_history-streams).
 
 - **Destination type conversion errors on dynamic `number` / `boolean` properties** (for example, `JSON → NUMERIC`, `JSON → BOOL`, or decimal-precision / scale errors on fields like `hs_hd_ticket_ids`, `zendesk_requester_id`, `hs_task_send_default_reminder`, or any `companies.properties.*` field):
   - HubSpot sometimes declares a property as `number` or `boolean` but returns values that cannot be cast to that type — for example, semicolon-separated IDs (`"3092727991;3881228353;15895321999"`) in a `number` field, multi-value text in a `boolean` field, or numbers beyond the declared precision. When that happens the connector emits the raw string, but because the published schema still says `number` / `boolean`, strict destinations reject the record.
@@ -444,6 +611,18 @@ If you use [custom properties](https://knowledge.hubspot.com/properties/create-a
     2. Click **Refresh source schema** and save the updated catalog — the affected columns should now be `string`.
     3. Trigger a **Refresh data** sync (or clear the affected streams and run a new sync) so the destination tables are rewritten with the new column type and previously-rejected records are re-emitted as strings.
   - The same steps apply if you later disable the toggle — refresh the schema and the data so the destination column types match the new catalog.
+
+- **`ValueError: No format in [...] matching True` before any records sync**:
+  - Versions 6.6.0 through 6.8.1 crash at startup, failing the whole sync, if a connection previously synced an association stream in full refresh mode and that stream no longer syncs as full refresh — for example, because you deselected it, or because its sync mode changed to incremental. The connector seeds the parent object stream's incremental cursor from the association stream's saved state, and a full refresh stream's saved state isn't a valid cursor value.
+  - Upgrade the source to version 6.8.2 or later. Affected connections recover on their next sync, with no configuration or catalog change needed.
+
+- **A custom object association stream with `from_object: contacts` emits no records**:
+  - In versions 6.6.0 through 6.13.1, a `custom_object_association_streams` entry whose `from_object` is `contacts` filters parent contacts on `hs_lastmodifieddate`. Contacts store their last-modified time in `lastmodifieddate` instead, so the stream finds no parent contacts and syncs no associations. Standard `association_streams` entries aren't affected.
+  - Upgrade the source to version 6.13.2 or later. No configuration change is needed. Because association streams sync in Full Refresh mode, the next sync reads the associations for every matching contact.
+
+- **Missing `testing.isAbVariation` or `teams[].primary` columns in Avro or Parquet output**:
+  - Current schema-driven S3 and GCS Avro or Parquet writers drop fields the stream schema doesn't declare, and the drop isn't reported in `_airbyte_meta.changes`. Legacy destination versions can instead retain undeclared fields in `_airbyte_additional_properties`; see the [S3](/integrations/destinations/s3-migrations#upgrading-to-100) and [GCS](/integrations/destinations/gcs-migrations) migration guides. Before source version 6.9.0, the `marketing_emails` schema omitted `testing.isAbVariation` and the `owners` and `owners_archived` schemas omitted `teams[].primary`, even though HubSpot returns them.
+  - Upgrade the source to version 6.9.0 or later, then click **Refresh source schema** on the connection so the new columns reach the destination.
 
 </details>
 
@@ -456,9 +635,32 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                      |
-|:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 6.8.0 | 2026-06-24 | [80806](https://github.com/airbytehq/airbyte/pull/80806) | Restore 12 Web Analytics streams removed during the v5.8.0 manifest-only migration. Uses HubSpot's latest 2026-03 Events API endpoint with explicit `eventType` fanout. Streams require the `business-intelligence` scope (Marketing Hub Enterprise) plus each parent stream's read scope. Gated behind `enable_experimental_streams` with fresh state from `start_date`. |
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :--------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 6.16.0 | 2026-12-15 | [94407](https://github.com/airbytehq/airbyte/pull/94407) | Add the optional **CRM Search Window Size** setting (`crm_search_window_days`, 1 to 30 days, default 30). Smaller windows let CRM Search streams save progress more often, so a failed sync keeps more of what it read. |
+| 6.15.1 | 2026-12-12 | [94427](https://github.com/airbytehq/airbyte/pull/94427) | Fix `431 Request Header Fields Too Large` errors on accounts with many properties: property lists sent to list endpoints are now split into chunks of at most 8,000 characters instead of 15,000. |
+| 6.15.0 | 2026-12-01 | [94125](https://github.com/airbytehq/airbyte/pull/94125) | Resolve association stream settings, custom object names and custom object property names as plain text, so custom objects named `None`, `True` or `False` no longer fail discovery. Association object identifiers can no longer contain `{`, `\` or `#`. Association stream names can no longer contain `{{`, `{%` or `{#`, and a name that contains `{` or `\` can't be quoted, padded, multi-line or followed by ` #`. |
+| 6.14.3 | 2026-11-17 | [91554](https://github.com/airbytehq/airbyte/pull/91554) | Update dependencies |
+| 6.14.2 | 2026-11-16 | [91806](https://github.com/airbytehq/airbyte/pull/91806) | Fix `deals` silently missing records in Full Refresh: read `deals` from the list endpoint when there is no state. |
+| 6.14.1 | 2026-11-11 | [90854](https://github.com/airbytehq/airbyte/pull/90854) | Fix `contacts` silently missing records: CRM Search now pages by record ID, and Full Refresh reads `contacts` from the list endpoint. |
+| 6.14.0 | 2026-11-04 | [88970](https://github.com/airbytehq/airbyte/pull/88970) | Add `listings` stream |
+| 6.13.3 | 2026-11-04 | [90251](https://github.com/airbytehq/airbyte/pull/90251) | Migrate `deal_pipelines` to Pipelines API 2026-09 ahead of the V1 sunset. Columns, primary key and cursor are unchanged; stages gain `writePermissions`. See [Notes on the `deal_pipelines` stream](#notes-on-the-deal_pipelines-stream) |
+| 6.13.2 | 2026-11-03 | [88157](https://github.com/airbytehq/airbyte/pull/88157) | Fix custom object association streams with `from_object: contacts` emitting no records by filtering parent contacts on `lastmodifieddate` instead of `hs_lastmodifieddate`, as the standard association streams do |
+| 6.13.1 | 2026-11-03 | [89950](https://github.com/airbytehq/airbyte/pull/89950) | Update dependencies |
+| 6.13.0 | 2026-10-20 | [88415](https://github.com/airbytehq/airbyte/pull/88415) | Add optional `prefix_colliding_custom_objects` setting that renames custom object streams whose names match a built-in stream to `custom_object_<name>`, to avoid duplicate stream name errors. Off by default |
+| 6.12.2 | 2026-10-20 | [89246](https://github.com/airbytehq/airbyte/pull/89246) | Update dependencies |
+| 6.12.1 | 2026-10-13 | [87204](https://github.com/airbytehq/airbyte/pull/87204) | Update dependencies |
+| 6.12.0 | 2026-10-10 | [85854](https://github.com/airbytehq/airbyte/pull/85854) | Add experimental `flows` stream that syncs full workflow definitions from HubSpot's Automation v4 API. Available when `enable_experimental_streams` is on. The `workflows` stream is unchanged |
+| 6.11.0 | 2026-10-09 | [87604](https://github.com/airbytehq/airbyte/pull/87604) | Add `deals_property_history_properties`, `contacts_property_history_properties`, and `companies_property_history_properties` config options to limit property history streams to a configured list of properties |
+| 6.10.0 | 2026-10-05 | [86415](https://github.com/airbytehq/airbyte/pull/86415) | Add new `engagements_task_pipelines` stream exposing HubSpot task pipelines and their stages, so `engagements_tasks.properties.hs_pipeline_stage` can be resolved to a stage label and open/closed state |
+| 6.9.3 | 2026-09-22 | [86682](https://github.com/airbytehq/airbyte/pull/86682) | Update dependencies |
+| 6.9.2 | 2026-09-17 | [86350](https://github.com/airbytehq/airbyte/pull/86350) | Report an invalid `from_object`/`to_object` identifier in `custom_object_association_streams` as a configuration error instead of a generic credentials error |
+| 6.9.1 | 2026-09-15 | [86075](https://github.com/airbytehq/airbyte/pull/86075) | Update dependencies |
+| 6.9.0 | 2026-09-14 | [82769](https://github.com/airbytehq/airbyte/pull/82769) | Declare `marketing_emails` `testing.isAbVariation` and `teams[].primary` on `owners` and `owners_archived`, returned by the API but missing from the schemas |
+| 6.8.3 | 2026-09-08 | [85528](https://github.com/airbytehq/airbyte/pull/85528) | Update dependencies |
+| 6.8.2 | 2026-08-21 | [84917](https://github.com/airbytehq/airbyte/pull/84917) | Update CDK to 7.28.0 to fix a startup crash (`ValueError: No format in [...] matching True`) when a full-refresh association stream with an `incremental_dependency` parent is deselected. |
+| 6.8.1 | 2026-08-18 | [84411](https://github.com/airbytehq/airbyte/pull/84411) | Fix the **Number of concurrent threads** setting being ignored. Earlier versions read a `num_workers` config key that the connector never wrote, so every sync ran with the default 10 threads. |
+| 6.8.0 | 2026-07-28 | [80806](https://github.com/airbytehq/airbyte/pull/80806) | Restore the 12 Web Analytics streams removed in 5.8.0, using the 2026-03 Events API endpoint. The streams are gated behind `enable_experimental_streams`, require the `business-intelligence` scope plus each parent object's read scope, and start from `start_date` with fresh state. |
 | 6.7.0 | 2026-06-11 | [76396](https://github.com/airbytehq/airbyte/pull/76396) | Add `treat_numbers_and_booleans_as_strings` config toggle to coerce dynamic `number`/`boolean` properties to `string` |
 | 6.6.1 | 2026-06-10 | [79636](https://github.com/airbytehq/airbyte/pull/79636) | Add configurable `property_history_lookback_window` (minutes) to property history streams (deals, contacts, companies) to prevent silent record loss caused by cursor drift from HubSpot calculated properties. Clarify existing `lookback_window` field as CRM Search-specific. |
 | 6.6.0 | 2026-06-08 | [71259](https://github.com/airbytehq/airbyte/pull/71259) | Add association streams for standard and custom objects, including optional OAuth scopes needed to support them |

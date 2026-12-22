@@ -30,7 +30,7 @@ The value of your API Token can be viewed at any time from the main dashboard of
 
 ## Supported streams and sync modes
 
-The Linnworks source connector supports the following streams and [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-mode):
+The Linnworks source connector supports the following streams and [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Stream Name                                                                                    | Full Refresh | Incremental |
 | :--------------------------------------------------------------------------------------------- | :----------- | :---------- |
@@ -78,6 +78,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                     |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------------------------------------------------------------- |
+| 0.1.67 | 2026-12-22 | [89516](https://github.com/airbytehq/airbyte/pull/89516) | Upgrade to airbyte-cdk 7 and Python 3.13 base image |
 | 0.1.66 | 2025-10-14 | [68061](https://github.com/airbytehq/airbyte/pull/68061) | Update dependencies |
 | 0.1.65 | 2025-10-07 | [67530](https://github.com/airbytehq/airbyte/pull/67530) | Update dependencies |
 | 0.1.64 | 2025-09-30 | [66816](https://github.com/airbytehq/airbyte/pull/66816) | Update dependencies |

@@ -8,7 +8,6 @@ import com.clickhouse.client.api.Client
 import com.clickhouse.client.api.data_formats.RowBinaryFormatWriter
 import com.clickhouse.data.ClickHouseFormat
 import com.google.common.annotations.VisibleForTesting
-import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
 import io.airbyte.cdk.load.data.AirbyteValue
 import io.airbyte.cdk.load.data.ArrayValue
 import io.airbyte.cdk.load.data.BooleanValue
@@ -27,18 +26,18 @@ import io.airbyte.cdk.load.util.serializeToString
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
 
 private val log = KotlinLogging.logger {}
+private const val MAX_INSERT_ATTEMPTS = 3
+private const val INSERT_RETRY_DELAY_MS = 250L
 
 /*
  * Encapsulates ClickHouse specific buffering and writing logic separate from the loader
  * state machine.
  */
-@SuppressFBWarnings(
-    value = ["NP_NONNULL_PARAM_VIOLATION"],
-    justification = "suspend and fb's non-null analysis don't play well"
-)
 class BinaryRowInsertBuffer(
     val tableName: TableName,
     private val clickhouseClient: Client,
@@ -57,17 +56,29 @@ class BinaryRowInsertBuffer(
 
     suspend fun flush() {
         log.info { "Beginning insert into ${tableName.name}" }
-
-        val insertResult =
-            clickhouseClient
-                .insert(
-                    "`${tableName.namespace}`.`${tableName.name}`",
-                    inner.toInputStream(),
-                    ClickHouseFormat.RowBinary
-                )
-                .await()
-
-        log.info { "Finished insert of ${insertResult.writtenRows} rows into ${tableName.name}" }
+        val target = "`${tableName.namespace}`.`${tableName.name}`"
+        var attempt = 1
+        while (true) {
+            val insertResult =
+                try {
+                    clickhouseClient
+                        .insert(target, inner.toInputStream(), ClickHouseFormat.RowBinary)
+                        .await()
+                } catch (e: Exception) {
+                    if (e is CancellationException || attempt == MAX_INSERT_ATTEMPTS) throw e
+                    // If ClickHouse already committed the batch, retrying can write duplicate rows.
+                    log.warn(e) {
+                        "ClickHouse insert attempt $attempt/$MAX_INSERT_ATTEMPTS failed for $target; retrying."
+                    }
+                    delay(INSERT_RETRY_DELAY_MS * attempt)
+                    attempt++
+                    continue
+                }
+            log.info {
+                "Finished insert of ${insertResult.writtenRows} rows into ${tableName.name}"
+            }
+            return
+        }
     }
 
     private fun writeAirbyteValue(columnName: String, abValue: AirbyteValue) {
@@ -101,6 +112,7 @@ class BinaryRowInsertBuffer(
         /**
          * Get an input stream based on the contents of this output stream. Do not use the output
          * stream after calling this method.
+         *
          * @return an {@link InputStream}
          */
         fun toInputStream(): ByteArrayInputStream {

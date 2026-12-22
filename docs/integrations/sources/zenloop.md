@@ -36,7 +36,7 @@ This page contains the setup guide and reference information for the Zenloop sou
 
 ## Supported sync modes
 
-The Zenloop source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Zenloop source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported?\(Yes/No\) |
 | :---------------- | :------------------- |
@@ -81,6 +81,15 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 0.1.51 | 2026-12-16 | [94507](https://github.com/airbytehq/airbyte/pull/94507) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
+| 0.1.50 | 2026-12-15 | [94452](https://github.com/airbytehq/airbyte/pull/94452) | Upgrade to `airbyte-cdk` `7.51.0`. `answers` and `answers_survey_group` read a survey or survey group that is not in the saved state from the point where the last sync stopped; refresh the stream to get its older answers. Top-level null fields are omitted from records. `surveys` and `survey_groups` no longer resume a full refresh. |
+| 0.1.49 | 2026-11-10 | [91597](https://github.com/airbytehq/airbyte/pull/91597) | Promoted release candidate to GA |
+| 0.1.49-rc.1 | 2026-11-03 | [90879](https://github.com/airbytehq/airbyte/pull/90879) | Enable Python 3.11 support with base image 4.0.2 and CDK 1.3.0 while preserving incremental state compatibility. |
+| 0.1.48 | 2026-11-03 | [90795](https://github.com/airbytehq/airbyte/pull/90795) | Update dependencies |
+| 0.1.47 | 2026-10-27 | [90101](https://github.com/airbytehq/airbyte/pull/90101) | Update dependencies |
+| 0.1.46 | 2026-10-20 | [89457](https://github.com/airbytehq/airbyte/pull/89457) | Update dependencies |
+| 0.1.45 | 2026-10-13 | [79068](https://github.com/airbytehq/airbyte/pull/79068) | Update dependencies |
+| 0.1.44 | 2026-10-07 | [88264](https://github.com/airbytehq/airbyte/pull/88264) | Fix `answers`/`answers_survey_group` crash when `date_from` is empty or in `YYYY-MM-DDTHH:mm:ssZ` format |
 | 0.1.43 | 2025-02-01 | [53113](https://github.com/airbytehq/airbyte/pull/53113) | Update dependencies |
 | 0.1.42 | 2025-01-25 | [52551](https://github.com/airbytehq/airbyte/pull/52551) | Update dependencies |
 | 0.1.41 | 2025-01-18 | [51929](https://github.com/airbytehq/airbyte/pull/51929) | Update dependencies |

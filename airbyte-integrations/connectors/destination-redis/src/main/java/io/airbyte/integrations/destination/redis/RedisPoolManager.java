@@ -5,6 +5,8 @@
 package io.airbyte.integrations.destination.redis;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import io.airbyte.commons.exceptions.ConfigErrorException;
+import javax.net.ssl.SSLSocketFactory;
 import redis.clients.jedis.Jedis;
 
 class RedisPoolManager {
@@ -24,13 +26,16 @@ class RedisPoolManager {
     final String password = jsonConfig.has(PARAM_PASSWORD) ? jsonConfig.get(PARAM_PASSWORD).asText() : "";
     try {
       if (RedisSslUtil.isSsl(jsonConfig)) {
-        RedisSslUtil.setupCertificates(jsonConfig.get(PARAM_SSL_MODE));
-        jedis = new Jedis(host, port, CONNECTION_TIMEOUT, true);
+        // Without a socket factory, Jedis uses the default one of the JVM.
+        final SSLSocketFactory sslSocketFactory = RedisSslUtil.createSslSocketFactory(jsonConfig.get(PARAM_SSL_MODE)).orElse(null);
+        jedis = new Jedis(host, port, CONNECTION_TIMEOUT, true, sslSocketFactory, null, null);
       } else {
         jedis = new Jedis(host, port, CONNECTION_TIMEOUT, false);
       }
       jedis.auth(username, password);
       return jedis;
+    } catch (ConfigErrorException e) {
+      throw e;
     } catch (Exception e) {
       if (jedis != null) {
         jedis.close();

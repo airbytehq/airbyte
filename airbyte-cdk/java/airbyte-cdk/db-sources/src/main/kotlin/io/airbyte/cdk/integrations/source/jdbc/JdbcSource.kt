@@ -5,6 +5,7 @@ package io.airbyte.cdk.integrations.source.jdbc
 
 import com.fasterxml.jackson.databind.JsonNode
 import io.airbyte.cdk.db.factory.DatabaseDriver
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
 import io.airbyte.cdk.integrations.base.IntegrationRunner
@@ -19,7 +20,7 @@ class JdbcSource :
     AbstractJdbcSource<JDBCType>(
         DatabaseDriver.POSTGRESQL.driverClassName,
         Supplier { AdaptiveStreamingQueryConfig() },
-        JdbcUtils.defaultSourceOperations
+        JdbcUtils.defaultSourceOperations,
     ),
     Source {
     // no-op for JdbcSource since the config it receives is designed to be use for JDBC.
@@ -29,6 +30,9 @@ class JdbcSource :
 
     override val excludedInternalNameSpaces: Set<String>
         get() = setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
+
+    override val allowedJdbcUrlParams: Set<String> = emptySet()
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
     companion object {
 

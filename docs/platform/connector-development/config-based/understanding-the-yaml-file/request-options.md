@@ -3,7 +3,7 @@
 The primary way to set request parameters and headers is to define them as key-value pairs using a `RequestOptionsProvider`.
 Other components, such as an `Authenticator` can also set additional request params or headers as needed.
 
-Additionally, some stateful components use a `RequestOption` to configure the options and update the value. Example of such components are [Paginators](./pagination.md) and [DatetimeBasedCursors](./incremental-syncs.md#DatetimeBasedCursor).
+Additionally, some stateful components use a `RequestOption` to configure the options and update the value. Example of such components are [Paginators](./pagination.md) and [DatetimeBasedCursors](./incremental-syncs.md#datetimebasedcursor).
 
 ## Request Options Provider
 
@@ -193,8 +193,8 @@ The following example will set the "created[gte]" request parameter value to the
 ```yaml
 incremental_sync:
   type: DatetimeBasedCursor
-  start_datetime: "2021-02-01T00:00:00.000000+0000",
-  end_datetime: "2021-03-01T00:00:00.000000+0000",
+  start_datetime: "2021-02-01T00:00:00.000000+0000"
+  end_datetime: "2021-03-01T00:00:00.000000+0000"
   step: "P1D"
   start_time_option:
     type: "RequestOption"

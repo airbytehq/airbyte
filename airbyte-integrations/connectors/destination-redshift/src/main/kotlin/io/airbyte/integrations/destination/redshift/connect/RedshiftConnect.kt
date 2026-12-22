@@ -6,6 +6,8 @@ package io.airbyte.integrations.destination.redshift.connect
 
 import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.startTunnelAndGetEndpoint
 import io.airbyte.integrations.destination.redshift.config.RedshiftConfiguration
@@ -25,6 +27,7 @@ private val log = KotlinLogging.logger {}
 @Singleton
 class RedshiftConnect(
     private val configuration: RedshiftConfiguration,
+    private val featureFlags: Set<FeatureFlag> = emptySet(),
 ) {
 
     /**
@@ -39,9 +42,9 @@ class RedshiftConnect(
 
     /** Creates a fully configured [HikariDataSource] for Redshift */
     fun createDataSource(): HikariDataSource {
+        val connectionProperties = buildConnectionProperties()
         val endpoint = resolveEndpoint()
         val jdbcUrl = "jdbc:redshift://$endpoint/${configuration.database}"
-        val connectionProperties = buildConnectionProperties()
 
         log.info { "Creating Redshift DataSource for $endpoint/${configuration.database}" }
 
@@ -64,6 +67,18 @@ class RedshiftConnect(
     /** Merges default SSL connection properties with user-provided jdbc_url_params */
     internal fun buildConnectionProperties(): Map<String, String> {
         val userParams = parseJdbcUrlParams(configuration.jdbcUrlParams)
+        if (FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags) {
+            if (listOf(configuration.host, configuration.database).any { '?' in it || ';' in it }) {
+                throw ConfigErrorException(
+                    "Enter only a Redshift hostname and database name. Put supported options in JDBC URL Parameters.",
+                )
+            }
+            if (userParams.keys.any { it.lowercase() in AUTHENTICATION_PROPERTIES }) {
+                throw ConfigErrorException(
+                    "Redshift JDBC authentication parameters are not supported on Airbyte Cloud. Remove them and use the configured database username and password.",
+                )
+            }
+        }
 
         val properties =
             mutableMapOf(
@@ -83,6 +98,38 @@ class RedshiftConnect(
 
     companion object {
         const val SSL_FACTORY = "com.amazon.redshift.ssl.NonValidatingFactory"
+
+        private val AUTHENTICATION_PROPERTIES =
+            setOf(
+                "iam",
+                "iamauth",
+                "plugin_name",
+                "credentials_provider",
+                "profile",
+                "accesskeyid",
+                "secretaccesskey",
+                "sessiontoken",
+                "authprofile",
+                "idp_host",
+                "idp_port",
+                "idp_tenant",
+                "idp_response_timeout",
+                "preferred_role",
+                "login_url",
+                "logintorp",
+                "partner_spid",
+                "rolearn",
+                "rolesessionname",
+                "inifile",
+                "inisection",
+                "webidentitytoken",
+                "providername",
+                "endpointurl",
+                "stsendpointurl",
+                "token_type",
+                "identity_namespace",
+                "idc_client_display_name",
+            )
 
         /**
          * Parses a jdbc_url_params string (e.g. "key1=value1&key2=value2") into a Map. Returns an

@@ -232,6 +232,17 @@ class TestWeaviateIndexer(unittest.TestCase):
         self.assertEqual(mock_client.batch.create_objects.call_count, 1)
         mock_client.batch.add_data_object.assert_has_calls([chunk1_call], any_order=False)
 
+    def test_flush_bounds_batch_response_errors(self) -> None:
+        self.indexer.client = Mock()
+        self.indexer.client.batch.create_objects.return_value = [
+            {"result": {"errors": ["Invalid\r\n\t response " + "x" * 500, "second error"]}}
+        ]
+
+        with self.assertRaises(WeaviatePartialBatchError) as error:
+            self.indexer._flush()
+
+        self.assertEqual(str(error.exception), "Errors while loading: Invalid response " + "x" * 471 + " [truncated]")
+
     def test_index_flushes_batch_and_normalizes(self):
         mock_client = Mock()
         self.indexer.client = mock_client
