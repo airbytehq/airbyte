@@ -113,7 +113,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
                 }
                 return BigQueryReadApiTerminalStateCreator(
                     feedBootstrap,
-                    terminalStateOf(stream, progress),
+                    terminalStateFromCompletedProgress(stream, progress),
                 )
             }
         }
@@ -232,7 +232,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
      * The terminal state of a table read to completion in this READ, the same as the one its
      * partition readers emit (see [BigQueryReadApiPartitionsCreator.terminalStateFromProgress]).
      */
-    private fun terminalStateOf(
+    private fun terminalStateFromCompletedProgress(
         stream: Stream,
         progress: BigQueryReadApiTableProgress,
     ): OpaqueStateValue {
