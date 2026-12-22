@@ -5,6 +5,8 @@
 package io.airbyte.integrations.source.mssql
 
 import com.fasterxml.jackson.databind.JsonNode
+import io.airbyte.cdk.ConnectorUncleanExitException
+import io.airbyte.cdk.command.CliRunnable
 import io.airbyte.cdk.command.CliRunner
 import io.airbyte.cdk.jdbc.JdbcConnectionFactory
 import io.airbyte.cdk.output.BufferingOutputConsumer
@@ -58,7 +60,18 @@ class MsSqlServerCdcIdleOffsetIntegrationTest {
             "EXEC sys.sp_cdc_cleanup_change_table @capture_instance = N'$CAPTURE_INSTANCE', " +
                 "@low_water_mark = ${hex(commitLsn(idleAfter))}, @threshold = 5000",
         )
-        assertThrows<Exception> { read(cdc, catalog, coldStart) }
+        val staleRead: CliRunnable =
+            CliRunner.source("read", config(cdc), catalog, listOf(coldStart))
+        assertThrows<ConnectorUncleanExitException> { staleRead.run() }
+        val errors: List<String> =
+            staleRead.results
+                .traces()
+                .filter { it.type == AirbyteTraceMessage.Type.ERROR }
+                .map { it.error.message }
+        assertTrue(
+            errors.any { it.contains("Saved offset no longer present on the server") },
+            "errors: $errors",
+        )
 
         execute("INSERT INTO dbo.quiet (id, name) VALUES ($maxIterationTransactions + 100, 'new')")
         execute("EXEC sys.sp_cdc_scan")

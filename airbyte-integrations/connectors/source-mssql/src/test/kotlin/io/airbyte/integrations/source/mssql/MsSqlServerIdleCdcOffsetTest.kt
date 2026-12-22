@@ -8,9 +8,16 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.airbyte.cdk.jdbc.JdbcConnectionFactory
 import io.airbyte.cdk.read.cdc.DebeziumOffset
+import io.airbyte.cdk.read.cdc.ResetDebeziumWarmStartState
 import io.airbyte.cdk.util.Jsons
 import io.debezium.connector.sqlserver.Lsn
+import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import java.sql.Connection
+import java.sql.PreparedStatement
+import java.sql.ResultSet
+import java.sql.Statement
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -20,9 +27,11 @@ import org.junit.jupiter.api.Test
 
 class MsSqlServerIdleCdcOffsetTest {
 
+    private val jdbcConnectionFactory = mockk<JdbcConnectionFactory>()
+
     private val operations =
         MsSqlServerDebeziumOperations(
-            mockk<JdbcConnectionFactory>(),
+            jdbcConnectionFactory,
             MsSqlServerSourceConfigurationFactory()
                 .make(
                     MsSqlServerSourceConfigurationSpecification().also {
@@ -33,12 +42,15 @@ class MsSqlServerIdleCdcOffsetTest {
                         it.password = "Password123!"
                         it.encryptionJson =
                             MsSqlServerEncryptionRequiredTrustServerCertificateConfigurationSpecification
-                        it.replicationMethodJson = Cdc()
+                        it.replicationMethodJson =
+                            Cdc().also { cdc ->
+                                cdc.invalidCdcCursorPositionBehavior = "Re-sync data"
+                            }
                     },
                 ),
         )
 
-    private val noTransactions: (Lsn, Lsn) -> Boolean = { _, _ -> false }
+    private val safe: (Lsn, Lsn) -> Boolean = { _, _ -> true }
 
     @Test
     fun advancesHeartbeatOffsetToUpperBound() {
@@ -49,7 +61,7 @@ class MsSqlServerIdleCdcOffsetTest {
         val advanced =
             operations.idleOffsetAdvance(heartbeat, start, Lsn.valueOf(UPPER_LSN)) { after, upTo ->
                 checkedRange = after to upTo
-                false
+                true
             }
 
         assertNotNull(advanced)
@@ -71,7 +83,7 @@ class MsSqlServerIdleCdcOffsetTest {
                 coldStart,
                 coldStart,
                 Lsn.valueOf(UPPER_LSN),
-                noTransactions,
+                safe,
             )
 
         assertNotNull(advanced)
@@ -86,16 +98,16 @@ class MsSqlServerIdleCdcOffsetTest {
         val start = offset(SAVED_LSN, changeLsn = CHANGE_LSN, eventSerialNo = 3)
 
         assertNull(
-            operations.idleOffsetAdvance(start, start, Lsn.valueOf(UPPER_LSN), noTransactions),
+            operations.idleOffsetAdvance(start, start, Lsn.valueOf(UPPER_LSN), safe),
         )
     }
 
     @Test
-    fun keepsOffsetWhenTransactionsExistBeforeUpperBound() {
+    fun keepsOffsetWhenServerDoesNotConfirmItIsSafe() {
         val start = offset(SAVED_LSN, changeLsn = "NULL")
 
         assertNull(
-            operations.idleOffsetAdvance(start, start, Lsn.valueOf(UPPER_LSN)) { _, _ -> true },
+            operations.idleOffsetAdvance(start, start, Lsn.valueOf(UPPER_LSN)) { _, _ -> false },
         )
     }
 
@@ -109,7 +121,7 @@ class MsSqlServerIdleCdcOffsetTest {
                 progressed,
                 start,
                 Lsn.valueOf(UPPER_LSN),
-                noTransactions,
+                safe,
             ),
         )
     }
@@ -119,10 +131,10 @@ class MsSqlServerIdleCdcOffsetTest {
         val start = offset(UPPER_LSN, changeLsn = "NULL")
 
         assertNull(
-            operations.idleOffsetAdvance(start, start, Lsn.valueOf(UPPER_LSN), noTransactions),
+            operations.idleOffsetAdvance(start, start, Lsn.valueOf(UPPER_LSN), safe),
         )
         assertNull(
-            operations.idleOffsetAdvance(start, start, Lsn.valueOf(SAVED_LSN), noTransactions),
+            operations.idleOffsetAdvance(start, start, Lsn.valueOf(SAVED_LSN), safe),
         )
     }
 
@@ -161,6 +173,132 @@ class MsSqlServerIdleCdcOffsetTest {
         assertEquals(start, operations.keepSnapshotCompleted(start, null))
     }
 
+    @Test
+    fun safeWhenNoTransactionsMappingReachesUpperBoundAndOffsetStillCovered() {
+        val statements = stubServer(hasTransactions = 0, reachesUpperBound = 1, minLsn = MIN_LSN)
+
+        assertTrue(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+        statements.forEach { verify { it.queryTimeout = 60 } }
+    }
+
+    @Test
+    fun notSafeWhenATransactionLiesInBetween() {
+        stubServer(hasTransactions = 1, reachesUpperBound = 1, minLsn = MIN_LSN)
+
+        assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+    }
+
+    @Test
+    fun notSafeWhenMappingNoLongerReachesUpperBound() {
+        stubServer(hasTransactions = 0, reachesUpperBound = 0, minLsn = MIN_LSN)
+
+        assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+    }
+
+    @Test
+    fun notSafeWhenCleanupMovedPastTheSavedOffset() {
+        // Cleanup deleted an unread transaction after validation: the mapping looks empty, but
+        // the capture instance no longer covers the saved offset.
+        stubServer(hasTransactions = 0, reachesUpperBound = 1, minLsn = PROGRESSED_LSN)
+
+        assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+    }
+
+    @Test
+    fun notSafeWithoutValidatedCaptureInstances() {
+        operations.validatedCaptureInstanceNames = emptyList()
+
+        assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+    }
+
+    @Test
+    fun resetRoundKeepsFlagOfItsOwnSyntheticOffset() {
+        // Round 1 started from the saved offset.
+        operations.lastLoadedOffset = offset(SAVED_LSN, changeLsn = CHANGE_LSN, eventSerialNo = 3)
+        operations.validatedCaptureInstanceNames = listOf("dbo_quiet")
+
+        // Round 2: the saved offset no longer validates, so the round resets.
+        every { jdbcConnectionFactory.get() } throws RuntimeException("validation failed")
+        val warmStart = operations.deserializeState(state(offset(PROGRESSED_LSN)))
+        assertTrue(warmStart is ResetDebeziumWarmStartState, "got $warmStart")
+        assertNull(operations.lastLoadedOffset)
+        assertEquals(emptyList<String>(), operations.validatedCaptureInstanceNames)
+
+        // The reset starts from a new synthetic offset; Debezium's heartbeat drops the flag.
+        stubMaxLsn(UPPER_LSN)
+        operations.generateColdStartOffset()
+        val heartbeat = offset(UPPER_LSN, changeLsn = "NULL", eventSerialNo = 0)
+
+        val saved: JsonNode =
+            operations.serializeState(heartbeat, null)[MsSqlServerDebeziumOperations.MSSQL_STATE][
+                MsSqlServerDebeziumOperations.MSSQL_CDC_OFFSET]
+        val savedValue = Jsons.readTree(saved.elements().next().textValue())
+        assertEquals(UPPER_LSN, savedValue["commit_lsn"].asText())
+        assertTrue(savedValue["snapshot_completed"].asBoolean())
+    }
+
+    private fun stubServer(
+        hasTransactions: Int,
+        reachesUpperBound: Int,
+        minLsn: String,
+    ): List<PreparedStatement> {
+        operations.validatedCaptureInstanceNames = listOf("dbo_quiet")
+        val mapping =
+            mockk<ResultSet>(relaxed = true) {
+                every { next() } returns true
+                every { getInt("has_transactions") } returns hasTransactions
+                every { getInt("reaches_upper_bound") } returns reachesUpperBound
+            }
+        val coverage =
+            mockk<ResultSet>(relaxed = true) {
+                every { next() } returns true
+                every { getBytes("min_lsn") } returns Lsn.valueOf(minLsn).binary
+            }
+        val mappingStatement =
+            mockk<PreparedStatement>(relaxed = true) { every { executeQuery() } returns mapping }
+        val coverageStatement =
+            mockk<PreparedStatement>(relaxed = true) { every { executeQuery() } returns coverage }
+        val connection =
+            mockk<Connection>(relaxed = true) {
+                every { prepareStatement(match { it.contains("lsn_time_mapping") }) } returns
+                    mappingStatement
+                every { prepareStatement(match { it.contains("fn_cdc_get_min_lsn") }) } returns
+                    coverageStatement
+            }
+        every { jdbcConnectionFactory.get() } returns connection
+        return listOf(mappingStatement, coverageStatement)
+    }
+
+    private fun stubMaxLsn(lsn: String) {
+        val resultSet =
+            mockk<ResultSet>(relaxed = true) {
+                every { next() } returns true
+                every { getBytes("max_lsn") } returns Lsn.valueOf(lsn).binary
+            }
+        val statement =
+            mockk<Statement>(relaxed = true) { every { executeQuery(any()) } returns resultSet }
+        val connection =
+            mockk<Connection>(relaxed = true) { every { createStatement() } returns statement }
+        every { jdbcConnectionFactory.get() } returns connection
+    }
+
+    private fun state(offset: DebeziumOffset): JsonNode =
+        Jsons.objectNode().apply {
+            set<JsonNode>(
+                MsSqlServerDebeziumOperations.MSSQL_STATE,
+                Jsons.objectNode().apply {
+                    set<JsonNode>(
+                        MsSqlServerDebeziumOperations.MSSQL_CDC_OFFSET,
+                        Jsons.objectNode().apply {
+                            for ((k, v) in offset.wrapped) {
+                                put(Jsons.writeValueAsString(k), Jsons.writeValueAsString(v))
+                            }
+                        },
+                    )
+                },
+            )
+        }
+
     private fun offset(
         commitLsn: String,
         changeLsn: String? = null,
@@ -191,5 +329,6 @@ class MsSqlServerIdleCdcOffsetTest {
         const val PROGRESSED_LSN = "0000002c:00000110:0004"
         const val UPPER_LSN = "0000002d:00000220:0001"
         const val CHANGE_LSN = "0000002b:00000a30:0002"
+        const val MIN_LSN = "0000002a:00000100:0001"
     }
 }
