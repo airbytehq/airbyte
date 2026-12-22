@@ -238,6 +238,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                               | Subject                                                                                                                                          |
 |:------------|:-----------|:-----------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.53.15     | 2026-12-21 | [94557](https://github.com/airbytehq/airbyte/pull/94557)   | Keep SSH-tunnelled reads alive when the connector pauses reading for more than 60 seconds, for instance while the destination is busy; the tunnel no longer closes the connection with a MySQL EOF error. |
 | 3.53.14     | 2026-12-17 | [85349](https://github.com/airbytehq/airbyte/pull/85349)   | Fix concurrent initial snapshot dropping every row sharing the minimum first primary-key column value on tables with composite primary keys.   |
 | 3.53.13     | 2026-12-08 | [94223](https://github.com/airbytehq/airbyte/pull/94223)   | Accept only a hostname or an IP address in Host; reject JDBC URL params that read local files or load classes by name.                           |
 | 3.53.12     | 2026-12-02 | [94002](https://github.com/airbytehq/airbyte/pull/94002)   | Update base image to java-connector-base 2.0.5                                                                                                   |
