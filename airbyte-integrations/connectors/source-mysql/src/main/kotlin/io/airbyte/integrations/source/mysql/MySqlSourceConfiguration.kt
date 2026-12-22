@@ -62,8 +62,9 @@ data class MySqlSourceConfiguration(
     /**
      * A `sessionVariables` pair in [jdbcUrlParams] would replace the connector's own session
      * variables. The connector's are appended instead: the driver sends them in one `SET`, and
-     * MySQL applies its assignments in order, so the connector's values win. The driver splits on
-     * `,`, and on `;` only when there is no `,`, so the user's separator is reused.
+     * MySQL applies its assignments in order, so the connector's values win. The driver splits the
+     * value on `,` and then each part on `;`, skipping separators inside quotes or parentheses, so
+     * a `,` always starts a new assignment.
      */
     override val jdbcProperties: Map<String, String>
         get() {
@@ -72,9 +73,7 @@ data class MySqlSourceConfiguration(
             if (variables.isEmpty() || variables == CONNECTOR_SESSION_VARIABLES) {
                 return properties + (SESSION_VARIABLES to CONNECTOR_SESSION_VARIABLES)
             }
-            val separator: Char = if (';' in variables && ',' !in variables) ';' else ','
-            return properties +
-                (SESSION_VARIABLES to "$variables$separator$CONNECTOR_SESSION_VARIABLES")
+            return properties + (SESSION_VARIABLES to "$variables,$CONNECTOR_SESSION_VARIABLES")
         }
 
     override val global = incrementalConfiguration is CdcIncrementalConfiguration

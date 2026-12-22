@@ -1,12 +1,17 @@
 /* Copyright (c) 2026 Airbyte, Inc., all rights reserved. */
 package io.airbyte.integrations.source.mysql
 
+import com.mysql.cj.util.StringUtils
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
+import java.net.URLEncoder
+import java.nio.charset.StandardCharsets
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.ValueSource
 
 class MySqlSourceConfigurationJdbcUrlParamsTest {
 
@@ -63,17 +68,21 @@ class MySqlSourceConfigurationJdbcUrlParamsTest {
         )
     }
 
-    @Test
-    fun connectorSessionVariablesReuseASemicolonSeparator() {
-        val properties =
-            jdbcProperties(
-                "sessionVariables=max_execution_time%3D1000%3Bwait_timeout%3D60",
-                emptySet(),
-            )
-        assertEquals(
-            "max_execution_time=1000;wait_timeout=60;autocommit=0",
-            properties["sessionVariables"],
-        )
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "max_execution_time=1000;wait_timeout=60",
+                "sql_mode='ANSI,STRICT_TRANS_TABLES';max_execution_time=1000",
+                "sql_mode='ANSI;STRICT_TRANS_TABLES',max_execution_time=1000",
+            ],
+    )
+    fun connectorSessionVariablesAreTheLastAssignment(userVariables: String) {
+        val encoded = URLEncoder.encode(userVariables, StandardCharsets.UTF_8)
+        val variables =
+            jdbcProperties("sessionVariables=$encoded", emptySet())["sessionVariables"]!!
+        val assignments = splitLikeTheDriver(variables)
+        assertEquals(splitLikeTheDriver(userVariables) + "autocommit=0", assignments)
     }
 
     @Test
@@ -99,6 +108,12 @@ class MySqlSourceConfigurationJdbcUrlParamsTest {
             )
         }
     }
+
+    /** Splits `sessionVariables` into assignments the way Connector/J does before its `SET`. */
+    private fun splitLikeTheDriver(variables: String): List<String> =
+        StringUtils.split(variables, ",", "\"'(", "\"')", "\"'", true).flatMap {
+            StringUtils.split(it, ";", "\"'(", "\"')", "\"'", true)
+        }
 
     private fun jdbcProperties(
         jdbcUrlParams: String?,
