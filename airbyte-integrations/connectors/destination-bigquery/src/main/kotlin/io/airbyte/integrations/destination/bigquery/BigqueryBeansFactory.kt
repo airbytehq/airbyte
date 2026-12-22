@@ -8,9 +8,12 @@ import com.google.auth.Credentials
 import com.google.auth.oauth2.GoogleCredentials
 import com.google.cloud.bigquery.BigQuery
 import com.google.cloud.bigquery.BigQueryOptions
+import com.google.cloud.storage.StorageOptions
 import io.airbyte.cdk.load.check.DestinationCheckerSync
 import io.airbyte.cdk.load.command.DestinationCatalog
 import io.airbyte.cdk.load.command.DestinationConfiguration
+import io.airbyte.cdk.load.file.gcs.GcsClient
+import io.airbyte.cdk.load.file.gcs.GcsClientFactory
 import io.airbyte.cdk.load.orchestration.db.DefaultTempTableNameGenerator
 import io.airbyte.cdk.load.orchestration.db.direct_load_table.DefaultDirectLoadTableSqlOperations
 import io.airbyte.cdk.load.orchestration.db.direct_load_table.DirectLoadTableExecutionConfig
@@ -29,10 +32,15 @@ import io.airbyte.integrations.destination.bigquery.check.BigqueryCheckCleaner
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryCopyWriter
 import io.airbyte.integrations.destination.bigquery.copy.BigqueryFusionCopy
 import io.airbyte.integrations.destination.bigquery.spec.BigqueryConfiguration
+import io.airbyte.integrations.destination.bigquery.spec.GcsStagingConfiguration
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigQueryBulkOneShotUploader
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigQueryBulkOneShotUploaderStep
+import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigqueryAdcGcsClient
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigqueryBulkLoadConfiguration
+import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigqueryConfiguredForAdcGcs
 import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigqueryConfiguredForBulkLoad
+import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigqueryConfiguredForHmacGcs
+import io.airbyte.integrations.destination.bigquery.write.bulk_loader.BigqueryHmacGcsConfiguration
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.BigQueryDatabaseHandler
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.direct_load_tables.BigqueryDirectLoadDatabaseInitialStatusGatherer
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.direct_load_tables.BigqueryDirectLoadNativeTableOperations
@@ -41,8 +49,10 @@ import io.airbyte.integrations.destination.bigquery.write.typing_deduping.direct
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.legacy_raw_tables.BigqueryRawTableOperations
 import io.airbyte.integrations.destination.bigquery.write.typing_deduping.legacy_raw_tables.BigqueryTypingDedupingDatabaseInitialStatusGatherer
 import io.github.oshai.kotlinlogging.KotlinLogging
+import io.micronaut.context.annotation.Bean
 import io.micronaut.context.annotation.Factory
 import io.micronaut.context.annotation.Primary
+import io.micronaut.context.annotation.Replaces
 import io.micronaut.context.annotation.Requires
 import jakarta.inject.Named
 import jakarta.inject.Singleton
@@ -69,6 +79,29 @@ class BigqueryBeansFactory {
     @Singleton
     @Requires(condition = BigqueryConfiguredForBulkLoad::class)
     fun getBulkLoadConfig(config: BigqueryConfiguration) = BigqueryBulkLoadConfiguration(config)
+
+    @Singleton
+    @Requires(condition = BigqueryConfiguredForHmacGcs::class)
+    fun getHmacGcsConfig(config: BigqueryConfiguration) =
+        BigqueryHmacGcsConfiguration(
+            (config.loadingMethod as GcsStagingConfiguration).gcsClientConfig,
+        )
+
+    @Singleton
+    @Primary
+    @Replaces(value = GcsClient::class, factory = GcsClientFactory::class)
+    @Requires(condition = BigqueryConfiguredForAdcGcs::class)
+    @Bean(preDestroy = "close")
+    fun getAdcGcsClient(config: BigqueryConfiguration): BigqueryAdcGcsClient {
+        val staging = config.loadingMethod as GcsStagingConfiguration
+        val storage =
+            StorageOptions.newBuilder()
+                .setProjectId(config.projectId)
+                .setCredentials(GoogleCredentials.getApplicationDefault())
+                .build()
+                .service
+        return BigqueryAdcGcsClient(storage, staging.gcsClientConfig)
+    }
 
     @Singleton
     @Named("bigQueryOneShotStep")
@@ -203,9 +236,6 @@ class BigqueryBeansFactory {
         // https://cloud.google.com/java/docs/reference/google-auth-library/latest/com.google.auth.oauth2.GoogleCredentials#com_google_auth_oauth2_GoogleCredentials_getApplicationDefault
         val credentials =
             if (config.credentialsJson == null) {
-                logger.info {
-                    "No service account key json is provided. It is required if you are using Airbyte cloud."
-                }
                 logger.info { "Using the default service account credential from environment." }
                 GoogleCredentials.getApplicationDefault()
             } else {
