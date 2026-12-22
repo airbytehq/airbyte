@@ -116,7 +116,10 @@ class BigQueryReadApiPartitionsCreator(
         if (progress.isComplete) {
             log.info { "Every read stream of '${stream.label}' is complete." }
             return listOf(
-                BigQueryReadApiTerminalStateReader(streamFeedBootstrap, terminalStateFromProgress(progress)),
+                BigQueryReadApiTerminalStateReader(
+                    streamFeedBootstrap,
+                    terminalStateFromProgress(progress),
+                ),
             )
         }
         val remaining: List<BigQueryReadApiState.ReadStreamWork> = progress.remainingWork()
@@ -143,7 +146,9 @@ class BigQueryReadApiPartitionsCreator(
      * initial snapshot, exactly what the `extract-jdbc` path emits when its snapshot completes, so
      * that the next sync reads the deltas through the query API; else the plan's terminal state.
      */
-    private fun terminalStateFromProgress(progress: BigQueryReadApiTableProgress): OpaqueStateValue {
+    private fun terminalStateFromProgress(
+        progress: BigQueryReadApiTableProgress,
+    ): OpaqueStateValue {
         val c: EmittedField = cursor ?: return terminalState
         val bound: BigQueryReadApiState.CursorBound =
             progress.cursorUpperBound ?: return terminalState
