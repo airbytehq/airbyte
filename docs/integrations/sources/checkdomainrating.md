@@ -75,6 +75,6 @@ Download links in the `downloads` stream work for a short time only. Use them so
 
 | Version | Date       | Pull Request                                             | Subject         |
 | :------ | :--------- | :------------------------------------------------------- | :-------------- |
-| 0.1.0   | 2026-11-06 | [PR_NUMBER](https://github.com/airbytehq/airbyte/pull/PR_NUMBER) | Initial release |
+| 0.1.0   | 2026-11-06 | [94602](https://github.com/airbytehq/airbyte/pull/94602) | Initial release |
 
 </details>
