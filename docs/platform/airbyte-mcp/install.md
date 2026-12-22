@@ -47,10 +47,7 @@ If you belong to more than one organization or workspace, the Airbyte MCP uses y
 After you sign in, the Airbyte MCP sends your browser back to your client at its OAuth callback URL, also called a redirect URI. The sign-in page shows that URL so you can check where you're going before granting the client access. The Airbyte MCP compares the callback URL against its trusted list. Approval applies to the listed URLs, not to every URL on the domain.
 
 - **Check where you’ll be redirected**: The callback matches the trusted list. Make sure you recognize and trust the URL before finishing sign-in. You don't need to verify the domain.
-- **Unverified redirect destination**: The callback doesn't match the trusted list. This warning doesn't block sign-in. Continue only if you recognize and trust the URL. Otherwise, close the sign-in window and check with your client provider. If you develop the client, you can [request approval for its callback URLs](#request-approval-for-callback-urls).
-
-  > This URL is not on Airbyte’s list of trusted MCP redirect destinations. Only continue if you recognize and trust it. Signing in grants this client access to your Airbyte Cloud account.
-
+- **Unverified redirect destination**: The page says, “This URL is not on Airbyte’s list of trusted MCP redirect destinations. Only continue if you recognize and trust it. Signing in grants this client access to your Airbyte Cloud account.” This warning doesn't block sign-in. If you don't recognize or trust the URL, close the sign-in window and check with your client provider. If you develop the client, you can [request approval for its callback URLs](#request-approval-for-callback-urls).
 - **Redirect URI is not registered for this client.**: The callback doesn't match the client's OAuth registration. Ask your client provider to correct the callback configuration. Adding the URL to the trusted list doesn't fix a registration mismatch.
 - **The authorization request is invalid. Please start again from your MCP client.**: The Airbyte MCP couldn't complete the authorization request. Start a new sign-in from your client. If the error persists, check with your client provider.
 
