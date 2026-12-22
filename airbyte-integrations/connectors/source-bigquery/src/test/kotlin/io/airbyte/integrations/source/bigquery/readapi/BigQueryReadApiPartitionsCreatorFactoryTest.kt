@@ -382,4 +382,63 @@ class BigQueryReadApiPartitionsCreatorFactoryTest {
                 .make(fullRefresh.bootstrap(Jsons.readTree("""{"primary_key":{},"cursors":{}}"""))),
         )
     }
+
+    /**
+     * oncall#14029: read streams finishing out of partition order leave an older snapshot applied
+     * last. The table is complete in memory, but the applied state is still a session checkpoint
+     * with stale offsets, so one more round must publish the terminal state.
+     */
+    @Test
+    fun testACompletedTableWhoseStaleSnapshotWasAppliedLastEmitsItsTerminalState() {
+        val config = config(useStorageReadApi = true, availability = BigQueryReadApiAvailability())
+        val session =
+            BigQueryReadSession(
+                name = "projects/p/locations/us/sessions/CAIS",
+                expiresAt = ClockFactory().fixed().instant().plusSeconds(3600),
+                readStreams = (0..4).map { "projects/p/locations/us/sessions/CAIS/streams/$it" },
+                arrowSchema = null,
+                estimatedRowCount = null,
+                estimatedBytes = null,
+            )
+        val queries = FixedSnapshotQueries(upperBound = Jsons.numberNode(4242L))
+        for ((s, expected) in
+            listOf(
+                stream(syncMode = ConfiguredSyncMode.INCREMENTAL) to
+                    """{"primary_key":{},"cursors":{"id":4242}}""",
+                stream(table = "full") to """{"primary_key":{},"cursors":{}}""",
+            )) {
+            val progress =
+                BigQueryReadApiTableProgress(
+                    session,
+                    snapshotTime = Instant.parse("2026-09-22T07:59:58Z"),
+                    cursorUpperBound =
+                        BigQueryReadApiState.CursorBound("id", Jsons.numberNode(4242L)),
+                )
+            // Read stream #3 finished first; its snapshot is applied after the others'.
+            progress.markComplete(3)
+            progress.markComplete(4)
+            for (i in 0..2) progress.recordRows(i, 29_000_000L + i)
+            val stale: OpaqueStateValue = progress.snapshot().toOpaqueStateValue()
+            for (i in 0..2) progress.markComplete(i)
+            val registry = BigQueryReadApiProgressRegistry().also { it.put(s.id, progress) }
+            val factory = factory(config, baseTables(s), queries, registry)
+
+            val creator: PartitionsCreator? = factory.make(s.bootstrap(stale))
+            Assertions.assertTrue(creator is BigQueryReadApiTerminalStateCreator, s.label)
+            val readers = runBlocking { creator!!.run() }
+            Assertions.assertEquals(1, readers.size, s.label)
+            Assertions.assertEquals(
+                expected,
+                Jsons.writeValueAsString(readers.single().checkpoint().opaqueStateValue),
+                s.label,
+            )
+            // Once the terminal state is applied, the next round creates nothing.
+            Assertions.assertEquals(
+                CreateNoPartitions,
+                factory.make(s.bootstrap(Jsons.readTree(expected))),
+                s.label,
+            )
+        }
+        Assertions.assertTrue(queries.asked.isEmpty())
+    }
 }
