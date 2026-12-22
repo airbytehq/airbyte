@@ -145,7 +145,7 @@ const val SSH_TIMEOUT_DISPLAY_MESSAGE: String =
 
 private val tunnelSessionTimeout: Duration = Duration.ofMillis(15_000)
 
-private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
+internal fun createClient(connectionOptions: SshConnectionOptions): SshClient {
     Security.addProvider(BouncyCastleProvider())
     val client: SshClient = SshClient.setUpDefaultClient()
     // No write timeout on forwarded sockets; see NoWriteTimeoutMinaServiceFactoryFactory.
@@ -182,7 +182,7 @@ private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
  * and the database's own timeouts still apply through the tunnel. The connection to the SSH server
  * is not an accepted socket and keeps MINA's defaults.
  */
-internal class NoWriteTimeoutMinaServiceFactoryFactory : MinaServiceFactoryFactory() {
+private class NoWriteTimeoutMinaServiceFactoryFactory : MinaServiceFactoryFactory() {
     override fun create(manager: FactoryManager): IoServiceFactory =
         object : MinaServiceFactory(manager, newExecutor()) {
             override fun createAcceptor(handler: IoHandler): IoAcceptor =
