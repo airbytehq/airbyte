@@ -148,6 +148,7 @@ def test_search_query_performance_primary_key_distinguishes_rows_by_all_requeste
         "BidMatchType",
         "DeliveredMatchType",
         "TopVsOther",
+        "DestinationUrl",
         "Goal",
         "GoalType",
     ]
@@ -192,97 +193,74 @@ def test_search_query_performance_primary_key_distinguishes_rows_by_all_requeste
     assert tuple(record[field] for field in primary_key) != tuple(duplicate_old_key_record[field] for field in primary_key)
 
 
-# Advertiser-editable entity settings. Microsoft reports their current value at report time, so an
-# edit changes them on every lookback day that is re-pulled. Having them in the primary key made
-# append+dedup keep both the pre-edit and post-edit rows. See https://github.com/airbytehq/oncall/issues/14022.
-EDITABLE_SETTING_COLUMNS = {
-    "CampaignLabels",
-    "AdGroupLabels",
-    "KeywordLabels",
-    "BudgetName",
-    "BidStrategyType",
-    "CustomParameters",
-    "TrackingTemplate",
-    "FinalUrlSuffix",
-    "FinalUrl",
-    "FinalMobileUrl",
-    "FinalAppUrl",
-    "DestinationUrl",
-    "AdDescription",
-    "AdDescription2",
+# Advertiser-editable settings that Microsoft reports at their current value. An edit changes
+# them on every lookback day that is re-pulled, so having them in the primary key made append+dedup
+# keep both the pre-edit and post-edit rows. See https://github.com/airbytehq/oncall/issues/14022.
+REMOVED_PRIMARY_KEY_COLUMNS = {
+    "campaign_performance_report": {"CustomParameters"},
+    "ad_group_performance_report": {"CustomParameters"},
+    "ad_group_impression_performance_report": {"CustomParameters"},
+    "keyword_performance_report": {"CustomParameters", "BidStrategyType"},
+}
+
+# Columns that can come from a lower level than the report's key (for example, a keyword's URL or
+# custom parameters in a report keyed by AdId), so they may split rows within one report. They stay
+# in the key until there is evidence that removing them can't merge distinct rows (oncall 12253).
+RETAINED_PRIMARY_KEY_COLUMNS = {
+    "campaign_performance_report": {"BudgetName", "CampaignLabels"},
+    "keyword_performance_report": {"DestinationUrl", "FinalUrlSuffix", "KeywordLabels"},
+    "ad_performance_report": {"CustomParameters", "DestinationUrl", "AdDescription", "AdDescription2"},
+    "search_query_performance_report": {"DestinationUrl"},
+    "product_search_query_performance_report": {"DestinationUrl"},
 }
 
 
 @pytest.mark.parametrize(
-    "stream_name",
+    "report, stream_name",
     [
-        f"{report}_{aggregation}"
-        for report in (
-            "campaign_performance_report",
-            "ad_group_performance_report",
-            "keyword_performance_report",
-            "ad_group_impression_performance_report",
-            "ad_performance_report",
-            "search_query_performance_report",
-            "product_search_query_performance_report",
-        )
+        (report, f"{report}_{aggregation}")
+        for report in REMOVED_PRIMARY_KEY_COLUMNS
         for aggregation in ("hourly", "daily", "weekly", "monthly")
     ],
 )
-def test_report_primary_key_excludes_editable_settings(config, stream_name):
-    stream = find_stream(stream_name, config)
-    primary_key = _primary_key(stream)
+def test_report_primary_key_excludes_editable_settings(config, report, stream_name):
+    primary_key = _primary_key(find_stream(stream_name, config))
     assert primary_key
-    assert not EDITABLE_SETTING_COLUMNS & set(primary_key)
+    assert not REMOVED_PRIMARY_KEY_COLUMNS[report] & set(primary_key)
 
 
-def test_campaign_performance_rows_dedupe_after_editable_setting_changes(config):
+@pytest.mark.parametrize(
+    "report, stream_name",
+    [
+        (report, f"{report}_{aggregation}")
+        for report in RETAINED_PRIMARY_KEY_COLUMNS
+        for aggregation in ("hourly", "daily", "weekly", "monthly")
+    ],
+)
+def test_report_primary_key_keeps_columns_that_may_split_rows(config, report, stream_name):
+    primary_key = _primary_key(find_stream(stream_name, config))
+    assert RETAINED_PRIMARY_KEY_COLUMNS[report] <= set(primary_key)
+
+
+@pytest.mark.parametrize(
+    "stream_name, edited_columns",
+    [
+        ("campaign_performance_report_daily", {"CustomParameters": "{_promo}=winter"}),
+        ("keyword_performance_report_daily", {"BidStrategyType": "MaxClicks", "CustomParameters": "{_promo}=winter"}),
+    ],
+)
+def test_report_rows_dedupe_after_editable_setting_changes(config, stream_name, edited_columns):
     """Re-pulling a lookback day after an edit must produce the same key as the original row."""
-    stream = find_stream("campaign_performance_report_daily", config)
-    primary_key = _primary_key(stream)
-    # The grouping from the oncall 14022 reproduction steps, plus CampaignType.
-    assert primary_key == [
-        "TimePeriod",
-        "AccountId",
-        "CampaignId",
-        "CurrencyCode",
-        "AdDistribution",
-        "DeviceType",
-        "DeviceOS",
-        "Network",
-        "DeliveredMatchType",
-        "BidMatchType",
-        "TopVsOther",
-        "CampaignType",
-    ]
-    first_sync_row = {
-        "TimePeriod": "2026-11-20",
-        "AccountId": 222222,
-        "CampaignId": 333333,
-        "CurrencyCode": "USD",
-        "AdDistribution": "Search",
-        "DeviceType": "Computer",
-        "DeviceOS": "Windows",
-        "Network": "Microsoft sites and select traffic",
-        "DeliveredMatchType": "Exact",
-        "BidMatchType": "Exact",
-        "TopVsOther": "Microsoft sites and select traffic - top",
-        "CampaignType": "Search & content",
-        "CampaignLabels": "brand",
-        "BudgetName": "Q4 shared",
-        "CustomParameters": "{_promo}=fall",
-    }
-    resynced_row_after_edit = {
-        **first_sync_row,
-        "CampaignLabels": "brand;retargeting",
-        "BudgetName": "Q4 shared (renamed)",
-        "CustomParameters": "{_promo}=winter",
-    }
-    other_segment_row = {**first_sync_row, "DeviceType": "Smartphone"}
+    primary_key = _primary_key(find_stream(stream_name, config))
+    first_sync_row = {field: f"{field}-value" for field in primary_key}
+    first_sync_row.update({"CustomParameters": "{_promo}=fall", "BidStrategyType": "MaxConversions"})
+    resynced_row_after_edit = {**first_sync_row, **edited_columns}
+    other_segment_row = {**first_sync_row, "DeviceType": "other-device"}
 
     def key(row):
         return tuple(row[field] for field in primary_key)
 
+    assert "DeviceType" in primary_key
     assert key(resynced_row_after_edit) == key(first_sync_row)
     assert key(other_segment_row) != key(first_sync_row)
 

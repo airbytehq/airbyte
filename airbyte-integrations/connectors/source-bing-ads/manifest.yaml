@@ -573,13 +573,12 @@ definitions:
     # incremental append+dedup. See https://github.com/airbytehq/oncall/issues/12253.
     # Metrics, *Name fields functionally dependent on IDs, and *Status point-in-time
     # state fields are intentionally excluded.
-    # Advertiser-editable entity settings (labels, BudgetName, BidStrategyType,
-    # CustomParameters, TrackingTemplate, FinalUrlSuffix, Final*/Destination URLs, ad
-    # descriptions) are also excluded. They are entity settings, not segments, and
-    # Microsoft documents CustomParameters and TrackingTemplate as the value current at
-    # report time. A current value can't split rows within one report, but an edit
-    # changes it on every lookback day that is re-pulled, so keeping it in the key
-    # duplicates rows under append+dedup.
+    # CustomParameters (campaign, ad group, ad group impression, keyword) and keyword
+    # BidStrategyType are also excluded. Microsoft reports their current value, not the
+    # value on the day of the data, so an edit changes them on every lookback day that is
+    # re-pulled. Keeping them in the key made append+dedup keep the pre-edit and
+    # post-edit rows. Other editable columns stay in the keys until there is evidence
+    # that they can't split rows within one report.
     # See https://github.com/airbytehq/oncall/issues/14022.
     base_report_primary_keys:
       - TimePeriod
@@ -594,6 +593,9 @@ definitions:
       - Network
       - CampaignType
       - AdGroupType
+      - TrackingTemplate
+      - AdGroupLabels
+      - FinalUrlSuffix
     age_gender_audience:
       - TimePeriod
       - AccountId
@@ -619,6 +621,8 @@ definitions:
       - BidMatchType
       - TopVsOther
       - CampaignType
+      - CampaignLabels
+      - BudgetName
     ad_group_performance:
       - TimePeriod
       - AccountId
@@ -635,6 +639,7 @@ definitions:
       - TopVsOther
       - CampaignType
       - AdGroupType
+      - FinalUrlSuffix
     keyword_performance_report:
       - TimePeriod
       - AccountId
@@ -654,8 +659,15 @@ definitions:
       - BidMatchType
       - TopVsOther
       - AdType
+      - KeywordLabels
       - Goal
       - GoalType
+      - FinalUrl
+      - FinalMobileUrl
+      - FinalAppUrl
+      - FinalUrlSuffix
+      - DestinationUrl
+      - TrackingTemplate
     geographic_performance_report: None
     campaign_impression_performance: None
     product_dimension_performance: None
@@ -752,6 +764,11 @@ definitions:
       - BidMatchType
       - TopVsOther
       - CampaignType
+      - DestinationUrl
+      - FinalAppUrl
+      - AdDescription
+      - AdDescription2
+      - CustomParameters
     search_query_performance:
       - TimePeriod
       - CustomerId
@@ -772,6 +789,7 @@ definitions:
       - BidMatchType
       - DeliveredMatchType
       - TopVsOther
+      - DestinationUrl
       - Goal
       - GoalType
     product_search_query_performance:
@@ -795,6 +813,7 @@ definitions:
       - DeviceOS
       - ClickTypeId
       - ClickType
+      - DestinationUrl
       - Goal
       - GoalType
 

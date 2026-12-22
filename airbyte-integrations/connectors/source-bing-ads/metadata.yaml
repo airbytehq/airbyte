@@ -129,18 +129,17 @@ data:
               - "product_search_query_performance_report_monthly"
       4.0.0:
         message: >
-          Version 4.0.0 removes advertiser-editable settings (labels, budget name, bid
-          strategy type, custom parameters, tracking template, final URL suffix, final and
-          destination URLs, ad descriptions) from the primary keys of the campaign, ad group,
-          keyword, ad group impression, ad, search query and product search query
-          performance report streams. Microsoft reports the current value of these
-          settings, so after an edit the lookback window re-pulled rows under a new key
-          and append+dedup kept both the old and the new row, double-counting metrics
-          (see https://github.com/airbytehq/oncall/issues/14022). Connections that sync
-          these streams with Incremental | Append + Deduped must refresh the source schema
-          and clear the affected streams after upgrading. Other sync modes need no action.
-        upgradeDeadline: "2027-01-15"
-        deadlineAction: auto_upgrade
+          Version 4.0.0 removes CustomParameters from the primary keys of the campaign, ad
+          group, ad group impression and keyword performance report streams, and
+          BidStrategyType from the keyword performance report streams. Microsoft reports the
+          current value of these settings, so after an edit the lookback window re-pulled
+          rows under a new key and append+dedup kept both the old and the new row,
+          double-counting metrics (see https://github.com/airbytehq/oncall/issues/14022).
+          Connections that sync these streams with Incremental | Append + Deduped must
+          refresh the source schema and run Refresh and Remove Records on the affected
+          streams after upgrading. Other sync modes need no action.
+        upgradeDeadline: "2027-01-22"
+        deadlineAction: disable
         scopedImpact:
           - scopeType: stream
             impactedScopes:
@@ -160,18 +159,6 @@ data:
               - "ad_group_impression_performance_report_daily"
               - "ad_group_impression_performance_report_weekly"
               - "ad_group_impression_performance_report_monthly"
-              - "ad_performance_report_hourly"
-              - "ad_performance_report_daily"
-              - "ad_performance_report_weekly"
-              - "ad_performance_report_monthly"
-              - "search_query_performance_report_hourly"
-              - "search_query_performance_report_daily"
-              - "search_query_performance_report_weekly"
-              - "search_query_performance_report_monthly"
-              - "product_search_query_performance_report_hourly"
-              - "product_search_query_performance_report_daily"
-              - "product_search_query_performance_report_weekly"
-              - "product_search_query_performance_report_monthly"
   suggestedStreams:
     streams:
       - campaigns
