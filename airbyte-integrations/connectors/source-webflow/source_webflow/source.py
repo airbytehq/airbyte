@@ -5,7 +5,7 @@
 
 import logging
 from abc import ABC
-from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple
+from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
 
 import requests
 
@@ -33,6 +33,9 @@ that are contained in each of the desired collections.
 # Webflow expects a 'accept-version' header with a value of '1.0.0' (as of May 2022)
 WEBFLOW_ACCEPT_VERSION = "1.0.0"
 
+# The request quota resets each minute: https://developers.webflow.com/data/reference/rate-limits
+RATE_LIMIT_RESET_SECONDS = 60.0
+
 
 # Basic full refresh stream
 class WebflowStream(HttpStream, ABC):
@@ -50,7 +53,16 @@ class WebflowStream(HttpStream, ABC):
     # Bug reported at: https://github.com/airbytehq/airbyte/issues/13283
     @property
     def authenticator(self) -> WebflowTokenAuthenticator:
-        return self._session.auth
+        return self._http_client._session.auth
+
+    def backoff_time(self, response: Optional[Union[requests.Response, requests.RequestException]]) -> Optional[float]:
+        """
+        Wait until the request quota resets. The default CDK backoff waits 31 seconds in total, which is less than the quota window.
+        For other responses and for transport errors, None selects the default CDK backoff.
+        """
+        if isinstance(response, requests.Response) and response.status_code == requests.codes.too_many_requests:
+            return float(response.headers.get("Retry-After") or RATE_LIMIT_RESET_SECONDS)
+        return None
 
     def request_params(
         self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, any] = None, next_page_token: Mapping[str, Any] = None
@@ -170,9 +182,9 @@ class CollectionContents(WebflowStream):
     def __init__(self, site_id: str = None, collection_id: str = None, collection_name: str = None, **kwargs):
         """override __init__ to add collection-related variables"""
         self.site_id = site_id
-        super().__init__(**kwargs)
         self.collection_name = collection_name
         self.collection_id = collection_id
+        super().__init__(**kwargs)
 
     @property
     def name(self) -> str:
@@ -230,7 +242,7 @@ class CollectionContents(WebflowStream):
         """
 
         collection_id = self.collection_id
-        schema_stream = CollectionSchema(authenticator=self._session.auth, collection_id=collection_id)
+        schema_stream = CollectionSchema(authenticator=self._http_client._session.auth, collection_id=collection_id)
         schema_records = schema_stream.read_records(sync_mode="full_refresh")
 
         # each record corresponds to a property in the json schema. So we loop over each of these properties
