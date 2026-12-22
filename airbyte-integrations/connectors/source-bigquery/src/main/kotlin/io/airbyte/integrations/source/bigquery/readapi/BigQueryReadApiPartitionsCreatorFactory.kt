@@ -173,7 +173,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
             clients,
             registry,
             resourceAcquirer,
-            terminalState = terminalStateFor(cursor, plan, feedBootstrap.currentState),
+            terminalState = terminalStateFromPlan(cursor, plan, feedBootstrap.currentState),
             numBytes = facts.numBytes,
             cursor = cursor,
             snapshotQueries = snapshotQueries,
@@ -210,7 +210,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
      * of the snapshot time>}}`, so that the next sync continues on the query API's delta path; for
      * a full refresh the toolkit's completed snapshot `{"primary_key":{},"cursors":{}}`.
      */
-    private fun terminalStateFor(
+    private fun terminalStateFromPlan(
         cursor: EmittedField?,
         plan: BigQueryReadApiPlan,
         state: OpaqueStateValue?,
@@ -230,7 +230,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
 
     /**
      * The terminal state of a table read to completion in this READ, the same as the one its
-     * partition readers emit (see [BigQueryReadApiPartitionsCreator.terminalStateFor]).
+     * partition readers emit (see [BigQueryReadApiPartitionsCreator.terminalStateFromProgress]).
      */
     private fun terminalStateOf(
         stream: Stream,
