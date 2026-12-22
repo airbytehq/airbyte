@@ -21,7 +21,7 @@ definitions:
           path: /business-units/find
           http_method: GET
           request_headers:
-            apikey: "{{ config['client_id'] }}"
+            apikey: "{{ config['credentials']['client_id'] }}"
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
@@ -143,7 +143,7 @@ definitions:
           path: /business-units/all
           http_method: GET
           request_headers:
-            apikey: "{{ config['client_id'] }}"
+            apikey: "{{ config['credentials']['client_id'] }}"
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
@@ -193,7 +193,7 @@ definitions:
         apikey:
           type: ApiKeyAuthenticator
           header: apikey
-          api_token: "{{ config['client_id'] }}"
+          api_token: "{{ config['credentials']['client_id'] }}"
         oauth2.0:
           type: OAuthAuthenticator
           client_id: "{{ config['credentials']['client_id'] }}"

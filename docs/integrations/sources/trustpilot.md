@@ -65,7 +65,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject         |
 | :------ | :--------- | :------------------------------------------------------- | :-------------- |
-| 0.4.13 | 2026-12-12 | [94430](https://github.com/airbytehq/airbyte/pull/94430) | Fix OAuth 2.0 token refresh sending an empty refresh token, which caused 401 errors on check and sync |
+| 0.4.13 | 2026-12-12 | [94430](https://github.com/airbytehq/airbyte/pull/94430) | Fix OAuth 2.0 token refresh sending an empty refresh token and send the configured API key header, which caused 401 errors on check and sync |
 | 0.4.12 | 2025-05-10 | [60197](https://github.com/airbytehq/airbyte/pull/60197) | Update dependencies |
 | 0.4.11 | 2025-05-04 | [59622](https://github.com/airbytehq/airbyte/pull/59622) | Update dependencies |
 | 0.4.10 | 2025-04-27 | [58976](https://github.com/airbytehq/airbyte/pull/58976) | Update dependencies |

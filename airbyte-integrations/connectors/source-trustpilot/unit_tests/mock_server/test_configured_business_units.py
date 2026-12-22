@@ -14,8 +14,10 @@ from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 
 _BASE_URL = "https://api.trustpilot.com/v1"
 _TOKEN_URL = f"{_BASE_URL}/oauth/oauth-business-users-for-applications/accesstoken"
+_BUSINESS_UNITS_URL = f"{_BASE_URL}/business-units/find"
 _STREAM = "configured_business_units"
 _BUSINESS_UNIT = "example.com"
+_CLIENT_ID = "test-client-id"
 _ACCESS_TOKEN = "configured-access-token"
 _REFRESH_TOKEN = "configured-refresh-token"
 _NEW_ACCESS_TOKEN = "new-access-token"
@@ -26,7 +28,7 @@ def _read_business_units(token_expires_in: timedelta) -> EntrypointOutput:
     config = {
         "credentials": {
             "auth_type": "oauth2.0",
-            "client_id": "test-client-id",
+            "client_id": _CLIENT_ID,
             "client_secret": "test-client-secret",
             "access_token": _ACCESS_TOKEN,
             "refresh_token": _REFRESH_TOKEN,
@@ -41,7 +43,7 @@ def _read_business_units(token_expires_in: timedelta) -> EntrypointOutput:
 
 def _business_units_request(access_token: str) -> HttpRequest:
     return HttpRequest(
-        f"{_BASE_URL}/business-units/find",
+        _BUSINESS_UNITS_URL,
         query_params={"name": _BUSINESS_UNIT},
         headers={"Authorization": f"Bearer {access_token}"},
     )
@@ -62,6 +64,14 @@ def _refresh_requests(http_mocker: HttpMocker) -> list[dict[str, list[str]]]:
     ]
 
 
+def _assert_business_units_api_key(http_mocker: HttpMocker) -> None:
+    assert [
+        request.headers.get("apikey")
+        for request in http_mocker._mocker.request_history
+        if request.method == "GET" and request.url.startswith(f"{_BUSINESS_UNITS_URL}?")
+    ] == [_CLIENT_ID]
+
+
 def test_expired_access_token_refreshes_with_configured_refresh_token() -> None:
     request = _business_units_request(_NEW_ACCESS_TOKEN)
     with HttpMocker() as http_mocker:
@@ -74,10 +84,11 @@ def test_expired_access_token_refreshes_with_configured_refresh_token() -> None:
         {
             "grant_type": ["refresh_token"],
             "refresh_token": [_REFRESH_TOKEN],
-            "client_id": ["test-client-id"],
+            "client_id": [_CLIENT_ID],
             "client_secret": ["test-client-secret"],
         }
     ]
+    _assert_business_units_api_key(http_mocker)
     http_mocker.assert_number_of_calls(request, 1)
     assert output.errors == []
     assert [record.record.data for record in output.records] == [_RECORD]
@@ -92,6 +103,7 @@ def test_unexpired_access_token_is_used_without_refreshing() -> None:
         output = _read_business_units(timedelta(days=1))
 
     assert _refresh_requests(http_mocker) == []
+    _assert_business_units_api_key(http_mocker)
     http_mocker.assert_number_of_calls(request, 1)
     assert output.errors == []
     assert [record.record.data for record in output.records] == [_RECORD]
