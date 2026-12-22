@@ -232,6 +232,19 @@ class RedshiftConnectTest {
     }
 
     @Test
+    fun `Cloud ignores a param outside the list even when its value is not valid URL encoding`() {
+        val props =
+            RedshiftConnect(
+                    config(jdbcUrlParams = "logpath=100%&socketTimeout=60"),
+                    setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
+                )
+                .buildConnectionProperties()
+
+        assertFalse(props.containsKey("logpath"))
+        assertEquals("60", props["socketTimeout"])
+    }
+
+    @Test
     fun `malformed params are refused`() {
         assertThrows<ConfigErrorException> {
             RedshiftConnect(config(jdbcUrlParams = "socketTimeout=60&tcpKeepAlive"))

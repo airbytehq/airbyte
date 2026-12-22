@@ -78,16 +78,12 @@ class RedshiftConnect(
                     "Enter only a Redshift hostname and database name. Put supported options in JDBC URL Parameters.",
                 )
             }
-            // Parsed as off Airbyte Cloud, so that these names are refused instead of being
-            // ignored by the allow list.
+            // Checked before the allow list, so that these names are refused instead of ignored.
+            // Only names are read here; values are decoded by the parse below.
             val names =
-                JdbcUrlParams.parse(
-                        configuration.jdbcUrlParams,
-                        allowed = emptySet(),
-                        featureFlags = emptySet(),
-                        cloudEnforcement = JdbcUrlParams.Enforcement.FAIL,
-                    )
-                    .keys
+                configuration.jdbcUrlParams.orEmpty().trim().removePrefix("?").split("&").map {
+                    it.substringBefore("=").trim()
+                }
             if (names.any { it.lowercase(Locale.ROOT) in AUTHENTICATION_PROPERTIES }) {
                 throw ConfigErrorException(
                     "Redshift JDBC authentication parameters are not supported on Airbyte Cloud. Remove them and use the configured database username and password.",
