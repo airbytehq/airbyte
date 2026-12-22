@@ -4,8 +4,9 @@
 
 import re
 from abc import ABC
-from datetime import datetime
-from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional, Tuple
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional, Tuple, Union
 from urllib.parse import parse_qs
 
 import requests
@@ -15,7 +16,35 @@ from airbyte_cdk.models import AirbyteMessage, AirbyteStateMessage, ConfiguredAi
 from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import IncrementalMixin, Stream
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.sources.streams.http.requests_native_auth import TokenAuthenticator
+
+
+# Wait time for a rate limit response that has no Retry-After header
+DEFAULT_RATE_LIMIT_WAIT_SECONDS = 60.0
+
+
+class RateLimitBackoffStrategy(BackoffStrategy):
+    def backoff_time(
+        self, response_or_exception: Optional[Union[requests.Response, requests.RequestException]], attempt_count: int
+    ) -> Optional[float]:
+        if not isinstance(response_or_exception, requests.Response) or response_or_exception.status_code != 429:
+            return None
+        return self._retry_after_seconds(response_or_exception.headers.get("Retry-After"))
+
+    @staticmethod
+    def _retry_after_seconds(retry_after: Optional[str]) -> float:
+        # Retry-After is a number of seconds or an HTTP date
+        if not retry_after:
+            return DEFAULT_RATE_LIMIT_WAIT_SECONDS
+        try:
+            seconds = float(retry_after)
+        except ValueError:
+            try:
+                seconds = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                return DEFAULT_RATE_LIMIT_WAIT_SECONDS
+        return max(seconds, 0.0)
 
 
 # Basic full refresh stream
@@ -43,6 +72,9 @@ class CommcareStream(HttpStream, ABC):
     def scrubUnwantedFields(self, form):
         newform = {k: v for k, v in form.items() if not self.unwantedfields.match(k)}
         return newform
+
+    def get_backoff_strategy(self) -> BackoffStrategy:
+        return RateLimitBackoffStrategy()
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         try:
