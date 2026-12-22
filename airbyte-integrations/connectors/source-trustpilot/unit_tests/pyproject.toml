@@ -10,7 +10,7 @@ authors = ["Airbyte <contact@airbyte.io>"]
 package-mode = false
 
 [tool.poetry.dependencies]
-python = "^3.10,<3.13"
-airbyte-cdk = "6.48.10"
+python = "^3.11,<3.14"
+airbyte-cdk = "7.53.0"
 pytest = "^8"
 requests-mock = "^1.12.1"

@@ -190,10 +190,9 @@ definitions:
     authenticator:
       type: SelectiveAuthenticator
       authenticators:
+        # The public streams set the apikey header in request_headers; a second one from here is a CDK duplicate-key error.
         apikey:
-          type: ApiKeyAuthenticator
-          header: apikey
-          api_token: "{{ config['credentials']['client_id'] }}"
+          type: NoAuth
         oauth2.0:
           type: OAuthAuthenticator
           client_id: "{{ config['credentials']['client_id'] }}"
