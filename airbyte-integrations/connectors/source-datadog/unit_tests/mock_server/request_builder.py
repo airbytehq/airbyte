@@ -33,6 +33,10 @@ class DatadogRequestBuilder:
         return cls("v2/logs/events")
 
     @classmethod
+    def metric_timeseries_endpoint(cls) -> "DatadogRequestBuilder":
+        return cls("v1/query")
+
+    @classmethod
     def metrics_endpoint(cls) -> "DatadogRequestBuilder":
         return cls("v2/metrics")
 

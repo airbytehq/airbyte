@@ -115,8 +115,11 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                                                                                                      |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :-------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------------------------- |
+| 0.2.1 | 2026-12-21 | [94573](https://github.com/airbytehq/airbyte/pull/94573) | Upgrade `airbyte-cdk` to `7.53.0` to bound response text in error messages |
+| 0.2.0 | 2026-12-21 | [94567](https://github.com/airbytehq/airbyte/pull/94567) | Upgrade the Airbyte CDK to `7.52.0`. Validate destination addresses on Cloud. Limit response text in `check` error messages. |
+| 0.1.53 | 2026-12-16 | [94491](https://github.com/airbytehq/airbyte/pull/94491) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). The minimum Python version is now 3.11. |
 | 0.1.52 | 2026-10-14 | [88612](https://github.com/airbytehq/airbyte/pull/88612) | Preserve the platform-provided state message `id` so syncs no longer fail with "State message does not contain id" |
 | 0.1.51 | 2026-08-13 | [84344](https://github.com/airbytehq/airbyte/pull/84344) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
 | 0.1.50 | 2026-07-02 | [81382](https://github.com/airbytehq/airbyte/pull/81382) | Upgrade pillow from 11.x to 12.3.0 to resolve security vulnerabilities GHSA-cfh3-3jmp-rvhc, GHSA-pwv6-vv43-88gr, GHSA-whj4-6x5x-4v2j, GHSA-xg8h-j46f-w952 |

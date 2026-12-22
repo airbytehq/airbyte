@@ -7,6 +7,59 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.4.1 — 2026-12-21
+
+[#94556](https://github.com/airbytehq/airbyte/pull/94556) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
+
+### 1.4.0 — 2026-12-15
+
+[#94481](https://github.com/airbytehq/airbyte/pull/94481) — Pick up `bulk-cdk-core-base` 1.1.0. `JdbcSourceConfiguration` passes the connector's `jdbcUrlParamsEnforcement` to `JdbcUrlParams.parse`, so a connector can ignore names outside its allow list on Airbyte Cloud, with a warning, instead of failing. A name that repeats in `jdbc_url_params` with different capitalization is now refused. Depends on base 1.1.0.
+
+#### Breaking changes
+
+##### New `JdbcSourceConfiguration.jdbcUrlParamsEnforcement`
+
+Implementations must supply `jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement`:
+
+- `FAIL`: on Airbyte Cloud, a name outside `allowedJdbcUrlParams` fails the configuration, as in 1.3.x.
+- `IGNORE_AND_WARN`: on Airbyte Cloud, such names are ignored, so they are not in `jdbcProperties`, and one warning is logged, without names or values.
+
+To migrate, add `override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL` to keep the 1.3.x behavior. A connector adopting an allow list in a minor or patch version passes `IGNORE_AND_WARN`, and switches to `FAIL` in its next major version.
+
+### 1.3.1 — 2026-12-11
+
+[#94215](https://github.com/airbytehq/airbyte/pull/94215) — Fix full refresh streams in CDC connections restarting from scratch on retry. Their progress is checkpointed into the GLOBAL state, but it was read back only from STREAM states, so a retried attempt ignored it and re-read the whole table.
+
+### 1.3.0 — 2026-12-10
+
+[#94356](https://github.com/airbytehq/airbyte/pull/94356) — `JdbcSourceConfiguration` builds `jdbcProperties` from the connector's own properties and the `jdbc_url_params` pairs, parsed by `JdbcUrlParams.parse` from base 1.0.9. On Airbyte Cloud, a name outside the connector's allow list is refused. Depends on base 1.0.9.
+
+#### Breaking changes
+
+##### JDBC driver properties: `jdbcProperties` → `connectorJdbcProperties`, `jdbcUrlParams`, `allowedJdbcUrlParams` and `featureFlags`
+
+`jdbcProperties` now has a default implementation in `JdbcSourceConfiguration`. Implementations must not override it, and must supply four new members:
+
+- `connectorJdbcProperties: Map<String, String>`: the properties the connector sets itself, such as credentials and TLS settings. This is the old `jdbcProperties` map without the `jdbc_url_params` pairs.
+- `jdbcUrlParams: String?`: the raw `jdbc_url_params` value from the specification, or `null`.
+- `allowedJdbcUrlParams: Set<String>`: the parameter names a user may set on Airbyte Cloud in addition to `JdbcUrlParams.GLOBAL_ALLOWED` (empty for now), matched without regard to case. Use an empty set to accept only the global names there.
+- `featureFlags: Set<FeatureFlag>`: inject `Set<FeatureFlag>` into the `SourceConfigurationFactory` and pass it through.
+
+To migrate:
+
+1. In the configuration class, rename the `jdbcProperties` constructor parameter to `connectorJdbcProperties`, and add `jdbcUrlParams`, `allowedJdbcUrlParams` and `featureFlags`.
+2. In the factory, delete the loop that parses `jdbc_url_params` into the properties map, and pass `pojo.jdbcUrlParams` and the injected feature flags to the configuration instead.
+3. Choose `allowedJdbcUrlParams` from the parameters stored configurations use today. Names in `JdbcUrlParams.GLOBAL_ALLOWED` need not be repeated.
+4. Keep reading `jdbcProperties` wherever the connector does today, for example in Debezium settings.
+
+A user pair now replaces a connector property of the same name. A connector that sets properties after parsing the pairs, for example TLS settings, no longer overrides the user's value. On Airbyte Cloud, leave such names out of `allowedJdbcUrlParams` to keep users from replacing them.
+
+Checks that a connector's own loop makes on individual values, or names it drops, have no replacement. On Airbyte Cloud, leave those names out of `allowedJdbcUrlParams` instead.
+
+### 1.2.7 — 2026-12-10
+
+[#94379](https://github.com/airbytehq/airbyte/pull/94379) — `DockerProcessFactory` in the legacy source integration test toolkit passes env vars to `docker run` by name only, with the values in the docker CLI's environment, so the logged command holds no values: the log shows each variable as `KEY=***`.
+
 ### 1.2.6 — 2026-12-03
 
 [#94168](https://github.com/airbytehq/airbyte/pull/94168) — No-op release to verify that the Bulk CDK publish workflow publishes on merge; no code change.

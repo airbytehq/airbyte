@@ -118,6 +118,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                              |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------------------------------------------------------------- |
+| 2.1.3 | 2026-12-16 | [94518](https://github.com/airbytehq/airbyte/pull/94518) | Promote Recurly to Certified and Generally Available |
+| 2.1.2 | 2026-12-16 | [93051](https://github.com/airbytehq/airbyte/pull/93051) | Accept legacy incremental state saved without a timezone suffix or with a `+00:00` offset. |
 | 2.1.1 | 2026-11-17 | [93343](https://github.com/airbytehq/airbyte/pull/93343) | Update dependencies |
 | 2.1.0 | 2026-11-16 | [93044](https://github.com/airbytehq/airbyte/pull/93044) | Declare 66 Recurly fields in 13 existing stream schemas so they can be selected as columns. Rows synced before this version have null values in the new columns until the stream is refreshed. |
 | 2.0.2 | 2026-11-16 | [93049](https://github.com/airbytehq/airbyte/pull/93049) | Skip Credit Payments when the Recurly site does not have Credit Invoices enabled. |

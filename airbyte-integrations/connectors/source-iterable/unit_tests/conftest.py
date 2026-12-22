@@ -9,6 +9,22 @@ import pytest
 import responses
 
 from airbyte_cdk.models import AirbyteStream, ConfiguredAirbyteCatalog, ConfiguredAirbyteStream
+from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
+
+
+def read_partitions(stream: AbstractStream):
+    """Read every partition of a declarative stream. CDK 7 builds declarative streams as concurrent streams."""
+    for partition in stream.generate_partitions():
+        yield from partition.read()
+
+
+@pytest.fixture(autouse=True)
+def request_cache_per_test(monkeypatch, tmp_path):
+    """
+    CDK 7 tests read the parent `lists` stream, which uses the request cache. Give each test its own cache, so that a
+    response from an earlier test does not replace the mocked response of the next test.
+    """
+    monkeypatch.setenv("REQUEST_CACHE_PATH", str(tmp_path))
 
 
 @pytest.fixture

@@ -4,7 +4,7 @@
 
 import urllib.parse
 from abc import ABC
-from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple
+from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
 
 import requests
 
@@ -27,10 +27,14 @@ class GenesysStream(HttpStream, ABC):
         self._api_base_url = api_base_url
         super().__init__(*args, **kwargs)
 
-    def backoff_time(self, response: requests.Response) -> Optional[int]:
+    def backoff_time(self, response: Optional[Union[requests.Response, requests.RequestException]]) -> Optional[int]:
+        # The CDK also passes timeouts and connection errors, which have no headers. None selects its default backoff.
+        if not isinstance(response, requests.Response):
+            return None
         delay_time = response.headers.get("Retry-After")
         if delay_time:
             return int(delay_time)
+        return None
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         response_json = response.json()
