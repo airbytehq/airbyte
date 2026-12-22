@@ -45,6 +45,8 @@ definitions:
     start_datetime:
       type: MinMaxDatetime
       datetime: "{{ config.get('start_date') or day_delta(-90, format='%Y-%m-%d') }}"
+      # CloudTrail keeps the events of the last 90 days. An older start gives only empty requests.
+      min_datetime: "{{ day_delta(-90, format='%Y-%m-%d') }}"
       datetime_format: "%Y-%m-%d"
     end_datetime:
       type: MinMaxDatetime
@@ -164,6 +166,9 @@ definitions:
       type: DatetimeBasedCursor
       datetime_format: "%s"
       cursor_field: "EventTime"
+      # One slice for each day. The state moves after each day, so a failed sync keeps the days that it read.
+      step: P1D
+      cursor_granularity: PT1S
       start_time_option:
         inject_into: body_json
         field_name: StartTime
@@ -175,6 +180,8 @@ definitions:
       start_datetime:
         type: MinMaxDatetime
         datetime: "{{ config.get('start_date') or day_delta(-90, format='%Y-%m-%d') }}"
+        # CloudTrail keeps the events of the last 90 days. An older start gives only empty requests.
+        min_datetime: "{{ day_delta(-90, format='%Y-%m-%d') }}"
         datetime_format: "%Y-%m-%d"
       end_datetime:
         type: MinMaxDatetime
@@ -352,6 +359,8 @@ streams:
     start_datetime:
       type: MinMaxDatetime
       datetime: "{{ config.get('start_date') or day_delta(-90, format='%Y-%m-%d') }}"
+      # CloudTrail keeps the events of the last 90 days. An older start gives only empty requests.
+      min_datetime: "{{ day_delta(-90, format='%Y-%m-%d') }}"
       datetime_format: "%Y-%m-%d"
     end_datetime:
       type: MinMaxDatetime
@@ -410,7 +419,7 @@ spec:
         title: Start Date
         description: "The date you would like to replicate data. Data in AWS CloudTrail
           is available for last 90 days only. Format: YYYY-MM-DD. The default is 90
-          days before the sync."
+          days before the sync. An older date has the same effect as the default."
         examples:
         - "2021-01-01"
         pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"

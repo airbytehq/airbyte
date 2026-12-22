@@ -12,16 +12,16 @@ from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.test.state_builder import StateBuilder
 
 
-_CONFIG = {
+_CONFIG_WITHOUT_START_DATE = {
     "aws_key_id": "AKIAEXAMPLE",
     "aws_secret_key": "secret",
     "aws_region_name": "us-east-1",
-    "start_date": "2026-12-01",
 }
-_CONFIG_WITHOUT_START_DATE = {key: value for key, value in _CONFIG.items() if key != "start_date"}
 _URL = "https://cloudtrail.us-east-1.amazonaws.com/"
 _STREAM = "management_events"
 _DAY = 24 * 60 * 60
+# CloudTrail keeps the events of the last 90 days, and the connector does not start before them. Thus the start dates are relative to today.
+_START_DAYS_BACK = 21
 
 
 @pytest.fixture(autouse=True)
@@ -32,6 +32,13 @@ def utc_time_zone(monkeypatch):
     yield
     monkeypatch.undo()
     time.tzset()
+
+
+def _config_that_starts_days_back(days: int = _START_DAYS_BACK) -> tuple[dict, int]:
+    """A config with a start date, and the start date as a timestamp of 00:00 UTC."""
+    start = (int(time.time()) // _DAY - days) * _DAY
+    start_date = datetime.fromtimestamp(start, tz=timezone.utc).strftime("%Y-%m-%d")
+    return {**_CONFIG_WITHOUT_START_DATE, "start_date": start_date}, start
 
 
 def _event(event_id: str, event_time: float) -> dict:
@@ -76,7 +83,7 @@ def _read_incremental(get_source, requests_mock, config, events, saved_event_tim
 
 
 def test_records_come_from_the_events_field(get_source, requests_mock):
-    start = 1796083200  # 2026-12-01 00:00 UTC, the start date
+    config, start = _config_that_starts_days_back()
 
     def answer(request, _context):
         # LookupEvents is one POST endpoint. The next page token goes in the request body.
@@ -90,7 +97,7 @@ def test_records_come_from_the_events_field(get_source, requests_mock):
     requests_mock.post(_URL, json=answer)
     catalog = CatalogBuilder().with_stream(_STREAM, SyncMode.full_refresh).build()
 
-    output = read(get_source(_CONFIG, catalog), _CONFIG, catalog)
+    output = read(get_source(config, catalog), config, catalog)
 
     assert [record.record.data["EventId"] for record in output.records] == ["a", "b", "c"]
     assert not output.errors
@@ -99,10 +106,11 @@ def test_records_come_from_the_events_field(get_source, requests_mock):
 
 
 def test_incremental_read_starts_at_the_saved_state_and_saves_the_newest_event_time(get_source, requests_mock):
-    saved = 1796169600  # 2026-12-02 00:00 UTC, one day after the start date
+    config, start = _config_that_starts_days_back()
+    saved = start + _DAY
     events = [_event("a", saved + 60.0), _event("b", saved + 3600.5)]
 
-    output, start_time = _read_incremental(get_source, requests_mock, _CONFIG, events, saved_event_time=saved)
+    output, start_time = _read_incremental(get_source, requests_mock, config, events, saved_event_time=saved)
 
     assert start_time == saved
     assert [record.record.data["EventId"] for record in output.records] == ["a", "b"]
@@ -110,9 +118,11 @@ def test_incremental_read_starts_at_the_saved_state_and_saves_the_newest_event_t
 
 
 def test_first_read_starts_at_the_start_date(get_source, requests_mock):
-    _, start_time = _read_incremental(get_source, requests_mock, _CONFIG, [])
+    config, start = _config_that_starts_days_back()
 
-    assert start_time == 1796083200  # 2026-12-01 00:00 UTC
+    _, start_time = _read_incremental(get_source, requests_mock, config, [])
+
+    assert start_time == start
 
 
 def test_saved_state_of_an_earlier_day_is_the_start_when_the_config_has_no_start_date(get_source, requests_mock):
@@ -132,10 +142,18 @@ def test_first_read_starts_90_days_back_when_the_config_has_no_start_date(get_so
     assert now - 91 * _DAY <= start_time <= now - 90 * _DAY
 
 
-def _config_that_starts_days_back(days: int) -> tuple[dict, int]:
-    start = (int(time.time()) // _DAY - days) * _DAY
-    start_date = datetime.fromtimestamp(start, tz=timezone.utc).strftime("%Y-%m-%d")
-    return {**_CONFIG, "start_date": start_date}, start
+@pytest.mark.parametrize("saved_days_back", [None, 400], ids=["no saved state", "saved state of 400 days back"])
+def test_start_older_than_90_days_moves_to_90_days_back(get_source, requests_mock, saved_days_back):
+    """CloudTrail keeps the events of the last 90 days. An older start gives one empty request for each older day."""
+    now = int(time.time())
+    config = {**_CONFIG_WITHOUT_START_DATE, "start_date": "2021-01-01"}
+    saved = now - saved_days_back * _DAY if saved_days_back else None
+
+    _, start_time = _read_incremental(get_source, requests_mock, config, [], saved_event_time=saved)
+
+    # The start is 00:00 UTC of the day that is 90 days back
+    assert now - 91 * _DAY <= start_time <= now - 90 * _DAY
+    assert len(_windows(requests_mock)) <= 91
 
 
 def test_read_uses_one_window_for_each_day(get_source, requests_mock):
