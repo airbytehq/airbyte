@@ -233,6 +233,14 @@ def test_kyve_storage_provider_bundle_is_read(requests_mock):
     assert _keys(_read(_stream())) == ["0"]
 
 
+def test_turbo_bundle_is_read(requests_mock):
+    """Storage provider 4 is Turbo. Its bundles are on the Arweave gateways."""
+    _mock_pool(requests_mock, total=1, storage_provider_id="4")
+
+    assert _keys(_read(_stream())) == ["0"]
+    assert _all_downloads(requests_mock) == ["https://arweave.net/storage-0"]
+
+
 @pytest.mark.parametrize(
     "provider_id, position", [(p, i) for p, gateways in storage_provider_gateways.items() for i in range(len(gateways))]
 )

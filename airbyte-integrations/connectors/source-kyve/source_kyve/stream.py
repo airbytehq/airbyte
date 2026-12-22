@@ -24,6 +24,7 @@ logger = logging.getLogger("airbyte")
 # 1: Arweave
 # 2: Irys
 # 3: KYVE Storage-Provider
+# 4: Turbo. It stores the bundles on Arweave.
 # `query_endpoint` adds the `https://` prefix.
 storage_provider_gateways = {
     "1": [
@@ -40,6 +41,12 @@ storage_provider_gateways = {
         "hkz3zh4oo432n4pxnvylnqjm7nbyeitajmeiwtkttijgyuvfc3sq.arweave.net/",
     ],
     "3": ["storage.kyve.network/"],
+    "4": [
+        "arweave.net/",
+        "arweave.dev/",
+        "c7fqu7cwmsb7dsibz2pqicn2gjwn35amtazqg642ettzftl3dk2a.arweave.net/",
+        "hkz3zh4oo432n4pxnvylnqjm7nbyeitajmeiwtkttijgyuvfc3sq.arweave.net/",
+    ],
 }
 
 # Waits in seconds before the gateways of a bundle are tried again
