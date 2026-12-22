@@ -141,12 +141,14 @@ Airbyte partitions and clusters tables to reduce query costs:
 - **Clustering**: By `_airbyte_extracted_at`. For deduped streams, Airbyte also clusters by up to the first three primary key columns, because BigQuery allows at most four clustering columns.
 
 :::note
-Airbyte replaces a table at the end of each overwrite sync, and at the start of a sync if the table's partitioning or clustering doesn't match this layout, for example after a primary key change. Settings you applied to the table outside Airbyte, such as labels, descriptions, or table-level access controls, aren't preserved.
+Airbyte replaces a table, instead of changing it in place, at the end of overwrite syncs. It also replaces a table, copying its data, when the table's partitioning or clustering doesn't match this layout, for example after a primary key change. Airbyte checks the layout during each sync, at the point where it applies [schema changes](#schema-evolution). Replacing a table discards settings you applied to it outside Airbyte, such as labels, descriptions, or table-level access controls.
 :::
 
 ### Legacy raw tables schema
 
-With **Legacy raw tables** enabled, Airbyte writes each stream to a raw table named `<namespace>_raw__stream_<stream_name>` in the internal dataset (`airbyte_internal` by default). Airbyte doesn't create typed tables, and doesn't deduplicate raw tables. Raw tables are partitioned by day and clustered on `_airbyte_extracted_at`.
+With **Legacy raw tables** enabled, Airbyte writes each stream to a raw table in the internal dataset (`airbyte_internal` by default). Airbyte doesn't create typed tables, and doesn't deduplicate raw tables. Raw tables are partitioned by day and clustered on `_airbyte_extracted_at`.
+
+Raw tables are named `<namespace>_raw__stream_<stream_name>`, where `<namespace>` is the stream's namespace, or **Default Dataset ID** if the stream has none. If the namespace or stream name contains consecutive underscores, the separator between `raw` and `stream` is one underscore longer than the longest run. For example, namespace `sales` and stream `orders__archive` produce `sales_raw___stream_orders__archive`. Airbyte then applies the [naming conventions](#naming-conventions).
 
 | Column | BigQuery type | Description |
 | :--- | :--- | :--- |
@@ -184,10 +186,17 @@ Airbyte adjusts names to follow [BigQuery naming rules](https://cloud.google.com
 | DATE | DATE |
 | OBJECT | JSON |
 | ARRAY | JSON |
-| UNION | JSON |
+| UNION (`oneOf`, `anyOf`, `allOf`) | JSON |
+| UNION (list of types in `type`) | One of the listed types. See [Union types](#union-types). |
 | UNKNOWN | JSON |
 
 BigQuery doesn't have a time-with-time-zone type, so Airbyte stores `TIME_WITH_TIMEZONE` values as strings, such as `14:30:00+02:00`.
+
+### Union types
+
+When a field's schema lists several types, such as `"type": ["string", "integer"]`, Airbyte gives the column one of those types. It ignores `null`, then picks whichever type comes first in this order: array, object, string, number, integer, boolean. For example, `["null", "string", "integer"]` becomes `STRING`, and `["boolean", "number"]` becomes `NUMERIC`.
+
+If a field uses `oneOf`, `anyOf`, or `allOf` and allows more than one type besides `null`, it becomes `JSON`. If it allows only one type besides `null`, it gets that type.
 
 ### Precision and size limits
 
@@ -199,11 +208,17 @@ When a value doesn't fit its BigQuery type, Airbyte writes `NULL` instead and re
 
 ### Schema evolution
 
-When the source schema changes, Airbyte updates the destination table at the start of the next sync:
+When the source schema changes, Airbyte updates the destination table during the next sync:
 
 - **New columns**: Airbyte adds them.
-- **Changed column types**: Airbyte adds a column with the new type, casts the existing values into it, and swaps it in for the original column. If BigQuery can't cast an existing value, the sync fails. See [Schema change fails](#schema-change-fails).
+- **Changed column types**: Airbyte casts the existing values to the new type. If BigQuery can't cast an existing value, the sync fails. See [Schema change fails](#schema-change-fails).
 - **Removed columns**: Airbyte drops them.
+
+When Airbyte makes these changes depends on the sync mode:
+
+- **Full Refresh - Append** and **Incremental Sync - Append**: At the start of the sync, before Airbyte loads records.
+- **Incremental Sync - Append + Deduped**: At the end of the sync, after Airbyte loads records into a temporary table and before it merges them into the destination table.
+- **Full Refresh - Overwrite** and **Full Refresh - Overwrite + Deduped**: Airbyte loads records into a new table that has the new schema, then replaces the destination table with it at the end of the sync, so it doesn't cast existing values.
 
 :::warning
 When a column is no longer in the stream's schema, for example because the source removed it or you deselected it in the connection, Airbyte drops the column and its data from the destination table at the next sync. To keep the data, copy it elsewhere first.
@@ -244,11 +259,13 @@ If the connection test or a sync fails with one of these errors, fix the key in 
 
 ### Permission errors
 
-A `401` or `403` error, other than a `403` with reason `rateLimitExceeded`, means the credentials are invalid or the service account can't access a resource. Fix the credentials or roles before you retry the sync. Check that:
+A `401` error, or a `403` error with reason `accessDenied`, means the credentials are invalid or the service account can't access a resource. Fix the credentials or roles before you retry the sync. Check that:
 
 - The service account has the roles in [Step 1](#step-1-create-a-service-account), on the right projects and datasets.
 - For GCS Staging, the service account has **Storage Object Admin** on the bucket, and the HMAC key belongs to the same service account.
 - The connection writes only to datasets the service account can access. For example, if the connection's **Destination Namespace** is **Source-defined**, Airbyte writes to datasets named after the source's namespaces. Grant access to those datasets, or switch to **Destination-defined**.
+
+Not every `403` is a permission problem. A `403` with reason `quotaExceeded` or `rateLimitExceeded` means the project reached a [quota or rate limit](https://cloud.google.com/bigquery/docs/troubleshoot-quotas), and one with reason `billingNotEnabled` means [billing isn't enabled](#billing-has-not-been-enabled-for-this-project). Changing credentials or roles doesn't fix these errors. For other reasons, see [BigQuery error codes](https://cloud.google.com/bigquery/docs/errors).
 
 ### Dataset location mismatch
 
@@ -299,11 +316,11 @@ If a sync fails with `Error while updating schema for table <table> (attempting 
 - Change the column's type in BigQuery yourself, for example by rewriting it with `SAFE_CAST`, then sync again.
 - [Refresh the stream](/platform/operator-guides/refreshes) and remove existing records, so Airbyte recreates the table with the new types.
 
-The failed change can leave temporary columns named like `a<hash>_airbyte_tmp` in the table. Airbyte drops them at the start of the next sync.
+The failed change can leave temporary columns named like `a<hash>_airbyte_tmp` in the table. After you fix the problem, Airbyte drops them during the next sync.
 
 ### Primary key contains non-clusterable JSON-typed column
 
-In deduped sync modes, Airbyte clusters tables by their primary key columns, and BigQuery can't cluster by `JSON` columns. If one of a stream's first three primary key fields is an object, array, or union, the sync fails with this error. Choose primary key fields with scalar types, or use a sync mode without deduplication.
+In deduped sync modes, Airbyte clusters tables by their primary key columns, and BigQuery can't cluster by `JSON` columns. If one of a stream's first three primary key fields maps to `JSON` in the [data type map](#data-type-map), such as an object, an array, or a `oneOf` union, the sync fails with this error. Choose primary key fields that map to scalar types, or use a sync mode without deduplication.
 
 ## Tutorials
 
