@@ -84,6 +84,9 @@ class MsSqlServerCdcIdleOffsetIntegrationTest {
             resumed.records().map { it.data["name"].asText() },
             "records: ${resumed.records()}",
         )
+
+        // The next idle sync after a sync that read changes also advances.
+        assertIdleSyncAdvances(cdc, catalog, resumed.states().last())
     }
 
     private fun assertIdleSyncAdvances(
