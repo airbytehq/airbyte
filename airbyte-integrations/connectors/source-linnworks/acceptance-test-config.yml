@@ -25,6 +25,8 @@ acceptance_tests:
             bypass_reason: "No seed data in our sandbox account"
           - name: "stock_items"
             bypass_reason: "No seed data in our sandbox account"
+          - name: "stock_item_compositions"
+            bypass_reason: "No seed data in our sandbox account"
   # Removing incremental tests for now as we have no seed data in our sandbox account for the two streams that support it
   # incremental:
   #   tests:

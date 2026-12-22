@@ -154,6 +154,43 @@ class StockItems(LinnworksStream):
         return params
 
 
+class StockItemCompositions(HttpSubStream, LinnworksStream):
+    # https://apidocs.linnworks.net/reference/getinventoryitemscompositionbyids
+    # Response: GetInventoryItemsCompositionByIdsResponse, a map of composite parent stock item id -> List<StockItemComposition>
+    # Each StockItemComposition carries the parent's id in StockItemId and the component's id in LinkedStockItemId.
+    # Allows 250 calls per minute
+    primary_key = ["StockItemId", "LinkedStockItemId"]
+    page_size = 100
+
+    def __init__(self, **kwargs):
+        super().__init__(StockItems(**kwargs), **kwargs)
+
+    def path(self, **kwargs) -> str:
+        return "/api/Inventory/GetInventoryItemsCompositionByIds"
+
+    def stream_slices(self, **kwargs) -> Iterable[Optional[Mapping[str, Any]]]:
+        buffer = []
+        for slice in HttpSubStream.stream_slices(self, **kwargs):
+            buffer.append(slice["parent"]["StockItemId"])
+            if len(buffer) == self.page_size:
+                yield {"InventoryItemIds": buffer}
+                buffer = []
+        if len(buffer) > 0:
+            yield {"InventoryItemIds": buffer}
+
+    def request_body_data(
+        self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, any] = None, next_page_token: Mapping[str, Any] = None
+    ) -> MutableMapping[str, Any]:
+        return {
+            "request": json.dumps({"InventoryItemIds": stream_slice["InventoryItemIds"]}, separators=(",", ":")),
+        }
+
+    def parse_response(self, response: requests.Response, **kwargs) -> Iterable[Mapping]:
+        compositions = response.json().get("InventoryItemsCompositionByIds") or {}
+        for components in compositions.values():
+            yield from components or []
+
+
 class IncrementalLinnworksStream(LinnworksStream, ABC):
     @property
     def cursor_field(self) -> str:
