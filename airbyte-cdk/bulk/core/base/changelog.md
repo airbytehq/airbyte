@@ -69,6 +69,10 @@
 - The description of the SSH Private Key setting (`ssh_key`) no longer says "RSA PEM format" with an `ssh-keygen` command. It now names the key types and formats that the connector reads and points to SSH Private Key Passphrase. Every connector whose specification has `tunnel_method` gets this text in its generated spec on upgrade, so its expected-spec fixtures change.
 - The config errors for a private key that cannot be decrypted with the given passphrase, or that cannot be read, do not contain a Java exception class name. The class name is logged at debug level.
 
+## Version 1.1.1
+
+[#94555](https://github.com/airbytehq/airbyte/pull/94555) — An SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. Apache MINA, which the tunnel uses for I/O, closes a socket once a pending write has made no progress for 60 seconds. On the loopback socket between the JDBC driver and the tunnel, this happened whenever the connector paused a streaming read, for instance while blocked on output to a busy destination, and the driver reported an EOF. Forwarded sockets now have no write timeout, as on a direct connection, and the database's own timeouts still apply. The connection to the SSH server keeps MINA's defaults.
+
 ## Version 1.1.0
 
 [#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `IGNORE_AND_WARN` ignores those names, so they are not in the returned properties, and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.

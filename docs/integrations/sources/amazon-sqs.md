@@ -95,6 +95,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                              | Subject                           |
 | :------ | :--------- | :-------------------------------------------------------- | :-------------------------------- |
+| 1.0.17 | 2026-12-16 | [94493](https://github.com/airbytehq/airbyte/pull/94493) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 1.0.16 | 2026-10-20 | [89528](https://github.com/airbytehq/airbyte/pull/89528) | Upgrade to Airbyte CDK v7 and base image 4.1.1 to support Python 3.13 |
 | 1.0.15 | 2025-05-10 | [59775](https://github.com/airbytehq/airbyte/pull/59775) | Update dependencies |
 | 1.0.14 | 2025-05-03 | [59344](https://github.com/airbytehq/airbyte/pull/59344) | Update dependencies |

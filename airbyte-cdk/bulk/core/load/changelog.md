@@ -7,6 +7,10 @@ The Load CDK provides functionality for destination connectors including stream-
 <details>
   <summary>Expand to review</summary>
 
+### 1.2.7 — 2026-12-21
+
+[#94556](https://github.com/airbytehq/airbyte/pull/94556) - Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
+
 ### 1.2.6 — 2026-12-15
 
 [#94481](https://github.com/airbytehq/airbyte/pull/94481) - Pick up `bulk-cdk-core-base` 1.1.0. `JdbcUrlParams.parse` now takes a `JdbcUrlParams.Enforcement` (`IGNORE_AND_WARN` or `FAIL`) and refuses a name that repeats with different capitalization. No destination calls it yet.

@@ -210,7 +210,7 @@ class MongoDbSourceMetadataQuerier(
      *   {$group: {_id: "$fields"}} ]
      * ```
      *
-     * Each result is one distinct document shape; for a field with several types, the first wins.
+     * Each result is one distinct document shape; the last non-null type wins for each field.
      */
     private fun sampleFieldTypes(
         collection: MongoCollection<Document>,
@@ -239,12 +239,7 @@ class MongoDbSourceMetadataQuerier(
         val fieldTypes = LinkedHashMap<String, MongoDbFieldType>()
         sample(collection, pipeline) { shape: Document ->
             val bsonTypeByField: Document = shape.get("_id", Document::class.java)
-            for ((fieldName: String, bsonTypeName: Any?) in bsonTypeByField) {
-                fieldTypes.putIfAbsent(
-                    fieldName,
-                    MongoDbFieldType.fromBsonTypeName(bsonTypeName.toString()),
-                )
-            }
+            mergeSampledFieldTypes(fieldTypes, bsonTypeByField)
         }
         return fieldTypes
     }
@@ -331,5 +326,19 @@ class MongoDbSourceMetadataQuerier(
             IGNORED_COLLECTION_PREFIXES.none {
                 collectionName.startsWith(it)
             }
+    }
+}
+
+internal fun mergeSampledFieldTypes(
+    fieldTypes: MutableMap<String, MongoDbFieldType>,
+    bsonTypeByField: Document,
+) {
+    for ((fieldName, bsonTypeName) in bsonTypeByField) {
+        val type = MongoDbFieldType.fromBsonTypeName(bsonTypeName.toString())
+        if (type == MongoDbFieldType.NULL) {
+            fieldTypes.putIfAbsent(fieldName, MongoDbFieldType.STRING)
+        } else {
+            fieldTypes[fieldName] = type
+        }
     }
 }

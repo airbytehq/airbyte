@@ -29,7 +29,7 @@ class PostgresSourceFieldTypeMapperTest : FieldTypeMapperTest() {
     override val configSpec = config(testdb.container, listOf(schema))
     override val executor = JdbcTestDbExecutor(schema, jdbcConfig)
     private val jdbcConfig: JdbcSourceConfiguration
-        get() = PostgresSourceConfigurationFactory().make(configSpec)
+        get() = PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(configSpec)
 
     override val testCases: List<TestCase> = buildList {
         scalarAndArray("BOOLEAN", LeafAirbyteSchemaType.BOOLEAN, AnsiSql.booleanValues)
@@ -413,7 +413,8 @@ class PostgresSourceFieldTypeMapperTest : FieldTypeMapperTest() {
             testdb = PostgresTestDatabase.`in`(this.serverImage)
             val schema = TestAssetResourceNamer().getName()
             val configSpec = config(testdb.container, listOf(schema))
-            val jdbcConfig = PostgresSourceConfigurationFactory().make(configSpec)
+            val jdbcConfig =
+                PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(configSpec)
             val executor = JdbcTestDbExecutor(schema, jdbcConfig)
             executor.executeUpdate("CREATE EXTENSION IF NOT EXISTS hstore;")
         }

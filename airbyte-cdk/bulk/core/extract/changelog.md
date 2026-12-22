@@ -9,7 +9,7 @@ The Extract CDK provides functionality for source connectors including schema di
 
 ### 1.5.0 — not yet released
 
-This version is released by the follow-up that moves extract to `bulk-cdk-core-base` 1.2.0. [#94514](https://github.com/airbytehq/airbyte/pull/94514) changes the code below and leaves the extract version at 1.4.0, because extract can depend on base 1.2.0 only after base 1.2.0 is published.
+This version is released by the follow-up that moves extract to `bulk-cdk-core-base` 1.2.0. [#94514](https://github.com/airbytehq/airbyte/pull/94514) changes the code below and leaves the extract version at 1.4.1, because extract can depend on base 1.2.0 only after base 1.2.0 is published.
 
 [#94514](https://github.com/airbytehq/airbyte/pull/94514) — `JdbcConnectionFactory` takes its SSH tunnel from `SshTunnelManager` of base 1.2.0. Every factory made for an equal configuration, and everything else in the process that asks for the same tunnel, shares one SSH session. A lost session is re-established on the same local port, and the tunnel is closed when the connector process exits. Depends on base 1.2.0.
 
@@ -21,6 +21,10 @@ This version is released by the follow-up that moves extract to `bulk-cdk-core-b
 The test fixtures of `bulk-cdk-toolkit-legacy-source-integration-tests` no longer contain `io.airbyte.cdk.ConnectorErrorException`, `ConfigErrorException`, `TransientErrorException` and `SystemErrorException`. They were copies of the classes of `bulk-cdk-core-base`, which the fixtures did not use, and the classes of the core are now the only ones with these names. A connector that uses the fixtures has `bulk-cdk-core-base` on its class path, so its tests compile and run as before, and nothing changes in the connector. With the copies, which were final, ahead of the core on a test class path, the SSH tunnel classes of base 1.2.0 did not load, because two of them extend `ConfigErrorException` and `TransientErrorException`. The fixtures keep their own `io.airbyte.cdk.test.fixtures.legacy.ConfigErrorException` and `TransientErrorException`. Use the fixtures at the version of the extract core, as the connector plugin does.
 
 The settings, timings and behavior changes of the tunnel are in the base 1.2.0 changelog.
+
+### 1.4.1 — 2026-12-21
+
+[#94556](https://github.com/airbytehq/airbyte/pull/94556) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
 
 ### 1.4.0 — 2026-12-15
 
