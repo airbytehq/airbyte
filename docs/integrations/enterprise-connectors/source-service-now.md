@@ -25,7 +25,7 @@ Airbyte’s incubating ServiceNow enterprise source connector currently offers F
 
 ## Setup Guide
 
-1. Enter your ServiceNow environment as the Base URL.
+1. Enter the hostname of your ServiceNow instance as the Base URL, for example `acme.service-now.com`. Leave out `https://`, any port, any path and a trailing `/`.
 2. Enter the username and password for a ServiceNow user account that has access to all tables that you want to include in the connection.
 
 ![ServiceNow Connector setup with credentials](/assets/docs/enterprise-connectors/service-now-setup.png)
@@ -67,6 +67,8 @@ Airbyte’s incubating ServiceNow enterprise source connector currently offers F
 
 The connector is still incubating; this section exists to satisfy Airbyte's QA checks.
 
+- 0.1.2 (2026-12-08): Base URL must be a hostname such as `acme.service-now.com`. A Base URL with `https://`, a path, a query, user info, an IP address, a single-label host or a port other than 443 now fails with a config error; change it to the hostname only. A trailing `/` or `:443` is still accepted. Requests go only to the configured host.
+- 0.1.1 (2025-02-25): Version bump, no functional change.
 - 0.1.0
 
 </details>
