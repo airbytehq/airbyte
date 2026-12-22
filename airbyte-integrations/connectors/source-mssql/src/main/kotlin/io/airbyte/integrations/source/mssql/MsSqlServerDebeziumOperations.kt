@@ -285,7 +285,7 @@ class MsSqlServerDebeziumOperations(
         // Set again below only if this round starts from the saved offset; a reset or abort
         // must not leave an earlier round's offset as the comparison point.
         lastLoadedOffset = null
-        validatedCaptureInstanceNames = emptyList()
+        validatedStartLsns = emptyMap()
         val stateNode = opaqueStateValue[MSSQL_STATE]
         val offsetNode = stateNode[MSSQL_CDC_OFFSET] as JsonNode
         val offsetMap: Map<JsonNode, JsonNode> =
@@ -351,13 +351,24 @@ class MsSqlServerDebeziumOperations(
             }
 
         // Validate the saved LSN is still available in SQL Server
-        var configuredCaptureInstances: List<CaptureInstance> = emptyList()
+        var startLsnsAtValidation: Map<String, Lsn> = emptyMap()
         val isLsnValid =
             try {
                 jdbcConnectionFactory.get().use { connection: Connection ->
                     val captureInstances = getAccessibleCaptureInstances(connection)
-                    configuredCaptureInstances =
+                    val configuredCaptureInstances =
                         validateConfiguredStreamsAreAccessible(captureInstances)
+                    // Before validating, so any later cleanup shows up as a changed start_lsn.
+                    startLsnsAtValidation =
+                        try {
+                            captureInstanceStartLsns(
+                                connection,
+                                configuredCaptureInstances.map { it.captureInstanceName },
+                            )
+                        } catch (e: Exception) {
+                            log.warn(e) { "Could not read capture instance start LSNs." }
+                            emptyMap()
+                        }
                     validateLsnStillAvailable(savedLsn, configuredCaptureInstances)
                 }
             } catch (e: ConfigErrorException) {
@@ -408,7 +419,7 @@ class MsSqlServerDebeziumOperations(
 
         // Store the loaded offset for heartbeat sanitization comparison
         lastLoadedOffset = offset
-        validatedCaptureInstanceNames = configuredCaptureInstances.map { it.captureInstanceName }
+        validatedStartLsns = startLsnsAtValidation
 
         return ValidDebeziumWarmStartState(offset, schemaHistory)
     }
@@ -488,15 +499,18 @@ class MsSqlServerDebeziumOperations(
     }
 
     // sys.fn_cdc_get_max_lsn() when this sync's CDC read started, i.e. the CDK's upper bound.
+    // deserializeState does not clear it: the CDK fixes the upper bound once per sync and reuses
+    // it in every round.
     @Volatile private var syncUpperBound: Lsn? = null
 
     // The latest synthetic offset, which a cold start or reset round begins from.
+    // deserializeState does not clear it: in round 1 the CDK creates the synthetic offset for the
+    // upper bound before deserializeState, and a reset reuses that offset without calling
+    // generateColdStartOffset again. Clearing it would drop snapshot_completed after the reset.
     @Volatile private var coldStartOffset: DebeziumOffset? = null
 
-    // The configured capture instances validated when the saved offset was loaded.
-    @VisibleForTesting
-    @Volatile
-    internal var validatedCaptureInstanceNames: List<String> = emptyList()
+    // Each configured capture instance's start_lsn, read when the saved offset was validated.
+    @VisibleForTesting @Volatile internal var validatedStartLsns: Map<String, Lsn> = emptyMap()
 
     private fun advanceIdleOffset(offset: DebeziumOffset): DebeziumOffset? {
         val startingOffset = lastLoadedOffset ?: return null
@@ -615,16 +629,19 @@ class MsSqlServerDebeziumOperations(
      * Whether the saved offset can move from [from] to [to] without skipping changes:
      * 1. no real (`tran_id <> 0x00`) transaction in `(from, to]`,
      * 2. `cdc.lsn_time_mapping` still reaches [to], and
-     * 3. the configured capture instances still cover [from].
+     * 3. no configured capture instance's `start_lsn` changed since the saved offset was validated,
+     *    and none was dropped.
      *
-     * The coverage check runs last. CDC cleanup moves `start_lsn` before it deletes rows, so an
-     * unread transaction that cleanup deleted after warm-start validation fails check 3 here and
-     * the next sync reports the lost position, instead of this sync skipping past it.
+     * Check 3 runs last. CDC cleanup moves `start_lsn` before it deletes rows, one capture instance
+     * at a time, so cleanup that ran during this sync shows up as a changed `start_lsn` and this
+     * sync keeps its offset; the next sync's validation decides whether the offset still holds.
+     * Comparing against validation, rather than requiring every instance to cover [from], lets a
+     * capture instance created after [from] (a table added later) through.
      */
     @VisibleForTesting
     internal fun isSafeToAdvance(from: Lsn, to: Lsn): Boolean {
-        val instanceNames = validatedCaptureInstanceNames
-        if (instanceNames.isEmpty()) return false
+        val startLsnsAtValidation = validatedStartLsns
+        if (startLsnsAtValidation.isEmpty()) return false
         return jdbcConnectionFactory.get().use { connection: Connection ->
             val mappingOk =
                 connection
@@ -652,22 +669,41 @@ class MsSqlServerDebeziumOperations(
                         }
                     }
             if (!mappingOk) return@use false
-            val placeholders = instanceNames.joinToString(",") { "?" }
-            connection
-                .prepareStatement(
-                    "SELECT MIN(sys.fn_cdc_get_min_lsn(capture_instance)) AS min_lsn " +
-                        "FROM cdc.change_tables WHERE capture_instance IN ($placeholders)",
-                )
-                .use { statement ->
-                    statement.queryTimeout = IDLE_CHECK_TIMEOUT_SECONDS
-                    instanceNames.forEachIndexed { i, name -> statement.setString(i + 1, name) }
-                    statement.executeQuery().use {
-                        val minLsn: Lsn? =
-                            if (it.next()) it.getBytes("min_lsn")?.let(Lsn::valueOf) else null
-                        minLsn != null && minLsn != Lsn.ZERO && minLsn <= from
+            captureInstanceStartLsns(
+                connection,
+                startLsnsAtValidation.keys.toList(),
+                IDLE_CHECK_TIMEOUT_SECONDS,
+            ) == startLsnsAtValidation
+        }
+    }
+
+    /** `start_lsn` of each named capture instance that still exists. */
+    private fun captureInstanceStartLsns(
+        connection: Connection,
+        instanceNames: List<String>,
+        queryTimeoutSeconds: Int = 0,
+    ): Map<String, Lsn> {
+        if (instanceNames.isEmpty()) return emptyMap()
+        val placeholders = instanceNames.joinToString(",") { "?" }
+        return connection
+            .prepareStatement(
+                "SELECT capture_instance, sys.fn_cdc_get_min_lsn(capture_instance) AS start_lsn " +
+                    "FROM cdc.change_tables WHERE capture_instance IN ($placeholders)",
+            )
+            .use { statement ->
+                statement.queryTimeout = queryTimeoutSeconds
+                instanceNames.forEachIndexed { i, name -> statement.setString(i + 1, name) }
+                statement.executeQuery().use {
+                    buildMap {
+                        while (it.next()) {
+                            put(
+                                it.getString("capture_instance"),
+                                Lsn.valueOf(it.getBytes("start_lsn")),
+                            )
+                        }
                     }
                 }
-        }
+            }
     }
 
     /**

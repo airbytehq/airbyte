@@ -174,8 +174,8 @@ class MsSqlServerIdleCdcOffsetTest {
     }
 
     @Test
-    fun safeWhenNoTransactionsMappingReachesUpperBoundAndOffsetStillCovered() {
-        val statements = stubServer(hasTransactions = 0, reachesUpperBound = 1, minLsn = MIN_LSN)
+    fun safeWhenNoTransactionsAndCaptureInstancesUnchanged() {
+        val statements = stubServer(current = mapOf(QUIET to MIN_LSN, BUSY to MIN_LSN))
 
         assertTrue(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
         statements.forEach { verify { it.queryTimeout = 60 } }
@@ -183,30 +183,49 @@ class MsSqlServerIdleCdcOffsetTest {
 
     @Test
     fun notSafeWhenATransactionLiesInBetween() {
-        stubServer(hasTransactions = 1, reachesUpperBound = 1, minLsn = MIN_LSN)
+        stubServer(hasTransactions = 1)
 
         assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
     }
 
     @Test
     fun notSafeWhenMappingNoLongerReachesUpperBound() {
-        stubServer(hasTransactions = 0, reachesUpperBound = 0, minLsn = MIN_LSN)
+        stubServer(reachesUpperBound = 0)
 
         assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
     }
 
     @Test
-    fun notSafeWhenCleanupMovedPastTheSavedOffset() {
-        // Cleanup deleted an unread transaction after validation: the mapping looks empty, but
-        // the capture instance no longer covers the saved offset.
-        stubServer(hasTransactions = 0, reachesUpperBound = 1, minLsn = PROGRESSED_LSN)
+    fun notSafeWhenCleanupMovedOneCaptureInstance() {
+        // Cleanup is partway through: one instance moved past the saved offset, the other has not,
+        // so the oldest start_lsn still covers it.
+        stubServer(current = mapOf(QUIET to MIN_LSN, BUSY to PROGRESSED_LSN))
 
         assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+    }
+
+    @Test
+    fun notSafeWhenACaptureInstanceWasDropped() {
+        stubServer(current = mapOf(QUIET to MIN_LSN))
+
+        assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
+    }
+
+    @Test
+    fun safeWhenACaptureInstanceWasCreatedAfterTheSavedOffset() {
+        // A table added to the connection later: its start_lsn is past the saved offset, but it
+        // has not changed since validation.
+        stubServer(
+            validated = mapOf(QUIET to MIN_LSN, BUSY to PROGRESSED_LSN),
+            current = mapOf(QUIET to MIN_LSN, BUSY to PROGRESSED_LSN),
+        )
+
+        assertTrue(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
     }
 
     @Test
     fun notSafeWithoutValidatedCaptureInstances() {
-        operations.validatedCaptureInstanceNames = emptyList()
+        operations.validatedStartLsns = emptyMap()
 
         assertFalse(operations.isSafeToAdvance(Lsn.valueOf(SAVED_LSN), Lsn.valueOf(UPPER_LSN)))
     }
@@ -215,14 +234,14 @@ class MsSqlServerIdleCdcOffsetTest {
     fun resetRoundKeepsFlagOfItsOwnSyntheticOffset() {
         // Round 1 started from the saved offset.
         operations.lastLoadedOffset = offset(SAVED_LSN, changeLsn = CHANGE_LSN, eventSerialNo = 3)
-        operations.validatedCaptureInstanceNames = listOf("dbo_quiet")
+        operations.validatedStartLsns = mapOf(QUIET to Lsn.valueOf(MIN_LSN))
 
         // Round 2: the saved offset no longer validates, so the round resets.
         every { jdbcConnectionFactory.get() } throws RuntimeException("validation failed")
         val warmStart = operations.deserializeState(state(offset(PROGRESSED_LSN)))
         assertTrue(warmStart is ResetDebeziumWarmStartState, "got $warmStart")
         assertNull(operations.lastLoadedOffset)
-        assertEquals(emptyList<String>(), operations.validatedCaptureInstanceNames)
+        assertEquals(emptyMap<String, Lsn>(), operations.validatedStartLsns)
 
         // The reset starts from a new synthetic offset; Debezium's heartbeat drops the flag.
         stubMaxLsn(UPPER_LSN)
@@ -238,21 +257,25 @@ class MsSqlServerIdleCdcOffsetTest {
     }
 
     private fun stubServer(
-        hasTransactions: Int,
-        reachesUpperBound: Int,
-        minLsn: String,
+        hasTransactions: Int = 0,
+        reachesUpperBound: Int = 1,
+        validated: Map<String, String> = mapOf(QUIET to MIN_LSN, BUSY to MIN_LSN),
+        current: Map<String, String> = validated,
     ): List<PreparedStatement> {
-        operations.validatedCaptureInstanceNames = listOf("dbo_quiet")
+        operations.validatedStartLsns = validated.mapValues { Lsn.valueOf(it.value) }
         val mapping =
             mockk<ResultSet>(relaxed = true) {
                 every { next() } returns true
                 every { getInt("has_transactions") } returns hasTransactions
                 every { getInt("reaches_upper_bound") } returns reachesUpperBound
             }
+        val rows = current.entries.toList()
+        var row = -1
         val coverage =
             mockk<ResultSet>(relaxed = true) {
-                every { next() } returns true
-                every { getBytes("min_lsn") } returns Lsn.valueOf(minLsn).binary
+                every { next() } answers { ++row < rows.size }
+                every { getString("capture_instance") } answers { rows[row].key }
+                every { getBytes("start_lsn") } answers { Lsn.valueOf(rows[row].value).binary }
             }
         val mappingStatement =
             mockk<PreparedStatement>(relaxed = true) { every { executeQuery() } returns mapping }
@@ -330,5 +353,7 @@ class MsSqlServerIdleCdcOffsetTest {
         const val UPPER_LSN = "0000002d:00000220:0001"
         const val CHANGE_LSN = "0000002b:00000a30:0002"
         const val MIN_LSN = "0000002a:00000100:0001"
+        const val QUIET = "dbo_quiet"
+        const val BUSY = "dbo_busy"
     }
 }
