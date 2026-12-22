@@ -95,14 +95,14 @@ data class MySqlSourceConfiguration(
     }
 }
 
+private const val SESSION_VARIABLES = "sessionVariables"
+private const val CONNECTOR_SESSION_VARIABLES = "autocommit=0"
+
 /**
  * `jdbc_url_params` names accepted on Airbyte Cloud. Connector/J matches names case-sensitively and
  * also reads a property under its alias, so `serverTimezone` is listed next to
  * `connectionTimeZone`.
  */
-private const val SESSION_VARIABLES = "sessionVariables"
-private const val CONNECTOR_SESSION_VARIABLES = "autocommit=0"
-
 internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
     setOf(
         // Timeouts and keep-alive.

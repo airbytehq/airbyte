@@ -179,7 +179,7 @@ This produces the private key in pem format, and the public key remains in the s
 
 **JDBC URL Params** takes `name=value` pairs separated by `&`, for example `socketTimeout=600000&serverTimezone=UTC`. Each pair must have a name and a value. A name can't appear twice with different capitalization. MySQL Connector/J matches names exactly, so write them as shown below.
 
-On Airbyte Cloud, the connector accepts the following parameter names. Starting with version 3.53.15, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. Self-managed Airbyte accepts any name, except the parameters that read local files or load classes, which are refused everywhere.
+On Airbyte Cloud, the connector accepts the following parameter names. Starting with version 3.53.16, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. Self-managed Airbyte accepts any name, except the parameters that read local files or load classes, which are refused everywhere.
 
 | Purpose | Parameters |
 | :--- | :--- |
