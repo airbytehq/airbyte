@@ -1,290 +1,318 @@
 # BigQuery
 
-Setting up the BigQuery destination connector involves setting up the data loading method and configuring the BigQuery destination connector
-using the Airbyte UI.
+Setting up the BigQuery destination connector involves creating a Google Cloud service account, setting up a data loading method, and configuring the connector in the Airbyte UI.
 
-This page guides you through setting up the BigQuery destination connector.
+This page describes the step-by-step process of setting up the BigQuery destination connector.
 
 ## Prerequisites
 
-- For Airbyte Open Source users using the
-  [Postgres](https://docs.airbyte.com/integrations/sources/postgres) source connector,
-  [upgrade](https://docs.airbyte.com/operator-guides/upgrading-airbyte/) your Airbyte platform to
-  version `v0.40.0-alpha` or newer and upgrade your BigQuery connector to version `1.1.14` or newer
-- [A Google Cloud project with BigQuery enabled](https://cloud.google.com/bigquery/docs/quickstarts/query-public-dataset-console)
-- [A BigQuery dataset](https://cloud.google.com/bigquery/docs/quickstarts/quickstart-web-ui#create_a_dataset)
-  to sync data to.
-
-  **Note:** Queries written in BigQuery can only reference datasets in the same physical location.
-  If you plan on combining the data that Airbyte syncs with data from other datasets in your
-  queries, create the datasets in the same location on Google Cloud. For more information, read
-  [Introduction to Datasets](https://cloud.google.com/bigquery/docs/datasets-intro)
-
-- A Google Cloud
-  [Service Account](https://cloud.google.com/iam/docs/service-accounts) with the
-  [`BigQuery User`](https://cloud.google.com/bigquery/docs/access-control#bigquery) and
-  [`BigQuery Data Editor`](https://cloud.google.com/bigquery/docs/access-control#bigquery) roles.
-  Airbyte Cloud requires a [service account key in JSON format](https://cloud.google.com/iam/docs/creating-managing-service-account-keys).
-  Deployments that provide a workload identity can use [keyless authentication](#keyless-authentication) instead.
-- If you're using Airbyte Cloud and this destination uses IP-based access controls, add
-  Airbyte's [IP addresses](/platform/operating-airbyte/ip-allowlist) to your allowlist.
+- A [Google Cloud project](https://cloud.google.com/resource-manager/docs/creating-managing-projects) with the [BigQuery API](https://cloud.google.com/service-usage/docs/enable-disable) and [billing](https://cloud.google.com/billing/docs/how-to/modify-project) enabled.
+- Permission to create service accounts and grant IAM roles in the project. To use [GCS Staging](#step-2-set-up-a-loading-method), you also need permission to create a Cloud Storage bucket. If you don't have these permissions, ask your Google Cloud administrator.
+- If you use Airbyte Cloud and restrict access to your Google Cloud resources by IP address, add the [Airbyte Cloud IP addresses](/platform/operating-airbyte/ip-allowlist) to your allowlist.
 
 ## Setup guide
 
-### Step 1: Set up a data loading method
+### Step 1: Create a service account
 
-#### Using a Google Cloud Storage bucket (Recommended)
+Airbyte connects to BigQuery as a Google Cloud [service account](https://cloud.google.com/iam/docs/service-accounts). The service account needs these roles:
 
-This is the recommended loading method for production workloads. It uploads data to a GCS bucket, then loads it into BigQuery using a COPY job, providing better performance for large data volumes.
+| Role | Grant it on | Purpose |
+| :--- | :--- | :--- |
+| [BigQuery User](https://cloud.google.com/bigquery/docs/access-control#bigquery.user) (`roles/bigquery.user`) | The project in **Project ID** | Run jobs, and create datasets that don't exist yet. |
+| [BigQuery Data Editor](https://cloud.google.com/bigquery/docs/access-control#bigquery.dataEditor) (`roles/bigquery.dataEditor`) | The project in **Project ID**, or each dataset Airbyte writes to, including the internal dataset (`airbyte_internal` by default) | Create, change, and delete tables and their data. |
+| [BigQuery Job User](https://cloud.google.com/bigquery/docs/access-control#bigquery.jobUser) (`roles/bigquery.jobUser`) | The project in **Job Execution Project ID**, if you set one | Run jobs in that project. |
+| [Storage Object Admin](https://cloud.google.com/storage/docs/access-control/iam-roles#storage.objectAdmin) (`roles/storage.objectAdmin`) | The staging bucket, if you use GCS Staging | Write, read, and delete staging files. |
 
-To use a Google Cloud Storage bucket:
+1. [Create a service account](https://cloud.google.com/iam/docs/service-accounts-create) in your project.
+2. Grant the service account the BigQuery roles in the preceding table. If you use GCS Staging, grant **Storage Object Admin** in [Step 2](#step-2-set-up-a-loading-method), after you create the bucket.
+3. [Create a JSON key](https://cloud.google.com/iam/docs/keys-create-delete#creating) for the service account and download it. You paste its contents into Airbyte in [Step 3](#step-3-set-up-bigquery-as-a-destination-in-airbyte).
 
-1. [Create a Cloud Storage bucket](https://cloud.google.com/storage/docs/creating-buckets) with the
-   Protection Tools set to `none` or `Object versioning`. Make sure the bucket does not have a
-   [retention policy](https://cloud.google.com/storage/docs/samples/storage-set-retention-policy).
-2. If you use HMAC authentication, [create an HMAC key and access ID](https://cloud.google.com/storage/docs/authentication/managing-hmackeys#create).
-3. Grant the
-   [`Storage Object Admin` role](https://cloud.google.com/storage/docs/access-control/iam-roles#standard-roles)
-   to the Google Cloud [Service Account](https://cloud.google.com/iam/docs/service-accounts). This
-   must be the same service account as the one you configure for BigQuery access in the
-   [BigQuery connector setup step](#step-2-set-up-the-bigquery-connector).
-4. Make sure your Cloud Storage bucket is accessible from the machine running Airbyte. The easiest
-   way to verify if Airbyte is able to connect to your bucket is via the check connection tool in
-   the UI.
-
-Your bucket must be encrypted using a Google-managed encryption key (this is the default setting
-when creating a new bucket). We currently do not support buckets using customer-managed encryption
-keys (CMEK). You can view this setting under the "Configuration" tab of your GCS bucket, in the
-`Encryption type` row.
+:::note
+Airbyte Cloud requires a service account key. On self-managed deployments, you can use [keyless authentication](#keyless-authentication) instead of a key.
+:::
 
 #### Keyless authentication
 
-Use [Application Default Credentials (ADC)](https://cloud.google.com/docs/authentication/application-default-credentials)
-to authenticate to BigQuery and Cloud Storage without storing keys in the destination configuration.
+On self-managed deployments, Airbyte can authenticate to BigQuery and Cloud Storage with [Application Default Credentials (ADC)](https://cloud.google.com/docs/authentication/application-default-credentials), so you don't store any keys in Airbyte.
 
-1. Attach a Google Cloud service account to the workload that runs the connector. On GKE, you can
-   [bind the Kubernetes service account to a Google Cloud service account using Workload Identity Federation](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity#kubernetes-sa-to-iam).
-   Make sure both connection checks and syncs run with this identity.
-2. Grant the service account **BigQuery User** on the project where jobs run and **BigQuery Data Editor**
-   on the destination datasets. If Airbyte must create a dataset, grant dataset creation permission on
-   the destination project.
-3. For GCS staging, grant the same account **Storage Object Admin** on the staging bucket. This allows
-   the connector to write and compose files, read them for the load job, and delete temporary objects.
-4. Select **Default Google Credentials** under **Authentication**. If you use **GCS Staging**,
-   choose its **Credential** separately: select **Default Google Credentials** and enter the bucket
-   name and path to stage without HMAC keys. Run **Test connection** to verify access.
+1. Attach the service account to the workload that runs the connector. On GKE, [bind the Kubernetes service account to the Google Cloud service account with Workload Identity Federation](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity#kubernetes-sa-to-iam). Make sure both connection checks and syncs run with this identity.
+2. Skip the JSON key in Step 1 and the HMAC key in Step 2.
+3. In [Step 3](#step-3-set-up-bigquery-as-a-destination-in-airbyte), select **Default Google Credentials** under **Authentication**. If you use GCS Staging, also select **Default Google Credentials** under **Credential**.
 
-Keyless authentication is available in the OSS connector form on self-managed deployments that
-provide the workload identity. The Cloud form requires **Service Account Key JSON** and HMAC keys
-for GCS staging.
+**Authentication** and the GCS Staging **Credential** are independent. For example, you can use keyless authentication for BigQuery and an HMAC key for Cloud Storage.
 
-#### Using Batched Standard Inserts
+### Step 2: Set up a loading method
 
-A simpler setup with no external staging required. Uses the BigQuery SDK to stream data directly. Suitable for smaller data volumes or quick testing. These staging files are managed by BigQuery and deleted automatically after the load is complete.
+Choose how Airbyte loads data into BigQuery:
 
-### Step 2: Set up the BigQuery connector
+| Loading method | How it works | Use it for |
+| :--- | :--- | :--- |
+| **GCS Staging (Recommended)** | Airbyte writes compressed CSV files to a Cloud Storage bucket, then loads each file into BigQuery with a load job. | Production workloads and large data volumes |
+| **Batched Standard Inserts** | Airbyte uploads batches of records directly to BigQuery, without a bucket. | Small data volumes and testing |
 
-1. Log into your [Airbyte Cloud](https://cloud.airbyte.com/workspaces) or Airbyte Open Source
-   account.
-2. Click **Destinations** and then click **+ New destination**.
-3. On the Set up the destination page, select **BigQuery** from the **Destination type** dropdown.
-4. Enter the name for the BigQuery connector.
-5. For **Project ID**, enter your
-   [Google Cloud project ID](https://cloud.google.com/resource-manager/docs/creating-managing-projects#identifying_projects).
-6. For **Dataset Location**, select the location of your BigQuery dataset.
+Batched Standard Inserts doesn't need any setup. To set up GCS Staging:
 
-   :::warning
-   You cannot change the location later.
-   :::
+1. [Create a Cloud Storage bucket](https://cloud.google.com/storage/docs/creating-buckets) in the same location as your BigQuery datasets.
+2. Grant the service account from Step 1 the [Storage Object Admin](https://cloud.google.com/storage/docs/access-control/iam-roles#storage.objectAdmin) role on the bucket.
+3. [Create an HMAC key](https://cloud.google.com/storage/docs/authentication/managing-hmackeys#create) for the same service account, and save its access ID and secret. Skip this step if you use [keyless authentication](#keyless-authentication).
 
-7. For **Default Dataset ID**, enter the BigQuery
-   [Dataset ID](https://cloud.google.com/bigquery/docs/datasets#create-dataset).
-8. For **Loading Method**, select [**GCS Staging (Recommended)**](#using-a-google-cloud-storage-bucket-recommended) or
-   [**Batched Standard Inserts**](#using-batched-standard-inserts). If you select **GCS Staging (Recommended)**:
-   - Under **Credential**, select **HMAC Key** and enter the access ID and secret from Step 1, or follow the
-     [keyless setup](#keyless-authentication) if your deployment provides ADC.
-   - For **GCS Bucket Name**, enter the name of the bucket you created.
-   - For **GCS Bucket Path**, enter the directory in the bucket where Airbyte should write staging files.
-9. Under **Authentication**, select **Service Account Key** and enter the Google Cloud
-   [Service Account Key in JSON format](https://cloud.google.com/iam/docs/creating-managing-service-account-keys).
-   The key is required on Airbyte-hosted data planes. On other deployments that support keyless
-   authentication, select **Default Google Credentials** instead.
+:::warning
 
-   :::note
-   Be sure to copy all contents in the Account Key JSON file including the surrounding braces.
-   :::
+- The bucket must use Google-managed encryption, which is the default. Airbyte doesn't support buckets that use [customer-managed encryption keys (CMEK)](https://cloud.google.com/storage/docs/encryption/customer-managed-keys). To check, open the bucket's **Configuration** tab and look at **Encryption type**.
+- Don't set a [retention policy](https://cloud.google.com/storage/docs/bucket-lock) on the bucket. A retention policy prevents Airbyte from deleting staging files after it loads them.
 
-10. For **Job Execution Project ID (Optional)**, leave the field empty to run BigQuery jobs in the
-    project you entered as **Project ID**. To run them in a different project — for example to keep
-    ingestion from competing with analytics workloads for the same project quotas — enter that
-    project's ID.
+:::
+
+### Step 3: Set up BigQuery as a destination in Airbyte
+
+1. Log in to Airbyte.
+2. Click **Destinations**, then click **+ New destination**.
+3. Select **BigQuery** and enter a name for the destination.
+4. Fill in the fields described in the following tables.
+5. Click **Set up destination**. Airbyte tests the connection by writing a small table to the default dataset, through the bucket if you use GCS Staging, and then deleting it.
+
+#### Connection fields
+
+| Field | Description |
+| :--- | :--- |
+| [Project ID](https://cloud.google.com/resource-manager/docs/creating-managing-projects#identifiers) | The ID of the Google Cloud project that contains your datasets. Example: `my-project-123456` |
+| [Dataset Location](https://cloud.google.com/bigquery/docs/locations) | The location of your datasets. Airbyte creates datasets that don't exist yet in this location. Example: `US` |
+| [Default Dataset ID](https://cloud.google.com/bigquery/docs/datasets) | The dataset Airbyte writes to when a stream has no namespace, for example when the connection uses **Destination-defined** namespaces. Airbyte creates it if it doesn't exist. Example: `airbyte_data` |
+| Loading Method | **GCS Staging (Recommended)** or **Batched Standard Inserts**. See [Step 2](#step-2-set-up-a-loading-method). |
+| Authentication | **Service Account Key**: paste the entire contents of the JSON key file from Step 1, including the surrounding braces, into **Service Account Key JSON**. **Default Google Credentials**: use [keyless authentication](#keyless-authentication). Self-managed only. |
+
+:::warning
+Choose **Dataset Location** carefully. BigQuery can't move a dataset to another location, and syncs fail if a dataset that Airbyte writes to is in a different location. To join synced data with your other BigQuery data, use the same location as that data.
+:::
+
+#### GCS staging fields
+
+These fields appear when you select **GCS Staging (Recommended)**.
+
+| Field | Description |
+| :--- | :--- |
+| Credential | **HMAC Key**: use the HMAC key from Step 2. **Default Google Credentials**: use [keyless authentication](#keyless-authentication). Self-managed only. |
+| HMAC Access Key | The access ID of the HMAC key. Access IDs for service accounts are 61 characters long. |
+| HMAC Secret | The secret for the access ID, a 40-character base64-encoded string. |
+| [GCS Bucket Name](https://cloud.google.com/storage/docs/naming-buckets) | The name of the bucket from Step 2. Example: `airbyte_sync` |
+| GCS Bucket Path | The directory in the bucket where Airbyte writes staging files. Example: `data_sync/test` |
+| GCS Tmp Files Post-Processing (Optional) | **Delete all tmp files from GCS** (default) deletes staging files after Airbyte loads them. **Keep all tmp files in GCS** keeps them, and you pay to store them. |
+
+#### Sync behavior fields
+
+| Field | Description |
+| :--- | :--- |
+| CDC deletion mode | How Airbyte applies deletions from CDC sources in deduped sync modes. **Hard delete** (default) removes deleted records from the table. **Soft delete** keeps a tombstone record with `_ab_cdc_deleted_at` populated. This setting has no effect in append sync modes, where Airbyte writes deletions as new rows. |
+
+#### Advanced fields
+
+| Field | Description |
+| :--- | :--- |
+| Job Execution Project ID (Optional) | The project where Airbyte runs BigQuery jobs. Leave empty to use **Project ID**. |
+| Legacy raw tables (Optional) | Write only raw tables, in the format that older versions of this connector used, instead of typed tables. Default: off. See [Legacy raw tables schema](#legacy-raw-tables-schema). |
+| Airbyte Internal Table Dataset Name (Optional) | The dataset for Airbyte's internal tables, such as temporary tables and, with **Legacy raw tables** enabled, raw tables. Default: `airbyte_internal` |
 
 :::note
-Query, load, and copy jobs then run against the job project's quotas, while data still lands in
-datasets under **Project ID**. With **Legacy raw tables** enabled, the queries that inspect existing
-raw tables at sync startup still run in the **Project ID** project. The service account needs the
-[`roles/bigquery.jobUser`](https://cloud.google.com/bigquery/docs/access-control#bigquery.jobUser)
-role on the job project, in addition to its existing roles on the dataset project.
+Use **Job Execution Project ID** to run Airbyte's load, query, and copy jobs against another project's [quotas](https://cloud.google.com/bigquery/quotas#query_jobs), for example so syncs don't compete with analytics workloads. Data still lands in datasets under **Project ID**, and some smaller queries, such as those that inspect existing tables, still run there. Grant the service account BigQuery Job User on the job project.
+:::
+
+## Output schema
+
+Airbyte writes each stream to its own table, in the dataset that the stream's namespace maps to. Tables have typed columns, and Airbyte loads records into them directly. See [Direct-load tables](/platform/using-airbyte/core-concepts/direct-load-tables).
+
+### Final table schema
+
+Each table contains the columns declared in your stream schema, plus these metadata columns:
+
+| Column | BigQuery type | Description |
+| :--- | :--- | :--- |
+| `_airbyte_raw_id` | `STRING` | A random UUID that Airbyte assigns to each record. |
+| `_airbyte_extracted_at` | `TIMESTAMP` | When Airbyte extracted the record from the source. |
+| `_airbyte_meta` | `JSON` | The sync ID, and a list of changes Airbyte made to the record, such as nulling a value that BigQuery can't store. |
+| `_airbyte_generation_id` | `INT64` | The generation of the sync that wrote the record. Airbyte increments it each time you refresh the stream. |
+
+See [Airbyte metadata fields](/platform/understanding-airbyte/airbyte-metadata-fields) for more information about these columns.
+
+### Partitioning and clustering
+
+Airbyte partitions and clusters tables to reduce query costs:
+
+- **Partitioning**: By day on `_airbyte_extracted_at`, with UTC day boundaries. Filter on this column in `WHERE` clauses so BigQuery scans fewer partitions.
+- **Clustering**: By `_airbyte_extracted_at`. For deduped streams, Airbyte also clusters by up to the first three primary key columns, because BigQuery allows at most four clustering columns.
+
+:::note
+Airbyte replaces a table at the end of each overwrite sync, and at the start of a sync if the table's partitioning or clustering doesn't match this layout, for example after a primary key change. Settings you applied to the table outside Airbyte, such as labels, descriptions, or table-level access controls, aren't preserved.
+:::
+
+### Legacy raw tables schema
+
+With **Legacy raw tables** enabled, Airbyte writes each stream to a raw table named `<namespace>_raw__stream_<stream_name>` in the internal dataset (`airbyte_internal` by default). Airbyte doesn't create typed tables, and doesn't deduplicate raw tables. Raw tables are partitioned by day and clustered on `_airbyte_extracted_at`.
+
+| Column | BigQuery type | Description |
+| :--- | :--- | :--- |
+| `_airbyte_raw_id` | `STRING` | A random UUID that Airbyte assigns to each record. |
+| `_airbyte_extracted_at` | `TIMESTAMP` | When Airbyte extracted the record from the source. |
+| `_airbyte_loaded_at` | `TIMESTAMP` | Always `NULL` for records that current versions of this connector write. |
+| `_airbyte_data` | `STRING` | The record's data, as JSON. |
+| `_airbyte_meta` | `STRING` | The record's metadata, as JSON. |
+| `_airbyte_generation_id` | `INT64` | The generation of the sync that wrote the record. |
+
+### Naming conventions
+
+Airbyte adjusts names to follow [BigQuery naming rules](https://cloud.google.com/bigquery/docs/datasets#dataset-naming):
+
+- Airbyte removes accents from letters, then replaces every character other than ASCII letters, digits, and underscores with an underscore (`_`).
+- If a table or column name starts with a digit, Airbyte adds a leading underscore. For example, `1st_orders` becomes `_1st_orders`.
+- If a dataset name starts with an underscore, Airbyte adds a leading `n`, because BigQuery hides datasets whose names start with an underscore. For example, `_sales` becomes `n_sales`.
+- BigQuery column names are case-insensitive. If two column names are the same after these changes, ignoring case, Airbyte adds a numeric suffix, such as `_1`, to one of them.
+
+## Data type map
+
+| Airbyte type | BigQuery type |
+| :--- | :--- |
+| STRING | STRING |
+| STRING (BASE64) | STRING |
+| STRING (BIG_NUMBER) | STRING |
+| STRING (BIG_INTEGER) | STRING |
+| NUMBER | NUMERIC |
+| INTEGER | INT64 |
+| BOOLEAN | BOOL |
+| STRING (TIMESTAMP_WITH_TIMEZONE) | TIMESTAMP |
+| STRING (TIMESTAMP_WITHOUT_TIMEZONE) | DATETIME |
+| STRING (TIME_WITH_TIMEZONE) | STRING |
+| STRING (TIME_WITHOUT_TIMEZONE) | TIME |
+| DATE | DATE |
+| OBJECT | JSON |
+| ARRAY | JSON |
+| UNION | JSON |
+| UNKNOWN | JSON |
+
+BigQuery doesn't have a time-with-time-zone type, so Airbyte stores `TIME_WITH_TIMEZONE` values as strings, such as `14:30:00+02:00`.
+
+### Precision and size limits
+
+When a value doesn't fit its BigQuery type, Airbyte writes `NULL` instead and records the change in `_airbyte_meta`:
+
+- **INT64**: Stores values in the range -2^63 to 2^63-1.
+- **NUMERIC**: Stores up to 29 digits before the decimal point and 9 after it. Airbyte rounds values with more than 9 decimal places to 9, and records that change in `_airbyte_meta` too.
+- **DATE**, **DATETIME**, and **TIMESTAMP**: Store years 0001 through 9999.
+
+### Schema evolution
+
+When the source schema changes, Airbyte updates the destination table at the start of the next sync:
+
+- **New columns**: Airbyte adds them.
+- **Changed column types**: Airbyte adds a column with the new type, casts the existing values into it, and swaps it in for the original column. If BigQuery can't cast an existing value, the sync fails. See [Schema change fails](#schema-change-fails).
+- **Removed columns**: Airbyte drops them.
+
+:::warning
+When a column is no longer in the stream's schema, for example because the source removed it or you deselected it in the connection, Airbyte drops the column and its data from the destination table at the next sync. To keep the data, copy it elsewhere first.
 :::
 
 ## Supported sync modes
 
-The BigQuery destination connector supports the following
-[sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
+The BigQuery destination supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/):
 
-| Sync mode | Supported? |
-| :--- | :--- |
+| Sync mode | Supported |
+| :--- | :---: |
 | [Full Refresh - Overwrite](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-overwrite) | Yes |
 | [Full Refresh - Append](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-append) | Yes |
 | [Full Refresh - Overwrite + Deduped](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/full-refresh-overwrite-deduped) | Yes |
 | [Incremental Sync - Append](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/incremental-append) | Yes |
 | [Incremental Sync - Append + Deduped](https://docs.airbyte.com/platform/using-airbyte/core-concepts/sync-modes/incremental-append-deduped) | Yes |
 
-## Output schema
+:::note
+With **Legacy raw tables** enabled, Airbyte doesn't deduplicate records. Deduped sync modes write records to the raw table without deduplicating them.
+:::
 
-The final table contains these fields, in addition to the columns declared in your stream schema:
-- `airbyte_raw_id`
-- `_airbyte_generation_id`
-- `airbyte_extracted_at`
-- `_airbyte_meta`
+## Namespace support
 
-Again, see [here](/platform/understanding-airbyte/airbyte-metadata-fields) for more information about these fields.
-
-The output tables in BigQuery are partitioned by the Time-unit column `airbyte_extracted_at` at a
-daily granularity and clustered by `airbyte_extracted_at` and the table Primary Keys. Partitions
-boundaries are based on UTC time. This is useful to limit the number of partitions scanned when
-querying these partitioned tables, by using a predicate filter (a `WHERE` clause). Filters on the
-partitioning column are used to prune the partitions and reduce the query cost. (The parameter
-**Require partition filter** is not enabled by Airbyte, but you may toggle it by updating the
-produced tables.)
-
-### Legacy Raw Tables schema
-
-If you enable the `Legacy raw tables` option, the connector will write tables in this format.
-
-Airbyte outputs each stream into its own raw table in `airbyte_internal` dataset by default (you can
-override this via the `Airbyte Internal Table Dataset Name` option). Contents in the raw table are
-_NOT_ deduplicated.
-
-The raw table contains these fields:
-- `_airbyte_raw_id`
-- `_airbyte_generation_id`
-- `_airbyte_extracted_at`
-- `_airbyte_loaded_at`
-- `_airbyte_meta`
-- `_airbyte_data`
-
-`_airbyte_data` is a JSON blob with the record's data. See [here](/platform/understanding-airbyte/airbyte-metadata-fields)
-for more information about the other fields.
-
-## BigQuery Naming Conventions
-
-Follow
-[BigQuery Datasets Naming conventions](https://cloud.google.com/bigquery/docs/datasets#dataset-naming).
-
-Airbyte converts any invalid characters into `_` characters when writing data. However, since
-datasets that begin with `_` are hidden on the BigQuery Explorer panel, Airbyte prepends the
-namespace with `n` for converted namespaces.
-
-## Data type map
-
-| Airbyte type                        | BigQuery type |
-| :---------------------------------- | :------------ |
-| STRING                              | STRING        |
-| STRING (BASE64)                     | STRING        |
-| STRING (BIG_NUMBER)                 | STRING        |
-| STRING (BIG_INTEGER)                | STRING        |
-| NUMBER                              | NUMERIC       |
-| INTEGER                             | INT64         |
-| BOOLEAN                             | BOOL          |
-| STRING (TIMESTAMP_WITH_TIMEZONE)    | TIMESTAMP     |
-| STRING (TIMESTAMP_WITHOUT_TIMEZONE) | DATETIME      |
-| STRING (TIME_WITH_TIMEZONE)         | STRING        |
-| STRING (TIME_WITHOUT_TIMEZONE)      | TIME          |
-| DATE                                | DATE          |
-| OBJECT                              | JSON          |
-| ARRAY                               | JSON          |
+This destination supports [namespaces](https://docs.airbyte.com/platform/using-airbyte/core-concepts/namespaces). The namespace maps to a BigQuery dataset.
 
 ## Troubleshooting
 
+### Service account key errors
+
+If the connection test or a sync fails with one of these errors, fix the key in **Service Account Key JSON**:
+
+| Error message | Solution |
+| :--- | :--- |
+| `Provided Service Account Key is not valid JSON` | Paste the entire key file as one JSON object, including the surrounding braces. |
+| `The Service Account Key JSON must be a Google Cloud service account key` | Use a service account key, whose `type` is `service_account`. Other credential types, such as user credentials or workload identity federation configurations, aren't supported. |
+| `The Service Account Key JSON is not a complete service account key` | Paste the whole key file as Google Cloud created it, without editing it. |
+| `The Service Account Key JSON is required on Airbyte-hosted data planes` | Airbyte Cloud requires a key. Select **Service Account Key** under **Authentication** and paste the key. |
+
 ### Permission errors
 
-The service account does not have the proper permissions. With **Legacy raw tables** turned off,
-Airbyte classifies HTTP `401` and `403` errors encountered while checking existing tables at sync
-startup as configuration errors. Check the service account's credentials and permissions before retrying.
-A `403` error with reason `rateLimitExceeded` is excluded from this classification and remains
-eligible for retry.
+A `401` or `403` error, other than a `403` with reason `rateLimitExceeded`, means the credentials are invalid or the service account can't access a resource. Fix the credentials or roles before you retry the sync. Check that:
 
-- Make sure the BigQuery service account has `BigQuery User` and `BigQuery Data Editor` roles or
-  equivalent permissions as those two roles.
-- If the GCS staging mode is selected, ensure the BigQuery service account has the right permissions
-  to the GCS bucket and path or the `Cloud Storage Admin` role, which includes a superset of the
-  required permissions.
+- The service account has the roles in [Step 1](#step-1-create-a-service-account), on the right projects and datasets.
+- For GCS Staging, the service account has **Storage Object Admin** on the bucket, and the HMAC key belongs to the same service account.
+- The connection writes only to datasets the service account can access. For example, if the connection's **Destination Namespace** is **Source-defined**, Airbyte writes to datasets named after the source's namespaces. Grant access to those datasets, or switch to **Destination-defined**.
 
-The HMAC key is wrong.
+### Dataset location mismatch
 
-- Make sure the HMAC key is created for the BigQuery service account, and the service account has
-  permission to access the GCS bucket and path.
+If a sync fails with `Expected dataset <dataset> to be in location <location>, but it was in <other location>`, an existing dataset is in a different location than **Dataset Location**. BigQuery can't move datasets, so do one of the following:
 
-### HTTP 400 "Request had invalid euc header" during upload
+- Set **Dataset Location** to the dataset's location.
+- Recreate the dataset in the configured location. Copy its tables first if you need them.
+- Configure the connection to write to a different dataset.
 
-If your sync fails with `BigQueryException: 400 Bad Request` and the message
-`Request had invalid euc header`:
+### Billing has not been enabled for this project
 
-- This error originates from the Google BigQuery resumable-upload API. It is usually transient.
-- **Retry the sync.** In most cases the error resolves on the next attempt.
-- If the error recurs on every sync, the underlying causes can be complex. Google does not
-  publicly document this specific error. The following steps may help narrow the issue:
-  - If you self-manage Airbyte, check whether a proxy, VPN, or firewall is modifying HTTP
-    headers on requests to `bigquery.googleapis.com`.
-  - Verify the service account key has not been rotated or revoked since the connection was
-    configured.
-  - Try reducing the **Google BigQuery Client Chunk Size** from the default 15 MiB to a
-    smaller value (for example, 5 MiB).
-  - Try reducing concurrent syncs to your BigQuery instance or table. Contention is a
-    possible contributing factor.
+[Enable billing](https://cloud.google.com/billing/docs/how-to/modify-project) for the project in **Project ID**, and for the project in **Job Execution Project ID** if you set one.
 
 ### Quota exceeded for concurrent script queries per project
 
-If your sync fails with:
+If a sync fails with `Quota exceeded: Your project_and_region exceeded quota for concurrent script queries per project`:
 
-```
-BigQueryException: Quota exceeded: Your project_and_region exceeded quota for
-concurrent script queries per project.
-```
+- Every workload in the project shares this [quota](https://cloud.google.com/bigquery/quotas#query_jobs), including analytics queries and Dataform pipelines.
+- Set **Job Execution Project ID** to a separate project, so Airbyte's jobs use that project's quota. Data still lands in datasets under **Project ID**.
+- Alternatively, reduce the number of streams or connections that sync to the project at the same time.
 
-- This [quota](https://cloud.google.com/bigquery/quotas#query_jobs) is per project, so syncs share
-  it with every other workload in the same project, such as analytics queries or Dataform pipelines.
-- Set **Job Execution Project ID** to a separate project to run the connector's jobs against that
-  project's quota instead. Data continues to land in datasets under **Project ID**.
-- Alternatively, reduce the number of concurrently syncing streams or connections targeting the
-  project.
+### Custom quota exceeded
+
+If a sync fails with `Custom quota exceeded`, the project reached a [custom quota](https://cloud.google.com/bigquery/docs/custom-quotas) that an administrator set, such as query usage per day. Raise the quota, or wait until it resets.
 
 ### Load job timeouts
 
-If your sync fails with `Fail to complete a load job in big query`:
+If a sync fails with `Fail to complete a load job in big query`:
 
-- BigQuery load jobs have a 30-minute wait timeout. Very large batches or high BigQuery queue
-  contention can exceed this limit.
-- Running concurrent syncs that load into the same BigQuery table is not supported and can
-  also trigger this timeout. See [Stream uniqueness](https://docs.airbyte.com/platform/using-airbyte/configuring-schema#stream-uniqueness)
-  for details.
-- Try reducing the volume per sync by using incremental sync mode or reducing the number of
-  streams per connection.
+- Airbyte waits up to 30 minutes for each load job, and GCS Staging load jobs time out after 10 minutes. Large batches or heavy contention in BigQuery can exceed these limits.
+- Don't run concurrent syncs that load into the same table. This isn't supported and can also cause timeouts. See [Stream uniqueness](/platform/using-airbyte/configuring-schema#stream-uniqueness).
+- Reduce the volume per sync, for example by using an incremental sync mode or by spreading streams across more connections.
+
+### HTTP 400 "Request had invalid euc header" during upload
+
+If a sync that uses **Batched Standard Inserts** fails with `BigQueryException: 400 Bad Request` and the message `Request had invalid euc header`:
+
+- This error comes from BigQuery's resumable upload API and is often transient. Retry the sync.
+- If the error recurs, switch **Loading Method** to **GCS Staging (Recommended)**, which doesn't use this API.
+- If you self-manage Airbyte, check whether a proxy, VPN, or firewall modifies HTTP headers on requests to `bigquery.googleapis.com`.
+- Verify that the service account key hasn't been rotated or revoked since you configured the destination.
+- Reduce the number of concurrent syncs to the same table or project.
+
+### Schema change fails
+
+If a sync fails with `Error while updating schema for table <table> (attempting to change column <column> from <type> to <type>)`, a column's type changed in the source and BigQuery can't cast some existing values to the new type. For example, a `STRING` column that contains non-numeric text can't become `INT64`. To fix it, do one of the following:
+
+- Change the column's type in BigQuery yourself, for example by rewriting it with `SAFE_CAST`, then sync again.
+- [Refresh the stream](/platform/operator-guides/refreshes) and remove existing records, so Airbyte recreates the table with the new types.
+
+The failed change can leave temporary columns named like `a<hash>_airbyte_tmp` in the table. Airbyte drops them at the start of the next sync.
+
+### Primary key contains non-clusterable JSON-typed column
+
+In deduped sync modes, Airbyte clusters tables by their primary key columns, and BigQuery can't cluster by `JSON` columns. If one of a stream's first three primary key fields is an object, array, or union, the sync fails with this error. Choose primary key fields with scalar types, or use a sync mode without deduplication.
 
 ## Tutorials
 
-Now that you have set up the BigQuery destination connector, check out the following BigQuery
-tutorials:
+Now that you have set up the BigQuery destination connector, check out the following BigQuery tutorials:
 
 - [Export Google Analytics data to BigQuery](https://airbyte.com/tutorials/export-google-analytics-to-bigquery)
 - [Load data from Facebook Ads to BigQuery](https://airbyte.com/tutorials/facebook-ads-to-bigquery)
 - [Replicate Salesforce data to BigQuery](https://airbyte.com/tutorials/replicate-salesforce-data-to-bigquery)
 - [Partition and cluster BigQuery tables with Airbyte and dbt](https://airbyte.com/tutorials/bigquery-partition-cluster)
-
-## Namespace support
-
-This destination supports [namespaces](https://docs.airbyte.com/platform/using-airbyte/core-concepts/namespaces). The namespace maps to a BigQuery dataset.
 
 ## Changelog
 
