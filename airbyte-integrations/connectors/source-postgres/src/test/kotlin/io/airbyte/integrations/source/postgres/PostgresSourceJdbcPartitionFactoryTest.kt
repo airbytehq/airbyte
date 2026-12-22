@@ -40,6 +40,7 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class PostgresSourceJdbcPartitionFactoryTest {
 
@@ -512,5 +513,46 @@ class PostgresSourceJdbcPartitionFactoryTest {
 
         assertNull(cdcFactory(databaseMajorVersion = 13).create(bootstrap))
         assertNull(cdcFactory(databaseMajorVersion = 14).create(bootstrap))
+    }
+
+    // ---------------------------------------------------------------------------------------
+    // resumableQuery() is not supported: the partitions creator of this connector reads every
+    // partition with its non-resumable query and never builds a resumable partition reader.
+    // ---------------------------------------------------------------------------------------
+
+    private val resumableQueryNotSupported =
+        "This connector reads each partition with a single query " +
+            "and does not support a resumable query."
+
+    @Test
+    fun `resumableQuery is not supported on a splittable snapshot partition`() {
+        val bootstrap = streamFeedBootstrap(cdcIncrementalStream, null)
+        val snapshot =
+            assertInstanceOf(
+                PostgresSourceJdbcSplittableSnapshotPartition::class.java,
+                cdcFactory(databaseMajorVersion = 14).create(bootstrap),
+            )
+
+        val e = assertThrows<UnsupportedOperationException> { snapshot.resumableQuery(limit = 10L) }
+        assertEquals(resumableQueryNotSupported, e.message)
+    }
+
+    @Test
+    fun `resumableQuery is not supported on a cursor incremental partition`() {
+        val bootstrap = streamFeedBootstrap(cdcIncrementalStream, null)
+        val factory = cdcFactory(databaseMajorVersion = 14)
+        val incremental =
+            PostgresSourceJdbcCursorIncrementalPartition(
+                factory.selectQueryGenerator,
+                factory.streamState(bootstrap),
+                cursor = idField,
+                cursorLowerBound = Jsons.numberNode(1),
+                isLowerBoundIncluded = true,
+                cursorUpperBound = Jsons.numberNode(2),
+            )
+
+        val e =
+            assertThrows<UnsupportedOperationException> { incremental.resumableQuery(limit = 10L) }
+        assertEquals(resumableQueryNotSupported, e.message)
     }
 }
