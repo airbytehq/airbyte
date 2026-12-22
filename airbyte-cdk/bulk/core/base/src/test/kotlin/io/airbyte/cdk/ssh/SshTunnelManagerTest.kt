@@ -46,8 +46,13 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.toKotlinDuration
 import org.apache.sshd.client.SshClient
 import org.apache.sshd.common.SshException
+import org.apache.sshd.common.channel.Channel
+import org.apache.sshd.common.channel.ChannelListener
+import org.apache.sshd.common.forward.ChannelToPortHandler
+import org.apache.sshd.common.forward.TcpipClientChannel
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import org.apache.sshd.core.CoreModuleProperties
+import org.apache.sshd.mina.MinaSession
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -424,6 +429,51 @@ class SshTunnelManagerTest {
                 )
                 assertEquals("ping", roundTrip(quiet))
             }
+        }
+    }
+
+    @Test
+    fun `a connection through the tunnel has no write timeout on its forwarded socket`() {
+        // Every channel of the manager's SSH client; a forwarded connection is one of them.
+        val channels = CopyOnWriteArrayList<Channel>()
+        val watched =
+            SshTunnelRegistry(policy = quickPolicy) { client ->
+                client.addChannelListener(
+                    object : ChannelListener {
+                        override fun channelInitialized(channel: Channel) {
+                            channels.add(channel)
+                        }
+                    },
+                )
+            }
+        try {
+            EchoServer().use { echo ->
+                startServer(listOf(host)).use { server ->
+                    val endpoint: SshTunnelEndpoint =
+                        watched.get(tunnelKey(server, echo.address)).endpoint()
+                    Socket().use { socket ->
+                        socket.connect(InetSocketAddress(endpoint.host, endpoint.port), 5_000)
+                        socket.soTimeout = 5_000
+                        socket.getOutputStream().write("ping".toByteArray())
+                        socket.getOutputStream().flush()
+                        assertEquals("ping", String(socket.getInputStream().readNBytes(4)))
+                        // The connection is open: this is the socket that the forwarder accepted.
+                        val forwarded: TcpipClientChannel =
+                            channels.filterIsInstance<TcpipClientChannel>().single()
+                        val port =
+                            TcpipClientChannel::class
+                                .java
+                                .getDeclaredField("port")
+                                .apply { isAccessible = true }
+                                .get(forwarded) as ChannelToPortHandler
+                        val accepted = port.portSession as MinaSession
+                        // 0 is no timeout: the connection stays open while nobody reads it.
+                        assertEquals(0, accepted.session.config.writeTimeout)
+                    }
+                }
+            }
+        } finally {
+            watched.closeAll()
         }
     }
 
