@@ -37,7 +37,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
         @Timeout(value = 300)
         fun setupDatabase() {
             val config: MySqlSourceConfiguration =
-                MySqlSourceConfigurationFactory().make(MySqlContainerFactory.config(dbContainer))
+                MySqlSourceConfigurationFactory(featureFlags = emptySet())
+                    .make(MySqlContainerFactory.config(dbContainer))
 
             val connectionFactory = JdbcConnectionFactory(config)
 
@@ -69,7 +70,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
                 tableFilters = null
             }
 
-        val config: MySqlSourceConfiguration = MySqlSourceConfigurationFactory().make(configPojo)
+        val config: MySqlSourceConfiguration =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(configPojo)
 
         factory.session(config).use { mdq: MetadataQuerier ->
             // Verify all tables are returned
@@ -92,7 +94,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
                 tableFilters = listOf(tableFilter)
             }
 
-        val config: MySqlSourceConfiguration = MySqlSourceConfigurationFactory().make(configPojo)
+        val config: MySqlSourceConfiguration =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(configPojo)
 
         factory.session(config).use { mdq: MetadataQuerier ->
             val querier = mdq as MySqlSourceMetadataQuerier
@@ -123,7 +126,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
                 tableFilters = listOf(tableFilter)
             }
 
-        val config: MySqlSourceConfiguration = MySqlSourceConfigurationFactory().make(configPojo)
+        val config: MySqlSourceConfiguration =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(configPojo)
 
         factory.session(config).use { mdq: MetadataQuerier ->
             val querier = mdq as MySqlSourceMetadataQuerier
@@ -153,7 +157,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
             }
 
         assertThrows<ConfigErrorException> {
-            MySqlSourceConfigurationFactory().makeWithoutExceptionHandling(configPojo)
+            MySqlSourceConfigurationFactory(featureFlags = emptySet())
+                .makeWithoutExceptionHandling(configPojo)
         }
     }
 
@@ -172,7 +177,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
                 tableFilters = listOf(tableFilter)
             }
 
-        val config: MySqlSourceConfiguration = MySqlSourceConfigurationFactory().make(configPojo)
+        val config: MySqlSourceConfiguration =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(configPojo)
 
         factory.session(config).use { mdq: MetadataQuerier ->
             val querier = mdq as MySqlSourceMetadataQuerier
@@ -201,7 +207,8 @@ class MySqlSourceMetadataQuerierTableFilterTest {
                 tableFilters = listOf(tableFilter)
             }
 
-        val config: MySqlSourceConfiguration = MySqlSourceConfigurationFactory().make(configPojo)
+        val config: MySqlSourceConfiguration =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(configPojo)
 
         factory.session(config).use { mdq: MetadataQuerier ->
             val querier = mdq as MySqlSourceMetadataQuerier
