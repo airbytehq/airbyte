@@ -4,10 +4,6 @@ description: 'This connector extracts "collections" from Webflow'
 
 # Webflow
 
-:::warning
-This connector uses the Webflow v1 API, which was deprecated on March 31, 2025. While the v1 API may continue to function, it no longer receives maintenance, updates, or support from Webflow. For more information, see the [Webflow v1 API Deprecation Notice](https://developers.webflow.com/data/docs/webflow-v1-api-deprecation-notice).
-:::
-
 Webflow is a CMS system that is used for publishing websites and blogs. This connector returns data that is made available by [Webflow APIs](https://developers.webflow.com/).
 
 Webflow uses [Collections](https://developers.webflow.com/data/reference/cms) to store different kinds of information. A collection can be "Blog Posts", or "Blog Authors", etc. Collection names are not pre-defined, the number of collections is not known in advance, and the schema for each collection may be different.
@@ -16,23 +12,85 @@ This connector dynamically figures out which collections are available, creates 
 
 ## Webflow credentials
 
-You should be able to create a Webflow `API key` (aka `API token`) as described in [Intro to the Webflow API](https://university.webflow.com/lesson/intro-to-the-webflow-api). This connector uses the Webflow v1 API and requires a legacy v1 API key. Webflow has discontinued creation of new v1 API Site Tokens, so you must use an existing v1 token.
+The connector uses the [Webflow Data API v2](https://developers.webflow.com/data/reference). It needs an API token and the ID of your site.
 
-Once you have the `API Key`/`API token`, you can confirm a [list of available sites](https://developers.webflow.com/#sites) and get their `_id` by executing the following:
+### Create an API token
 
+Create a [site token](https://developers.webflow.com/data/reference/authentication/site-token) for the Data API v2. Only a site administrator can create one. Legacy v1 tokens don't work.
+
+1. In Webflow, open the settings of your site.
+2. Select **Apps & integrations**, then go to the **API access** section.
+3. Select **Generate API token** and enter a name.
+4. Set the **CMS** permission to **Read**. To find your site ID with the API, as described in the next section, also set the **Sites** permission to **Read**.
+5. Select **Generate token**, then copy the token.
+
+A site token gives access to one site. Create a token and an Airbyte source for each site that you want to sync. Webflow expires a token that isn't used for 365 days.
+
+### Find your site ID
+
+List the sites that the token can access. This request needs the **Sites: Read** permission:
+
+```bash
+curl https://api.webflow.com/v2/sites \
+  -H "Authorization: Bearer <your API token>"
 ```
-curl https://api.webflow.com/sites \
-  -H "Authorization: Bearer <your API Key>" \
-  -H "accept-version: 1.0.0"
+
+The site ID is the `id` value in the response:
+
+```json
+{
+  "sites": [
+    {
+      "id": "<your site ID>",
+      "displayName": "Airbyte",
+      "shortName": "airbyte-dev"
+    }
+  ]
+}
 ```
 
-Which should respond with something similar to:
+Enter the site ID in **Site id** and the token in **API token** when you set up the Webflow source in Airbyte.
 
-```
-[{"_id":"<redacted>","createdOn":"2021-03-26T15:46:04.032Z","name":"Airbyte","shortName":"airbyte-dev","lastPublished":"2022-06-09T12:55:52.533Z","previewUrl":"https://screenshots.webflow.com/sites/<redacted>","timezone":"America/Los_Angeles","database":"<redacted>"}]
-```
+## Supported sync modes
 
-You will need to provide the `Site ID` and `API key` to the Webflow connector in order for it to pull data from your Webflow site.
+The connector supports full refresh syncs only. Each sync reads all items of the selected collections.
+
+## Streams
+
+The connector creates one stream for each collection of the site. The stream has the name of the collection. The streams contain all items of the collection, including drafts and archived items. The primary key is `id`.
+
+If your site has more than one locale, the streams contain the items of the primary locale only.
+
+Each record has these fields:
+
+| Field | Type | Description |
+| :--- | :--- | :--- |
+| `id` | String | ID of the item |
+| `cmsLocaleId` | String | ID of the locale of the item |
+| `createdOn` | Timestamp | Time when the item was created |
+| `lastUpdated` | Timestamp | Time of the last change to the item |
+| `lastPublished` | Timestamp | Time when the item was last published |
+| `isArchived` | Boolean | Whether the item is archived |
+| `isDraft` | Boolean | Whether the item is a draft |
+| `fieldData` | Object | The fields of the collection, including `name` and `slug` |
+
+The connector declares the type of each field in `fieldData` from its [Webflow field type](https://developers.webflow.com/data/reference/field-types-item-values):
+
+| Webflow type | Airbyte type |
+| :--- | :--- |
+| `Color`, `Email`, `Link`, `Option`, `Phone`, `PlainText`, `Reference`, `RichText`, `VideoLink` | String |
+| `DateTime` | Timestamp |
+| `Number` | Number |
+| `Switch` | Boolean |
+| `File`, `Image` | Object |
+| `MultiImage` | Array of objects |
+| `MultiReference` | Array of strings |
+
+`Option` fields contain the ID of the option. `Reference` and `MultiReference` fields contain the IDs of the referenced items. If a field has any other type, the records contain its value, but the schema doesn't declare the field.
+
+## Performance considerations
+
+Webflow [limits the number of requests per minute](https://developers.webflow.com/data/reference/rate-limits). When a sync reaches the limit, the connector waits until the limit resets, then continues.
 
 ## Related tutorial
 
@@ -49,6 +107,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                |
 | :------ | :--------- | :------------------------------------------------------- | :--------------------------------------------------------------------- |
+| 1.0.0 | 2026-12-16 | [94512](https://github.com/airbytehq/airbyte/pull/94512) | Migrate to the Webflow Data API v2. This is a breaking change, see the [migration guide](https://docs.airbyte.com/integrations/sources/webflow-migrations#upgrading-to-100) |
+| 0.1.47 | 2026-12-15 | [89532](https://github.com/airbytehq/airbyte/pull/89532) | Upgrade to airbyte-cdk 7.x and Python 3.13 |
 | 0.1.46 | 2025-05-24 | [59994](https://github.com/airbytehq/airbyte/pull/59994) | Update dependencies |
 | 0.1.45 | 2025-05-04 | [58958](https://github.com/airbytehq/airbyte/pull/58958) | Update dependencies |
 | 0.1.44 | 2025-04-19 | [58556](https://github.com/airbytehq/airbyte/pull/58556) | Update dependencies |
