@@ -5717,7 +5717,7 @@ streams:
               - levels
             value:
               '{{ record["relationships"]["levels"]["data"] if record["relationships"].get("levels")
-              else "" }}'
+              else [] }}'
   - type: DeclarativeStream
     name: defectquotelineitems
     primary_key:
@@ -5984,7 +5984,7 @@ streams:
               - routineserviceleveltypes
             value:
               '{{ record["relationships"]["routineserviceleveltypes"]["data"] if record["relationships"].get("routineserviceleveltypes")
-              else "" }}'
+              else [] }}'
   - type: DeclarativeStream
     name: servicequotedoandchargelineitems
     primary_key:
@@ -6118,7 +6118,7 @@ streams:
               - routineserviceleveltypes
             value:
               '{{ record["relationships"]["routineserviceleveltypes"]["data"] if record["relationships"].get("routineserviceleveltypes")
-              else "" }}'
+              else [] }}'
   - type: DeclarativeStream
     name: servicequoteproductlineitems
     primary_key:
