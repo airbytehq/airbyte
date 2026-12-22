@@ -16,6 +16,7 @@ from yaml.nodes import MappingNode, Node, ScalarNode, SequenceNode
 
 
 FULL_SHA = re.compile(r"[0-9a-fA-F]{40}")
+LOCKED_SHA = re.compile(r"sha1-[0-9a-fA-F]{40}")
 DIFF_HUNK = re.compile(r"^@@ .* \+(\d+)(?:,(\d+))? @@")
 
 
@@ -54,37 +55,56 @@ def added_lines(base: str, path: Path) -> set[int]:
     return lines
 
 
-def is_sha_pinned(ref: str) -> bool:
-    _, separator, version = ref.rpartition("@")
-    return bool(separator and FULL_SHA.fullmatch(version))
+def action_files() -> Iterator[tuple[Path, bool]]:
+    for path in sorted(Path(".github/actions").rglob("action.y*ml")):
+        if path.suffix in {".yml", ".yaml"}:
+            yield path, True
+    for path in sorted(Path(".github/workflows").glob("*.y*ml")):
+        if path.suffix in {".yml", ".yaml"}:
+            yield path, False
+
+
+def file_refs(path: Path, composite: bool) -> Iterator[tuple[str, range]]:
+    root = fields(yaml.compose(path.read_text()))
+    if composite:
+        yield from step_refs(fields(root.get("runs")).get("steps"))
+    else:
+        for job in fields(root.get("jobs")).values():
+            yield from step_refs(fields(job).get("steps"))
+
+
+def dependency_ref(ref: str) -> str:
+    action, separator, version = ref.rpartition("@")
+    return "/".join(action.split("/")[:2]) + separator + version
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Check GitHub Actions reference policy.")
-    parser.add_argument("--base", default="", help="PR base commit to check for newly added workflow SHA pins.")
+    parser.add_argument("--base", default="", help="PR base commit to check for newly added action references.")
     args = parser.parse_args()
+    lock_path = Path(".github/workflows/actions.lock")
+    dependencies = yaml.safe_load(lock_path.read_text())["dependencies"]
     errors = []
 
-    for path in sorted(Path(".github/actions").rglob("action.y*ml")):
-        if path.suffix not in {".yaml", ".yml"}:
+    for path, composite in action_files():
+        added = added_lines(args.base, path) if args.base else set()
+        if not composite and not added:
             continue
-        runs = fields(fields(yaml.compose(path.read_text())).get("runs"))
-        for ref, lines in step_refs(runs.get("steps")):
-            if not ref.startswith(("./", "$/", "docker://")) and not is_sha_pinned(ref):
-                errors.append(f"{path}:{lines.start}: Composite action reference {ref!r} requires a full 40-character commit SHA.")
-
-    if args.base:
-        for path in sorted(Path(".github/workflows").glob("*.y*ml")):
-            if path.suffix not in {".yaml", ".yml"} or not (added := added_lines(args.base, path)):
+        for ref, lines in file_refs(path, composite):
+            if ref.startswith(("./", "$/", "docker://")):
                 continue
-            jobs = fields(fields(yaml.compose(path.read_text())).get("jobs"))
-            for job in jobs.values():
-                refs = [*action_refs(job), *step_refs(fields(job).get("steps"))]
-                for ref, lines in refs:
-                    if added.intersection(lines) and not ref.startswith(("./", "$/", "docker://")) and is_sha_pinned(ref):
-                        errors.append(
-                            f"{path}:{lines.start}: Workflow reference {ref!r} uses a commit SHA. Use a release tag and update actions.lock."
-                        )
+            if FULL_SHA.fullmatch(ref.rpartition("@")[2]):
+                if added.intersection(lines):
+                    errors.append(
+                        f"{path}:{lines.start}: Action reference {ref!r} uses a commit SHA. Use a release tag and update actions.lock."
+                    )
+            elif composite:
+                entry = dependencies.get(dependency_ref(ref), {})
+                if not LOCKED_SHA.fullmatch(str(entry.get("commit", ""))):
+                    errors.append(
+                        f"{path}:{lines.start}: Composite action reference {ref!r} has no commit SHA in actions.lock. "
+                        "Reference the composite from a workflow with `$/` and run gh actions-lock --no-narrow."
+                    )
 
     for error in errors:
         print(error, file=sys.stderr)
