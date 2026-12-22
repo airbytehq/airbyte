@@ -14351,10 +14351,10 @@ definitions:
           field_path: ["values"]
       paginator:
         type: DefaultPaginator
+        # A CursorPagination would repeat one request without end when a full page has one `updatedTime`.
         pagination_strategy:
-          type: CursorPagination
-          cursor_value: "{{ response.get('until') }}"
-          stop_condition: "{{ response.get('lastPage') }}"
+          type: CustomPaginationStrategy
+          class_name: source_declarative_manifest.components.UpdatedWorklogsPaginationStrategy
     # The endpoint does not return the worklogs that changed in the minute before the request.
     # The cursor keeps the newest `updatedTime` that the stream read, not the time of the request,
     # so the next sync reads those worklogs.

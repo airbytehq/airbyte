@@ -15,9 +15,10 @@ from airbyte_cdk.sources.declarative.extractors import DpathExtractor
 from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
+from airbyte_cdk.sources.declarative.requesters.paginators.strategies.pagination_strategy import PaginationStrategy
 from airbyte_cdk.sources.declarative.requesters.requester import Requester
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
-from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
+from airbyte_cdk.sources.declarative.types import Config, FieldPointer, Record, StreamSlice, StreamState
 from airbyte_cdk.sources.declarative.validators import ValidationStrategy
 from airbyte_cdk.utils.datetime_helpers import ab_datetime_try_parse
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
@@ -274,6 +275,52 @@ class WorklogProjectFilter(RecordFilter):
                 if project.get("key") in projects:
                     allowed.add(str(issue.get("id")))
         return allowed
+
+
+@dataclass
+class UpdatedWorklogsPaginationStrategy(PaginationStrategy):
+    """
+    Pages through `GET /worklog/updated`, where the `until` value of one page is the `since` value of the next page.
+
+    `since` includes equal values. If a full page of worklogs has one `updatedTime`, `until` is equal to `since`
+    and the next request is the same request again. The endpoint has no other parameter that can move past such a
+    page. The strategy then fails the sync: another request would repeat without end, and a stop would skip each
+    worklog after that time without an error.
+    """
+
+    @property
+    def initial_token(self) -> Optional[Any]:
+        return None
+
+    def next_page_token(
+        self,
+        response: Response,
+        last_page_size: int,
+        last_record: Optional[Record],
+        last_page_token_value: Optional[Any] = None,
+    ) -> Optional[Any]:
+        body = response.json()
+        # The last page can have `until` equal to `since`, for example when no worklog changed.
+        if body.get("lastPage"):
+            return None
+
+        since, until = body.get("since"), body.get("until")
+        if since is None or until is None or until <= since:
+            raise AirbyteTracedException(
+                message=(
+                    "Jira returned a page of updated worklogs that does not move forward in time, so the connector cannot read the "
+                    "worklogs after it. This occurs when 1,000 or more worklogs have the same update time. The sync stops so "
+                    "that it does not skip worklogs."
+                ),
+                internal_message=(
+                    f"worklog/updated returned lastPage={body.get('lastPage')}, since={since}, until={until} and {last_page_size} values."
+                ),
+                failure_type=FailureType.system_error,
+            )
+        return until
+
+    def get_page_size(self) -> Optional[int]:
+        return None
 
 
 class IssueWorklogsStateMigration(StateMigration):

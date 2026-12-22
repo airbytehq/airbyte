@@ -205,6 +205,40 @@ class TestIssueWorklogsStream(TestCase):
         assert sorted(record.record.data["id"] for record in output.records) == ["100001", "100002", "100003"]
 
     @HttpMocker()
+    def test_page_with_until_equal_to_since_fails_the_sync(self, http_mocker: HttpMocker):
+        """
+        More than 1000 worklogs have one `updatedTime`: the second page is full, its `until` is equal to the `since`
+        of its request and `lastPage` is false. The next request would be the same request, so the stream fails. The
+        parent cursor does not move past the worklogs that the stream did not read.
+        """
+        worklog_ids = [20000 + index for index in range(1000)]
+        http_mocker.get(
+            _updated_request(_JAN_10_MS), _updated_response(_JAN_10_MS, [[100001, _JAN_10_MS], [20000, _JAN_12_MS]], last_page=False)
+        )
+        full_page_request = _updated_request(_JAN_12_MS)
+        http_mocker.get(
+            full_page_request,
+            _updated_response(_JAN_12_MS, [[worklog_id, _JAN_12_MS] for worklog_id in worklog_ids], last_page=False),
+        )
+
+        output = _read(_config().build(), sync_mode=SyncMode.incremental, state=_bulk_state(_JAN_10_MS), expecting_exception=True)
+
+        assert any("does not move forward in time" in error.trace.error.message for error in output.errors)
+        http_mocker.assert_number_of_calls(full_page_request, 1)
+        assert len(output.records) == 0
+        assert _parent_cursor(output.most_recent_state.stream_state.__dict__) == _JAN_10_MS
+
+    @HttpMocker()
+    def test_empty_page_that_is_not_the_last_fails_the_sync(self, http_mocker: HttpMocker):
+        """An empty first page with `lastPage` false also has `until` equal to `since`."""
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [], last_page=False))
+
+        output = _read(_config().build(), expecting_exception=True)
+
+        assert len(output.records) == 0
+        assert any("does not move forward in time" in error.trace.error.message for error in output.errors)
+
+    @HttpMocker()
     def test_projects_filter_keeps_worklogs_of_configured_projects(self, http_mocker: HttpMocker):
         """
         With `projects`, one request reads the project of each issue on the page. The stream drops the worklogs of

@@ -229,6 +229,45 @@ def test_worklog_project_filter_fails_without_a_requester(components_module):
         list(record_filter.filter_records(iter([_worklog("1", "10001")]), stream_state={}))
 
 
+def _updated_worklogs_page(body):
+    response = requests.Response()
+    response.status_code = 200
+    response._content = json.dumps(body).encode()
+    return response
+
+
+@pytest.mark.parametrize(
+    "body, expected_token",
+    [
+        pytest.param({"since": 1000, "until": 2000, "lastPage": False}, 2000, id="next_page_starts_at_until"),
+        pytest.param({"since": 1000, "until": 2000, "lastPage": True}, None, id="last_page"),
+        pytest.param({"since": 1000, "until": 1000, "lastPage": True}, None, id="last_page_without_changes"),
+    ],
+)
+def test_updated_worklogs_pagination_returns_until(body, expected_token, components_module):
+    strategy = components_module.UpdatedWorklogsPaginationStrategy()
+
+    assert strategy.next_page_token(_updated_worklogs_page(body), 1000, None, None) == expected_token
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        pytest.param({"since": 1000, "until": 1000, "lastPage": False}, id="until_equal_to_since"),
+        pytest.param({"since": 1000, "until": 999, "lastPage": False}, id="until_before_since"),
+        pytest.param({"since": 1000, "lastPage": False}, id="no_until"),
+        pytest.param({"until": 1000, "lastPage": False}, id="no_since"),
+    ],
+)
+def test_updated_worklogs_pagination_fails_when_the_page_does_not_advance(body, components_module):
+    strategy = components_module.UpdatedWorklogsPaginationStrategy()
+
+    with pytest.raises(AirbyteTracedException) as error:
+        strategy.next_page_token(_updated_worklogs_page(body), 1000, None, None)
+
+    assert error.value.failure_type == FailureType.system_error
+
+
 _PER_ISSUE_STATES = [{"partition": {"issue_id": "10001", "parent_slice": {}}, "cursor": {"updated": "2024-01-10T00:00:00+0000"}}]
 _ISSUES_PARENT_STATE = {"issues": {"use_global_cursor": False, "state": {"updated": "2024-01-11T00:00:00+0000"}, "states": []}}
 # 2024-01-10T00:00:00Z as epoch milliseconds
