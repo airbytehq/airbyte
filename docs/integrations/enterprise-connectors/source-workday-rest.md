@@ -32,8 +32,8 @@ Airbyte's [Workday](https://workday.com) enterprise source connector currently o
 
 ## Prerequisites
 
-- Workday tenant - The Organization ID for your Workday environment. This can be found by logging into your Workday account and going to My Account > Organization ID
-- Workday hostname - The endpoint for connecting into your Workday environment. This can be found by logging into your Workday instance and searching “Public Web Service” in the search bar and selecting the appropriate report. Use the ellipse (...) button to select **Web Service > View WSDL**
+- Workday tenant - The Organization ID for your Workday environment. To find it, log in to Workday and go to **My Account > Organization ID**. Use only letters, digits, hyphens (-), and underscores (_).
+- Workday hostname - To find it, log in to Workday, search for “Public Web Service,” and select the appropriate report. In the ellipsis (...) menu, select **Web Service > View WSDL**. Copy only the hostname from the URL, without `https://`, a port, or a path.
 - Access token - An OAuth 2.0 access token for API client integrations. More information and instructions can be found in the Workday community documentation for your environment about creating and registering a Workday API Client. If you are using Airbyte Teams, when registering the API Client for Airbyte, you can use https://cloud.airbyte.com/auth_flow for the Redirection URI field . If you are using Self-Managed Enterprise, you can use the URL of your Airbyte deployment instead.
 
 ## Setup Guide
@@ -79,6 +79,7 @@ The Workday REST connector supports the following streams:
 <details>
   <summary>Expand to review</summary>
 
+- 0.1.1 (2026-12-08, [519](https://github.com/airbytehq/airbyte-enterprise/pull/519)): Validate the Workday hostname and tenant ID before connecting, and send requests only to the configured host. Normalize legacy hosts with a trailing slash, `/ccx`, `:443`, or a trailing dot. Upgrade the source-declarative-manifest base image to 7.53.0.
 - 0.1.0
 
 </details>
