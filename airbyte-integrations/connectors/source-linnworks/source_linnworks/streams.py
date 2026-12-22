@@ -56,6 +56,7 @@ class LinnworksStream(HttpStream, ABC):
         delay_time = response.headers.get("Retry-After")
         if delay_time:
             return int(delay_time)
+        return None
 
 
 class LinnworksGenericPagedResult(ABC):
