@@ -31,6 +31,9 @@ definitions:
     type: DatetimeBasedCursor
     datetime_format: "%s"
     cursor_field: "EventTime"
+    # One slice for each day. The state moves after each day, so a failed sync keeps the days that it read.
+    step: P1D
+    cursor_granularity: PT1S
     start_time_option:
       inject_into: body_json
       field_name: StartTime
@@ -335,6 +338,9 @@ streams:
     type: DatetimeBasedCursor
     datetime_format: "%s"
     cursor_field: "EventTime"
+    # One slice for each day. The state moves after each day, so a failed sync keeps the days that it read.
+    step: P1D
+    cursor_granularity: PT1S
     start_time_option:
       inject_into: body_json
       field_name: StartTime
