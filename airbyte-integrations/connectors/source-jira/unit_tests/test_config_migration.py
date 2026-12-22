@@ -32,6 +32,7 @@ def test_oauth_config_gains_no_empty_legacy_fields() -> None:
         },
         "domain": "x.atlassian.net",
         "projects": [],
+        "issues_expand": ["changelog"],
     }
 
     migrated = _migrate(config)
@@ -138,10 +139,11 @@ _API_TOKEN_CONFIG = {
 }
 
 
-def test_null_issues_expand_is_removed() -> None:
-    migrated = _migrate({**_API_TOKEN_CONFIG, "issues_expand": None})
+@pytest.mark.parametrize("config", [{}, {"issues_expand": None}], ids=["missing", "null"])
+def test_issues_expand_without_a_value_gets_the_default(config: dict) -> None:
+    migrated = _migrate({**_API_TOKEN_CONFIG, **config})
 
-    assert "issues_expand" not in migrated
+    assert migrated["issues_expand"] == ["renderedFields", "transitions", "changelog"]
 
 
 @pytest.mark.parametrize("issues_expand", [[], ["changelog"], ["renderedFields", "transitions", "changelog"]])

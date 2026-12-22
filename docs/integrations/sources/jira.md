@@ -210,7 +210,9 @@ The `issues` stream sends the Jira `expand` parameter to get more data for each 
 
 The default selects all three options, which is the same as the connector versions before `6.2.0`. Each option makes the `issues` stream slower, and `transitions` has the largest effect. In a test on a Jira Cloud site, the `issues` stream with all three options took about four times longer than with no options, and `transitions` caused about 80% of the difference.
 
-When you remove an option, the `issues` records do not contain the related field. The other fields and streams do not change. If you remove an option from an existing connection, the destination keeps the old values of the field for the issues that the connector does not sync again.
+On a source that you created before version `6.2.0`, **Issues expand** shows no selected option until the first sync on the new version saves the default. The connector requests all three options in that case. If you change the field before that sync, select each option that you want to keep. To request no options, select an option, clear it, and save the source.
+
+When you remove an option, the `issues` records do not contain the related field. The other fields and streams do not change, with one exception: the `expand` text field of each record does not contain the word `transitions` when `transitions` is not selected. If you remove an option from an existing connection, the destination keeps the old values of the field for the issues that the connector does not sync again.
 
 ### Streams on I/O Usage
 

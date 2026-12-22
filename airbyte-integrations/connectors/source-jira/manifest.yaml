@@ -12446,8 +12446,9 @@ definitions:
             "{{ ('and project in ' + '(' + stream_slice.project_id + ') ') if stream_slice.project_id
             else '' }}"
             "ORDER BY updated asc"
-          # A missing `issues_expand` keeps the expands sent before this option existed. A config migration
-          # removes a null value. An empty list renders as an empty string, so the CDK drops the `expand` parameter.
+          # The config migration in `spec` writes the default into a config without a value. The default here is for
+          # callers that give the stream a config from before the migration.
+          # An empty list renders as an empty string, so the CDK drops the `expand` parameter.
           expand: "{{ config.get('issues_expand', ['renderedFields', 'transitions', 'changelog']) | join(',') }}"
         error_handler:
           $ref: "#/definitions/error_handler"
@@ -14692,12 +14693,14 @@ spec:
                 value: "{{ config.get('domain', '').split('://', 1)[-1].rstrip('/') }}"
             condition: "{{ config.get('domain', '') != '' and ('://' in config.get('domain', '') or config.get('domain', '').endswith('/')) }}"
       - type: ConfigMigration
-        description: Remove a null `issues_expand` so that the `issues` stream uses the default expands
+        description: Write the default `issues_expand` into a config that has no value
         transformations:
-          - type: ConfigRemoveFields
-            field_pointers:
-              - ["issues_expand"]
-            condition: "{{ 'issues_expand' in config and config['issues_expand'] is none }}"
+          - type: ConfigAddFields
+            fields:
+              - type: AddedFieldDefinition
+                path: ["issues_expand"]
+                value: "{{ ['renderedFields', 'transitions', 'changelog'] }}"
+            condition: "{{ config.get('issues_expand') is none }}"
     validations:
       - type: DpathValidator
         field_path: ["domain"]
@@ -14888,9 +14891,12 @@ spec:
           `renderedFields` adds the fields in HTML format. `transitions` adds the
           transitions that are available from the current status of the issue. `changelog`
           adds only the 40 newest changelog entries; use the `issue_changelogs` stream
-          for the full history. The default selects all three. Each option makes the
-          read slower; `transitions` has the largest effect. When you remove an option,
-          the `issues` records do not contain the related field."
+          for the full history. The default selects all three. On a source that has
+          no saved value for this field, the field shows no selection, but the stream
+          requests all three. If you change the field, select each option that you want
+          to keep. To request none, select an option, clear it, and save. Each option
+          makes the read slower; `transitions` has the largest effect. When you remove
+          an option, the `issues` records do not contain the related field."
         items:
           type: string
           enum:
