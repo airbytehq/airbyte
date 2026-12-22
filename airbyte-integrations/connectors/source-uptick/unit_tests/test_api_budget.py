@@ -134,7 +134,7 @@ def test_retry_after_at_cap_terminates_instead_of_waiting(monkeypatch) -> None:
     catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
     with HttpMocker() as http_mocker:
         token_request = HttpRequest(f"{_BASE_URL}/api/oauth2/token/", body=_TOKEN_REQUEST_BODY)
-        stream_request = HttpRequest(f"{_BASE_URL}/api/v2/intelligencereports/profitability_by_task/", query_params=ANY_QUERY_PARAMS)
+        stream_request = HttpRequest(f"{_BASE_URL}/api/v2.16/intelligencereports/profitability_by_task/", query_params=ANY_QUERY_PARAMS)
         http_mocker.post(token_request, HttpResponse('{"access_token": "token", "expires_in": 3600}', 200))
         http_mocker.get(stream_request, HttpResponse('{"detail": "throttled"}', 429, headers={"Retry-After": "1800"}))
         output = read(get_source(config, catalog), config, catalog)

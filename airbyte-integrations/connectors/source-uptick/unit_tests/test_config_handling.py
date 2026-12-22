@@ -174,6 +174,21 @@ def test_discover_declares_jsonapi_objects_and_missing_fields() -> None:
         "string",
         "null",
     ]
+    for stream_name, field_name, field_type in (
+        ("tasks", "source_service_quote_id", ["integer", "null"]),
+        ("tasks", "source_defect_quote_id", ["integer", "null"]),
+        ("properties", "parent_property_id", ["integer", "null"]),
+        ("routines", "routineservicelevel_id", ["integer", "null"]),
+        ("appointments", "attendance_status", ["string", "null"]),
+        ("appointments", "attendance_minutes", ["integer", "null"]),
+        ("billingcontracts", "source_servicequote_id", ["integer", "null"]),
+        ("billingcontractlineitems", "levels", ["array"]),
+        ("servicequotefixedlineitems", "routineservicetype_id", ["integer", "null"]),
+        ("servicequotefixedlineitems", "routineserviceleveltypes", ["array"]),
+        ("servicequotedoandchargelineitems", "routineservicetype_id", ["integer", "null"]),
+        ("servicequotedoandchargelineitems", "routineserviceleveltypes", ["array"]),
+    ):
+        assert streams[stream_name].json_schema["properties"][field_name]["type"] == field_type
 
 
 @pytest.mark.parametrize(
