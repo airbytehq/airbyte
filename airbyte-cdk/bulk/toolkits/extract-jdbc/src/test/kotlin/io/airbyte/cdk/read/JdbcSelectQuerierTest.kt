@@ -4,7 +4,10 @@ package io.airbyte.cdk.read
 import com.fasterxml.jackson.core.JsonProcessingException
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import io.airbyte.cdk.SystemErrorException
+import io.airbyte.cdk.discover.DataField
 import io.airbyte.cdk.discover.EmittedField
+import io.airbyte.cdk.discover.NonEmittedField
 import io.airbyte.cdk.h2.H2TestFixture
 import io.airbyte.cdk.h2source.H2SourceConfiguration
 import io.airbyte.cdk.h2source.H2SourceConfigurationFactory
@@ -323,6 +326,127 @@ class JdbcSelectQuerierTest {
         }
     }
 
+    /**
+     * Columns of the queries below: `v` is not emitted, it stands for a value which records the
+     * position of the read, such as a row identifier. It is read before the key.
+     */
+    val positionField = NonEmittedField("v", StringFieldType)
+    val keyField = EmittedField("k", IntFieldType)
+    val positionThenKey: List<DataField> = listOf(positionField, keyField)
+    val positionThenKeyQuery =
+        SelectQuery("SELECT v, k FROM kv ORDER BY k", positionThenKey, listOf())
+    val reuseResultObject = SelectQuerier.Parameters(reuseResultObject = true)
+    val newResultObjects = SelectQuerier.Parameters(reuseResultObject = false)
+
+    @Test
+    fun testPositionValueFailureFailsTheReadWithReusedResultObject() {
+        val conversionFailure =
+            SQLException("Value 'bar' can not be represented as java.lang.String")
+        val faults = ReadFaults { row: Int, colIdx: Int ->
+            if (row == 2 && colIdx == 1) throw conversionFailure
+        }
+        val rows = mutableListOf<QuerierRowSnapshot>()
+        val thrown: Exception? = readPositionsInto(rows, faults, reuseResultObject)
+        // The second row is not produced: the result object still holds the position of the first
+        // row, which must never be taken for the position of the second row.
+        Assertions.assertEquals(listOf(positionSnapshot(v = "foo", k = 1)), rows)
+        assertPositionReadFailure(conversionFailure, thrown)
+    }
+
+    @Test
+    fun testPositionValueFailureOnFirstRowFailsTheRead() {
+        for (parameters in listOf(reuseResultObject, newResultObjects)) {
+            val conversionFailure =
+                SQLException("Value 'foo' can not be represented as java.lang.String")
+            val faults = ReadFaults { row: Int, colIdx: Int ->
+                if (row == 1 && colIdx == 1) throw conversionFailure
+            }
+            val rows = mutableListOf<QuerierRowSnapshot>()
+            val thrown: Exception? = readPositionsInto(rows, faults, parameters)
+            // No row is produced without its position.
+            Assertions.assertEquals(listOf<QuerierRowSnapshot>(), rows, "$parameters")
+            assertPositionReadFailure(conversionFailure, thrown)
+        }
+    }
+
+    @Test
+    fun testPositionValueFailureFailsTheReadWithNewResultObjects() {
+        val conversionFailure =
+            SQLException("Value 'bar' can not be represented as java.lang.String")
+        val faults = ReadFaults { row: Int, colIdx: Int ->
+            if (row == 2 && colIdx == 1) throw conversionFailure
+        }
+        val rows = mutableListOf<QuerierRowSnapshot>()
+        val thrown: Exception? = readPositionsInto(rows, faults, newResultObjects)
+        // The second row is not produced without its position.
+        Assertions.assertEquals(listOf(positionSnapshot(v = "foo", k = 1)), rows)
+        assertPositionReadFailure(conversionFailure, thrown)
+    }
+
+    @Test
+    fun testEmittedValueFailureNextToPositionValueYieldsNullAndKeepsReading() {
+        for (parameters in listOf(reuseResultObject, newResultObjects)) {
+            val faults = ReadFaults { row: Int, colIdx: Int ->
+                if (row == 2 && colIdx == 2) {
+                    throw SQLException("Value '2' can not be represented as java.lang.Integer")
+                }
+            }
+            val rows = mutableListOf<QuerierRowSnapshot>()
+            readInto(rows, faults, positionThenKeyQuery, parameters)
+            val expected =
+                listOf(
+                    positionSnapshot(v = "foo", k = 1),
+                    // The emitted value is null and flagged, the position is the one of this row.
+                    positionSnapshot(v = "bar", k = null, keyField),
+                    // The next row is read. A position which is read as null is not a failure.
+                    positionSnapshot(v = null, k = 3),
+                )
+            Assertions.assertEquals(expected, rows, "$parameters")
+        }
+    }
+
+    @Test
+    fun testConnectionLossWhilePositionValueIsReadIsThrownAsItIs() {
+        val connectionIsClosed = SQLException("The connection is closed.", "08S01")
+        val faults = ReadFaults { row: Int, colIdx: Int ->
+            if (row == 2 && colIdx == 1) throw connectionIsClosed
+        }
+        val rows = mutableListOf<QuerierRowSnapshot>()
+        val thrown: Exception? = readPositionsInto(rows, faults, reuseResultObject)
+        Assertions.assertSame(connectionIsClosed, thrown)
+        Assertions.assertEquals(listOf(positionSnapshot(v = "foo", k = 1)), rows)
+    }
+
+    /** Runs [positionThenKeyQuery] like [readInto] and returns what ended the read, if any. */
+    private fun readPositionsInto(
+        rows: MutableList<QuerierRowSnapshot>,
+        faults: ReadFaults,
+        parameters: SelectQuerier.Parameters,
+    ): Exception? =
+        try {
+            readInto(rows, faults, positionThenKeyQuery, parameters)
+            null
+        } catch (e: Exception) {
+            e
+        }
+
+    private fun assertPositionReadFailure(expectedCause: Throwable, thrown: Throwable?) {
+        Assertions.assertInstanceOf(SystemErrorException::class.java, thrown)
+        Assertions.assertEquals(
+            "The value of column 'v' could not be read. " +
+                "This value is required to record the position of the read.",
+            thrown!!.message,
+        )
+        Assertions.assertSame(expectedCause, thrown.cause)
+    }
+
+    private fun positionSnapshot(v: String?, k: Int?, vararg nulled: EmittedField) =
+        QuerierRowSnapshot(
+            mapOf("k" to k),
+            nulled.associateWith { FieldValueChange.RETRIEVAL_FAILURE_TOTAL },
+            mapOf("v" to v),
+        )
+
     private fun snapshot(v: String?, k: Int, vararg nulled: EmittedField) =
         QuerierRowSnapshot(
             mapOf("v" to v, "k" to k),
@@ -334,6 +458,7 @@ class JdbcSelectQuerierTest {
         rows: MutableList<QuerierRowSnapshot>,
         faults: ReadFaults,
         q: SelectQuery,
+        parameters: SelectQuerier.Parameters = SelectQuerier.Parameters(),
     ) {
         val configPojo =
             H2SourceConfigurationSpecification().apply {
@@ -345,12 +470,13 @@ class JdbcSelectQuerierTest {
             object : JdbcConnectionFactory(config) {
                 override fun get(): Connection = wrapFaultyConnection(super.get(), faults)
             }
-        JdbcSelectQuerier(connectionFactory).executeQuery(q).use { result ->
+        JdbcSelectQuerier(connectionFactory).executeQuery(q, parameters).use { result ->
             for (row in result) {
                 rows.add(
                     QuerierRowSnapshot(
                         row.data.mapValues { (_, value) -> value.fieldValue },
                         row.changes.toMap(),
+                        row.nonEmittedData.mapValues { (_, value) -> value.fieldValue },
                     ),
                 )
             }
@@ -392,6 +518,7 @@ class JdbcSelectQuerierTest {
 private data class QuerierRowSnapshot(
     val data: Map<String, Any?>,
     val changes: Map<EmittedField, FieldValueChange>,
+    val nonEmitted: Map<String, Any?> = emptyMap(),
 )
 
 private fun wrapTemporalTestConnection(connection: Connection): Connection =

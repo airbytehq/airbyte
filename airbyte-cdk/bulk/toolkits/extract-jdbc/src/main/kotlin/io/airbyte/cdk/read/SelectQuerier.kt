@@ -2,6 +2,7 @@
 package io.airbyte.cdk.read
 
 import com.fasterxml.jackson.databind.node.ObjectNode
+import io.airbyte.cdk.SystemErrorException
 import io.airbyte.cdk.data.JsonEncoder
 import io.airbyte.cdk.data.NullCodec
 import io.airbyte.cdk.discover.EmittedField
@@ -174,6 +175,16 @@ class JdbcSelectQuerier(
                     // emitted with null values in them. Fail the read instead.
                     if (isUnrecoverableReadFailure(e) || isAnyHandleClosed()) {
                         throw e
+                    }
+                    // A value which is not emitted is read to record the position of the read.
+                    // Nothing can stand in for it: neither a null value nor the value of the
+                    // previous row, which a reused result object would still hold.
+                    if (column is NonEmittedField) {
+                        throw SystemErrorException(
+                            "The value of column '${column.id}' could not be read. " +
+                                "This value is required to record the position of the read.",
+                            e,
+                        )
                     }
                     if (!hasLoggedException) {
                         log.warn(e) { "Error deserializing value in column $column." }
