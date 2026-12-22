@@ -55,6 +55,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
+- 0.1.3 (2026-12-22, [tbd](https://github.com/airbytehq/airbyte-enterprise/pull/tbd)): Upgrade the Declarative CDK to 7.53.0 and validate Base URL before making requests, while continuing to accept a trailing `/` or `:443`.
 - 0.1.2 (2026-12-08): Base URL must be a hostname such as `acme.service-now.com`. A Base URL with `https://`, a path, a query, user info, an IP address, a single-label host or a port other than 443 now fails with a config error; change it to the hostname only. A trailing `/` or `:443` is still accepted. Requests go only to the configured host.
 - 0.1.1 (2025-02-25): Version bump, no functional change.
 - 0.1.0 (2025-02-19): Initial release.
