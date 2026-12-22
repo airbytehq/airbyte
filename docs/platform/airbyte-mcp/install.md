@@ -46,14 +46,13 @@ If you belong to more than one organization or workspace, the Airbyte MCP uses y
 
 After you sign in, the Airbyte MCP sends your browser back to your client at its OAuth callback URL, also called a redirect URI. The sign-in page shows that URL so you can check where you're going before granting the client access. The Airbyte MCP compares the callback URL against its trusted list. Approval applies to the listed URLs, not to every URL on the domain.
 
-- **Check where you’ll be redirected**: The callback matches the trusted list. The page still says, “Make sure you trust this URL before finishing sign-in.”
-- **Unverified redirect destination**: The callback doesn't match the trusted list. This warning doesn't block sign-in.
+- **Check where you’ll be redirected**: The callback matches the trusted list. Make sure you recognize and trust the URL before finishing sign-in. You don't need to verify the domain.
+- **Unverified redirect destination**: The callback doesn't match the trusted list. This warning doesn't block sign-in. Continue only if you recognize and trust the URL. Otherwise, close the sign-in window and check with your client provider. If you develop the client, you can [request approval for its callback URLs](#request-approval-for-callback-urls).
 
   > This URL is not on Airbyte’s list of trusted MCP redirect destinations. Only continue if you recognize and trust it. Signing in grants this client access to your Airbyte Cloud account.
 
-If you don't recognize the URL, close the sign-in window and check with your client provider. You don't need to verify the domain to use the client. If you develop the client, you can [request approval for its callback URLs](#request-approval-for-callback-urls).
-
-A warning is different from an OAuth error. **Redirect URI is not registered for this client.** means the URL doesn't match the client's OAuth registration. The client developer needs to correct the callback configuration. Adding the URL to the trusted list doesn't fix a registration mismatch. If you see **The authorization request is invalid. Please start again from your MCP client.**, start a new sign-in from your client. If the error persists, check with your client provider.
+- **Redirect URI is not registered for this client.**: The callback doesn't match the client's OAuth registration. Ask your client provider to correct the callback configuration. Adding the URL to the trusted list doesn't fix a registration mismatch.
+- **The authorization request is invalid. Please start again from your MCP client.**: The Airbyte MCP couldn't complete the authorization request. Start a new sign-in from your client. If the error persists, check with your client provider.
 
 ### Request approval for callback URLs
 
@@ -68,13 +67,17 @@ If you develop an MCP client and control its callback domain, you can ask Airbyt
 
    Submit the form to create a public issue. Don't include credentials or other private information.
 
-2. When the issue shows **Add a DNS record to verify your domain**, add the DNS TXT record at the name in the comment, such as `_airbyte-mcp.example.com`. Set its value to the exact issue URL provided in the comment. This proves you control the domain for this request.
+2. When the issue shows **Add a DNS record to verify your domain**, add a DNS TXT record using the name and exact issue URL in the comment. This proves you control the domain for this request. For example, if your domain is `example.com` and your issue number is `1234`, use:
+
+   - **Name**: `_airbyte-mcp.example.com`
+   - **Value**: `https://github.com/airbytehq/PyAirbyte/issues/1234`
+
 3. After the record is publicly visible, comment `/verify` on the issue. Airbyte checks the TXT record and verifies that the callback hosts resolve to public IP addresses and present valid TLS certificates.
 4. Wait for review. **Domain verified** means the automated checks passed, not that your URLs are approved. An Airbyte maintainer reviews the request and, if approved, adds the exact URLs to the trusted list. The warning stops appearing for those URLs after the updated list is deployed.
 
 If you see **Update your domain verification request**, fix the fields listed in the comment. If you see **Domain not verified yet**, fix the reported DNS or TLS problems, then comment `/verify` again. If you reach the 10-attempt limit, an Airbyte maintainer can still run `/verify`.
 
-Keep the TXT record and valid TLS certificates in place while your URLs are listed. Airbyte rechecks them weekly. **Weekly domain verification failed** means a check didn't pass. Fix the problems in the issue comment. If the same request fails again at least six days later, Airbyte can post **Weekly domain verification still fails. Proposed removal:** with a link to a draft pull request. This doesn't remove the URLs automatically. If the check passes again, Airbyte posts “The weekly domain verification check passes again.”
+Keep the TXT record and valid TLS certificates in place while your URLs are listed. Airbyte rechecks them weekly. If this check fails multiple times, Airbyte may remove your client from the list of trusted domains.
 
 For help with sign-in, contact [Airbyte Support](https://support.airbyte.com/). To report a security vulnerability, follow the [vulnerability disclosure policy](https://airbyte.com/security/vdp) rather than posting it in the public issue.
 
