@@ -2809,8 +2809,7 @@ api_budget:
   type: HTTPAPIBudget
   # https://docs.withorb.com/api-reference/rate-limits
   policies:
-  # Orb documents 10 requests per second for its "Ledger" class. It does not list this endpoint in that class,
-  # but it answers with 429 far below the 100 per second of other GET requests.
+  # The page does not list this endpoint, but its 429 response says "Rate limit exceeded (10 per 1 second)".
   - type: MovingWindowCallRatePolicy
     rates:
     - limit: 9
