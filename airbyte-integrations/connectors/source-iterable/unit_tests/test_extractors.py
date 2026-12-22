@@ -9,7 +9,7 @@ import pytest
 import requests
 from source_iterable.components import STANDARD_USER_FIELDS, EventsRecordExtractor, standardize_user_record
 
-from airbyte_cdk.sources.declarative.decoders.json_decoder import JsonlDecoder
+from airbyte_cdk.sources.declarative.decoders.composite_raw_decoder import CompositeRawDecoder, JsonLineParser
 
 
 def test_events_extraction():
@@ -20,7 +20,7 @@ def test_events_extraction():
 
     extractor = EventsRecordExtractor(
         field_path=[],
-        decoder=JsonlDecoder(parameters={}),
+        decoder=CompositeRawDecoder(parser=JsonLineParser()),
         config={},
         parameters={},
     )

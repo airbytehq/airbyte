@@ -128,6 +128,20 @@ class BigqueryConfiguredForBulkLoad : Condition {
     }
 }
 
+class BigqueryConfiguredForAdcGcs : Condition {
+    override fun matches(context: ConditionContext<*>): Boolean =
+        (context.beanContext.getBean(BigqueryConfiguration::class.java).loadingMethod
+                as? GcsStagingConfiguration)
+            ?.useApplicationDefaultCredentials == true
+}
+
+class BigqueryConfiguredForHmacGcs : Condition {
+    override fun matches(context: ConditionContext<*>): Boolean =
+        (context.beanContext.getBean(BigqueryConfiguration::class.java).loadingMethod
+                as? GcsStagingConfiguration)
+            ?.useApplicationDefaultCredentials == false
+}
+
 @Singleton
 @Requires(condition = BigqueryConfiguredForBulkLoad::class)
 class BigQueryBulkLoaderFactory(

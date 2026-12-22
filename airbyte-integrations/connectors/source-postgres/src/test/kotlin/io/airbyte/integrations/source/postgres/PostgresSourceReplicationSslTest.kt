@@ -103,7 +103,9 @@ class PostgresSourceReplicationSslTest {
                     StandardReplicationMethodConfigurationSpecification,
                 )
             }
-        return PostgresSourceJdbcConnectionFactory(PostgresSourceConfigurationFactory().make(spec))
+        return PostgresSourceJdbcConnectionFactory(
+            PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(spec),
+        )
     }
 
     @Test
