@@ -87,8 +87,11 @@ Keep the following [Astra DB limits](https://docs.datastax.com/en/astra-db-serve
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request | Subject                                                   |
-|:--------| :--------- | :----------- |:----------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :-------- | :--------- | :----------- | :---------------------------------------------------------- |
+| 0.2.2 | 2026-12-21 | [94573](https://github.com/airbytehq/airbyte/pull/94573) | Upgrade `airbyte-cdk` to `7.53.0` to bound response text in error messages |
+| 0.2.1 | 2026-12-21 | [94565](https://github.com/airbytehq/airbyte/pull/94565) | Upgrade the Airbyte CDK to `7.52.0`. Validate destination addresses on Cloud. |
+| 0.2.0 | 2026-12-11 | [94411](https://github.com/airbytehq/airbyte/pull/94411) | Validate destination addresses on Cloud, require the Astra DB Endpoint to be exactly `https://<database-id>-<region>.apps.astra.datastax.com` with nothing after `.com` (no trailing `/`, path or port), and limit error response text length. |
 | 0.1.46 | 2026-10-07 | [88313](https://github.com/airbytehq/airbyte/pull/88313) | Delete all matching documents on overwrite/dedup (Data API `deleteMany` returns at most 20 per request; follow `moreData`) and send the token via the documented `Token` header |
 | 0.1.45 | 2026-08-13 | [84359](https://github.com/airbytehq/airbyte/pull/84359) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
 | 0.1.44 | 2025-03-29 | [56606](https://github.com/airbytehq/airbyte/pull/56606) | Update dependencies |

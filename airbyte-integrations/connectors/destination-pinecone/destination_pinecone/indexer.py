@@ -31,6 +31,15 @@ AIRBYTE_TAG = "airbyte"
 AIRBYTE_TEST_TAG = "airbyte_test"
 
 
+def _format_error_excerpt(text: str) -> str:
+    max_length = 500
+    excerpt = " ".join(text.split())
+    if len(excerpt) <= max_length:
+        return excerpt
+    truncation_indicator = " [truncated]"
+    return excerpt[: max_length - len(truncation_indicator)].rstrip() + truncation_indicator
+
+
 class PineconeIndexerInitError(Exception):
     """Raised when the Pinecone indexer fails to initialize."""
 
@@ -179,9 +188,9 @@ class PineconeIndexer(Indexer):
                 if f"Failed to resolve 'controller.{self.config.pinecone_environment}.pinecone.io'" in str(e.reason):
                     return f"Failed to resolve environment, please check whether {self.config.pinecone_environment} is correct."
 
-            if isinstance(e, PineconeException):
-                if e.body:
-                    return e.body
+            if isinstance(e, PineconeException) and e.body:
+                body = e.body.decode("utf-8", errors="replace") if isinstance(e.body, bytes) else e.body
+                return _format_error_excerpt(body)
 
             formatted_exception = format_exception(e)
             return formatted_exception
