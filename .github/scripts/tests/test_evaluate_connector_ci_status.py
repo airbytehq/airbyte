@@ -23,6 +23,7 @@ BASE_ENV = {
     "CDK_PRERELEASE_CHECK_RESULT": "success",
     "CONNECTOR_FILES_CHANGED": "true",
     "CONNECTORS_FOUND": "true",
+    "IS_FORK_PR": "false",
     "TEST_MATRIX_EMPTY": "false",
 }
 BLOCKING_JOB_RESULTS = [
@@ -107,6 +108,36 @@ def test_blocking_job_skipped_or_cancelled_fails_summary(job_result, status):
 
 def test_no_op_matrix_on_non_connector_pr_succeeds():
     assert run(CONNECTOR_FILES_CHANGED="false", CONNECTORS_FOUND="false") == "success"
+
+
+@pytest.mark.parametrize("test_result", ["success", "skipped"])
+def test_fork_with_connector_tests_fails_even_if_unprivileged_checks_pass(test_result: str) -> None:
+    completed, output = run_script(IS_FORK_PR="true", CONNECTORS_TEST_RESULT=test_result)
+    assert "result=failure" in output
+    assert "::error::Credentialed integration tests did not run because this pull request comes from a fork." in completed.stdout
+    assert "community-contributions/*" in completed.stdout
+
+
+def test_fork_with_no_connector_tests_needed_succeeds() -> None:
+    assert (
+        run(
+            IS_FORK_PR="true",
+            TEST_MATRIX_EMPTY="true",
+            CONNECTOR_FILES_CHANGED="false",
+            CONNECTORS_FOUND="false",
+            CONNECTORS_TEST_RESULT="skipped",
+        )
+        == "success"
+    )
+
+
+def test_fork_detection_drives_summary_and_disables_credentials() -> None:
+    outputs = JOBS["generate-matrix"]["outputs"]
+    fork_pr = "github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository"
+    assert outputs["is-fork-pr"] == f"${{{{ {fork_pr} }}}}"
+    assert outputs["creds-available"].startswith(f"${{{{ ({fork_pr}) && 'false' || ")
+    assert JOBS["connectors-test"]["with"]["no-creds"] == "${{ needs.generate-matrix.outputs.creds-available == 'false' }}"
+    assert EVALUATE_STATUS_STEP["env"]["IS_FORK_PR"] == "${{ needs.generate-matrix.outputs.is-fork-pr }}"
 
 
 @pytest.mark.parametrize(

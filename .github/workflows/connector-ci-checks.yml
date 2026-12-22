@@ -218,7 +218,8 @@ jobs:
       ruff-version: ${{ steps.resolve-ruff-version.outputs.ruff-version }}
       # The commit SHA of the current branch, used to report test results:
       commit-sha: ${{ steps.checkout.outputs.commit }}
-      creds-available: ${{ (secrets.GCP_PROJECT_ID == '') && (vars.GCP_PROJECT_ID == '') && 'false' || 'true' }}
+      is-fork-pr: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
+      creds-available: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'false' || ((secrets.GCP_PROJECT_ID == '') && (vars.GCP_PROJECT_ID == '') && 'false' || 'true') }}
       # Whether the matrix contains at least one connector to test:
       connectors-found: ${{ steps.check-matrix.outputs.connectors-found }}
       # Whether the PR added or modified connector code. Only computed for
@@ -683,6 +684,7 @@ jobs:
           CDK_PRERELEASE_CHECK_RESULT: ${{ needs.cdk-prerelease-check.result }}
           CONNECTOR_FILES_CHANGED: ${{ needs.generate-matrix.outputs.connector-files-changed }}
           CONNECTORS_FOUND: ${{ needs.generate-matrix.outputs.connectors-found }}
+          IS_FORK_PR: ${{ needs.generate-matrix.outputs.is-fork-pr }}
           TEST_MATRIX_EMPTY: ${{ needs.generate-matrix.outputs.test-connectors-matrix && !fromJSON(needs.generate-matrix.outputs.test-connectors-matrix).include[0].connector && 'true' || 'false' }}
         run: |
           result=success
@@ -707,6 +709,10 @@ jobs:
           # non-empty connector matrix. An empty one means no connector was tested.
           if [[ "${CONNECTOR_FILES_CHANGED:-}" == "true" && "${CONNECTORS_FOUND:-}" != "true" ]]; then
             fail "Connector files were added or modified, but the connector matrix was empty, so no connector was tested."
+          fi
+
+          if [[ "$IS_FORK_PR" == "true" && "$TEST_MATRIX_EMPTY" == "false" ]]; then
+            fail "Credentialed integration tests did not run because this pull request comes from a fork. An Airbyte maintainer must review the changes and open an internal pull request from an Airbyte-owned community-contributions/* branch."
           fi
 
           echo "result=${result}" | tee -a "$GITHUB_OUTPUT"
