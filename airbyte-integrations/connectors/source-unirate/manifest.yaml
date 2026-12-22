@@ -49,8 +49,11 @@ definitions:
                 UniRate rejected the API key. Check the key at
                 https://unirateapi.com (a free key covers every stream here).
             - type: HttpResponseFilter
+              action: RATE_LIMITED
+              http_codes: [429]
+            - type: HttpResponseFilter
               action: RETRY
-              http_codes: [429, 500, 502, 503, 504]
+              http_codes: [500, 502, 503, 504]
 
 streams:
   - type: DeclarativeStream
@@ -147,6 +150,7 @@ spec:
         order: 0
       base_currencies:
         type: array
+        minItems: 1
         title: Base currencies
         description: >-
           ISO 4217 codes to fetch latest rates for. The exchange_rates stream
