@@ -20,7 +20,7 @@ python = "^3.11,<3.14"
 pytz = "^2024.2"
 wcmatch = "^10.0"
 dill = "^0.3.4"
-transformers = "^4.38.2"
+transformers = "^5.25.0"
 urllib3 = "<2"
 airbyte-cdk = {extras = ["file-based"], version = "^7.51.3"}
 pendulum = "^3.0.0"
