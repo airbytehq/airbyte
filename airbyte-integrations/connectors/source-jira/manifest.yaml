@@ -12296,7 +12296,8 @@ definitions:
         request_body_json:
           # stream_partition.issue_id is a list of up to `group_size` issue IDs.
           issueIdsOrKeys: "{{ stream_partition.issue_id }}"
-          # 10000 is the documented maximum. It counts changelog entries, not issues.
+          # 10000 is the documented maximum. It counts the rows in `items`, so a full page can split one
+          # changelog entry. The extractor joins the parts.
           maxResults: 10000
       record_selector:
         type: RecordSelector

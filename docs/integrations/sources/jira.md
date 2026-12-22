@@ -208,7 +208,7 @@ In the list above, a subset of streams makes one HTTP request per issue. These s
 * Issue watchers
 * Issue worklogs
 
-The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent. If the issues of one request have more than 10,000 changelog entries, Jira can return an entry two times, and a sync mode without deduplication then writes two rows for it.
+The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent.
 
 ### Entity-Relationship Diagram (ERD)
 <EntityRelationshipDiagram></EntityRelationshipDiagram>

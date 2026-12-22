@@ -134,7 +134,6 @@ def test_sprint_issues_substream_partition_router(fields_data, other_data, expec
                     },
                     {"issueId": "10002", "changeHistories": [{"id": "3", "created": 1705190400007}]},
                 ],
-                "nextPageToken": "token",
             },
             [
                 {"id": "2", "created": "2025-01-28T17:09:14.129+0000", "items": [{"field": "status"}], "issueId": "10001"},
@@ -173,6 +172,16 @@ def test_sprint_issues_substream_partition_router(fields_data, other_data, expec
             id="issues_without_entries_give_no_records",
         ),
         pytest.param({"issueChangeLogs": []}, [], id="empty_response"),
+        pytest.param(
+            {
+                "issueChangeLogs": [
+                    {"issueId": "10001", "changeHistories": [{"id": "1", "items": [{"field": "status"}]}]},
+                    {"issueId": "10001", "changeHistories": [{"id": "1", "items": [{"field": "labels"}]}]},
+                ]
+            },
+            [{"id": "1", "items": [{"field": "status"}, {"field": "labels"}], "issueId": "10001"}],
+            id="two_parts_of_one_entry_in_one_page_give_one_record",
+        ),
     ],
 )
 def test_issue_changelogs_extractor(json_response, expected_output, components_module):
@@ -183,8 +192,26 @@ def test_issue_changelogs_extractor(json_response, expected_output, components_m
     response_mock.content = json.dumps(json_response).encode("utf-8")
     response_mock.text = json.dumps(json_response)
     response_mock.status_code = 200
+    response_mock.request = MagicMock(body=b'{"issueIdsOrKeys": ["10001"], "maxResults": 10000}')
 
     assert list(extractor.extract_records(response_mock)) == expected_output
+
+
+def test_issue_changelogs_extractor_reads_the_first_page_again(components_module):
+    """A second read of page 1 must not join its entries with the entries held from the first read."""
+    extractor = components_module.IssueChangelogsExtractor(["issueChangeLogs"], {}, {})
+
+    def extract(request_token, response_token, field):
+        json_response = {"issueChangeLogs": [{"issueId": "10001", "changeHistories": [{"id": "1", "items": [{"field": field}]}]}]}
+        response_mock = MagicMock(spec=requests.Response, status_code=200)
+        response_mock.json.return_value = {**json_response, "nextPageToken": response_token}
+        response_mock.content = json.dumps(response_mock.json.return_value).encode("utf-8")
+        response_mock.request = MagicMock(body=json.dumps({"issueIdsOrKeys": ["10001"], "nextPageToken": request_token}))
+        return list(extractor.extract_records(response_mock))
+
+    assert extract(None, "page-2-token", "status") == []
+    assert extract(None, "page-2-token", "status") == []
+    assert extract("page-2-token", None, "labels") == [{"id": "1", "items": [{"field": "status"}, {"field": "labels"}], "issueId": "10001"}]
 
 
 _PARENT_STATE = {"issues": {"updated": "2024-01-11T00:00:00+0000"}}

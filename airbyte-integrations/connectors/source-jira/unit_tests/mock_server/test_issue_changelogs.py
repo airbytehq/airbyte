@@ -1,7 +1,7 @@
 # Copyright (c) 2024 Airbyte, Inc., all rights reserved.
 
 from datetime import datetime, timezone
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Tuple
 from unittest import TestCase
 
 import freezegun
@@ -39,6 +39,33 @@ def _issue(issue_id: str, updated: str = "2024-01-15T00:00:00.000+0000") -> Dict
             "updated": updated,
         },
     }
+
+
+def _changelog_with_fields(changelog_id: str, fields: List[str]) -> Dict[str, Any]:
+    return {**_changelog(changelog_id, _JAN_10_MS), "items": [{"field": field, "fieldtype": "jira"} for field in fields]}
+
+
+def _fields_by_record(output) -> List[Tuple[str, str, List[str]]]:
+    return sorted(
+        (r.record.data["issueId"], r.record.data["id"], [item["field"] for item in r.record.data["items"]]) for r in output.records
+    )
+
+
+# A state that this version writes: one global cursor and the cursor of the parent stream.
+_PARENT_CURSOR = "2024-01-11T00:00:00.000+0000"
+_GLOBAL_STATE = {
+    "use_global_cursor": True,
+    "state": {"updated": "2024-01-10T00:00:00+0000"},
+    "lookback_window": 0,
+    "parent_state": {
+        "issues": {
+            "use_global_cursor": False,
+            "lookback_window": 0,
+            "state": {"updated": _PARENT_CURSOR},
+            "states": [{"partition": {}, "cursor": {"updated": _PARENT_CURSOR}}],
+        }
+    },
+}
 
 
 def _changelog(changelog_id: str, created_ms: int) -> Dict[str, Any]:
@@ -154,6 +181,182 @@ class TestIssueChangelogsStream(TestCase):
         output = read(source, config=config, catalog=catalog)
 
         assert sorted(record.record.data["id"] for record in output.records) == ["100001", "100002", "200001"]
+
+    @HttpMocker()
+    def test_entry_split_between_pages_gives_one_record(self, http_mocker: HttpMocker):
+        """
+        Jira counts the rows in `items`, so a page can end inside an entry. Here entry 2 is on three pages, and its
+        second and third parts are not the first entry of their page.
+        """
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        issue_ids = ["10001", "10002"]
+        _mock_issues(http_mocker, [_issue(issue_id) for issue_id in issue_ids])
+        http_mocker.post(
+            _bulk_request(issue_ids),
+            JiraChangelogBulkResponseBuilder()
+            .with_issue("10001", [_changelog_with_fields("1", ["summary"]), _changelog_with_fields("2", ["status"])])
+            .with_next_page_token("page-2-token")
+            .build(),
+        )
+        http_mocker.post(
+            _bulk_request(issue_ids, next_page_token="page-2-token"),
+            JiraChangelogBulkResponseBuilder()
+            .with_issue("10001", [_changelog_with_fields("3", ["labels"]), _changelog_with_fields("2", ["timespent", "WorklogId"])])
+            .with_next_page_token("page-3-token")
+            .build(),
+        )
+        http_mocker.post(
+            _bulk_request(issue_ids, next_page_token="page-3-token"),
+            JiraChangelogBulkResponseBuilder()
+            .with_issue("10002", [_changelog_with_fields("4", ["priority"])])
+            .with_issue("10001", [_changelog_with_fields("2", ["resolution"]), _changelog_with_fields("5", ["Rank"])])
+            .build(),
+        )
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        output = read(source, config=config, catalog=catalog)
+
+        assert not output.errors
+        assert _fields_by_record(output) == [
+            ("10001", "1", ["summary"]),
+            ("10001", "2", ["status", "timespent", "WorklogId", "resolution"]),
+            ("10001", "3", ["labels"]),
+            ("10001", "5", ["Rank"]),
+            ("10002", "4", ["priority"]),
+        ]
+
+    @HttpMocker()
+    def test_split_entries_of_two_groups_with_the_same_token(self, http_mocker: HttpMocker):
+        """The groups of issues share one extractor. Each part joins the entry of its own group and page token."""
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        issue_ids = [str(20000 + index) for index in range(1001)]
+        _mock_issues(http_mocker, [_issue(issue_id) for issue_id in issue_ids])
+        # The two groups also use the same entry ID, so only the group separates the held entries.
+        for group, prefix in ((issue_ids[:1000], "a"), (issue_ids[1000:], "b")):
+            http_mocker.post(
+                _bulk_request(group),
+                JiraChangelogBulkResponseBuilder()
+                .with_issue(group[0], [_changelog_with_fields("1", [f"{prefix}1"])])
+                .with_next_page_token("page-2-token")
+                .build(),
+            )
+            http_mocker.post(
+                _bulk_request(group, next_page_token="page-2-token"),
+                JiraChangelogBulkResponseBuilder().with_issue(group[0], [_changelog_with_fields("1", [f"{prefix}2"])]).build(),
+            )
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        output = read(source, config=config, catalog=catalog)
+
+        assert not output.errors
+        assert _fields_by_record(output) == [(issue_ids[0], "1", ["a1", "a2"]), (issue_ids[1000], "1", ["b1", "b2"])]
+
+    @HttpMocker()
+    def test_pagination_inside_the_second_group(self, http_mocker: HttpMocker):
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        issue_ids = [str(20000 + index) for index in range(1001)]
+        _mock_issues(http_mocker, [_issue(issue_id) for issue_id in issue_ids])
+        http_mocker.post(
+            _bulk_request(issue_ids[:1000]),
+            JiraChangelogBulkResponseBuilder().with_issue(issue_ids[0], [_changelog("1", _JAN_10_MS)]).build(),
+        )
+        http_mocker.post(
+            _bulk_request(issue_ids[1000:]),
+            JiraChangelogBulkResponseBuilder()
+            .with_issue(issue_ids[1000], [_changelog("2", _JAN_12_MS)])
+            .with_next_page_token("page-2-token")
+            .build(),
+        )
+        http_mocker.post(
+            _bulk_request(issue_ids[1000:], next_page_token="page-2-token"),
+            JiraChangelogBulkResponseBuilder().with_issue(issue_ids[1000], [_changelog("3", _JAN_14_MS)]).build(),
+        )
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        output = read(source, config=config, catalog=catalog)
+
+        assert not output.errors
+        assert sorted(record.record.data["id"] for record in output.records) == ["1", "2", "3"]
+
+    def test_failed_request_keeps_the_parent_cursor(self):
+        """
+        If one request fails, the parent cursor must stay at the saved value. The next sync then reads the same
+        issues again. The cases: the first group, the second group, and page 2 of the first group.
+        """
+        issue_ids = [str(20000 + index) for index in range(1001)]
+        first_group, second_group = issue_ids[:1000], issue_ids[1000:]
+        error = JiraChangelogBulkResponseBuilder().with_status_code(400).build()
+
+        def page(issue_id: str, changelog_id: str, token: str = None):
+            builder = JiraChangelogBulkResponseBuilder().with_issue(issue_id, [_changelog(changelog_id, _JAN_14_MS)])
+            return builder.with_next_page_token(token).build()
+
+        cases = {
+            "first_group": ({(0, None): error, (1, None): page(second_group[0], "2")}, ["2"]),
+            "second_group": ({(0, None): page(first_group[0], "1"), (1, None): error}, ["1"]),
+            "second_page": (
+                {(0, None): page(first_group[0], "1", "page-2-token"), (0, "page-2-token"): error, (1, None): page(second_group[0], "2")},
+                ["2"],
+            ),
+        }
+        for name, (responses, expected_ids) in cases.items():
+            with self.subTest(name), HttpMocker() as http_mocker:
+                config = ConfigBuilder().with_domain(_DOMAIN).build()
+                state = StateBuilder().with_stream_state(_STREAM_NAME, _GLOBAL_STATE).build()
+                _mock_issues(http_mocker, [_issue(issue_id) for issue_id in issue_ids])
+                for (group, token), response in responses.items():
+                    http_mocker.post(_bulk_request([first_group, second_group][group], next_page_token=token), response)
+
+                source = get_source(config=config, state=state)
+                catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.incremental).build()
+                output = read(source, config=config, catalog=catalog, state=state, expecting_exception=True)
+
+                assert output.errors
+                # An entry of a page before the failed page is not emitted, because it can be incomplete.
+                assert [record.record.data["id"] for record in output.records] == expected_ids
+                parent_cursors = [
+                    message.state.stream.stream_state.__dict__["parent_state"]["issues"]["state"]["updated"]
+                    for message in output.state_messages
+                ]
+                assert parent_cursors
+                assert all(cursor.startswith("2024-01-11T00:00:00") for cursor in parent_cursors)
+
+    @HttpMocker()
+    def test_incremental_sync_resumes_from_global_state(self, http_mocker: HttpMocker):
+        """A state that this version writes selects the parent issues by the saved parent cursor."""
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        state = StateBuilder().with_stream_state(_STREAM_NAME, _GLOBAL_STATE).build()
+        # The parent request starts at the saved parent cursor: 2024-01-11T00:00:00Z is 1704931200000.
+        http_mocker.get(
+            JiraRequestBuilder.issues_endpoint(_DOMAIN)
+            .with_fields("*all")
+            .with_jql("updated >= 1704931200000 ORDER BY updated asc")
+            .with_expand("renderedFields,transitions,changelog")
+            .with_max_results(50)
+            .build(),
+            JiraJqlResponseBuilder()
+            .with_records([_issue("10001")])
+            .with_pagination(start_at=0, max_results=50, total=1, is_last=True)
+            .build(),
+        )
+        http_mocker.post(
+            _bulk_request(["10001"]),
+            JiraChangelogBulkResponseBuilder().with_issue("10001", [_changelog("100003", _JAN_14_MS)]).build(),
+        )
+
+        source = get_source(config=config, state=state)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.incremental).build()
+        output = read(source, config=config, catalog=catalog, state=state)
+
+        assert [record.record.data["id"] for record in output.records] == ["100003"]
+        final_state = output.most_recent_state.stream_state.__dict__
+        assert final_state["use_global_cursor"] is True
+        assert "states" not in final_state
+        assert final_state["state"] == {"updated": "2024-01-14T00:00:00+0000"}
+        assert final_state["parent_state"]["issues"]["state"]["updated"].startswith("2024-01-15T00:00:00")
 
     @HttpMocker()
     def test_incremental_sync_migrates_per_issue_state(self, http_mocker: HttpMocker):

@@ -7,7 +7,7 @@ import urllib.parse
 import urllib.request
 from dataclasses import InitVar, dataclass
 from datetime import datetime, timezone
-from typing import Any, ClassVar, Iterable, List, Mapping, Optional
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple
 
 from requests_cache import Response
 
@@ -217,9 +217,41 @@ class IssueChangelogsExtractor(DpathExtractor):
     The bulk endpoint returns `created` as epoch milliseconds. `GET /issue/{id}/changelog`, which this
     stream read before, returns a date-time string, and the schema declares one. The extractor converts
     the number to a UTC date-time string. It does not change a value that is not an integer.
+
+    `maxResults` counts the rows in `items`, not the entries. When a page is full inside an entry, the next page
+    has the other `items` of that entry, with the same `id`. The extractor holds the entries of a page until it
+    gets the next page of the same group of issues, and joins the `items`. A failed page fails the stream, so the
+    held entries are not lost: the next sync reads the group again.
     """
 
+    def __post_init__(self, parameters: Mapping[str, Any]) -> None:
+        super().__post_init__(parameters)
+        # Partitions run in parallel and share this extractor, so the key has the page token and the issue IDs.
+        self._held_pages: Dict[Tuple[Optional[str], str], Dict[str, MutableMapping[str, Any]]] = {}
+
     def extract_records(self, response: Response) -> Iterable[Mapping[str, Any]]:
+        request_body = json.loads(response.request.body)
+        issue_ids = json.dumps(request_body["issueIdsOrKeys"])
+        held = self._held_pages.pop((request_body.get("nextPageToken"), issue_ids), {})
+
+        page: Dict[str, MutableMapping[str, Any]] = {}
+        for changelog in self._extract_page(response):
+            changelog_id = changelog["id"]
+            first_part = held.pop(changelog_id, None) or page.get(changelog_id)
+            if first_part is not None:
+                first_part["items"] = [*first_part["items"], *changelog["items"]]
+                changelog = first_part
+            # A joined entry moves to this page, because the page after it can have more of its `items`.
+            page[changelog_id] = changelog
+        yield from held.values()
+
+        next_page_token = response.json().get("nextPageToken")
+        if next_page_token:
+            self._held_pages[(next_page_token, issue_ids)] = page
+        else:
+            yield from page.values()
+
+    def _extract_page(self, response: Response) -> Iterable[MutableMapping[str, Any]]:
         for issue in super().extract_records(response):
             issue_id = issue.get("issueId")
             for changelog in issue.get("changeHistories") or []:
