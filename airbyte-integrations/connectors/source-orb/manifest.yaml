@@ -2800,6 +2800,34 @@ streams:
       type: RequestOption
       field_name: created_at[lte]
       inject_into: request_parameter
+concurrency_level:
+  type: ConcurrencyLevel
+  # One worker creates partitions while the queue is full, so two workers leave a single reader for
+  # `credits_ledger_entries`. More than three workers are not faster at 9 requests per second.
+  default_concurrency: 3
+api_budget:
+  type: HTTPAPIBudget
+  # https://docs.withorb.com/api-reference/rate-limits
+  policies:
+  # Orb documents 10 requests per second for its "Ledger" class. It does not list this endpoint in that class,
+  # but it answers with 429 far below the 100 per second of other GET requests.
+  - type: MovingWindowCallRatePolicy
+    rates:
+    - limit: 9
+      interval: PT1S
+    matchers:
+    - type: HttpRequestRegexMatcher
+      method: GET
+      url_path_pattern: ^/v1/customers/[^/]+/credits/ledger$
+  # Orb documents a separate limit of 10 requests per second for subscription usage.
+  - type: MovingWindowCallRatePolicy
+    rates:
+    - limit: 9
+      interval: PT1S
+    matchers:
+    - type: HttpRequestRegexMatcher
+      method: GET
+      url_path_pattern: ^/v1/subscriptions/[^/]+/usage$
 schemas:
   subscriptions:
     $schema: "http://json-schema.org/draft-07/schema#"

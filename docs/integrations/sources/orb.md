@@ -36,7 +36,11 @@ In order to capture data that has been updated after creation, please run a peri
 
 ### Performance considerations
 
-The Orb connector should not run into Orb API limitations under normal usage. Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
+To stay below the [Orb rate limits](https://docs.withorb.com/api-reference/rate-limits), the connector sends at most 9 requests per second to the credits ledger endpoint and at most 9 requests per second to the subscription usage endpoint. It retries requests that Orb rejects with a rate limit error.
+
+The Credits Ledger Entries stream sends at least one request for each customer on every sync, so its duration grows with the number of customers. At 9 requests per second, 10,000 customers take about 20 minutes.
+
+Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
 
 :::warning
 The `credit_ledger_entries` stream will now include `events` data. This upgrade uses the `created_at` timestamps from the `credits` to establish a 30-day timeframe, with the earliest `created_at` as the starting point. This restriction is set by the Orb API.
