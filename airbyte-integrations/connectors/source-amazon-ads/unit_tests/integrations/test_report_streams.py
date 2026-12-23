@@ -2,6 +2,7 @@
 
 import gzip
 import json
+from datetime import date, timedelta
 from pathlib import Path
 from typing import Any, Callable, Mapping, Optional
 from unittest.mock import call, patch
@@ -10,6 +11,7 @@ import pytest
 import requests_mock
 import yaml
 from components import _DUPLICATE_REPORT_MAX_ATTEMPTS, _DUPLICATE_REPORT_RETRY_WAIT_SECONDS
+from freezegun import freeze_time
 
 from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.models import Level as LogLevel
@@ -1046,6 +1048,102 @@ class TestDisplayReportStreams:
         assert "reportDate" in output.records[0].record.data
         # Verify the cursor state uses 'date' field
         assert output.most_recent_state.stream_state.states[0]["cursor"]["date"] is not None
+
+    @pytest.mark.parametrize(
+        "stream_name",
+        [
+            "sponsored_products_productads_report_stream_daily",
+            "sponsored_display_campaigns_report_stream_daily",
+        ],
+    )
+    @pytest.mark.parametrize(
+        "start_date, expected_record_count",
+        [
+            pytest.param("2026-11-01", 1, id="start-date-before-lookback"),
+            pytest.param("2026-12-10", 0, id="start-date-clamps-lookback"),
+        ],
+    )
+    @freeze_time("2026-12-17")
+    def test_daily_stream_replays_lookback_without_crossing_start_date(
+        self, requests_mock, config, mock_oauth, mock_profiles, stream_name, start_date, expected_record_count
+    ):
+        config.update({"look_back_window": 14, "start_date": start_date})
+        saved_cursor = "2026-12-10"
+        configured_start = date.fromisoformat(start_date)
+        expected_first_start = max(
+            date.fromisoformat(saved_cursor) - timedelta(days=14), configured_start
+        ).isoformat()
+        report_ids = [f"report-id-{stream_name}-empty", f"report-id-{stream_name}-late"]
+        download_urls = [f"{_REPORTS_URL}/{report_id}/download" for report_id in report_ids]
+        late_record = {"date": "2026-12-05", "campaignId": "c1"}
+        requests_mock.post(
+            _REPORTS_URL,
+            [
+                {"json": {"reportId": report_ids[0], "status": "PENDING"}, "status_code": 202},
+                {"json": {"reportId": report_ids[1], "status": "PENDING"}, "status_code": 202},
+            ],
+            request_headers={"Authorization": "Bearer test-access-token"},
+        )
+        for report_id, download_url in zip(report_ids, download_urls):
+            requests_mock.get(
+                f"{_REPORTS_URL}/{report_id}",
+                json={"status": "COMPLETED", "url": download_url},
+                status_code=200,
+                request_headers={"Authorization": "Bearer test-access-token"},
+            )
+        requests_mock.get(download_urls[0], content=gzip.compress(b"[]"), status_code=200)
+
+        def download_late_report(request, context):
+            report_request = json.loads(_creation_calls(requests_mock)[-1].body)
+            start_date = date.fromisoformat(report_request["startDate"])
+            end_date = date.fromisoformat(report_request["endDate"])
+            rows = [late_record] if start_date <= date.fromisoformat(late_record["date"]) <= end_date else []
+            return gzip.compress(json.dumps(rows).encode())
+
+        requests_mock.get(download_urls[1], content=download_late_report, status_code=200)
+
+        catalog = CatalogBuilder().with_stream(stream_name, SyncMode.incremental).build()
+        initial_state = StateBuilder().with_stream_state(
+            stream_name,
+            {
+                "states": [
+                    {
+                        "cursor": {"date": saved_cursor},
+                        "partition": {"parent_slice": {}, "profileId": 1},
+                    }
+                ]
+            },
+        ).build()
+        source = get_source(config, initial_state)
+        first_output = read(source, config, catalog, initial_state)
+        assert first_output.errors == []
+        assert first_output.records == []
+        first_request = json.loads(_creation_calls(requests_mock)[0].body)
+        assert first_request["startDate"] == expected_first_start
+        first_state = first_output.most_recent_state.stream_state
+        first_saved_cursor = first_state.states[0]["cursor"]["date"]
+        assert date.fromisoformat(first_saved_cursor) >= date.fromisoformat(saved_cursor)
+        second_state = StateBuilder().with_stream_state(stream_name, first_state).build()
+        source = get_source(config, second_state)
+        second_output = read(source, config, catalog, second_state)
+        second_saved_cursor = second_output.most_recent_state.stream_state.states[0]["cursor"]["date"]
+
+        request_bodies = [json.loads(request.body) for request in _creation_calls(requests_mock)]
+        expected_second_start = max(
+            date.fromisoformat(first_saved_cursor) - timedelta(days=14), configured_start
+        ).isoformat()
+        assert second_output.errors == []
+        assert date.fromisoformat(second_saved_cursor) >= date.fromisoformat(first_saved_cursor)
+        assert len(request_bodies) == 2
+        assert request_bodies[1]["startDate"] == expected_second_start
+        assert len(second_output.records) == expected_record_count
+        if expected_record_count:
+            late_record_date = date.fromisoformat(second_output.records[0].record.data["date"])
+            assert late_record_date < date.fromisoformat(saved_cursor)
+            assert date.fromisoformat(request_bodies[1]["startDate"]) <= late_record_date
+            assert late_record_date <= date.fromisoformat(request_bodies[1]["endDate"])
+        else:
+            assert date.fromisoformat(request_bodies[1]["startDate"]) > date.fromisoformat(late_record["date"])
 
     def test_non_daily_stream_uses_report_date_as_cursor(
         self, requests_mock: requests_mock.Mocker, config: Mapping[str, Any], mock_oauth, mock_profiles

@@ -44,10 +44,10 @@ To use the [Amazon Ads API](https://advertising.amazon.com/API/docs/en-us), you 
 5. Click **Authenticate your Amazon Ads account**.
 6. Log in and Authorize to the Amazon account.
 7. Select **Region** to pull data from **North America (NA)**, **Europe (EU)**, **Far East (FE)**. See [docs](https://advertising.amazon.com/API/docs/en-us/info/api-overview#api-endpoints) for more details.
-8. **Start Date (Optional)** is used for generating reports starting from the specified start date. Use YYYY-MM-DD format. If not specified, the connector defaults to yesterday's date (UTC). Dates older than 60 days are automatically adjusted to 60 days ago, because Amazon Ads does not retain report data beyond that window. The date is treated in the timezone of the processed profile.
+8. **Start Date (Optional)** sets the earliest date for report requests. Use YYYY-MM-DD format. If you omit it, the connector recalculates the date as yesterday (UTC) on every sync. Dates older than 60 days are adjusted to the connector's 60-day lower date boundary. The date is treated in the timezone of the processed profile, and incremental lookback will not request dates before it.
 9. **Profile IDs (Optional)** you want to fetch data for. The Amazon Ads source connector supports only profiles with seller and vendor type, profiles with agency type will be ignored. See [docs](https://advertising.amazon.com/API/docs/en-us/concepts/authorization/profiles) for more details.
 10. **Marketplace IDs (Optional)** you want to fetch data for. _Note: If Profile IDs are also selected, profiles will be selected if they match the Profile ID **OR** the Marketplace ID._
-11. **Look Back Window (Optional)** is the number of days the connector re-syncs on each run to capture late-arriving data. Defaults to 3. Increase this value if your reports frequently receive delayed updates.
+11. **Look Back Window (Optional)** is the number of days before the saved cursor to reread for late-arriving or updated report data. Requests start no earlier than Start Date or the connector's 60-day lower date boundary. If you omit Start Date, the connector recalculates it as yesterday (UTC) on every sync. Set Start Date to the earliest date you want lookback to reach. Defaults to 3.
 12. **Number of concurrent threads (Optional)** controls how many report requests the connector runs in parallel. Defaults to 14, with a minimum of 2 and a maximum of 20. See [Rate limits](#rate-limits) before you change it.
 13. Click **Set up source**.
 <!-- /env:cloud -->
@@ -62,10 +62,10 @@ To use the [Amazon Ads API](https://advertising.amazon.com/API/docs/en-us), you 
 4. **Client Secret** of your Amazon Ads developer application. See [onboarding process](https://advertising.amazon.com/API/docs/en-us/setting-up/overview) for more details.
 5. **Refresh Token**. See [onboarding process](https://advertising.amazon.com/API/docs/en-us/setting-up/overview) for more details.
 6. Select **Region** to pull data from **North America (NA)**, **Europe (EU)**, **Far East (FE)**. See [docs](https://advertising.amazon.com/API/docs/en-us/info/api-overview#api-endpoints) for more details.
-7. **Start Date (Optional)** is used for generating reports starting from the specified start date. Use YYYY-MM-DD format. If not specified, the connector defaults to yesterday's date (UTC). Dates older than 60 days are automatically adjusted to 60 days ago, because Amazon Ads does not retain report data beyond that window. The date is treated in the timezone of the processed profile.
+7. **Start Date (Optional)** sets the earliest date for report requests. Use YYYY-MM-DD format. If you omit it, the connector recalculates the date as yesterday (UTC) on every sync. Dates older than 60 days are adjusted to the connector's 60-day lower date boundary. The date is treated in the timezone of the processed profile, and incremental lookback will not request dates before it.
 8. **Profile IDs (Optional)** you want to fetch data for. The Amazon Ads source connector supports only profiles with seller and vendor type, profiles with agency type will be ignored. See [docs](https://advertising.amazon.com/API/docs/en-us/concepts/authorization/profiles) for more details.
 9. **Marketplace IDs (Optional)** you want to fetch data for. _Note: If Profile IDs are also selected, profiles will be selected if they match the Profile ID **OR** the Marketplace ID._
-10. **Look Back Window (Optional)** is the number of days the connector re-syncs on each run to capture late-arriving data. Defaults to 3. Increase this value if your reports frequently receive delayed updates.
+10. **Look Back Window (Optional)** is the number of days before the saved cursor to reread for late-arriving or updated report data. Requests start no earlier than Start Date or the connector's 60-day lower date boundary. If you omit Start Date, the connector recalculates it as yesterday (UTC) on every sync. Set Start Date to the earliest date you want lookback to reach. Defaults to 3.
 11. **Number of concurrent threads (Optional)** controls how many report requests the connector runs in parallel. Defaults to 14, with a minimum of 2 and a maximum of 20. See [Rate limits](#rate-limits) before you change it.
 12. Click **Set up source**.
 <!-- /env:oss -->
@@ -232,6 +232,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version    | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:-----------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 9.2.15 | 2026-12-18 | [94525](https://github.com/airbytehq/airbyte/pull/94525) | Clarify that `start_date` sets the lower bound for report lookback and that its default is recalculated on each sync. |
 | 9.2.14 | 2026-11-17 | [90442](https://github.com/airbytehq/airbyte/pull/90442) | Update dependencies |
 | 9.2.13 | 2026-10-30 | [89746](https://github.com/airbytehq/airbyte/pull/89746) | Show Amazon's reason when it rejects a report request with HTTP 400, including a clear message when the report start date is outside Amazon's data retention window. Ad-group recommendation streams now back off longer before retrying when Amazon rate-limits them (HTTP 429). |
 | 9.2.12 | 2026-10-27 | [89801](https://github.com/airbytehq/airbyte/pull/89801) | Update dependencies |

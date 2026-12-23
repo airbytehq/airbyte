@@ -4464,8 +4464,10 @@ spec:
       start_date:
         title: Start Date
         description: >-
-          The Start date for collecting reports, should not be more than 60 days
-          in the past. In YYYY-MM-DD format
+          The earliest date to collect reports in YYYY-MM-DD format. Amazon Ads
+          report requests are limited to the connector's 60-day lower date
+          boundary.
+          Incremental lookback will not request dates before this value.
         examples:
           - "2022-10-10"
           - "2022-10-22"
@@ -4499,8 +4501,11 @@ spec:
       look_back_window:
         title: Look Back Window
         description: >-
-          The amount of days to go back in time to get the updated data from
-          Amazon Ads
+          Number of days before the saved cursor to reread report data for late
+          arrivals or updates. Requests start no earlier than Start Date or the
+          connector's 60-day lower date boundary. If you omit Start Date, the
+          connector recalculates it as yesterday (UTC) on every sync. Set Start
+          Date to the earliest date you want lookback to reach.
         default: 3
         examples:
           - 3
