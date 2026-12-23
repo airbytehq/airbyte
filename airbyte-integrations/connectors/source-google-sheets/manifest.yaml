@@ -401,11 +401,12 @@ definitions:
       aud: "{{ json_loads(config['credentials']['service_account_info'])['token_uri'] }}"
       iss: "{{ json_loads(config['credentials']['service_account_info'])['client_email'] }}"
     additional_jwt_payload:
-      scope: "https://www.googleapis.com/auth/spreadsheets.readonly https://www.googleapis.com/auth/drive.readonly"
+      scope: "https://www.googleapis.com/auth/spreadsheets.readonly"
   oauth_authenticator:
     type: CustomAuthenticator
     class_name: source_declarative_manifest.components.GoogleSheetsOAuthAuthenticator
-    refresh_request_body: {}
+    refresh_request_body:
+      scope: "https://www.googleapis.com/auth/spreadsheets.readonly"
     token_refresh_endpoint: https://www.googleapis.com/oauth2/v4/token
     grant_type: refresh_token
     client_id: '{{ config["credentials"]["client_id"] }}'
@@ -729,7 +730,6 @@ spec:
       oauth_connector_input_specification:
         scopes:
           - scope: "https://www.googleapis.com/auth/spreadsheets.readonly"
-          - scope: "https://www.googleapis.com/auth/drive.readonly"
         consent_url: "https://accounts.google.com/o/oauth2/v2/auth?{{client_id_param}}&{{redirect_uri_param}}&response_type=code&{{scopes_param}}&access_type=offline&{{state_param}}&include_granted_scopes=true&prompt=consent"
         access_token_url: "https://oauth2.googleapis.com/token?{{client_id_param}}&{{client_secret_param}}&{{auth_code_param}}&{{redirect_uri_param}}&grant_type=authorization_code"
         extract_output:
