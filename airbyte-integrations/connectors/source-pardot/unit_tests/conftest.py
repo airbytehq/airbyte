@@ -1,10 +1,13 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
 import sys
+import time
+from datetime import timedelta
 from pathlib import Path
 from typing import Any, Mapping
 
-from pytest import fixture
+from freezegun import freeze_time
+from pytest import MonkeyPatch, fixture
 
 from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
@@ -32,6 +35,20 @@ def get_source(config: Mapping[str, Any], catalog=None, state=None) -> YamlDecla
     catalog = catalog or CatalogBuilder().build()
     state = StateBuilder().build() if state is None else state
     return YamlDeclarativeSource(path_to_yaml=str(_YAML_FILE_PATH), catalog=catalog, config=config, state=state)
+
+
+@fixture
+def sleeps(monkeypatch: MonkeyPatch) -> list[float]:
+    recorded: list[float] = []
+    with freeze_time("2025-01-01T00:00:00Z") as frozen:
+
+        def advance_clock(seconds: float = 0, *_args, **_kwargs) -> None:
+            if seconds:
+                recorded.append(seconds)
+            frozen.tick(delta=timedelta(seconds=seconds))
+
+        monkeypatch.setattr(time, "sleep", advance_clock)
+        yield recorded
 
 
 @fixture(autouse=True)

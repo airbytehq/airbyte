@@ -1,13 +1,9 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
-import time
-from datetime import timedelta
-
 import pytest
 import requests
 import yaml
 from conftest import get_source
-from freezegun import freeze_time
 
 from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.sources.declarative.models.declarative_component_schema import DefaultErrorHandler as DefaultErrorHandlerModel
@@ -32,7 +28,7 @@ _CONFIG = {
 _TOKEN_REQUEST = HttpRequest(
     url="https://login.salesforce.com/services/oauth2/token",
     query_params=ANY_QUERY_PARAMS,
-    body="client_id=client_id&grant_type=refresh_token&client_secret=client_secret&refresh_token=refresh_token",
+    body="grant_type=refresh_token&client_id=client_id&client_secret=client_secret&refresh_token=refresh_token",
 )
 _CAMPAIGNS_REQUEST = HttpRequest(
     url="https://pi.pardot.com/api/v5/objects/campaigns",
@@ -44,20 +40,6 @@ _DAILY_LIMIT_MESSAGE = (
 _COMPOSITE_HANDLER_TYPE = "".join(("Composite", "ErrorHandler"))
 
 
-@pytest.fixture
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    recorded: list[float] = []
-    with freeze_time("2025-01-01T00:00:00Z") as frozen:
-
-        def advance_clock(seconds: float = 0, *_args, **_kwargs) -> None:
-            if seconds:
-                recorded.append(seconds)
-            frozen.tick(delta=timedelta(seconds=seconds))
-
-        monkeypatch.setattr(time, "sleep", advance_clock)
-        yield recorded
-
-
 def _read_campaigns() -> EntrypointOutput:
     catalog = CatalogBuilder().with_stream("campaigns", SyncMode.incremental).build()
     source = get_source(_CONFIG, catalog)
@@ -65,7 +47,7 @@ def _read_campaigns() -> EntrypointOutput:
 
 
 def _mock_authentication(http_mocker: HttpMocker) -> None:
-    http_mocker.post(_TOKEN_REQUEST, HttpResponse(body='{"access_token":"token"}', status_code=200))
+    http_mocker.post(_TOKEN_REQUEST, HttpResponse(body='{"access_token":"access-abc"}', status_code=200))
 
 
 def _error_trace(output: EntrypointOutput):
@@ -172,11 +154,18 @@ def test_server_error_waits_7200_seconds_once_before_failing(sleeps: list[float]
     assert sleeps == [7201]
 
 
-def test_401_fails_without_retry(sleeps: list[float]) -> None:
-    response = HttpResponse(
-        body='{"code":184,"message":"access_token is invalid, unknown, or malformed"}',
-        status_code=401,
-    )
+@pytest.mark.parametrize(
+    "body",
+    [
+        '{"code":184,"message":"access_token is invalid, unknown, or malformed"}',
+        '{"code":185,"message":"Unauthorized"}',
+        "Unauthorized",
+        "Daily API rate limit met",
+    ],
+    ids=["code-184", "code-185", "non-json", "rate-limit-text"],
+)
+def test_401_after_token_refresh_fails_as_config_error(sleeps: list[float], body: str) -> None:
+    response = HttpResponse(body=body, status_code=401)
     with HttpMocker() as http_mocker:
         _mock_authentication(http_mocker)
         http_mocker.get(_CAMPAIGNS_REQUEST, response)
@@ -184,5 +173,7 @@ def test_401_fails_without_retry(sleeps: list[float]) -> None:
         error = _error_trace(_read_campaigns())
 
     assert error.failure_type == FailureType.config_error
-    http_mocker.assert_number_of_calls(_CAMPAIGNS_REQUEST, 1)
-    assert sleeps == []
+    assert error.message == "Refreshed OAuth access token is rejected by the API."
+    http_mocker.assert_number_of_calls(_TOKEN_REQUEST, 2)
+    http_mocker.assert_number_of_calls(_CAMPAIGNS_REQUEST, 2)
+    assert sleeps == [2]
