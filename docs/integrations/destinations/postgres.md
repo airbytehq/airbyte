@@ -161,7 +161,7 @@ When using the legacy "Raw tables only" mode, raw table and schema names are low
      Enter the **CA Certificate**, **Client Certificate**, and **Client Key**. If your client key
      is password-protected, enter its password in **Client Key Password**.
 10. To customize the JDBC connection beyond common options, specify additional supported
-    [JDBC URL parameters](https://jdbc.postgresql.org/documentation/head/connect.html) as key-value
+    [JDBC URL parameters](https://jdbc.postgresql.org/documentation/use/#connection-parameters) as key-value
     pairs separated by the symbol & in the **JDBC URL Parameters (Advanced)** field.
 
     Example: key1=value1&key2=value2&key3=value3
