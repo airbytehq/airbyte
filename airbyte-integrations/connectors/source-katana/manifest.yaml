@@ -1326,35 +1326,26 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
-      data:
+      description:
         type:
-          - array
+          - string
           - "null"
-        items:
-          type:
-            - object
-            - "null"
-          properties:
-            description:
-              type:
-                - string
-                - "null"
-            amount:
-              type:
-                - string
-                - "null"
-            id:
-              type:
-                - number
-                - "null"
-            sales_order_id:
-              type:
-                - number
-                - "null"
-            tax_rate_id:
-              type:
-                - number
-                - "null"
+      amount:
+        type:
+          - string
+          - "null"
+      id:
+        type: number
+      sales_order_id:
+        type:
+          - number
+          - "null"
+      tax_rate_id:
+        type:
+          - number
+          - "null"
+    required:
+      - id
   costs:
     type: object
     $schema: http://json-schema.org/schema#

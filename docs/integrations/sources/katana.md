@@ -49,6 +49,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.0.73 | 2026-12-20 | [94553](https://github.com/airbytehq/airbyte/pull/94553) | Fix shipping_fee schema |
 | 0.0.72 | 2026-11-17 | [93221](https://github.com/airbytehq/airbyte/pull/93221) | Update dependencies |
 | 0.0.71 | 2026-11-10 | [91577](https://github.com/airbytehq/airbyte/pull/91577) | Update dependencies |
 | 0.0.70 | 2026-11-03 | [90601](https://github.com/airbytehq/airbyte/pull/90601) | Update dependencies |
