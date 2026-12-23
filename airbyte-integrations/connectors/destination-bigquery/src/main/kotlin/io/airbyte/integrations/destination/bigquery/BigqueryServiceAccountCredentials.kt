@@ -16,6 +16,10 @@ import java.nio.charset.StandardCharsets
 
 private const val SERVICE_ACCOUNT_TYPE = "service_account"
 
+internal const val INVALID_SERVICE_ACCOUNT_KEY_JSON_MESSAGE =
+    "Provided Service Account Key is not valid JSON. " +
+        "Paste a single valid JSON object from the service account key file that Google Cloud created."
+
 internal const val NOT_A_SERVICE_ACCOUNT_KEY_MESSAGE =
     "The Service Account Key JSON must be a Google Cloud service account key: a JSON object " +
         "with \"type\": \"$SERVICE_ACCOUNT_TYPE\". Other credential types are not supported."
@@ -61,10 +65,14 @@ internal fun serviceAccountCredentials(credentialsJson: String): ServiceAccountC
             singleValueReader.readTree(keyBytes)
         } catch (_: IOException) {
             // The parser message can quote the key, so it is not attached.
-            throw ConfigErrorException(NOT_A_SERVICE_ACCOUNT_KEY_MESSAGE)
+            throw ConfigErrorException(INVALID_SERVICE_ACCOUNT_KEY_JSON_MESSAGE)
         }
 
-    val type = key?.get("type")?.takeIf { it.isTextual }?.asText()
+    if (key == null || key.isMissingNode) {
+        throw ConfigErrorException(INVALID_SERVICE_ACCOUNT_KEY_JSON_MESSAGE)
+    }
+
+    val type = key.get("type")?.takeIf { it.isTextual }?.asText()
     if (type != SERVICE_ACCOUNT_TYPE) {
         throw ConfigErrorException(NOT_A_SERVICE_ACCOUNT_KEY_MESSAGE)
     }
