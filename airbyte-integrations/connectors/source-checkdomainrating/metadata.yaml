@@ -1,0 +1,45 @@
+metadataSpecVersion: "1.0"
+data:
+  allowedHosts:
+    hosts:
+      - "checkdomainrating.com"
+  registryOverrides:
+    oss:
+      enabled: true
+    cloud:
+      enabled: true
+  remoteRegistries:
+    pypi:
+      enabled: false
+      packageName: airbyte-source-checkdomainrating
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.45.0@sha256:a4947a37ef760ff501856dbeec22830826c1d214f0e530abfa9831e57f019809
+  connectorSubtype: api
+  connectorType: source
+  definitionId: f45a2578-fdcd-436f-8f68-731ea375f3e0
+  dockerImageTag: 0.1.0
+  dockerRepository: airbyte/source-checkdomainrating
+  githubIssueLabel: source-checkdomainrating
+  icon: icon.svg
+  license: ELv2
+  name: CheckDomainRating.com
+  releaseDate: 2026-11-06
+  releaseStage: alpha
+  supportLevel: community
+  documentationUrl: https://docs.airbyte.com/integrations/sources/checkdomainrating
+  suggestedStreams:
+    streams:
+      - ratings
+  tags:
+    - language:manifest-only
+    - cdk:low-code
+  ab_internal:
+    ql: 100
+    sl: 100
+  externalDocumentationUrls:
+    - title: CheckDomainRating.com API documentation
+      url: https://checkdomainrating.com/en/domain-rating-api
+      type: api_reference
+    - title: CheckDomainRating.com OpenAPI description
+      url: https://checkdomainrating.com/api/v1/openapi.json
+      type: openapi_spec

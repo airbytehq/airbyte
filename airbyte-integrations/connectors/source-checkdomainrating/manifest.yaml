@@ -1,0 +1,236 @@
+version: 7.45.0
+
+type: DeclarativeSource
+
+description: >-
+  Ratings from CheckDomainRating.com for a list of domains, and the list of monthly data files a
+  licence covers. The rating is an independent 0 to 100 logarithmic rating based on the number and
+  authority of unique linking domains, computed from our own web-scale link index, refreshed monthly.
+
+check:
+  type: CheckStream
+  stream_names:
+    - ratings
+
+definitions:
+  unauthorised_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes:
+      - 401
+    error_message: The API key was not accepted. Copy it again from https://checkdomainrating.com/en/account, or create a new one there.
+
+  # A free key's allowance resets at midnight UTC, hours away, so waiting is pointless.
+  # Any other 429 is the short per-key ceiling, and is waited out below.
+  daily_limit_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: transient_error
+    predicate: '{{ response.get("error") == "daily_limit_reached" }}'
+    error_message: This free key has used its 25 requests for today. It resets at midnight UTC. A paid plan lifts the daily limit, see https://checkdomainrating.com/en/bulk-domain-rating-data
+
+  rejected_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes:
+      - 400
+      - 422
+    error_message: '{{ response.get("message") }}'
+
+  backoff_strategies:
+    - type: WaitTimeFromHeader
+      header: Retry-After
+      max_waiting_time_in_seconds: 600
+    - type: ExponentialBackoffStrategy
+      factor: 5
+
+  requester:
+    type: HttpRequester
+    url_base: https://checkdomainrating.com/api/v1
+    authenticator:
+      type: BearerAuthenticator
+      api_token: '{{ config["api_key"] }}'
+    request_headers:
+      Accept: application/json
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      response_filters:
+        - $ref: '#/definitions/unauthorised_filter'
+        - $ref: '#/definitions/daily_limit_filter'
+        - $ref: '#/definitions/rejected_filter'
+      backoff_strategies:
+        $ref: '#/definitions/backoff_strategies'
+
+  # One request per hundred domains, the most one request takes. A free key gets 25 requests
+  # a day, so it can rate up to 2,500 domains a day this way.
+  ratings_stream:
+    type: DeclarativeStream
+    name: ratings
+    primary_key:
+      - input
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: '#/definitions/requester'
+        path: /ratings
+        http_method: POST
+        request_body:
+          type: RequestBodyJsonObject
+          value:
+            domains: '{{ stream_partition["domains"] }}'
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - ratings
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: domains
+        values: '{{ config.get("domains", []) | batch(100) | list }}'
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: '#/schemas/ratings'
+
+  # Needs a paid plan. A free key is answered 403, and the stream then returns nothing
+  # rather than failing the sync, so a free key can still sync ratings.
+  downloads_stream:
+    type: DeclarativeStream
+    name: downloads
+    primary_key:
+      - month
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: '#/definitions/requester'
+        path: /downloads
+        http_method: GET
+        error_handler:
+          type: DefaultErrorHandler
+          max_retries: 5
+          response_filters:
+            - type: HttpResponseFilter
+              action: IGNORE
+              http_codes:
+                - 403
+              error_message: The downloads stream needs a paid plan, so it was skipped. See https://checkdomainrating.com/en/bulk-domain-rating-data
+            - $ref: '#/definitions/unauthorised_filter'
+            - $ref: '#/definitions/rejected_filter'
+          backoff_strategies:
+            $ref: '#/definitions/backoff_strategies'
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - downloads
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: '#/schemas/downloads'
+
+streams:
+  - $ref: '#/definitions/ratings_stream'
+  - $ref: '#/definitions/downloads_stream'
+
+spec:
+  type: Spec
+  documentation_url: https://docs.airbyte.com/integrations/sources/checkdomainrating
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    title: CheckDomainRating.com Spec
+    type: object
+    additionalProperties: true
+    required:
+      - api_key
+      - domains
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: >-
+          Your CheckDomainRating.com API key, which starts with cdr_. Create one for free on
+          your <a href="https://checkdomainrating.com/en/account">account page</a>.
+        airbyte_secret: true
+        order: 0
+      domains:
+        type: array
+        title: Domains
+        description: >-
+          The domains to rate, for example example.com. A full web address works too. They are
+          sent 100 at a time. A free key may send 25 requests a day, so up to 2,500 domains.
+        items:
+          type: string
+        minItems: 1
+        examples:
+          - - example.com
+            - https://www.wikipedia.org/
+        order: 1
+
+schemas:
+  ratings:
+    $schema: http://json-schema.org/schema#
+    type: object
+    additionalProperties: true
+    required:
+      - input
+    properties:
+      input:
+        type: string
+        description: The entry you sent, exactly as sent, so the result joins back onto your list.
+      domain:
+        type:
+          - string
+          - 'null'
+        description: The main domain that entry named, or null if it named none.
+      rating:
+        type:
+          - integer
+          - 'null'
+        description: The rating, from 0 to 100. A domain nothing links to is 0. Only an unreadable entry is null.
+  downloads:
+    $schema: http://json-schema.org/schema#
+    type: object
+    additionalProperties: true
+    required:
+      - month
+    properties:
+      month:
+        type: string
+        description: The monthly release, for example 2025-12.
+      filename:
+        type:
+          - string
+          - 'null'
+      size_bytes:
+        type:
+          - integer
+          - 'null'
+      domain_count:
+        type:
+          - integer
+          - 'null'
+        description: How many domains the release rates, which is how many rows the file has.
+      etag:
+        type:
+          - string
+          - 'null'
+      computed_at:
+        type:
+          - string
+          - 'null'
+        format: date-time
+      url:
+        type:
+          - string
+          - 'null'
+        description: A download link that works for a short time only. Sync again for a new one.
+      url_expires_at:
+        type:
+          - string
+          - 'null'
+        format: date-time
