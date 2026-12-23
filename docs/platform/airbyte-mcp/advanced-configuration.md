@@ -8,6 +8,8 @@ The hosted [Airbyte MCP](readme.md) works without any extra configuration. These
 
 Your MCP client still controls tool approval. Most clients can require your approval before tools that change data, using each tool's read-only, destructive, and open-world annotations.
 
+To understand the redirect message during sign-in or request approval for your client's callback URLs, see [Check the callback URL](install.md#check-the-callback-url).
+
 ## Add headers to your client
 
 Add headers to your client's MCP configuration. Configuration syntax can vary by client, so check your client's documentation for the required JSON syntax.
