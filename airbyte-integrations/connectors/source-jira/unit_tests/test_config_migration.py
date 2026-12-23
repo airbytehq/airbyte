@@ -1,5 +1,6 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
+import json
 import sys
 from copy import deepcopy
 from pathlib import Path
@@ -165,7 +166,12 @@ def test_issues_expand_default_is_not_saved(config: dict, capsys: pytest.Capture
 
 
 def test_changed_config_gives_a_control_message(capsys: pytest.CaptureFixture) -> None:
-    """Control for the test above: `capsys` sees the message of a real config migration."""
+    """A real config migration saves the config, but the saved config must not have the `issues_expand` default."""
     _migrate({**_API_TOKEN_CONFIG, "domain": "https://x.atlassian.net"})
 
-    assert "CONNECTOR_CONFIG" in capsys.readouterr().out
+    messages = [json.loads(line) for line in capsys.readouterr().out.splitlines() if "CONNECTOR_CONFIG" in line]
+    saved_configs = [message["control"]["connectorConfig"]["config"] for message in messages]
+    assert saved_configs
+    for saved_config in saved_configs:
+        assert saved_config["domain"] == "x.atlassian.net"
+        assert "issues_expand" not in saved_config

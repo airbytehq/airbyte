@@ -14890,7 +14890,7 @@ spec:
         description: "The extra data that the `issues` stream requests for each issue.
           `renderedFields` adds the fields in HTML format. `transitions` adds the
           transitions that are available from the current status of the issue. `changelog`
-          adds only the 40 newest changelog entries; use the `issue_changelogs` stream
+          adds only the most recent changelog entries; use the `issue_changelogs` stream
           for the full history. The default selects all three. On a source that has
           no saved value for this field, the field shows no selection, but the stream
           requests all three. If you change the field, select each option that you want

@@ -206,11 +206,11 @@ The `issues` stream sends the Jira `expand` parameter to get more data for each 
 | :--- | :--- | :--- |
 | `renderedFields` | `renderedFields` | The issue fields in HTML format. |
 | `transitions` | `transitions` | The transitions that are available from the current status of the issue. The `issue_transitions` stream syncs the same data. |
-| `changelog` | `changelog` | Only the 40 newest changelog entries of the issue. Use the `issue_changelogs` stream for the full history. |
+| `changelog` | `changelog` | Only the most recent changelog entries of the issue (40 entries in a test on a Jira Cloud site). Use the `issue_changelogs` stream for the full history. |
 
 The default selects all three options, which is the same as the connector versions before `6.2.0`. Each option makes the `issues` stream slower, and `transitions` has the largest effect. In a test on a Jira Cloud site, the `issues` stream with all three options took about four times longer than with no options, and `transitions` caused about 80% of the difference.
 
-On a source that you created before version `6.2.0`, **Issues expand** shows no selected option until you save a value. The connector requests all three options in that case. When you change the field for the first time, select each option that you want to keep. To request no options, select an option, clear it, and save the source.
+On a source that has no saved value for this field, **Issues expand** shows no selected option until you save a value. The connector requests all three options in that case. When you change the field for the first time, select each option that you want to keep. To request no options, select an option, clear it, and save the source.
 
 When you remove an option, the `issues` records do not contain the related field. The other fields and streams do not change, with one exception: the `expand` text field of each record does not contain the word `transitions` when `transitions` is not selected. If you remove an option from an existing connection, the destination keeps the old values of the field for the issues that the connector does not sync again.
 
