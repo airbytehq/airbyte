@@ -36,7 +36,11 @@ In order to capture data that has been updated after creation, please run a peri
 
 ### Performance considerations
 
-The Orb connector should not run into Orb API limitations under normal usage. Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
+To stay below the [Orb rate limits](https://docs.withorb.com/api-reference/rate-limits), the connector sends at most 9 requests per second to the credits ledger endpoint and at most 9 requests per second to the subscription usage endpoint. It retries a request that Orb rejects with a rate limit error up to 10 times, and waits for the time that Orb gives in the `Retry-After` header.
+
+The Credits Ledger Entries stream sends at least one request for each customer on every sync, so its duration grows with the number of customers. At 9 requests per second, 10,000 customers take about 20 minutes.
+
+Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
 
 :::warning
 The `credit_ledger_entries` stream will now include `events` data. This upgrade uses the `created_at` timestamps from the `credits` to establish a 30-day timeframe, with the earliest `created_at` as the starting point. This restriction is set by the Orb API.
@@ -69,6 +73,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                               |
 |---------|------------| -------------------------------------------------------- |-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.1.25 | 2026-12-22 | [94605](https://github.com/airbytehq/airbyte/pull/94605) | Read `credits_ledger_entries` faster with a third worker, and limit ledger and subscription usage requests to 9 per second each, and retry them up to 10 times |
 | 2.1.24 | 2026-12-16 | [91425](https://github.com/airbytehq/airbyte/pull/91425) | Upgrade to source-declarative-manifest 7.51.2 and fix the `subscription_usage` stream: read usage for all subscriptions, emit one record per day with usage, request usage in 30-day windows, and apply `end_date` |
 | 2.1.23 | 2026-10-27 | [78910](https://github.com/airbytehq/airbyte/pull/78910) | Update dependencies |
 | 2.1.22 | 2025-05-24 | [60516](https://github.com/airbytehq/airbyte/pull/60516) | Update dependencies |
