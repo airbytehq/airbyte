@@ -43,6 +43,16 @@ _HYDRATED_EVENT_TYPES = [
     "refund.failed",
     "refund.updated",
 ]
+# `charge.refund.updated` is left out: its `data.object` is a refund, which events mode would emit as a charge.
+_EVENTS_MODE_EVENT_TYPES = [
+    "charge.captured",
+    "charge.expired",
+    "charge.failed",
+    "charge.pending",
+    "charge.refunded",
+    "charge.succeeded",
+    "charge.updated",
+]
 _DATA_FIELD = NestedPath(["data", "object"])
 _ACCOUNT_ID = "account_id"
 _CLIENT_SECRET = "client_secret"
@@ -112,6 +122,30 @@ def _flat_state(state_datetime: datetime) -> List[AirbyteStateMessage]:
 def _read_hydrated(state: List[AirbyteStateMessage], config_builder: Optional[ConfigBuilder] = None) -> EntrypointOutput:
     config = (config_builder or _config()).with_event_based_incremental_sync_mode("hydrated_events").build()
     return read(get_source(config=config, state=state), config=config, catalog=_catalog(), state=state)
+
+
+@freezegun.freeze_time(_NOW.isoformat())
+class ChargesEventsTest(TestCase):
+    @HttpMocker()
+    def test_given_events_mode_when_read_then_query_events_for_charge_objects_only(self, http_mocker: HttpMocker) -> None:
+        state_datetime = _NOW - timedelta(days=5)
+        cursor_value = int(state_datetime.timestamp()) + 10
+        http_mocker.get(
+            _events_request()
+            .with_created_gte(state_datetime)
+            .with_created_lte(_NOW)
+            .with_limit(100)
+            .with_types(_EVENTS_MODE_EVENT_TYPES)
+            .build(),
+            _events_response().with_record(_a_charge_event("evt_1", cursor_value, "charge.updated", _a_charge("ch_1"))).build(),
+        )
+
+        config = _config().build()
+        state = _flat_state(state_datetime)
+        output = read(get_source(config=config, state=state), config=config, catalog=_catalog(), state=state)
+
+        assert [(record.record.data["id"], record.record.data["object"]) for record in output.records] == [("ch_1", "charge")]
+        assert output.most_recent_state.stream_state.updated == str(cursor_value)
 
 
 @freezegun.freeze_time(_NOW.isoformat())
