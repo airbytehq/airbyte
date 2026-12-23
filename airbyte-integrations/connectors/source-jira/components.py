@@ -10,11 +10,18 @@ from typing import Any, ClassVar, Iterable, List, Mapping, Optional
 
 from requests_cache import Response
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
+from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
+from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
+from airbyte_cdk.sources.declarative.requesters.paginators.strategies.pagination_strategy import PaginationStrategy
+from airbyte_cdk.sources.declarative.requesters.requester import Requester
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
-from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
+from airbyte_cdk.sources.declarative.types import Config, FieldPointer, Record, StreamSlice, StreamState
 from airbyte_cdk.sources.declarative.validators import ValidationStrategy
+from airbyte_cdk.utils.datetime_helpers import ab_datetime_try_parse
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 # One or more RFC 1123 hostname labels separated by single dots, followed by
@@ -201,6 +208,171 @@ class LabelsRecordExtractor(DpathExtractor):
     def extract_records(self, response: Response) -> List[Mapping[str, Any]]:
         records = super().extract_records(response)
         return [{"label": record} for record in records]
+
+
+@dataclass
+class WorklogProjectFilter(RecordFilter):
+    """
+    Keeps the worklogs of issues that are in the projects of the config.
+
+    `GET /worklog/updated` and `POST /worklog/list` return the worklogs of the full site and have no project
+    parameter. A worklog has an `issueId` but no project. For each page of worklogs, this filter sends one
+    `POST /issue/bulkfetch` request with the issue IDs of the page and reads the project key of each issue.
+
+    The filter sends no request when the config has no `projects`. The filter drops a worklog when the response
+    does not contain its issue, because the project of that issue is not known. Jira leaves out an issue that
+    does not exist or that the user cannot see.
+
+    Jira puts an issue in `issueErrors` when a retriable error or a payload limit prevents the read of that issue.
+    The filter then fails the sync. If it dropped the worklogs of that issue, the cursor would move past them and no later sync
+    would read them.
+    """
+
+    # 1000 is the documented maximum of `issueIdsOrKeys` when the request names its fields.
+    ISSUES_PER_REQUEST: ClassVar[int] = 1000
+
+    requester: Optional[Requester] = None
+
+    def filter_records(
+        self,
+        records: Iterable[Mapping[str, Any]],
+        stream_state: StreamState,
+        stream_slice: Optional[StreamSlice] = None,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        projects = self.config.get("projects")
+        if not projects:
+            yield from records
+            return
+
+        worklogs = list(records)
+        issue_ids = sorted({str(worklog["issueId"]) for worklog in worklogs if worklog.get("issueId")})
+        allowed_issue_ids = self._issue_ids_in_projects(issue_ids, set(projects))
+        for worklog in worklogs:
+            if str(worklog.get("issueId")) in allowed_issue_ids:
+                yield worklog
+
+    def _issue_ids_in_projects(self, issue_ids: List[str], projects: set) -> set:
+        if self.requester is None:
+            raise ValueError("WorklogProjectFilter needs a `requester` to read the project of each issue.")
+        allowed = set()
+        for index in range(0, len(issue_ids), self.ISSUES_PER_REQUEST):
+            response = self.requester.send_request(
+                request_body_json={"issueIdsOrKeys": issue_ids[index : index + self.ISSUES_PER_REQUEST], "fields": ["project"]}
+            )
+            if response is None:
+                raise ValueError("Jira returned no response for the projects of the worklog issues.")
+            body = response.json()
+            issue_errors = body.get("issueErrors") or []
+            if issue_errors:
+                first_error = issue_errors[0]
+                raise AirbyteTracedException(
+                    message=(
+                        "Jira could not return the project of some issues. The sync stops so that it does not skip their worklogs. "
+                        f"Run the sync again. If it fails again, clear the Projects field to sync the worklogs of all projects. Jira error: {first_error.get('errorMessage')}"
+                    ),
+                    internal_message=f"issue/bulkfetch returned {len(issue_errors)} issueErrors. First entry: {first_error}",
+                    failure_type=FailureType.transient_error,
+                )
+            for issue in body.get("issues") or []:
+                project = (issue.get("fields") or {}).get("project") or {}
+                if project.get("key") in projects:
+                    allowed.add(str(issue.get("id")))
+        return allowed
+
+
+@dataclass
+class UpdatedWorklogsPaginationStrategy(PaginationStrategy):
+    """
+    Pages through `GET /worklog/updated`, where the `until` value of one page is the `since` value of the next page.
+
+    `since` includes equal values. If a full page of worklogs has one `updatedTime`, `until` is equal to `since`
+    and the next request is the same request again. The endpoint has no other parameter that can move past such a
+    page. The strategy then fails the sync: another request would repeat without end, and a stop would skip each
+    worklog after that time without an error.
+    """
+
+    @property
+    def initial_token(self) -> Optional[Any]:
+        return None
+
+    def next_page_token(
+        self,
+        response: Response,
+        last_page_size: int,
+        last_record: Optional[Record],
+        last_page_token_value: Optional[Any] = None,
+    ) -> Optional[Any]:
+        body = response.json()
+        # The last page can have `until` equal to `since`, for example when no worklog changed.
+        if body.get("lastPage"):
+            return None
+
+        since, until = body.get("since"), body.get("until")
+        if since is None or until is None or until <= since:
+            raise AirbyteTracedException(
+                message=(
+                    "Jira returned a page of updated worklogs that does not move forward in time, so the connector cannot read the "
+                    "worklogs after it. This occurs when 1,000 or more worklogs have the same update time. The sync stops so "
+                    "that it does not skip worklogs."
+                ),
+                internal_message=(
+                    f"worklog/updated returned lastPage={body.get('lastPage')}, since={since}, until={until} and {last_page_size} values."
+                ),
+                failure_type=FailureType.system_error,
+            )
+        return until
+
+    def get_page_size(self) -> Optional[int]:
+        return None
+
+
+class IssueWorklogsStateMigration(StateMigration):
+    """
+    Changes the state of the per-issue `issue_worklogs` stream to the state of the bulk stream.
+
+    Before, the stream had one partition per issue and the `issues` stream was the parent. Now the parent is the
+    list of updated worklog IDs, and its cursor is a UNIX time in milliseconds.
+
+    The new parent cursor is the old global cursor minus `lookback_window`. The old global cursor is the newest
+    `updated` value of the last sync that completed, and `lookback_window` is the duration of that sync in
+    seconds. The result is at or before the start of that sync, so the stream skips no worklog.
+
+    A state without a global cursor has no safe start point. The migration removes it and the stream reads from
+    the start date again.
+    """
+
+    PARENT_STREAM_NAME: ClassVar[str] = "updated_worklog_ids"
+    PARENT_CURSOR_FIELD: ClassVar[str] = "updatedTime"
+    CURSOR_FIELD: ClassVar[str] = "updated"
+
+    def should_migrate(self, stream_state: Mapping[str, Any]) -> bool:
+        if not stream_state:
+            return False
+        return self.PARENT_STREAM_NAME not in (stream_state.get("parent_state") or {})
+
+    def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        if not self.should_migrate(stream_state):
+            return stream_state
+
+        global_state = stream_state.get("state")
+        cursor_value = global_state.get(self.CURSOR_FIELD) if isinstance(global_state, Mapping) else None
+        cursor_datetime = ab_datetime_try_parse(cursor_value) if isinstance(cursor_value, str) else None
+        if cursor_datetime is None:
+            return {}
+
+        lookback_window = stream_state.get("lookback_window")
+        lookback_seconds = lookback_window if isinstance(lookback_window, (int, float)) and not isinstance(lookback_window, bool) else 0
+        parent_cursor = int(cursor_datetime.timestamp() * 1000) - int(lookback_seconds * 1000)
+
+        migrated_state = {
+            "use_global_cursor": True,
+            "state": {self.CURSOR_FIELD: cursor_value},
+            "parent_state": {self.PARENT_STREAM_NAME: {self.PARENT_CURSOR_FIELD: str(max(parent_cursor, 0))}},
+        }
+        if lookback_window is not None:
+            migrated_state["lookback_window"] = lookback_window
+        return migrated_state
 
 
 class SprintIssuesSubstreamPartitionRouter(SubstreamPartitionRouter):
