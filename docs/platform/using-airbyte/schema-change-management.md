@@ -70,8 +70,9 @@ Regardless of your `Detect and Propagate Schema Changes` setting preference, if 
 
 Breaking schema changes occur when:
 
-- An existing primary key is removed from the source
-- An existing cursor is removed from the source
+- The source removes a field that the stream uses as a cursor for incremental syncs.
+- The source removes a field that the stream uses as part of its primary key for deduplication.
+- The source defines a primary key whose fields differ from the primary key configured for a stream that uses deduplication.
 
 To re-enable the streams:
 
@@ -83,15 +84,15 @@ To re-enable the streams:
 
 ## Backfill new or renamed columns connection setting
 
-To further automate the propagation of schema changes, Airbyte also offers the option to backfill new or renamed columns as a part of the sync. This means that anytime a new column is detected through the auto-propagation of schema changes, Airbyte will sync the entire stream again so that all values in the new columns will be completely filled, even if the row was not updated. If this option is not enabled, only rows that are updated as a part of the regular sync will be populated with a value.
+When **Backfill new or renamed columns** is on, Airbyte can sync the full history of an incremental stream after the source adds a field or changes a field's type. A renamed field can trigger a backfill if Airbyte detects the new name as an added field. Without a backfill, Airbyte doesn't re-read historical rows to populate new fields.
 
-This feature will only perform the backfill when `Detect and propagate schema changes` is set to `Propagate all changes` or `Propagate columns changes only` and Airbyte detects the schema change as a part of a sync. Refreshing the schema manually and applying schema changes will not allow the backfill to occur.
+Airbyte can perform a backfill only if it automatically applies the schema change during a sync and the connection either has no saved sync state or tracks its sync progress separately for each stream. Under **Detect and propagate schema changes**, select **Propagate all field and stream changes** or **Propagate field changes only** to allow automatic propagation. Manually refreshing the schema and applying changes doesn't trigger a backfill.
 
 :::tip
 Enabling automatic backfills may incur increased destination costs from refreshing the entire stream.
 :::
 
-For Cloud users, any stream that contains a new or renamed column will not be billed and the free usage will be noted on the billing page. Streams that are synced in the same sync and do not contain a new or renamed column will be billed as usual.
+In Airbyte Cloud, automatic backfill is free. You can see backfill usage on the billing page. Other streams in the same sync are billed as usual.
 
 ## Manually refresh the source schema
 

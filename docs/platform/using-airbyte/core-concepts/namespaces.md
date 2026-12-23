@@ -38,6 +38,8 @@ To write more than 1 table with the same name to your destination, Airbyte recom
 
 You can enter plain text (most common) or additionally add a dynamic parameter `${SOURCE_NAMESPACE}`, which uses the namespace provided by the source if available.
 
+The Airbyte UI requires a non-blank custom format. To use the destination's default namespace, select **Destination-defined**. If you send a blank custom format through the API, Airbyte uses the destination's default namespace.
+
 ### Destination-defined
 
 All streams will be replicated and stored in the default namespace defined on the destination settings page, which is typically defined when the destination was set up. Depending on your destination, the namespace refers to:
@@ -79,7 +81,7 @@ The following table summarises how this works. In this example, we're looking at
 | Custom format = "custom"                             | public           | my_table          | custom                | my_table               |
 | Custom format = `"${SOURCE\_NAMESPACE}"`             | public           | my_table          | public                | my_table               |
 | Custom format = `"my\_${SOURCE\_NAMESPACE}\_schema"` | public           | my_table          | my_public_schema      | my_table               |
-| Custom format = " "                                  | public           | my_table          | my_schema             | my_table               |
+| Blank custom format (API only)                       | public           | my_table          | my_schema             | my_table               |
 
 ## Using Namespaces with Basic Normalization
 

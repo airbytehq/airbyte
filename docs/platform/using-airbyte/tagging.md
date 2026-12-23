@@ -115,6 +115,6 @@ Tags have the following maximums.
 
 - 30 characters per tag name
 
-- 10 tags per connection
+- 10 tags per connection when using the Airbyte UI. The API doesn't enforce this limit.
 
 - 100 tags per workspace

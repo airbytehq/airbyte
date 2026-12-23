@@ -122,7 +122,7 @@ Similarly, if multiple modifications are made during the same day to the same re
 
 Those concerns could be solved by using a different incremental approach based on binary logs, Write-Ahead-Logs \(WAL\), or also called [Change Data Capture \(CDC\)](../../../understanding-airbyte/cdc.md).
 
-The current behavior of **Incremental** is not able to handle source schema changes yet, for example, when a column is added, renamed or deleted from an existing table etc. It is recommended to trigger a [Full refresh - Overwrite](full-refresh-overwrite.md) to correctly replicate the data to the destination with the new schema changes.
+Airbyte can apply non-breaking source schema changes in **Incremental Append** mode, depending on your connection's [schema change settings](../../schema-change-management.md). Applying a schema change doesn't backfill historical rows on its own. To sync historical rows with the new schema, see [Backfill new or renamed columns](../../schema-change-management.md#backfill-new-or-renamed-columns-connection-setting).
 
 If you are not satisfied with how transformations are applied on top of the appended data, you can find more relevant SQL transformations you might need to do on your data in the [Connecting EL with T using SQL \(part 1/2\)](incremental-append.md)
 
