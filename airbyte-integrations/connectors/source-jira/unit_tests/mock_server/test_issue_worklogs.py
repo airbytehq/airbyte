@@ -185,7 +185,7 @@ class TestIssueWorklogsStream(TestCase):
     def test_parent_pagination_starts_the_next_page_at_until(self, http_mocker: HttpMocker):
         """
         While `lastPage` is false, the next request sends `until` as `since`. `since` includes equal values, so the
-        next page repeats the last ID. The stream sends that ID one time.
+        next page repeats the last ID. The stream does not remove the repeated ID, and Jira returns that worklog one time.
         """
         http_mocker.get(
             _updated_request(_START_MS),
@@ -196,7 +196,7 @@ class TestIssueWorklogsStream(TestCase):
             _updated_response(_JAN_12_MS, [[100002, _JAN_12_MS], [100003, _JAN_14_MS]]),
         )
         http_mocker.post(
-            _list_request([100001, 100002, 100003]),
+            _list_request([100001, 100002, 100002, 100003]),
             _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10001", _JAN_12), _worklog(100003, "10002", _JAN_14)]),
         )
 
@@ -444,3 +444,28 @@ class TestIssueWorklogsStream(TestCase):
 
         assert len(output.records) == 0
         assert len(output.errors) > 0
+
+    @HttpMocker()
+    def test_worklog_that_changes_during_the_sync_is_read_again(self, http_mocker: HttpMocker):
+        """
+        `worklog/updated` sorts by `updatedTime`, so a worklog that changes after its group was read comes again later.
+        The stream must read it again, because the parent cursor moves past the new `updatedTime`.
+        """
+        worklog_ids = [20000 + index for index in range(1001)]
+        first, last = worklog_ids[0], worklog_ids[1000]
+        values = [[worklog_id, _JAN_10_MS] for worklog_id in worklog_ids[:1000]] + [[first, _JAN_12_MS], [last, _JAN_14_MS]]
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, values))
+        http_mocker.post(_list_request(worklog_ids[:1000]), _list_response([_worklog(first, "10001", _JAN_10)]))
+        http_mocker.post(
+            _list_request([first, last]),
+            _list_response([_worklog(first, "10001", _JAN_12), _worklog(last, "10002", _JAN_14)]),
+        )
+
+        output = _read(_config().build())
+
+        assert not output.errors
+        assert sorted((record.record.data["id"], record.record.data["updated"]) for record in output.records) == [
+            (str(first), _JAN_10),
+            (str(first), _JAN_12),
+            (str(last), _JAN_14),
+        ]

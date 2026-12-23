@@ -14427,6 +14427,9 @@ definitions:
         type: GroupingPartitionRouter
         # 1000 is the documented maximum of `ids`.
         group_size: 1000
+        # A worklog that changes during the sync comes again after its group. With `deduplicate: true` (the
+        # default) the router skips it, and the parent cursor moves past the change.
+        deduplicate: false
         underlying_partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -14932,10 +14935,10 @@ spec:
         default: []
       lookback_window_minutes:
         title: Lookback window
-        description: When set to N, incremental syncs of `issues`, `board_issues` and
-          `sprint_issues` start N minutes before the last synced `updated` value, so
-          changes Jira had not indexed yet are picked up. Records in that window are
-          emitted again.
+        description: When set to N, incremental syncs of `issues`, `board_issues`,
+          `sprint_issues` and `issue_worklogs` start N minutes before the last synced
+          `updated` value, so changes Jira had not indexed yet are picked up. Records
+          in that window are emitted again.
         examples:
         - 60
         default: 0
