@@ -2,6 +2,35 @@
 
 import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
+## Upgrading to 4.0.0
+
+Version 4.0.0 removes two advertiser-editable settings from the primary keys of some report streams. In 3.0.0 these settings were added to the keys along with every other requested column. Microsoft reports the current value of these settings, not the value on the day of the data. When you edited one, the next sync re-pulled the days in the lookback window with the new value, which made a new key. Append + Deduped then kept both the old row and the new row, so impressions, clicks and spend were counted twice on those days. This only affected connections with a **Lookback window** above 0.
+
+The columns removed from the primary keys are:
+
+| Report                                   | Columns removed from the primary key   |
+| ---------------------------------------- | -------------------------------------- |
+| `campaign_performance_report`            | `CustomParameters`                     |
+| `ad_group_performance_report`            | `CustomParameters`                     |
+| `ad_group_impression_performance_report` | `CustomParameters`                     |
+| `keyword_performance_report`             | `CustomParameters`, `BidStrategyType`  |
+
+Each change applies to the `_hourly`, `_daily`, `_weekly` and `_monthly` streams of that report. The columns are still synced; they are no longer part of the primary key. Other report streams and other primary key columns are not affected.
+
+If you sync any of these streams with **Incremental | Append + Deduped**:
+
+1. Back up the affected tables if you need rows older than your **Reports Replication Start Date**, or older than Microsoft still returns. Microsoft keeps hourly report data for about 6 months and daily, weekly and monthly data for about 36 months.
+2. Upgrade the connector, then refresh the source schema and confirm the new primary keys.
+3. Run **Refresh and Remove Records** on the affected streams. This removes the duplicate rows already in your destination and re-syncs the streams under the new primary keys. Refresh and Retain Records does not remove existing duplicates.
+
+The re-sync starts from your **Reports Replication Start Date**. If that field is blank, it starts on January 1 of the previous calendar year, so set a start date first if you need older data. For hourly streams and long date ranges, the re-sync can take a long time.
+
+Connections that use **Full Refresh | Overwrite** need no action. **Append** sync modes are not deduplicated, so this change does not remove duplicates there.
+
+### Connector upgrade guide
+
+<MigrationGuide />
+
 ## Upgrading to 3.0.0
 
 Version 3.0.0 expands the primary keys of all report streams so that they include every attribute (dimension) column the connector requests from Microsoft's reporting API. Without this fix, when the previous (narrower) primary keys were used for incremental append+dedup, destinations silently collapsed rows that differed only on a requested-but-not-in-PK attribute, causing significant data loss.
