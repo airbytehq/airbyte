@@ -227,37 +227,31 @@ The following is an example of a basic User Engagement report to track sessions 
 ]
 ```
 
-By specifying a cohort with a 7-day range and pivoting on the city dimension, the report can be further tailored to offer a detailed view of engagement trends within the top 50 cities for the specified date range.
+To track daily retention, include `cohort` in the report dimensions. For daily granularity, add `cohortNthDay` to show how many days have passed since the cohort’s first session. This example counts active users from the first session date through six days later, without a pivot.
 
 ```json
 [
   {
-    "name": "User Engagement Report",
-    "dimensions": ["city"],
-    "metrics": ["sessions", "bounceRate"],
+    "name": "Daily Cohort Retention",
+    "dimensions": ["cohort", "cohortNthDay"],
+    "metrics": ["cohortActiveUsers"],
     "cohortSpec": {
       "enabled": "true",
       "cohorts": [
         {
-          "name": "Last 7 Days",
+          "name": "July 27 cohort",
           "dimension": "firstSessionDate",
           "dateRange": {
             "startDate": "2023-07-27",
-            "endDate": "2023-08-03"
+            "endDate": "2023-07-27"
           }
         }
       ],
-      "cohortReportSettings": {
-        "accumulate": true
+      "cohortsRange": {
+        "granularity": "DAILY",
+        "endOffset": 6
       }
-    },
-    "pivots": [
-      {
-        "fieldNames": ["city"],
-        "limit": 50,
-        "metricAggregations": ["TOTAL"]
-      }
-    ]
+    }
   }
 ]
 ```

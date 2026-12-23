@@ -158,8 +158,12 @@ When using the legacy "Raw tables only" mode, raw table and schema names are low
    - **verify-ca** to always require encryption and verify that the destination has a valid SSL
      certificate. Enter the **CA Certificate**.
    - **verify-full** to always require encryption and verify the identity of the destination.
-     Enter the **CA Certificate**, **Client Certificate**, and **Client Key**. If your client key
-     is password-protected, enter its password in **Client Key Password**.
+     Enter the **CA Certificate**, **Client Certificate**, and an unencrypted PEM private key
+     in **Client Key**.
+
+   For either mode, **Client Key Password** is optional. It sets the Java keystore password,
+   not the private key passphrase. If you provide a password, use at least six characters.
+   If you leave it blank, Airbyte generates one automatically.
 10. To customize the JDBC connection beyond common options, specify additional supported
     [JDBC URL parameters](https://jdbc.postgresql.org/documentation/head/connect.html) as key-value
     pairs separated by the symbol & in the **JDBC URL Parameters (Advanced)** field.
