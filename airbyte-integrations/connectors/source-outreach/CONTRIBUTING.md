@@ -7,9 +7,10 @@ For general guidance on contributing to Airbyte connectors, see the
 
 ### Pagination and page sizes
 
-Every stream follows the full URL in `links.next` until it is absent
+Every stream except `custom_field_types` follows the full URL in `links.next` until it is absent
 ([Pagination](https://developers.outreach.io/api/common-patterns/)). Every stream sends `sort=updatedAt` except
-`events`, `duties`, `sequence_templates`, `audit_logs`, `recipients` and `compliance_requests`; see [Incremental sync](#incremental-sync).
+`events`, `duties`, `sequence_templates`, `audit_logs`, `recipients`, `compliance_requests`, `custom_field_types`,
+`prospect_notes` and `account_notes`; see [Incremental sync](#incremental-sync).
 
 - **Page size is 1000, the API maximum.** `page[size]=1001` returns `400 pageParameter.sizeInvalid`
   ("must be a number between 1 and 1000, inclusive").
@@ -23,7 +24,8 @@ Every stream follows the full URL in `links.next` until it is absent
 
 ### Incremental sync
 
-- Every stream is incremental on `updatedAt` and filters with `filter[updatedAt][gte]`, except `events`, `duties`, `sequence_templates` and the three below. The
+- Every stream is incremental on `updatedAt` and filters with `filter[updatedAt][gte]`, except `events`, `duties`, `sequence_templates`, the three below and the streams in
+  [Custom field types](#custom-field-types) and [Notes](#notes). The
   filter includes the cursor value, so the last record of the previous sync is read again.
 - `audit_logs` is incremental on `timestamp`, with `sort=timestamp` and `filter[timestamp][gte]`. `/auditLogs`
   rejects `sort=updatedAt` with `400 sort_parameter.unsupported_attribute`, and its records have no `updatedAt`.
@@ -86,6 +88,40 @@ The OAuth application needs these read scopes for the new streams:
 `emailAddresses.read`, `phoneNumbers.read`, `recipients.read`, `complianceRequests.read` and `auditLogs.read` scopes.
 A token issued before these streams existed lacks them, and selecting one of the streams fails with the 403 below
 until the user re-authenticates. `/auditLogs` also needs an Outreach admin user.
+
+### Custom field types
+
+`custom_field_types` reads `GET /types`
+([Custom field types](https://developers.outreach.io/api/reference/type)). The response is not a list of JSON:API
+resources: it has one entry per object type that has admin-defined custom fields (`Account`, `Opportunity`,
+`OpportunityLineItem`, `OpportunityProspectRole`, `Product`, `Prospect`, `Purchase`), with the settings of each
+`customN` field under `meta.validations`. The stream lifts `meta` to the top level, so each record is
+`{"type": ..., "validations": {"custom1": {...}, ...}}` with `type` as the primary key.
+
+- The endpoint needs no extra OAuth scope, takes no paging or filter parameters and returns every entry in one response.
+- `definition` is a list of options for `inclusion` and `multi_inclusion`, a currency code such as `"USD"` for
+  `currency`, and `null` for the other validation types.
+- An object type with no configured custom fields is left out. The test account also returns `Product` with
+  Outreach's built-in picklists (`product_family`, `unit_of_measure`, `classification`).
+- The test account has text, picklist, date and currency fields on `Prospect`, `Account` and `Opportunity`, set up under
+  Admin > Records > (object) > Fields configuration.
+
+### Notes
+
+`prospect_notes` reads `GET /prospectNotes` and `account_notes` reads `GET /accountNotes`. They need the
+`prospectNotes.read` and `accountNotes.read` scopes; a token without them gets 403 `forbidden` with the detail
+`missing scope "prospectNotes.read"`, which the shared 403 filter turns into a `config_error`.
+
+- Both are full refresh. The records have `createdAt` but no `updatedAt`, while `message`, `noteType` and `pinned` can
+  be edited, so a `createdAt` cursor would miss edits. On a live request `sort=updatedAt` returns 400
+  `sort_parameter.unsupported_attribute` and `filter[updatedAt]` returns 400 `filter_parameter.unknown_filter`, so the
+  streams send neither. They page with `page[size]=1000` and `links.next` like the other streams.
+- `opportunityAssociationRule` is write-only in the OpenAPI spec and is not in the schemas.
+- Live responses carry an `opportunity` relationship that the OpenAPI note relationships omit. Both schemas declare it;
+  it is absent from a record when the note has no opportunity.
+- The CI token (`SECRET_SOURCE-OUTREACH_CREDS`) holds both notes scopes since 2026-11-17. The test account has one
+  prospect note and one account note ("Airbyte test account note" on account 1), and both streams are in
+  `integration_tests/configured_catalog.json`.
 
 ### Error handling
 
