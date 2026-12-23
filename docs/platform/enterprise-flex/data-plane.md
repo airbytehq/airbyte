@@ -47,13 +47,109 @@ Before you begin, make sure you've completed the following:
 
 ### Secrets manager requirements {#secrets-manager-requirements}
 
-Enterprise Flex data planes require an external secrets manager for connector credentials. If you register the store configuration in the control plane, the data plane gets that configuration from the control plane. If you configure the store through the data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in each mode, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
+Enterprise Flex data planes require an external secrets manager for connector credentials. If Airbyte registers the store configuration in the control plane, the data plane gets that configuration from the control plane. If Airbyte registers your store to use the configuration in your data plane environment, the data plane uses its local store credentials instead. For details on what the control plane can access in either setup, see [What data leaves your network](../hybrid-deployment.md#what-data-leaves-your-network).
 
 - Use one of Airbyte's supported secrets managers: AWS Secrets Manager, Google Secret Manager, Azure Key Vault, or HashiCorp Vault. For Kubernetes secret manifests and `values.yaml` examples, see [Secret Management](/platform/deploying-airbyte/integrations/secrets).
 - Only access key authentication is supported on data planes at this time.
 - Modifying the configuration of connector secret storage causes existing connectors to fail. Use newly created workspaces with the new data plane whenever possible.
 
 See [Get started with Enterprise Flex](/platform/enterprise-flex/getting-started#self-managed-data-planes) for additional self-managed data plane considerations.
+
+#### Use secret references {#use-secret-references}
+
+Airbyte registers your secret store and determines where its configuration comes from. To switch between the two setups below, contact Airbyte. Changing your Helm values alone doesn't switch your setup.
+
+- If Airbyte registers your store to use the configuration in your data plane environment, you configure the store in the data plane's Helm values. The control plane can't write connector credentials to that store, so you must use secret references instead of entering credential values.
+- If Airbyte registers the store configuration in the control plane, secret references are optional. You can also enter credential values directly.
+
+If your store uses the configuration in your data plane environment and you deploy with version `2.6.0` of the `airbyte-data-plane` Helm chart, use the example for your secret manager below. The examples use the `airbyte-config-secrets` Kubernetes Secret and keys from [Secret Management](../deploying-airbyte/integrations/secrets.md#secrets). Add the settings to your data plane's `values.yaml`, replacing the example region, project ID, vault URL, or tenant ID with your own as applicable.
+
+<Tabs>
+<TabItem value="AWS Secrets Manager" label="AWS Secrets Manager" default>
+
+Add both key references under `workloadLauncher.extraEnv` so the job pod's `init` container can read the AWS access key ID and secret access key. Use the Kubernetes Secret name and key names, not the credentials themselves.
+
+```yaml title="values.yaml"
+secretsManager:
+  type: AWS_SECRET_MANAGER
+  secretName: airbyte-config-secrets
+  awsSecretManager:
+    region: us-west-2
+    accessKeyIdSecretKey: aws-secret-manager-access-key-id
+    secretAccessKeySecretKey: aws-secret-manager-secret-access-key
+workloadLauncher:
+  extraEnv:
+    - name: AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_NAME
+      value: airbyte-config-secrets
+    - name: AWS_SECRET_MANAGER_ACCESS_KEY_ID_REF_KEY
+      value: aws-secret-manager-access-key-id
+    - name: AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_NAME
+      value: airbyte-config-secrets
+    - name: AWS_SECRET_MANAGER_SECRET_ACCESS_KEY_REF_KEY
+      value: aws-secret-manager-secret-access-key
+```
+
+</TabItem>
+<TabItem value="Google Secret Manager" label="Google Secret Manager">
+
+Add the Kubernetes Secret name and the `gcp.json` key under `workloadLauncher.extraEnv` so the job pod's `init` container can read the service account credentials. Don't paste the credentials JSON into `values.yaml`.
+
+```yaml title="values.yaml"
+secretsManager:
+  type: GOOGLE_SECRET_MANAGER
+  secretName: airbyte-config-secrets
+  googleSecretManager:
+    projectId: my-gcp-project
+    credentialsSecretKey: gcp.json
+workloadLauncher:
+  extraEnv:
+    - name: SECRET_STORE_GCP_SECRET_NAME
+      value: airbyte-config-secrets
+    - name: SECRET_STORE_GCP_SECRET_KEY
+      value: gcp.json
+```
+
+</TabItem>
+<TabItem value="Azure Key Vault" label="Azure Key Vault">
+
+Set the Kubernetes Secret name and its client ID and client secret keys under `secretsManager`. The chart supplies the references for the job pod's `init` container automatically, so you don't need any `workloadLauncher.extraEnv` entries for Azure.
+
+```yaml title="values.yaml"
+secretsManager:
+  type: AZURE_KEY_VAULT
+  secretName: airbyte-config-secrets
+  azureKeyVault:
+    vaultUrl: https://my-vault.vault.azure.net/
+    tenantId: "<your-azure-tenant-id>"
+    clientIdSecretKey: azure-key-vault-client-id
+    clientSecretSecretKey: azure-key-vault-client-secret
+```
+
+</TabItem>
+</Tabs>
+
+To use a secret reference:
+
+1. Create the secret directly in the secret manager that serves your connector's workspace. Grant the identity your data plane uses to access the store permission to read the secret.
+2. When you create or update a source or destination, enter `secret_coordinate::<name or path>` as the entire value of the existing secret field. Use the same string in the public API's `configuration` object. The prefix is case-sensitive.
+
+   | Secret manager | Example value | How Airbyte reads the secret |
+   | --- | --- | --- |
+   | AWS Secrets Manager | `secret_coordinate::production/database/password` | Use the secret name or ARN. Airbyte reads the entire `SecretString`. |
+   | Google Secret Manager | `secret_coordinate::database-password` | For a global secret, use the secret ID, not a `projects/...` resource name. Airbyte reads the `latest` version. |
+   | Azure Key Vault | `secret_coordinate::database-password` | Use the secret name. Airbyte converts underscores in the name to hyphens. |
+
+   Each reference identifies a whole secret, not a field inside a JSON secret. Store each credential you need to reference separately.
+
+3. In the Airbyte UI, select **Save & Test** when you create or edit the connector. If the form only offers **Save**, save the connector first. To verify a saved connector, including one configured through the public API or Terraform, open its settings and select **Retest saved source** or **Retest saved destination**, or run a sync that uses the connector. The public API doesn't provide a connection check endpoint.
+
+   The secret field is masked by default when you read back the configuration. To see the reference rather than the mask, use `includeSecretCoordinates=true` on a [supported API endpoint](../operating-airbyte/external-secrets.md#external-secret-references).
+
+If saving fails, confirm that Airbyte registered a secret store for your workspace or organization. The public API can return HTTP 500 (`unexpected-problem`) if no store is registered or if you send a credential value when only the data plane can access the store. A pattern in the connector's schema can also reject the prefixed string.
+
+Saving a reference doesn't verify that the secret exists. If a check or sync reports `That secret was not found in the store! Coordinate: <name>`, check the job pod's `init` container logs. Confirm that the data plane uses the intended store, the secret exists under the specified name, and the `init` container has credentials with permission to read it.
+
+To rotate a credential, update its value in the store without changing the reference, or create a new secret and update the connector field to reference it. Verify the change on the saved connector.
 
 ### Infrastructure prerequisites
 
