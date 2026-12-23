@@ -1,3 +1,4 @@
+# syntax=docker/dockerfile:1
 ### WARNING ###
 # The Java connector Dockerfiles will soon be deprecated.
 # This Dockerfile is not used to build the connector image we publish to DockerHub.
@@ -14,8 +15,11 @@ RUN yum update -y && yum install -y tar openssl && yum clean all
 
 WORKDIR /airbyte
 
+ARG DD_JAVA_AGENT_VERSION=1.70.0
+ARG DD_JAVA_AGENT_SHA256=b9d5b62b74fc9cbbd9234fb9a1d1d6d7dade209349794d267d74d865a0774bb3
 # Add the Datadog Java APM agent
-ADD https://dtdg.co/latest-java-tracer dd-java-agent.jar
+ADD --checksum=sha256:${DD_JAVA_AGENT_SHA256} \
+    https://maven-central.storage-download.googleapis.com/maven2/com/datadoghq/dd-java-agent/${DD_JAVA_AGENT_VERSION}/dd-java-agent-${DD_JAVA_AGENT_VERSION}.jar dd-java-agent.jar
 
 COPY javabase.sh .
 COPY run_with_normalization.sh .
