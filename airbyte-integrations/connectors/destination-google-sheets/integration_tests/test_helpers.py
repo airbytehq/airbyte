@@ -7,6 +7,7 @@ import json
 import os
 from typing import Any, Mapping
 
+import pytest
 from destination_google_sheets.client import GoogleSheetsClient
 from destination_google_sheets.helpers import ConnectionTest, get_spreadsheet_id, get_streams_from_catalog
 from destination_google_sheets.spreadsheet import GoogleSheets
@@ -55,10 +56,16 @@ def test_connection_test_write():
     assert check_result is True
 
 
-def test_get_spreadsheet_id(config: dict = TEST_CONFIG):
-    expected = "1Zi1addRSXvXNf3-fxMhEGlshsgTl6tg76fvzaGjuy50"
-    spreadsheet_id = get_spreadsheet_id(config.get("spreadsheet_id"))
-    assert spreadsheet_id == expected
+@pytest.mark.parametrize(
+    "id_or_url",
+    [
+        "https://docs.google.com/spreadsheets/d/1Zi1addRSXvXNf3-fxMhEGlshsgTl6tg76fvzaGjuy50/edit#gid=0",
+        "https://docs.google.com/spreadsheets/d/1Zi1addRSXvXNf3-fxMhEGlshsgTl6tg76fvzaGjuy50",
+        "1Zi1addRSXvXNf3-fxMhEGlshsgTl6tg76fvzaGjuy50",
+    ],
+)
+def test_get_spreadsheet_id(id_or_url):
+    assert get_spreadsheet_id(id_or_url) == "1Zi1addRSXvXNf3-fxMhEGlshsgTl6tg76fvzaGjuy50"
 
 
 def test_get_streams_from_catalog():

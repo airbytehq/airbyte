@@ -37,6 +37,12 @@ class GoogleSheets:
         """
         try:
             stream = self.open_worksheet(stream_name)
+            # Records are inserted at row 2, so a freeze below the header grows with every sync. Keep only the header frozen.
+            if stream.frozen_rows > 1:
+                stream.frozen_rows = 1
+            # Delete the old rows instead of only clearing them: records are appended as new rows, so cleared rows would pile up.
+            # Keep the header row and row 2, where appending starts.
+            stream.resize(rows=2, cols=stream.cols)
             stream.clear()
         except WorksheetNotFound:
             self.spreadsheet.add_worksheet(stream_name)
