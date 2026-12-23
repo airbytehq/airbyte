@@ -13,6 +13,7 @@ A manifest only source for Productboard. https://www.productboard.com/
 |-------------|-------------|------------|---------------------|----------------------|
 | products | id | DefaultPaginator | ✅ |  ❌  |
 | features | id | DefaultPaginator | ✅ |  ❌  |
+| subfeatures | id | DefaultPaginator | ✅ |  ❌  |
 | components | id | DefaultPaginator | ✅ |  ❌  |
 | companies | id | DefaultPaginator | ✅ |  ❌  |
 | users | id | DefaultPaginator | ✅ |  ❌  |
@@ -20,6 +21,14 @@ A manifest only source for Productboard. https://www.productboard.com/
 | releases | id | DefaultPaginator | ✅ |  ❌  |
 | objectives | id | DefaultPaginator | ✅ |  ❌  |
 | notes | id | DefaultPaginator | ✅ |  ✅  |
+
+The connector reads Productboard API v2. The `notes` stream syncs incrementally on `updatedAt`. The other streams are full refresh only.
+
+### Limitations
+
+- Each record holds only the first page of its relationships. When `relationships.links.next` isn't empty, Productboard has more relationships that the connector doesn't read.
+- Entity types depend on your workspace. If your workspace doesn't have an entity type, for example objectives, Productboard rejects the request and the stream fails. Turn off the stream in that case.
+- Productboard returns `[redacted]` for email addresses and names when the access token doesn't have the `members:pii:read` or `users:pii:read` scope.
 
 ## IP allow list
 
@@ -32,7 +41,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                   |
 |---------|------------|----------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| 1.0.0  | 2026-07-29 | [82735](https://github.com/airbytehq/airbyte/pull/82735) | Migrate to Productboard V2 API; remove deprecated streams |
+| 1.0.0 | 2027-01-05 | [82735](https://github.com/airbytehq/airbyte/pull/82735) | Migrate to Productboard API v2, remove eight streams, add the `subfeatures` stream, and fix the `notes` cursor |
 | 0.0.79 | 2026-11-17 | [93328](https://github.com/airbytehq/airbyte/pull/93328) | Update dependencies |
 | 0.0.78 | 2026-11-10 | [91683](https://github.com/airbytehq/airbyte/pull/91683) | Update dependencies |
 | 0.0.77 | 2026-11-03 | [90347](https://github.com/airbytehq/airbyte/pull/90347) | Replace single-child `CompositeErrorHandler` blocks with their `DefaultErrorHandler` (no behavior change) |
