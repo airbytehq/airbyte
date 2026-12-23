@@ -12,7 +12,7 @@ This page contains the setup guide and reference information for the Notion sour
 To authenticate the Notion source connector, you need to use **one** of the following two methods:
 
 - OAuth2.0 authorization (recommended for Airbyte Cloud)
-- Access Token
+- Access token
 
 <!-- env:cloud -->
 
@@ -41,23 +41,23 @@ You must be the owner of the Notion workspace to create a new integration associ
 
 ### Step 2: Share pages and acquire authorization credentials
 
-#### Access Token (Cloud and Open Source)
+#### Access token (Cloud and Open Source)
 
-If you are authenticating via Access Token, you will need to manually share each page you want to sync with Airbyte.
+If you are authenticating with an access token, you will need to manually share each page you want to sync with Airbyte.
 
 1. Navigate to the page(s) you want to share with Airbyte. Click the **•••** menu at the top right of the page, select **Add connections**, and choose the integration you created in Step 1.
-2. Once you have selected all the pages to share, you can find and copy the Access Token from the **Secrets** tab of your Notion integration's page. Then proceed to [setting up the connector in Airbyte](#step-3-set-up-the-notion-connector-in-airbyte).
+2. Once you have selected all the pages to share, you can find and copy the access token from the **Secrets** tab of your Notion integration's page. Then proceed to [setting up the connector in Airbyte](#step-3-set-up-the-notion-connector-in-airbyte).
 
 <!-- env:oss -->
 
 #### OAuth2.0 (Open Source only)
 
-If you are authenticating via OAuth2.0 for **Airbyte Open Source**, you will need to make your integration public and acquire your Client ID, Client Secret and Access Token.
+If you are authenticating via OAuth2.0 for **Airbyte Open Source**, you will need to make your integration public and acquire your client ID, client secret and access token.
 
 1. Navigate to the **Distribution** tab in your integration page, and toggle the switch to make the integration public.
 2. Fill out the required fields in the **Organization information** and **OAuth Domain & URIs** section, then click **Submit**.
-3. Navigate to the **Secrets** tab to find your Client ID and Client Secret.
-4. You need to use your integration's authorization URL to set the necessary page permissions and send a request to obtain your Access Token. A thorough explanation of the necessary steps is provided in the [official Notion documentation](https://developers.notion.com/docs/authorization#public-integration-auth-flow-set-up). Once you have your Client ID, Client Secret and Access Token, you are ready to proceed to the next step.
+3. Navigate to the **Secrets** tab to find your client ID and client secret.
+4. You need to use your integration's authorization URL to set the necessary page permissions and send a request to obtain your access token. A thorough explanation of the necessary steps is provided in the [official Notion documentation](https://developers.notion.com/docs/authorization#public-integration-auth-flow-set-up). Once you have your client ID, client secret and access token, you are ready to proceed to the next step.
 <!-- /env:oss -->
 
 ### Step 3: Set up the Notion connector in Airbyte
@@ -66,25 +66,25 @@ If you are authenticating via OAuth2.0 for **Airbyte Open Source**, you will nee
 2. In the left navigation bar, click **Sources**. In the top-right corner, click **New source**.
 3. Find and select **Notion** from the list of available sources.
 4. Enter a **Source name** of your choosing.
-5. Choose the method of authentication from the dropdown menu:
+5. Under **Authentication method**, choose how to connect to Notion:
 
 <!-- env:cloud -->
 
 #### Authentication for Airbyte Cloud
 
 - **OAuth2.0** (Recommended): Click **Authenticate your Notion account**. When the popup appears, click **Select pages**. Check the pages you want to give Airbyte access to, and click **Allow access**.
-- **Access Token**: Copy and paste the Access Token found in the **Secrets** tab of your private integration's page.
+- **Access token**: Copy and paste the access token found in the **Secrets** tab of your private integration's page.
 <!-- /env:cloud -->
 
 <!-- env:oss -->
 
 #### Authentication for Airbyte Open Source
 
-- **Access Token**: Copy and paste the Access Token found in the **Secrets** tab of your private integration's page.
-- **OAuth2.0**: Copy and paste the Client ID, Client Secret and Access Token you acquired after setting up your public integration.
+- **Access token**: Copy and paste the access token found in the **Secrets** tab of your private integration's page.
+- **OAuth2.0**: Copy and paste the client ID, client secret and access token you acquired after setting up your public integration.
 <!-- /env:oss -->
 
-6. (Optional) You may optionally provide a **Start Date** using the provided datepicker, or by programmatically entering a UTC date and time in the format: `YYYY-MM-DDTHH:mm:ss.SSSZ`. During incremental syncs, only data generated after this date is replicated. If left blank, the start date defaults to two years before the current date.
+6. (Optional) You may optionally provide a **Start date** using the provided datepicker, or by programmatically entering a UTC date and time in the format: `YYYY-MM-DDTHH:mm:ss.SSSZ`. During incremental syncs, only data generated after this date is replicated. If left blank, the start date defaults to two years before the current date.
 7. Click **Set up source** and wait for the tests to complete.
 
 ## Supported sync modes
@@ -126,6 +126,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 4.0.35 | 2026-12-10 | [94373](https://github.com/airbytehq/airbyte/pull/94373) | Use sentence case for setup form labels. |
 | 4.0.34 | 2026-11-17 | [93282](https://github.com/airbytehq/airbyte/pull/93282) | Update dependencies |
 | 4.0.33 | 2026-11-10 | [91664](https://github.com/airbytehq/airbyte/pull/91664) | Update dependencies |
 | 4.0.32 | 2026-11-03 | [90393](https://github.com/airbytehq/airbyte/pull/90393) | Consolidate each stream's error handling into a single error handler |
