@@ -198,7 +198,7 @@ The Uptick connector syncs data from the following streams, organized by functio
 
 ### API version and fields
 
-Every stream except `task_profitability` reads a pinned Uptick endpoint under `/api/v2.16/`. The `task_profitability` stream reads the intelligence report at `/api/v2/intelligencereports/profitability_by_task/`, which resolves to whichever minor version Uptick currently treats as the latest.
+Every stream reads a pinned Uptick endpoint under `/api/v2.16/`. Before version 2.2.0, the `task_profitability` stream read `/api/v2/intelligencereports/profitability_by_task/`, which resolves to whichever minor version Uptick currently treats as the latest.
 
 Each stream requests a fixed list of fields using Uptick's sparse fieldsets, so a stream carries a curated subset of what the endpoint can return rather than every field. Fields that Uptick adds later show up only after the connector is updated. Uptick keeps roughly three minor API versions live at a time and retires the oldest, so connector releases that move to a newer minor version can add, rename, or remove fields. The [Uptick API patch notes](https://support.uptickhq.com/en/articles/6728314-uptick-api-overview-and-patch-notes) list what changed in each version.
 
@@ -211,6 +211,13 @@ Before version 1.2.0, the connector re-rendered each attribute through a templat
 ### Relationship fields
 
 Uptick returns related records in a JSON:API `relationships` object. The connector flattens each relationship into a scalar `<relationship>_id` column, such as `client_id` on `clientcontacts` or `property_id` on `propertycontacts`. Use these columns to join streams in your destination.
+
+From version 2.2.0, these columns link quotes, contracts, and routines:
+
+- `tasks.source_service_quote_id` and `billingcontracts.source_servicequote_id` join `servicequotes.id`, and `tasks.source_defect_quote_id` joins `defectquotes.id`.
+- `routines.routineservicelevel_id` joins `routineservicelevels.id`.
+- `properties.parent_property_id` joins `properties.id`.
+- `billingcontractlineitems.levels` and the `routineserviceleveltypes` column on `servicequotefixedlineitems` and `servicequotedoandchargelineitems` are arrays of related-record references, because each line item can have several.
 
 Prompt data spans three streams, and Uptick reworked its prompt model in API v2.15, so those joins are worth spelling out:
 
@@ -294,6 +301,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------------- | -------------- | ---------------- |
+| 2.2.0 | 2026-12-22 | [94601](https://github.com/airbytehq/airbyte/pull/94601) | Add quote, contract, routine, and parent property link fields and appointment attendance fields; pin `task_profitability` to API v2.16 |
 | 2.1.6 | 2026-11-10 | [91768](https://github.com/airbytehq/airbyte/pull/91768) | Update dependencies |
 | 2.1.5 | 2026-11-03 | [90817](https://github.com/airbytehq/airbyte/pull/90817) | Update dependencies |
 | 2.1.4 | 2026-10-27 | [90093](https://github.com/airbytehq/airbyte/pull/90093) | Update dependencies |

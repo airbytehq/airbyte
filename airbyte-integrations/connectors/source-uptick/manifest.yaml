@@ -485,7 +485,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[Task]: id,created,updated,deleted,ref,description,is_active,inactive_date,extra_fields,due,due_after,pm_date,tolerance_start,tolerance_end,invoiced_date,name,scope_of_works,address,coord_lat,coord_lng,access_note,access_window,access_procedure,access_schedule,access_code,internal_note,workorder_url,technician_note,partner_uid,priority,sla_incident_notification_at,sla_due_inprogress,sla_due_inspected,charge_type,notes,invoice_note,estimated_duration,authorisation_name,authorisation_note,authorisation_ref,authorisation_amount,authorisation_date,contractor_note,status_changed_inprogress,status_changed_inspected,status_changed_complete,app_link,timezone,bulk_email_last_sent_at,contractor_authorisation_limit,category,servicegroup,client,property,billingcard,assigned_to,assigned_office,salesperson,technician,round,tags,branch,supporting_technicians,costcentre,parent_task,author,contractor,contractor_assigned_technician,updated_by,status,zone,required_accreditationtypes,project,sla,callout
+          fields[Task]: id,created,updated,deleted,ref,description,is_active,inactive_date,extra_fields,due,due_after,pm_date,tolerance_start,tolerance_end,invoiced_date,name,scope_of_works,address,coord_lat,coord_lng,access_note,access_window,access_procedure,access_schedule,access_code,internal_note,workorder_url,technician_note,partner_uid,priority,sla_incident_notification_at,sla_due_inprogress,sla_due_inspected,charge_type,notes,invoice_note,estimated_duration,authorisation_name,authorisation_note,authorisation_ref,authorisation_amount,authorisation_date,contractor_note,status_changed_inprogress,status_changed_inspected,status_changed_complete,app_link,timezone,bulk_email_last_sent_at,contractor_authorisation_limit,category,servicegroup,client,property,billingcard,assigned_to,assigned_office,salesperson,technician,round,tags,branch,supporting_technicians,costcentre,parent_task,author,contractor,contractor_assigned_technician,updated_by,status,zone,required_accreditationtypes,project,sla,callout,source_service_quote,source_defect_quote
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -827,6 +827,14 @@ streams:
             type:
               - integer
               - "null"
+          source_service_quote_id:
+            type:
+              - integer
+              - "null"
+          source_defect_quote_id:
+            type:
+              - integer
+              - "null"
     transformations:
       - type: DpathFlattenFields
         field_path:
@@ -983,6 +991,19 @@ streams:
               - callout_id
             value:
               '{{ record["relationships"]["callout"]["data"]["id"] if record["relationships"].get("callout",
+              {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - source_service_quote_id
+            value:
+              '{{ record["relationships"]["source_service_quote"]["data"]["id"] if
+              record["relationships"].get("source_service_quote", {}).get("data") else "None"
+              }}'
+          - type: AddedFieldDefinition
+            path:
+              - source_defect_quote_id
+            value:
+              '{{ record["relationships"]["source_defect_quote"]["data"]["id"] if record["relationships"].get("source_defect_quote",
               {}).get("data") else "None" }}'
   - type: DeclarativeStream
     name: taskcategories
@@ -1326,7 +1347,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[Property]: id,created,updated,address,coords,timezone,access_inductionreq,access_logbookreq,access_schedule,billing_manual,building_tenancies,client_signature_required,name,ref,report_manual,status,bsecure_resolved_guid,extra_fields,tags,client,branch,account_manager
+          fields[Property]: id,created,updated,address,coords,timezone,access_inductionreq,access_logbookreq,access_schedule,billing_manual,building_tenancies,client_signature_required,name,ref,report_manual,status,bsecure_resolved_guid,extra_fields,tags,client,branch,account_manager,parent_property
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -1434,6 +1455,10 @@ streams:
             type:
               - integer
               - "null"
+          parent_property_id:
+            type:
+              - integer
+              - "null"
     transformations:
       - type: DpathFlattenFields
         field_path:
@@ -1463,6 +1488,12 @@ streams:
               - account_manager_id
             value:
               '{{ record["relationships"]["account_manager"]["data"]["id"] if record["relationships"].get("account_manager",
+              {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - parent_property_id
+            value:
+              '{{ record["relationships"]["parent_property"]["data"]["id"] if record["relationships"].get("parent_property",
               {}).get("data") else "None" }}'
   - type: DeclarativeStream
     name: invoices
@@ -2345,7 +2376,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[Routine]: id,created,updated,display_name,due,tolerance_period_start,tolerance_period_end,status,is_processing
+          fields[Routine]: id,created,updated,display_name,due,tolerance_period_start,tolerance_period_end,status,is_processing,routineservicelevel
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -2401,10 +2432,22 @@ streams:
             type:
               - boolean
               - "null"
+          routineservicelevel_id:
+            type:
+              - integer
+              - "null"
     transformations:
       - type: DpathFlattenFields
         field_path:
           - attributes
+      - type: AddFields
+        fields:
+          - type: AddedFieldDefinition
+            path:
+              - routineservicelevel_id
+            value:
+              '{{ record["relationships"]["routineservicelevel"]["data"]["id"] if record["relationships"].get("routineservicelevel",
+              {}).get("data") else "None" }}'
   - type: DeclarativeStream
     name: billingcards
     primary_key:
@@ -5258,7 +5301,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[Appointment]: id,created,updated,status,subject,scheduled_start,scheduled_end,scheduler,notes,address,last_reminder_sent,timezone,attendance,category,routine,technicians,task
+          fields[Appointment]: id,created,updated,status,subject,scheduled_start,scheduled_end,scheduler,notes,address,last_reminder_sent,timezone,attendance,attendance_status,attendance_minutes,category,routine,technicians,task
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -5333,6 +5376,14 @@ streams:
             type:
               - string
               - "null"
+          attendance_status:
+            type:
+              - string
+              - "null"
+          attendance_minutes:
+            type:
+              - integer
+              - "null"
           category_id:
             type:
               - integer
@@ -5393,7 +5444,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[BillingContract]: id,created,updated,name,type,property,billingcard,recurrence,invoice_mode,is_active,start_date,finish_date,review_date,send_invoice,author,authorisation,authorisation_ref,next_due,value,annual_value,period_begin,period_end,notes,priceincrease_policy,priceincrease_auto_next_date,priceincrease_auto_percentage,extra_fields
+          fields[BillingContract]: id,created,updated,name,type,property,billingcard,recurrence,invoice_mode,is_active,start_date,finish_date,review_date,send_invoice,author,authorisation,authorisation_ref,next_due,value,annual_value,period_begin,period_end,notes,priceincrease_policy,priceincrease_auto_next_date,priceincrease_auto_percentage,extra_fields,source_servicequote
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -5525,6 +5576,10 @@ streams:
             type:
               - object
               - "null"
+          source_servicequote_id:
+            type:
+              - integer
+              - "null"
     transformations:
       - type: RemoveFields
         field_pointers:
@@ -5552,6 +5607,12 @@ streams:
             value:
               '{{ record["relationships"]["author"]["data"]["id"] if record["relationships"].get("author",
               {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - source_servicequote_id
+            value:
+              '{{ record["relationships"]["source_servicequote"]["data"]["id"] if record["relationships"].get("source_servicequote",
+              {}).get("data") else "None" }}'
   - type: DeclarativeStream
     name: billingcontractlineitems
     primary_key:
@@ -5567,7 +5628,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[BillingContractLineItem]: id,created,updated,billingcontract,visible,product,description,unit_price,all_routines,price_period,type
+          fields[BillingContractLineItem]: id,created,updated,billingcontract,visible,product,description,unit_price,all_routines,price_period,type,levels
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -5627,6 +5688,9 @@ streams:
             type:
               - string
               - "null"
+          levels:
+            type:
+              - array
     transformations:
       - type: RemoveFields
         field_pointers:
@@ -5648,6 +5712,12 @@ streams:
             value:
               '{{ record["relationships"]["product"]["data"]["id"] if record["relationships"].get("product",
               {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - levels
+            value:
+              '{{ record["relationships"]["levels"]["data"] if record["relationships"].get("levels")
+              else [] }}'
   - type: DeclarativeStream
     name: defectquotelineitems
     primary_key:
@@ -5806,7 +5876,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[ServiceLineItem]: id,servicequote,description,quantity,unit_price,billingcontract_type,index,estimated_duration,taxcode,taxrate,annual_tax,annual_subtotal,created,updated
+          fields[ServiceLineItem]: id,servicequote,routineservicetype,routineserviceleveltypes,description,quantity,unit_price,billingcontract_type,index,estimated_duration,taxcode,taxrate,annual_tax,annual_subtotal,created,updated
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -5829,6 +5899,13 @@ streams:
             type:
               - integer
               - "null"
+          routineservicetype_id:
+            type:
+              - integer
+              - "null"
+          routineserviceleveltypes:
+            type:
+              - array
           description:
             type:
               - string
@@ -5896,6 +5973,18 @@ streams:
             value:
               '{{ record["relationships"]["servicequote"]["data"]["id"] if record["relationships"].get("servicequote",
               {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - routineservicetype_id
+            value:
+              '{{ record["relationships"]["routineservicetype"]["data"]["id"] if record["relationships"].get("routineservicetype",
+              {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - routineserviceleveltypes
+            value:
+              '{{ record["relationships"]["routineserviceleveltypes"]["data"] if record["relationships"].get("routineserviceleveltypes")
+              else [] }}'
   - type: DeclarativeStream
     name: servicequotedoandchargelineitems
     primary_key:
@@ -5911,7 +6000,7 @@ streams:
           page[size]: "1000"
           ordering: -updated
           show_deleted: "true"
-          fields[ServiceLineItem]: id,servicequote,description,quantity,unit_price,billingcontract_type,index,estimated_duration,taxcode,taxrate,annual_tax,site_price,annual_subtotal,service_price,created,updated
+          fields[ServiceLineItem]: id,servicequote,routineservicetype,routineserviceleveltypes,description,quantity,unit_price,billingcontract_type,index,estimated_duration,taxcode,taxrate,annual_tax,site_price,annual_subtotal,service_price,created,updated
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -5934,6 +6023,13 @@ streams:
             type:
               - integer
               - "null"
+          routineservicetype_id:
+            type:
+              - integer
+              - "null"
+          routineserviceleveltypes:
+            type:
+              - array
           description:
             type:
               - string
@@ -6011,6 +6107,18 @@ streams:
             value:
               '{{ record["relationships"]["servicequote"]["data"]["id"] if record["relationships"].get("servicequote",
               {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - routineservicetype_id
+            value:
+              '{{ record["relationships"]["routineservicetype"]["data"]["id"] if record["relationships"].get("routineservicetype",
+              {}).get("data") else "None" }}'
+          - type: AddedFieldDefinition
+            path:
+              - routineserviceleveltypes
+            value:
+              '{{ record["relationships"]["routineserviceleveltypes"]["data"] if record["relationships"].get("routineserviceleveltypes")
+              else [] }}'
   - type: DeclarativeStream
     name: servicequoteproductlineitems
     primary_key:
@@ -7673,7 +7781,7 @@ streams:
       type: SimpleRetriever
       requester:
         type: HttpRequester
-        url: '{{ config["base_url"] }}/api/v2/intelligencereports/profitability_by_task/'
+        url: '{{ config["base_url"] }}/api/v2.16/intelligencereports/profitability_by_task/'
         http_method: GET
         authenticator:
           $ref: "#/definitions/linked/HttpRequester/authenticator"

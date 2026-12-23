@@ -35,7 +35,7 @@ def _read_stream(status_code: int, response_body: str) -> tuple[int, list, list[
         catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
         with HttpMocker() as http_mocker:
             token_request = HttpRequest(f"{_BASE_URL}/api/oauth2/token/", body=_TOKEN_REQUEST_BODY)
-            stream_request = HttpRequest(f"{_BASE_URL}/api/v2/intelligencereports/profitability_by_task/", query_params=ANY_QUERY_PARAMS)
+            stream_request = HttpRequest(f"{_BASE_URL}/api/v2.16/intelligencereports/profitability_by_task/", query_params=ANY_QUERY_PARAMS)
             http_mocker.post(token_request, HttpResponse('{"access_token": "token", "expires_in": 3600}', 200))
             http_mocker.get(stream_request, HttpResponse(response_body, status_code))
             output = read(get_source(config, catalog), config, catalog)
@@ -74,7 +74,7 @@ def test_task_profitability_accepts_date_only_state_cursor() -> None:
     catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.incremental).build()
     token_request = HttpRequest(f"{_BASE_URL}/api/oauth2/token/", body=_TOKEN_REQUEST_BODY)
     stream_request = HttpRequest(
-        f"{_BASE_URL}/api/v2/intelligencereports/profitability_by_task/",
+        f"{_BASE_URL}/api/v2.16/intelligencereports/profitability_by_task/",
         query_params={"updatedsince": "2025-09-03T00:00:00.000000+0000"},
     )
     with HttpMocker() as http_mocker:

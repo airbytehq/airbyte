@@ -285,7 +285,8 @@ def test_cursor_pagination_sends_bare_cursor_and_preserves_next_cursor() -> None
 def test_jsonapi_streams_use_cursor_pagination_and_page_size() -> None:
     manifest_path = Path(__file__).resolve().parents[2] / "manifest.yaml"
     manifest = yaml.safe_load(manifest_path.read_text())
-    jsonapi_streams = [stream for stream in manifest["streams"] if "/api/v2.16/" in stream["retriever"]["requester"]["url"]]
+    assert all("/api/v2.16/" in stream["retriever"]["requester"]["url"] for stream in manifest["streams"])
+    jsonapi_streams = [stream for stream in manifest["streams"] if stream["name"] != "task_profitability"]
 
     assert len(jsonapi_streams) == 54
     for stream in jsonapi_streams:
