@@ -1,5 +1,6 @@
 # See [Connector Acceptance Tests](https://docs.airbyte.com/connector-development/testing-connectors/connector-acceptance-tests-reference)
 # for more information about how to configure these tests
+# CI-only change to request a Notion integration test run.
 connector_image: airbyte/source-notion:dev
 test_strictness_level: high
 acceptance_tests:
