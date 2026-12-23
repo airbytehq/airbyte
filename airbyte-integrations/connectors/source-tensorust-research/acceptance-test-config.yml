@@ -1,0 +1,21 @@
+connector_image: airbyte/source-tensorust-research:dev
+acceptance_tests:
+  spec:
+    tests:
+      - spec_path: "manifest.yaml"
+  connection:
+    tests:
+      - config_path: "integration_tests/config.json"
+        status: "succeed"
+  discovery:
+    tests:
+      - config_path: "integration_tests/config.json"
+  basic_read:
+    tests:
+      - config_path: "integration_tests/config.json"
+        configured_catalog_path: "integration_tests/configured_catalog.json"
+        empty_streams: []
+  incremental:
+    bypass_reason: "The endpoint has no cursor or change history."
+  full_refresh:
+    bypass_reason: "The latest public sample can change membership, metrics and snapshot IDs between reads. Unit tests exercise full refresh with fixed snapshots."

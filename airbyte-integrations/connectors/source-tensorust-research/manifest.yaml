@@ -1,0 +1,192 @@
+version: 7.49.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - sample_status
+
+# Serialize requests to the same cached public feed.
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 1
+  max_concurrency: 1
+
+definitions:
+  requester:
+    type: HttpRequester
+    url_base: https://tools.tensorust.com/research-feeds/
+    path: "{{ 'linkedin-jobs' if config['source']['product'] == 'linkedin-jobs' else 'instagram-posts' }}"
+    http_method: GET
+    use_cache: true
+    request_parameters: >-
+      {{ {'format': 'json', 'channel': 'airbyte', 'keywords': config['source']['keywords'], 'location': config['source']['location']}
+         if config['source']['product'] == 'linkedin-jobs'
+         else {'format': 'json', 'channel': 'airbyte', 'target': config['source']['target']} }}
+    # An unavailable profile or throttled feed must not replace a destination with an empty result.
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 0
+      response_filters:
+        - type: HttpResponseFilter
+          action: FAIL
+          http_codes: [400, 401, 403, 404, 422]
+          failure_type: config_error
+          error_message: "Check the public search term and location or public profile name."
+        - type: HttpResponseFilter
+          action: FAIL
+          http_codes: [502, 503]
+          failure_type: transient_error
+          error_message: "The sample is temporarily unavailable. Wait at least 15 minutes before syncing again."
+        - type: HttpResponseFilter
+          action: RATE_LIMITED
+          http_codes: [429]
+          failure_type: transient_error
+          error_message: "Wait at least 15 minutes before syncing again."
+
+streams:
+  - type: DeclarativeStream
+    name: research_items
+    primary_key: [id]
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [items]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/research_items"
+  - type: DeclarativeStream
+    name: sample_status
+    primary_key: [id]
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [sample_status]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/sample_status"
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    required: [source]
+    properties:
+      source:
+        title: Public sample
+        description: Query terms or the public username are sent to Tensorust in a URL and may appear in logs. Use only public inputs.
+        type: object
+        oneOf:
+          - title: LinkedIn jobs
+            type: object
+            required: [product, keywords, location]
+            properties:
+              product:
+                type: string
+                const: linkedin-jobs
+                order: 0
+              keywords:
+                title: Job keywords
+                type: string
+                minLength: 1
+                maxLength: 100
+                pattern: '^[^\x00-\x1f]*\S[^\x00-\x1f]*$'
+                examples: ["software engineer"]
+                order: 1
+              location:
+                title: Location
+                type: string
+                minLength: 1
+                maxLength: 100
+                pattern: '^[^\x00-\x1f]*\S[^\x00-\x1f]*$'
+                examples: ["United Kingdom"]
+                order: 2
+          - title: Instagram posts
+            type: object
+            required: [product, target]
+            properties:
+              product:
+                type: string
+                const: instagram-posts
+                order: 0
+              target:
+                title: Public Instagram username
+                description: Enter the profile name without the @ sign or a URL.
+                type: string
+                pattern: '^[A-Za-z0-9_](?:[A-Za-z0-9._]{0,28}[A-Za-z0-9_])?$'
+                examples: ["instagram"]
+                order: 1
+
+schemas:
+  research_items:
+    type: object
+    additionalProperties: true
+    required: [id]
+    properties:
+      id:
+        type: string
+      sample_id:
+        type: ["null", string]
+      product:
+        type: ["null", string]
+      observed_at:
+        type: ["null", string]
+        format: date-time
+      published_at:
+        type: ["null", string]
+        format: date-time
+      url:
+        type: ["null", string]
+      title:
+        type: ["null", string]
+      description:
+        type: ["null", string]
+      employer:
+        type: ["null", string]
+      location:
+        type: ["null", string]
+      salary:
+        type: ["null", string]
+      profile:
+        type: ["null", string]
+      likes:
+        type: ["null", integer]
+      comments:
+        type: ["null", integer]
+  sample_status:
+    type: object
+    additionalProperties: true
+    required: [id]
+    properties:
+      id:
+        type: string
+      product:
+        type: ["null", string]
+      observed_at:
+        type: ["null", string]
+        format: date-time
+      item_count:
+        type: ["null", integer]
+      cap_reached:
+        type: ["null", boolean]
+      warnings:
+        type: ["null", array]
+        items:
+          type: string
+      review_url:
+        type: ["null", string]
+      upgrade_url:
+        type: ["null", string]
