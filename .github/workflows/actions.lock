@@ -415,6 +415,7 @@ workflows:
         - 'peter-evans/create-or-update-comment@71345be0265236311c031f5c7866368bd1eff043'
     '.github/workflows/verify-actions-lockfile.yml':
         - 'actions/checkout@v7.0.1'
+        - 'astral-sh/setup-uv@v10.4.2'
         - 'github/gh-actions-lock@verify/v0.5.1'
     '.github/workflows/version-yank-command.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
@@ -606,6 +607,11 @@ dependencies:
     'astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e':
         ref: 'v6.8.0'
         commit: 'sha1-d0cc045d04ccac9d8b7881df0226f9e82c39688e'
+        owner_id: 115962839
+        repo_id: 846733598
+    'astral-sh/setup-uv@v10.4.2':
+        ref: 'v10.4.2'
+        commit: 'sha1-36300bab3f61b84e19f32b6bd26b7897f3c7e951'
         owner_id: 115962839
         repo_id: 846733598
     'astral-sh/setup-uv@v5':
