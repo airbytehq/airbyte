@@ -19,7 +19,7 @@ This page contains the setup guide and reference information for the [Amazon Sel
 **For Airbyte Cloud:**
 
 - AWS Environment
-- AWS Region
+- Marketplace
 - AWS Seller Partner Account Type
 - Granted OAuth access
 
@@ -30,7 +30,7 @@ This page contains the setup guide and reference information for the [Amazon Sel
 **For Airbyte Open Source:**
 
 - AWS Environment
-- AWS Region
+- Marketplace
 - AWS Seller Partner Account Type
 - LWA Client Id
 - LWA Client Secret
@@ -38,9 +38,11 @@ This page contains the setup guide and reference information for the [Amazon Sel
 
 <!-- /env:oss -->
 
-## Supported regions
+## Supported marketplaces
 
-The connector supports the following Amazon marketplace regions: AE (United Arab Emirates), AU (Australia), BE (Belgium), BR (Brazil), CA (Canada), DE (Germany), EG (Egypt), ES (Spain), FR (France), GB (United Kingdom), IE (Ireland), IN (India), IT (Italy), JP (Japan), MX (Mexico), NL (Netherlands), PL (Poland), SA (Saudi Arabia), SE (Sweden), SG (Singapore), TR (Turkey), UK (United Kingdom), and US (United States).
+Each source replicates a single Amazon marketplace, selected with the **Marketplace** setting. To sync several marketplaces, create one source per marketplace.
+
+The connector supports the following Amazon marketplaces: AE (United Arab Emirates), AU (Australia), BE (Belgium), BR (Brazil), CA (Canada), DE (Germany), EG (Egypt), ES (Spain), FR (France), GB (United Kingdom), IE (Ireland), IN (India), IT (Italy), JP (Japan), MX (Mexico), NL (Netherlands), PL (Poland), SA (Saudi Arabia), SE (Sweden), SG (Singapore), TR (Turkey), UK (United Kingdom), and US (United States).
 
 Both GB and UK refer to the United Kingdom marketplace and can be used interchangeably. For the complete list of Amazon marketplace IDs, see the [Amazon SP-API documentation](https://developer-docs.amazon.com/sp-api/docs/marketplace-ids).
 
@@ -607,7 +609,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | 7.2.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the `NonAmazonOrders` and `NonAmazonOrderItems` streams for orders of the Non-Amazon marketplace of the US, such as Multi-Channel Fulfillment orders. See [Non-Amazon orders](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#non-amazon-orders). |
-| 7.1.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the optional **Additional Marketplaces** setting to sync several marketplaces of the same Selling Partner API endpoint from one source. Add the marketplace of a record to every stream that is requested for a marketplace: `marketplaceId` in the report and Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. Refresh the source schema to add the new columns. See [Multiple marketplaces](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#multiple-marketplaces). |
+| 7.1.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the optional **Additional Marketplaces** setting to sync several marketplaces of the same Selling Partner API endpoint from one source. Add the marketplace of a record to every stream that is requested for a marketplace: `marketplaceId` in the report and Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. Refresh the source schema to add the new columns. Rename the label of the `region` setting from **AWS Region** to **Marketplace**; the setting and its values are unchanged ([85252](https://github.com/airbytehq/airbyte/pull/85252)). See [Multiple marketplaces](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#multiple-marketplaces). |
 | 7.0.6 | 2026-12-21 | [94537](https://github.com/airbytehq/airbyte/pull/94537) | Add `afn-fc-transfer-quantity`, `afn-onhand-buyable-quantity`, `store`, and the European `afn-fulfillable-quantity-local` and `afn-fulfillable-quantity-remote` columns to the `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA` schema, and `Store` to the `GET_LEDGER_DETAIL_VIEW_DATA` and `GET_LEDGER_SUMMARY_VIEW_DATA` schemas. |
 | 7.0.5 | 2026-11-17 | [90445](https://github.com/airbytehq/airbyte/pull/90445) | Update dependencies |
 | 7.0.4 | 2026-11-16 | [92536](https://github.com/airbytehq/airbyte/pull/92536) | Fix date parsing for the Seller Feedback report when Amazon returns 4-digit years. |
