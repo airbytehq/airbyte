@@ -733,6 +733,13 @@ definitions:
           api_token: "{{ config['api_key'] }}"
         request_body_json: {}
         path: customers/{{ stream_partition.customer_id }}/credits/ledger
+        error_handler:
+          type: DefaultErrorHandler
+          # An account with a lower limit can reject the same request more than five times, the default.
+          max_retries: 10
+          backoff_strategies:
+          - type: WaitTimeFromHeader
+            header: Retry-After
         request_parameters:
           entry_status: committed
       record_selector:
@@ -1103,6 +1110,13 @@ definitions:
           api_token: "{{ config['api_key'] }}"
         request_body_json: {}
         path: subscriptions/{{ stream_partition.subscription_id }}/usage
+        error_handler:
+          type: DefaultErrorHandler
+          # An account with a lower limit can reject the same request more than five times, the default.
+          max_retries: 10
+          backoff_strategies:
+          - type: WaitTimeFromHeader
+            header: Retry-After
         request_parameters:
           group_by: "{{ config.get('subscription_usage_grouping_key', '') }}"
           granularity: day
@@ -1779,6 +1793,13 @@ streams:
         api_token: "{{ config['api_key'] }}"
       request_body_json: {}
       path: subscriptions/{{ stream_partition.subscription_id }}/usage
+      error_handler:
+        type: DefaultErrorHandler
+        # An account with a lower limit can reject the same request more than five times, the default.
+        max_retries: 10
+        backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
       request_parameters:
         group_by: "{{ config.get('subscription_usage_grouping_key', '') }}"
         granularity: day
@@ -2447,6 +2468,13 @@ streams:
         api_token: "{{ config['api_key'] }}"
       request_body_json: {}
       path: customers/{{ stream_partition.customer_id }}/credits/ledger
+      error_handler:
+        type: DefaultErrorHandler
+        # An account with a lower limit can reject the same request more than five times, the default.
+        max_retries: 10
+        backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
       request_parameters:
         entry_status: committed
     record_selector:
@@ -2804,7 +2832,7 @@ concurrency_level:
   type: ConcurrencyLevel
   # One worker creates partitions while the queue is full, so two workers leave a single reader for
   # `credits_ledger_entries`. A fourth worker helps only when Orb takes more than about 220 ms to answer,
-  # and it can use up the retries on accounts with a lower limit (5 requests per second in test mode).
+  # and it causes more 429 answers on accounts with a lower limit (5 requests per second in test mode).
   default_concurrency: 3
 api_budget:
   type: HTTPAPIBudget

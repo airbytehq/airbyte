@@ -1,12 +1,14 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
 import time
+from types import SimpleNamespace
 
 import pytest
 import requests
 import requests_mock
 
 from airbyte_cdk.models import SyncMode
+from airbyte_cdk.sources.streams.http import rate_limiting
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import read
 
@@ -84,6 +86,32 @@ def test_tenth_request_waits_for_the_next_second(get_source, stream, parent_path
     # nine requests fit in the first second, so the tenth waits for the window
     assert sent_at[8] - sent_at[0] < 0.9
     assert 0.9 <= sent_at[9] - sent_at[0] < 1.9
+
+
+@pytest.mark.parametrize(
+    "stream, parent_path, child_path",
+    [
+        ("credits_ledger_entries", "customers", "customers/id-1/credits/ledger"),
+        ("subscription_usage", "subscriptions", "subscriptions/id-1/usage"),
+    ],
+)
+def test_request_succeeds_after_ten_rate_limit_answers(get_source, monkeypatch, stream, parent_path, child_path) -> None:
+    waits = []
+    monkeypatch.setattr(rate_limiting, "time", SimpleNamespace(sleep=waits.append))
+    monkeypatch.setattr("backoff._sync.time", SimpleNamespace(sleep=lambda seconds: None))
+    source, catalog = _source(get_source, stream)
+    parent = {"id": "id-1", "plan": {"id": "plan-1"}, "customer": {"id": "customer-1"}, "created_at": "2025-01-01T12:00:00Z"}
+    rejected = {"status_code": 429, "headers": {"Retry-After": "7"}, "json": {"title": "Too many requests"}}
+
+    with requests_mock.Mocker() as mocker:
+        mocker.get(f"{_BASE_URL}/{parent_path}", json={"data": [parent]})
+        child = mocker.get(f"{_BASE_URL}/{child_path}", [rejected] * 10 + [{"json": {"data": []}}])
+        output = read(source, _CONFIG, catalog)
+
+    assert not output.errors
+    assert child.call_count == 11
+    # the CDK adds one second to the wait that the header gives
+    assert waits == [8] * 10
 
 
 def test_source_starts_three_workers(get_source) -> None:
