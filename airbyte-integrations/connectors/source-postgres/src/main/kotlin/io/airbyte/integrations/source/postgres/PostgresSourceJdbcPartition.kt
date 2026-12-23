@@ -225,17 +225,17 @@ sealed class PostgresSourceSplittablePartition(
     open val nonResumableQuerySpec: SelectQuerySpec
         get() = SelectQuerySpec(SelectColumns(listOf(ctidField) + stream.fields), from, where)
 
-    override fun resumableQuery(limit: Long): SelectQuery {
-        val querySpec =
-            SelectQuerySpec(
-                SelectColumns((listOf(ctidField) + stream.fields).distinct()),
-                from,
-                where,
-                OrderBy(ctidField),
-                Limit(limit),
-            )
-        return selectQueryGenerator.generate(querySpec.optimize())
-    }
+    /**
+     * Not supported. [JdbcSplittablePartition] requires this member, but this connector's
+     * partitions creator ([PostgresSourceJdbcConcurrentPartitionsCreator]) never builds a resumable
+     * partition reader: it reads each partition with [nonResumableQuery]. The connector runs in
+     * concurrent mode, where nothing calls this method, so it fails instead of building a query.
+     */
+    final override fun resumableQuery(limit: Long): SelectQuery =
+        throw UnsupportedOperationException(
+            "This connector reads each partition with a single query " +
+                "and does not support a resumable query.",
+        )
 
     override fun samplingQuery(sampleRateInvPow2: Int): SelectQuery {
         val sampleSize: Int = streamState.sharedState.maxSampleSize
@@ -484,18 +484,6 @@ class PostgresSourceJdbcCursorIncrementalPartition(
 
     override val nonResumableQuerySpec: SelectQuerySpec
         get() = SelectQuerySpec(SelectColumns(stream.fields), from, where)
-
-    override fun resumableQuery(limit: Long): SelectQuery {
-        val querySpec =
-            SelectQuerySpec(
-                SelectColumns((stream.fields).distinct()),
-                from,
-                where,
-                OrderBy(cursor),
-                Limit(limit),
-            )
-        return selectQueryGenerator.generate(querySpec.optimize())
-    }
 
     override fun samplingQuery(sampleRateInvPow2: Int): SelectQuery {
         val sampleSize: Int = streamState.sharedState.maxSampleSize
