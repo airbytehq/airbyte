@@ -1,6 +1,6 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 
 import freezegun
 import pytest
@@ -27,12 +27,12 @@ ENTITY_TYPES = {
 }
 
 
-def _read(manifest_path, stream_name, path, first_page_query):
+def _read(manifest_path, stream_name, path, first_page_query, next_link_has_filters=False):
     """Read a stream of two pages. The API rejects a query that is not one of the two expected ones."""
     first_page_query = sorted(first_page_query)
-    # Productboard repeats the filters of the first request in `links.next`.
     next_page_query = sorted([*first_page_query, ("pageCursor", "page-2")])
-    next_url = f"{API}{path}?" + "&".join(f"{key}={value}" for key, value in next_page_query)
+    # The Productboard docs show a `links.next` that has only `pageCursor`. The connector sends the filters again.
+    next_url = f"{API}{path}?" + urlencode(next_page_query if next_link_has_filters else [("pageCursor", "page-2")])
     pages = {
         tuple(first_page_query): {"data": [{"id": "1", "updatedAt": "2024-01-10T10:00:00Z"}], "links": {"next": next_url}},
         tuple(next_page_query): {"data": [{"id": "2", "updatedAt": "2024-01-11T10:00:00Z"}], "links": {"next": None}},
@@ -65,9 +65,10 @@ def test_entity_stream_reads_every_page_of_its_type(manifest_path, stream_name, 
     assert _read(manifest_path, stream_name, "/entities", query) == ["1", "2"]
 
 
-def test_notes_reads_every_page(manifest_path):
+@pytest.mark.parametrize("next_link_has_filters", [False, True])
+def test_notes_reads_every_page(manifest_path, next_link_has_filters):
     query = [("fields[]", "all"), ("updatedFrom", "2024-01-01T00:00:00Z"), ("updatedTo", "2024-01-20T00:00:00Z")]
-    assert _read(manifest_path, "notes", "/notes", query) == ["1", "2"]
+    assert _read(manifest_path, "notes", "/notes", query, next_link_has_filters) == ["1", "2"]
 
 
 @pytest.mark.parametrize("stream_name", ENTITY_TYPES)
