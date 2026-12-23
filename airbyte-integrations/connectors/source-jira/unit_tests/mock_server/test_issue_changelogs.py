@@ -470,3 +470,30 @@ class TestIssueChangelogsStream(TestCase):
 
         assert len(output.records) == 0
         assert output.errors
+
+    @HttpMocker()
+    def test_issue_that_changes_during_the_sync_is_read_again(self, http_mocker: HttpMocker):
+        """
+        Jira sorts the issues by `updated`, so an issue that changes after its group was read comes again later.
+        The stream must read it again, because the parent cursor moves past the new `updated` value.
+        """
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        issue_ids = [str(20000 + index) for index in range(1001)]
+        issues = [_issue(issue_id) for issue_id in issue_ids[:1000]]
+        issues += [_issue(issue_ids[0], "2024-01-16T00:00:00.000+0000"), _issue(issue_ids[1000], "2024-01-17T00:00:00.000+0000")]
+        _mock_issues(http_mocker, issues)
+        http_mocker.post(
+            _bulk_request(issue_ids[:1000]),
+            JiraChangelogBulkResponseBuilder().with_issue(issue_ids[0], [_changelog("1", _JAN_10_MS)]).build(),
+        )
+        http_mocker.post(
+            _bulk_request([issue_ids[0], issue_ids[1000]]),
+            JiraChangelogBulkResponseBuilder().with_issue(issue_ids[0], [_changelog("1", _JAN_10_MS), _changelog("2", _JAN_14_MS)]).build(),
+        )
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        output = read(source, config=config, catalog=catalog)
+
+        assert not output.errors
+        assert {record.record.data["id"] for record in output.records} == {"1", "2"}

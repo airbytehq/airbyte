@@ -12320,6 +12320,9 @@ definitions:
         # `issueIdsOrKeys`). The CDK keeps one global cursor for a grouped stream.
         type: GroupingPartitionRouter
         group_size: 1000
+        # An issue that changes during the sync comes again after its group. With `deduplicate: true` (the
+        # default) the router skips it, and the parent cursor moves past the change.
+        deduplicate: false
         underlying_partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
