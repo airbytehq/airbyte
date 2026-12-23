@@ -50,3 +50,14 @@ def test_record_md5_reflects_record_content_and_ignores_links() -> None:
         assert md5s[0] != md5s[1]
         # Same content with other `_links` and another key order.
         assert md5s[0] == md5s[2]
+
+
+def test_quotes_drop_links_before_the_hash() -> None:
+    with HttpMocker() as http_mocker:
+        http_mocker.get(request("v2/pms/quotes"), response("quotes", [{"id": 1, "_links": {"self": {"href": "ignored"}}}]))
+
+        output = read_stream("quotes")
+
+        assert [r.record.data for r in output.records] == [
+            {"id": 1, "_airbyte_record_md5": hashlib.md5(json.dumps({"id": 1}, sort_keys=True).encode()).hexdigest()}
+        ]
