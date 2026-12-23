@@ -81,7 +81,7 @@ Alternatively, you can use Airbyte with an existing user in your database.
 
 Use the username and password you created here when configuring the MSSQL source in Airbyte. If you
 plan to use CDC, this user also needs the additional CDC-related permissions described in
-[Setting up CDC for MSSQL](#3-create-a-user-and-grant-appropriate-permissions).
+[Setting up CDC for MSSQL](#2-create-a-user-and-grant-appropriate-permissions).
 
 #### 3. Your database user should now be ready for use with Airbyte!
 
@@ -264,24 +264,13 @@ To disable CDC at the database level later, use the corresponding
 `EXEC msdb.dbo.gcloudsql_cdc_disable_db 'YOUR_DATABASE_NAME'` procedure.
 
 Only the database-level enablement differs on Cloud SQL. Enabling CDC on individual tables still
-uses the standard `sys.sp_cdc_enable_table` procedure, and the snapshot isolation and
-user/permission steps below are unchanged. For the full Google-provided procedure, see
+uses the standard `sys.sp_cdc_enable_table` procedure, and the user/permission steps below are
+unchanged. For the full Google-provided procedure, see
 [Configure CDC for a Cloud SQL for SQL Server source](https://cloud.google.com/datastream/docs/configure-cloudsql-sqlserver).
 
 :::
 
-##### 2. Enable snapshot isolation
-
-- When a sync runs for the first time using CDC, Airbyte performs an initial consistent snapshot of
-  your database. To avoid acquiring table locks, Airbyte uses _snapshot isolation_, allowing
-  simultaneous writes by other database clients. This must be enabled on the database like so:
-
-  ```text
-  ALTER DATABASE {database name}
-    SET ALLOW_SNAPSHOT_ISOLATION ON;
-  ```
-
-##### 3. Create a user and grant appropriate permissions
+##### 2. Create a user and grant appropriate permissions
 
 - Rather than use _sysadmin_ or _db_owner_ credentials, we recommend creating a new user with the
   relevant CDC access for use with Airbyte. First let's create the login and user and add to the
@@ -323,7 +312,7 @@ user/permission steps below are unchanged. For the full Google-provided procedur
     GRANT VIEW SERVER STATE TO {user name};
     ```
 
-##### 4. Extend the retention period of CDC data
+##### 3. Extend the retention period of CDC data
 
 - In SQL Server, by default, only three days of data are retained in the change tables. Unless you
   are running very frequent syncs, we suggest increasing this retention so that in case of a failure
@@ -368,7 +357,7 @@ GO
 
 ```
 
-##### 5. Ensure the SQL Server Agent is running
+##### 4. Ensure the SQL Server Agent is running
 
 - MSSQL uses the SQL Server Agent to [run the jobs necessary](https://docs.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-data-capture-sql-server?view=sql-server-ver15#agent-jobs) for CDC. It is therefore vital that the Agent is operational in order for CDC to work effectively. You can check the status of the SQL Server Agent as follows:
 
