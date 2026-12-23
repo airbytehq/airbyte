@@ -462,17 +462,18 @@ class ShopifyBulkManager:
             )
         raise ShopifyBulkExceptions.BulkJobNonHandableError(f"The Stream: `{self.http_client.name}`, Non-handable error occured: {errors}")
 
-    def _get_server_errors(self, response: requests.Response) -> List[Optional[Mapping[str, Any]]]:
-        server_errors = response.json().get("errors", [])
-        return [server_errors] if isinstance(server_errors, str) else server_errors
-
-    def _get_user_errors(self, response: requests.Response) -> List[Optional[Mapping[str, Any]]]:
-        user_errors = response.json().get("data", {}).get("bulkOperationRunQuery", {}).get("userErrors", [])
-        return [user_errors] if isinstance(user_errors, str) else user_errors
-
     def _collect_bulk_errors(self, response: requests.Response) -> List[Optional[Mapping[str, Any]]]:
         try:
-            return self._get_server_errors(response) + self._get_user_errors(response)
+            response_body = response.json()
+            server_errors = response_body.get("errors", [])
+            data = response_body.get("data", {})
+            operation = data.get("bulkOperationRunQuery", {}) if data is not None else None
+            if operation is None and not server_errors:
+                raise ValueError("Shopify returned null data or bulkOperationRunQuery without GraphQL errors")
+            user_errors = operation.get("userErrors", []) if operation is not None else []
+            return ([server_errors] if isinstance(server_errors, str) else server_errors) + (
+                [user_errors] if isinstance(user_errors, str) else user_errors
+            )
         except (Exception, JSONDecodeError) as e:
             raise ShopifyBulkExceptions.BulkJobBadResponse(
                 f"Couldn't check the `response` for `errors`, status: {response.status_code}, response: `{response.text}`. Trace: {repr(e)}."
@@ -563,6 +564,14 @@ class ShopifyBulkManager:
         )
 
         errors = self._collect_bulk_errors(response)
+        for error in errors:
+            extensions = error.get("extensions") if isinstance(error, Mapping) else None
+            if isinstance(extensions, Mapping) and extensions.get("code") == "ACCESS_DENIED":
+                raise ShopifyBulkExceptions.BulkJobCreationAccessDenied(
+                    internal_message=f"Shopify bulk job creation response: {response.text}",
+                    message="The Shopify app lacks access to bulk operations. The app owner must enable Bulk queries in the Shopify Dev Dashboard.",
+                )
+
         if self._has_running_concurrent_job(errors):
             # when the concurrent job takes place, another job could not be created
             # we typically need to wait and retry, but no longer than 10 min. (see retry in `bulk_retry_on_exception`)

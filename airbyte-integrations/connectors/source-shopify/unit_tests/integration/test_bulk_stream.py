@@ -18,7 +18,7 @@ from requests.exceptions import ConnectionError
 from source_shopify import SourceShopify
 from source_shopify.streams.base_streams import ShopifyStream
 
-from airbyte_cdk.models import AirbyteStateMessage, SyncMode
+from airbyte_cdk.models import AirbyteStateMessage, FailureType, SyncMode
 from airbyte_cdk.test.state_builder import StateBuilder
 from unit_tests.integration.api.authentication import grant_all_scopes, set_up_shop
 from unit_tests.integration.api.bulk import (
@@ -104,6 +104,34 @@ class GraphQlBulkStreamTest(TestCase):
 
         self._read(_get_config(_JOB_START_DATE))
 
+        self._http_mocker.assert_number_of_calls(job_creation_request, 1)
+
+    def test_given_access_denied_on_job_creation_when_read_then_raise_config_error_without_retry(self) -> None:
+        job_creation_request = create_job_creation_request(_SHOP_NAME, _JOB_START_DATE, _JOB_END_DATE)
+        shopify_error = "Access denied for bulkOperationRunQuery field."
+        self._http_mocker.post(
+            job_creation_request,
+            HttpResponse(
+                json.dumps(
+                    {
+                        "data": {"bulkOperationRunQuery": None},
+                        "errors": [{"message": shopify_error, "extensions": {"code": "ACCESS_DENIED"}}],
+                    }
+                ),
+                status_code=200,
+            ),
+        )
+
+        output = self._read(_get_config(_JOB_START_DATE))
+
+        [error_message] = [message for message in output.errors if message.trace.error.stream_descriptor]
+        error = error_message.trace.error
+        assert error.failure_type == FailureType.config_error
+        assert error.message == (
+            "The Shopify app lacks access to bulk operations. The app owner must enable Bulk queries in the Shopify Dev Dashboard."
+        )
+        assert shopify_error in error.internal_message
+        assert all(shopify_error not in message.trace.error.message for message in output.errors)
         self._http_mocker.assert_number_of_calls(job_creation_request, 1)
 
     def test_given_response_is_not_json_on_job_creation_when_read_then_retry(self) -> None:
