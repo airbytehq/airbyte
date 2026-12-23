@@ -22,17 +22,22 @@ from airbyte_cdk import InterpolatedString
 from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.auth import DeclarativeOauth2Authenticator
 from airbyte_cdk.sources.declarative.decoders.decoder import Decoder
+from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
+from airbyte_cdk.sources.declarative.partition_routers.list_partition_router import ListPartitionRouter
+from airbyte_cdk.sources.declarative.partition_routers.partition_router import PartitionRouter
+from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
 from airbyte_cdk.sources.declarative.requesters.error_handlers.backoff_strategies.wait_time_from_header_backoff_strategy import (
     WaitTimeFromHeaderBackoffStrategy,
 )
 from airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler import DefaultErrorHandler
 from airbyte_cdk.sources.declarative.requesters.http_requester import HttpRequester
 from airbyte_cdk.sources.declarative.requesters.request_options import InterpolatedRequestOptionsProvider
+from airbyte_cdk.sources.declarative.transformations.config_transformations.config_transformation import ConfigTransformation
 from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http import HttpClient
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from airbyte_cdk.sources.streams.http.exceptions import DefaultBackoffException
-from airbyte_cdk.sources.types import StreamSlice
+from airbyte_cdk.sources.types import Config, StreamSlice
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
 from airbyte_cdk.utils.airbyte_secrets_utils import add_to_secrets
 from airbyte_cdk.utils.datetime_helpers import AirbyteDateTime, ab_datetime_now, ab_datetime_parse
@@ -50,6 +55,54 @@ _RDT_REFRESH_THRESHOLD_SECONDS = 50 * 60
 
 # Error message that indicates the access token has expired (returned by Amazon SP API)
 TOKEN_EXPIRED_ERROR_MESSAGE = "The access token you provided has expired."
+
+# Marketplaces by the country code used in the `region` and `additional_marketplaces` config options, as
+# (marketplace id, Selling Partner API region). An authorization and an endpoint host are valid for the marketplaces of
+# one Selling Partner API region only, so a source cannot mix marketplaces of different regions.
+# Keep in sync with the `endpoint` and `marketplace_id` maps in manifest.yaml.
+# https://developer-docs.amazon.com/sp-api/docs/marketplace-ids
+MARKETPLACES: Mapping[str, Tuple[str, str]] = {
+    "AE": ("A2VIGQ35RCS4UG", "eu"),
+    "AU": ("A39IBJ37TRP1C6", "fe"),
+    "BE": ("AMEN7PMS3EDWL", "eu"),
+    "BR": ("A2Q3Y263D00KWC", "na"),
+    "CA": ("A2EUQ1WTGCTBG2", "na"),
+    "DE": ("A1PA6795UKMFR9", "eu"),
+    "EG": ("ARBP9OOSHTCHU", "eu"),
+    "ES": ("A1RKKUPIHCS9HS", "eu"),
+    "FR": ("A13V1IB3VIYZZH", "eu"),
+    "GB": ("A1F83G8C2ARO7P", "eu"),
+    "IE": ("A28R8C7NBKEWEA", "eu"),
+    "IN": ("A21TJRUUN4KGV", "eu"),
+    "IT": ("APJ6JRA9NG5V4", "eu"),
+    "JP": ("A1VC38T7YXB528", "fe"),
+    "MX": ("A1AM78C64UM0Y8", "na"),
+    "NL": ("A1805IZSGTT6HS", "eu"),
+    "PL": ("A1C3SOZRARQ6R3", "eu"),
+    "SA": ("A17E79C6D8DWNP", "eu"),
+    "SE": ("A2NODRKZP88ZB9", "eu"),
+    "SG": ("A19VAU5U5O7RUS", "fe"),
+    "TR": ("A33AVAJ2PDY3EV", "eu"),
+    "UK": ("A1F83G8C2ARO7P", "eu"),
+    "US": ("ATVPDKIKX0DER", "na"),
+}
+
+_SP_API_REGION_NAMES: Mapping[str, str] = {"na": "North America", "eu": "Europe", "fe": "Far East"}
+
+# Record field holding the marketplace a record was requested for, in the streams that are requested per marketplace:
+# the report streams and the Fulfillment Inbound streams. Orders have Amazon's own `MarketplaceId` field instead, which
+# OrderItems takes over from its order.
+MARKETPLACE_ID_FIELD = "marketplaceId"
+
+
+def _marketplace_ids(values: Any, config: Mapping[str, Any]) -> List[Any]:
+    """
+    The marketplaces a stream is requested for, given as a list or, like `ListPartitionRouter.values`, as a string that
+    interpolates to a list from the config. Anything that is not a list counts as no marketplaces.
+    """
+    if isinstance(values, str):
+        values = InterpolatedString.create(values, parameters={}).eval(config)
+    return values if isinstance(values, list) else []
 
 
 @dataclass
@@ -596,14 +649,23 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
 
     def __init__(self, *args, config, **kwargs):
         self.marketplace_id = config.get("marketplace_id")
+        # Marketplace of the record being transformed. Kept per thread because the partitions of a stream are read concurrently.
+        self._current_record = threading.local()
         config = TransformConfig.DefaultSchemaNormalization | TransformConfig.CustomSchemaNormalization
         super().__init__(config)
         self.registerCustomTransform(self.get_transform_function())
 
+    def transform(self, record: Dict[str, Any], schema: Mapping[str, Any]) -> None:
+        # A record carries the marketplace its report was requested for, and Amazon writes its dates in that marketplace's
+        # format. A record without it comes from the marketplace of the `region` option.
+        self._current_record.marketplace_id = record.get(MARKETPLACE_ID_FIELD) or self.marketplace_id
+        super().transform(record, schema)
+
     def get_transform_function(self):
         def transform_function(original_value: Any, field_schema: Dict[str, Any]) -> Any:
             if original_value and field_schema.get("format") == "date":
-                date_format = self.MARKETPLACE_DATE_FORMAT_MAP.get(self.marketplace_id)
+                marketplace_id = getattr(self._current_record, "marketplace_id", self.marketplace_id)
+                date_format = self.MARKETPLACE_DATE_FORMAT_MAP.get(marketplace_id)
                 # Checks if the date is already in the target format -- this will be the case for dataEndTime field
                 try:
                     dt.strptime(original_value, "%Y-%m-%d")
@@ -611,7 +673,7 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
                 except ValueError:
                     pass
                 if not date_format:
-                    raise KeyError(f"Date format not found for Marketplace ID: {self.marketplace_id}")
+                    raise KeyError(f"Date format not found for Marketplace ID: {marketplace_id}")
                 for supported_format in (date_format, date_format.replace("%y", "%Y")):
                     try:
                         return dt.strptime(original_value, supported_format).strftime("%Y-%m-%d")
@@ -620,7 +682,7 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
                 raise AirbyteTracedException(
                     message=(
                         f"Could not parse the 'date' value '{original_value}' in the GET_SELLER_FEEDBACK_DATA report "
-                        f"for marketplace {self.marketplace_id}. The date format returned by Amazon is not supported by the connector."
+                        f"for marketplace {marketplace_id}. The date format returned by Amazon is not supported by the connector."
                     ),
                     failure_type=FailureType.system_error,
                 )
@@ -1380,3 +1442,127 @@ class ValidateReportOptionsListOptionNameUniqueness(ValidationStrategy):
                             f"Option names (`option_name`) should be unique across all options in `options_list`. Duplicate value: {option['option_name']}"
                         )
                     option_names.append(option["option_name"])
+
+
+class AddMarketplaceIds(ConfigTransformation):
+    """
+    Adds `marketplace_ids` to the config: the marketplace of the `region` option followed by the marketplaces of the
+    `additional_marketplaces` option, without duplicates.
+
+    It runs after `region` is resolved to `marketplace_id`, which stays the first entry. Without additional marketplaces
+    the list holds `marketplace_id` only, so every request is the same as before the option existed. A value that is not
+    a known country code is kept as is, for `ValidateMarketplacesShareEndpoint` to reject.
+    """
+
+    def transform(self, config: MutableMapping[str, Any]) -> None:
+        marketplace_ids = [config["marketplace_id"]] if config.get("marketplace_id") else []
+        # The config is transformed before it is checked against the spec, so the option is not guaranteed to be a list of strings.
+        additional_marketplaces = config.get("additional_marketplaces")
+        for country_code in map(str, additional_marketplaces if isinstance(additional_marketplaces, list) else []):
+            marketplace_id = MARKETPLACES[country_code][0] if country_code in MARKETPLACES else country_code
+            if marketplace_id not in marketplace_ids:
+                marketplace_ids.append(marketplace_id)
+        config["marketplace_ids"] = marketplace_ids
+
+
+@dataclass
+class ValidateMarketplacesShareEndpoint(ValidationStrategy):
+    """
+    Validate that the marketplaces of `additional_marketplaces` are served by the same Selling Partner API endpoint as the
+    marketplace of `region`.
+
+    The value is `marketplace_ids`, which `AddMarketplaceIds` builds with the marketplace of `region` first. The source
+    sends every request to the endpoint of `region`, so a marketplace of another Selling Partner API region can never be
+    synced by it. A single marketplace is always valid.
+    """
+
+    def validate(self, value: Any) -> None:
+        marketplace_ids = value
+        if not isinstance(marketplace_ids, list) or len(marketplace_ids) < 2:
+            return
+
+        sp_api_regions = dict(MARKETPLACES.values())
+        unknown_marketplaces = [marketplace_id for marketplace_id in marketplace_ids if marketplace_id not in sp_api_regions]
+        if unknown_marketplaces:
+            raise AirbyteTracedException(
+                message=(
+                    f"Unsupported marketplace in the source configuration: {', '.join(map(str, unknown_marketplaces))}. "
+                    f"AWS Region and Additional Marketplaces accept these values: {', '.join(MARKETPLACES)}."
+                ),
+                failure_type=FailureType.config_error,
+            )
+
+        primary_marketplace_id, *additional_marketplace_ids = marketplace_ids
+        primary_sp_api_region = sp_api_regions[primary_marketplace_id]
+        mismatches = [
+            f"{self._describe(marketplace_id)} is served by the {_SP_API_REGION_NAMES[sp_api_regions[marketplace_id]]} endpoint"
+            for marketplace_id in additional_marketplace_ids
+            if sp_api_regions[marketplace_id] != primary_sp_api_region
+        ]
+        if mismatches:
+            raise AirbyteTracedException(
+                message=(
+                    "Additional Marketplaces must be served by the same Selling Partner API endpoint as the marketplace selected "
+                    f"in AWS Region. {self._describe(primary_marketplace_id)} is served by the "
+                    f"{_SP_API_REGION_NAMES[primary_sp_api_region]} endpoint, but {', '.join(mismatches)}. "
+                    "Remove these marketplaces from Additional Marketplaces and set up a separate source for each endpoint."
+                ),
+                failure_type=FailureType.config_error,
+            )
+
+    @staticmethod
+    def _describe(marketplace_id: str) -> str:
+        country_codes = [country_code for country_code, (known_id, _) in MARKETPLACES.items() if known_id == marketplace_id]
+        return f"{'/'.join(country_codes)} ({marketplace_id})"
+
+
+@dataclass
+class MarketplacePartitionRouter(ListPartitionRouter):
+    """
+    Requests a stream once per marketplace when the source syncs more than one marketplace. `values` are the
+    marketplaces of the stream.
+
+    The CDK keeps one cursor per partition for every partition router except `SinglePartitionRouter`, and the state of
+    that per-partition cursor has another format than the state of a stream without partitions. A source with a single
+    marketplace must keep its slices, requests and state exactly as they were before `additional_marketplaces` existed,
+    so for a single marketplace this class builds the `SinglePartitionRouter` the CDK itself uses for a stream that
+    declares no partition router.
+    """
+
+    def __new__(cls, *args: Any, **kwargs: Any) -> PartitionRouter:
+        if len(_marketplace_ids(kwargs.get("values"), kwargs.get("config") or {})) < 2:
+            return SinglePartitionRouter(parameters={})
+        return super().__new__(cls)
+
+    def __post_init__(self, parameters: Optional[Mapping[str, Any]]) -> None:
+        super().__post_init__(parameters or {})
+
+
+@dataclass
+class SingleMarketplaceStateMigration(StateMigration):
+    """
+    Lets a stream that was requested per marketplace continue where it stopped once the source syncs a single
+    marketplace again.
+
+    A stream requested per marketplace keeps one cursor per marketplace, in the per-partition state format of the CDK.
+    The cursor of a stream without partitions does not read that format and would start again from the start date. For
+    a source with a single marketplace this migration turns such a state back into the plain format: it keeps the cursor
+    of that marketplace or, when the marketplace has none, the cursor the per-partition state shares between partitions.
+
+    Nothing is migrated in the other direction, because the per-partition cursor reads a plain state as the starting
+    point of every marketplace.
+    """
+
+    config: Config
+
+    def should_migrate(self, stream_state: Mapping[str, Any]) -> bool:
+        if not stream_state or len(self.config.get("marketplace_ids") or []) > 1:
+            return False
+        return "states" in stream_state or "state" in stream_state
+
+    def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        marketplace_id = self.config.get("marketplace_id")
+        for partition_state in stream_state.get("states") or []:
+            if (partition_state.get("partition") or {}).get("marketplace_id") == marketplace_id:
+                return partition_state.get("cursor") or {}
+        return stream_state.get("state") or {}

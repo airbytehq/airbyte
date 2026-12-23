@@ -1,0 +1,543 @@
+#
+# Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+#
+
+"""
+Tests for the `additional_marketplaces` option and for the marketplace field of the records: how the config is resolved
+and validated, what Orders requests, which streams carry the marketplace, and what stays the same for a source with a
+single marketplace (schemas, primary keys, cursors, state). The mock-server tests of report and Fulfillment Inbound
+streams read per marketplace are in `integration/test_report_based_streams.py` and
+`integration/test_fba_inbound_shipments.py`.
+"""
+
+import logging
+import re
+from pathlib import Path
+from typing import Any, Dict, List, Optional
+from urllib.parse import parse_qs, urlparse
+
+import pytest
+import yaml
+from components import (
+    MARKETPLACES,
+    MarketplacePartitionRouter,
+    SellerFeedbackReportsTypeTransformer,
+    SingleMarketplaceStateMigration,
+    ValidateMarketplacesShareEndpoint,
+)
+from freezegun import freeze_time
+
+from airbyte_cdk.models import FailureType, Status, SyncMode
+from airbyte_cdk.sources.declarative.incremental.concurrent_partition_cursor import ConcurrentPerPartitionCursor
+from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
+from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
+
+from .conftest import get_source, get_stream_by_name
+from .integration.config import NOW, ConfigBuilder
+from .integration.utils import read_output
+
+
+logger = logging.getLogger("airbyte")
+
+MANIFEST_PATH = Path(__file__).parent.parent / "manifest.yaml"
+
+US = "ATVPDKIKX0DER"
+CA = "A2EUQ1WTGCTBG2"
+MX = "A1AM78C64UM0Y8"
+DE = "A1PA6795UKMFR9"
+UK = "A1F83G8C2ARO7P"
+JP = "A1VC38T7YXB528"
+AU = "A39IBJ37TRP1C6"
+SG = "A19VAU5U5O7RUS"
+
+SETTLEMENT_STREAM = "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2"
+# Amazon returns `MarketplaceId` with an order, and an order item takes it over from its order.
+STREAMS_WITH_AMAZON_MARKETPLACE_ID = ["Orders", "OrderItems"]
+# Amazon takes no marketplace in the request of these streams and returns none with their records.
+STREAMS_WITHOUT_MARKETPLACE = {
+    "Seller": ["GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2", "ListFinancialEventGroups", "ListFinancialEvents"],
+    "Vendor": ["GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2", "VendorDirectFulfillmentShipping", "VendorOrders", "VendorOrdersStatus"],
+}
+
+# `listing-id` and `browseNodeId` identify a row within one marketplace, so with several marketplaces the key of these
+# streams gets `marketplaceId`. These are their keys with a single marketplace.
+PRIMARY_KEYS_THAT_NEED_THE_MARKETPLACE = {
+    "GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT": ["listing-id"],
+    "GET_XML_BROWSE_TREE_DATA": ["browseNodeId"],
+    "GET_MERCHANT_LISTINGS_ALL_DATA": ["listing-id"],
+    "GET_MERCHANT_LISTINGS_DATA": ["listing-id"],
+    "GET_MERCHANT_LISTINGS_INACTIVE_DATA": ["listing-id"],
+}
+# Keys that hold an identifier Amazon assigns across marketplaces. They never change.
+PRIMARY_KEYS_THAT_NEVER_CHANGE = {
+    "Orders": ["AmazonOrderId"],
+    "OrderItems": ["OrderItemId"],
+    "FbaInboundShipments": ["ShipmentId"],
+    "FbaInboundShipmentItems": ["ShipmentId", "SellerSKU"],
+    "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL": ["AmazonOrderID"],
+}
+
+ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/orders/v0/orders"
+ORDER_ITEMS_URL = re.compile(r"https://sellingpartnerapi-na\.amazon\.com/orders/v0/orders/[^/?]+/orderItems", re.IGNORECASE)
+
+
+def _config_builder(region: str = "US", additional_marketplaces: Optional[List[str]] = None, account_type: str = "Seller") -> ConfigBuilder:
+    builder = ConfigBuilder().with_account_type(account_type)
+    builder.build()["region"] = region
+    if additional_marketplaces is not None:
+        builder.with_additional_marketplaces(additional_marketplaces)
+    return builder
+
+
+def _config(region: str = "US", additional_marketplaces: Optional[List[str]] = None, account_type: str = "Seller") -> Dict[str, Any]:
+    return dict(_config_builder(region, additional_marketplaces, account_type).build())
+
+
+def _primary_keys(config: Dict[str, Any]) -> Dict[str, List[str]]:
+    """Primary key of every stream of the source, in the order the source lists its streams."""
+    source = get_source(config)
+    return {
+        stream.name: [path[0] for path in stream.as_airbyte_stream().source_defined_primary_key or []]
+        for stream in source.streams(source._config)
+    }
+
+
+def _schemas(config: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+    source = get_source(config)
+    return {stream.name: stream.get_json_schema() for stream in source.streams(source._config)}
+
+
+@pytest.fixture(scope="module")
+def manifest() -> Dict[str, Any]:
+    return yaml.safe_load(MANIFEST_PATH.read_text())
+
+
+def _remap_field(manifest: Dict[str, Any], field: str) -> Dict[str, str]:
+    transformations = manifest["spec"]["config_normalization_rules"]["transformations"]
+    return next(t for t in transformations if t["type"] == "ConfigRemapField" and t["field_path"] == [field])["map"]
+
+
+class TestMarketplacesTable:
+    """`components.MARKETPLACES` repeats what the manifest knows about each country code, so the two must not drift apart."""
+
+    def test_additional_marketplaces_accepts_exactly_the_marketplaces_of_region(self, manifest):
+        properties = manifest["spec"]["connection_specification"]["properties"]
+        assert properties["additional_marketplaces"]["items"]["enum"] == properties["region"]["enum"]
+        assert sorted(properties["region"]["enum"]) == sorted(MARKETPLACES)
+
+    def test_marketplace_ids_match_the_manifest(self, manifest):
+        assert _remap_field(manifest, "marketplace_id") == {code: marketplace_id for code, (marketplace_id, _) in MARKETPLACES.items()}
+
+    def test_sp_api_regions_match_the_manifest_endpoints(self, manifest):
+        endpoints = _remap_field(manifest, "endpoint")
+        assert sorted(endpoints) == sorted(MARKETPLACES)
+        for country_code, (_, sp_api_region) in MARKETPLACES.items():
+            assert endpoints[country_code].endswith(f"-{sp_api_region}.amazon.com"), country_code
+
+    def test_additional_marketplaces_is_optional_and_empty_by_default(self, manifest):
+        connection_specification = manifest["spec"]["connection_specification"]
+        assert "additional_marketplaces" not in connection_specification["required"]
+        assert connection_specification["properties"]["additional_marketplaces"]["default"] == []
+
+
+class TestConfig:
+    @pytest.mark.parametrize(
+        "region, additional_marketplaces, expected_marketplace_ids",
+        [
+            pytest.param("US", None, [US], id="option_not_set"),
+            pytest.param("US", [], [US], id="no_additional_marketplaces"),
+            pytest.param("US", ["CA", "MX"], [US, CA, MX], id="north_america"),
+            pytest.param("JP", ["AU", "SG"], [JP, AU, SG], id="far_east"),
+            pytest.param("US", ["US", "CA", "CA"], [US, CA], id="marketplaces_listed_twice_are_used_once"),
+            pytest.param("US", ["US"], [US], id="only_the_region_listed_again"),
+            pytest.param("UK", ["GB", "DE"], [UK, DE], id="uk_and_gb_are_the_same_marketplace"),
+        ],
+    )
+    def test_marketplace_ids_are_the_region_followed_by_the_additional_marketplaces(
+        self, region, additional_marketplaces, expected_marketplace_ids
+    ):
+        source = get_source(_config(region, additional_marketplaces))
+
+        assert source._config["marketplace_id"] == expected_marketplace_ids[0]
+        assert source._config["marketplace_ids"] == expected_marketplace_ids
+        # every stream can be built and the config validations pass
+        assert source.streams(source._config)
+
+    @pytest.mark.parametrize(
+        "region, additional_marketplaces, expected_messages",
+        [
+            pytest.param(
+                "US",
+                ["DE"],
+                [f"US ({US}) is served by the North America endpoint", f"DE ({DE}) is served by the Europe endpoint"],
+                id="north_america_with_europe",
+            ),
+            pytest.param(
+                "DE",
+                ["FR", "US"],
+                [f"DE ({DE}) is served by the Europe endpoint", f"US ({US}) is served by the North America endpoint"],
+                id="europe_with_north_america",
+            ),
+            pytest.param(
+                "US",
+                ["CA", "JP", "UK"],
+                [f"JP ({JP}) is served by the Far East endpoint", f"GB/UK ({UK}) is served by the Europe endpoint"],
+                id="every_other_endpoint_is_named",
+            ),
+        ],
+    )
+    def test_given_marketplaces_of_another_endpoint_when_check_then_config_error(
+        self, region, additional_marketplaces, expected_messages
+    ):
+        source = get_source(_config(region, additional_marketplaces))
+
+        with pytest.raises(AirbyteTracedException) as error:
+            source.check(logger, source._config)
+
+        assert error.value.failure_type == FailureType.config_error
+        assert "Additional Marketplaces must be served by the same Selling Partner API endpoint" in error.value.message
+        for expected_message in expected_messages:
+            assert expected_message in error.value.message
+
+    def test_given_marketplaces_of_another_endpoint_then_marketplaces_of_the_same_endpoint_are_not_reported(self):
+        source = get_source(_config("US", ["CA", "DE"]))
+
+        with pytest.raises(AirbyteTracedException) as error:
+            source.streams(source._config)
+
+        assert f"({CA})" not in error.value.message
+
+    def test_given_unknown_additional_marketplace_when_check_then_config_error(self):
+        source = get_source(_config("US", ["XX"]))
+
+        with pytest.raises(AirbyteTracedException) as error:
+            source.check(logger, source._config)
+
+        assert error.value.failure_type == FailureType.config_error
+        assert "Unsupported marketplace in the source configuration: XX." in error.value.message
+
+    @pytest.mark.parametrize("marketplace_ids", [[], [US], ["not-a-marketplace"], None, US])
+    def test_a_single_marketplace_is_never_rejected(self, marketplace_ids):
+        ValidateMarketplacesShareEndpoint().validate(marketplace_ids)
+
+
+def _mock_orders_api(requests_mock):
+    """
+    Mocks the Orders API: every requested marketplace has one order, which has one item. Returns the mocks of the
+    orders and of the order items requests.
+    """
+    requests_mock.register_uri(
+        "POST",
+        "https://api.amazon.com/auth/o2/token",
+        status_code=200,
+        json={"access_token": "access_token", "expires_in": "3600"},
+    )
+
+    def orders_response(request, context):
+        marketplace_ids = parse_qs(urlparse(request.url).query)["MarketplaceIds"][0].split(",")
+        orders = [
+            {"AmazonOrderId": f"order-{marketplace_id}", "MarketplaceId": marketplace_id, "LastUpdateDate": "2023-01-15T00:00:00Z"}
+            for marketplace_id in marketplace_ids
+        ]
+        return {"payload": {"Orders": orders}}
+
+    def order_items_response(request, context):
+        amazon_order_id = urlparse(request.url).path.split("/")[-2]
+        return {"payload": {"AmazonOrderId": amazon_order_id, "OrderItems": [{"OrderItemId": f"item-of-{amazon_order_id}"}]}}
+
+    orders = requests_mock.register_uri("GET", ORDERS_URL, status_code=200, json=orders_response)
+    order_items = requests_mock.register_uri("GET", ORDER_ITEMS_URL, status_code=200, json=order_items_response)
+    return orders, order_items
+
+
+def _requested_marketplace_ids(orders_mock) -> List[str]:
+    """The `MarketplaceIds` parameter of every request sent to the orders endpoint."""
+    return [parse_qs(urlparse(request.url).query)["MarketplaceIds"][0] for request in orders_mock.request_history]
+
+
+def _state(output: EntrypointOutput) -> Dict[str, Any]:
+    return output.most_recent_state.stream_state.__dict__
+
+
+class TestOrders:
+    @pytest.mark.parametrize(
+        "additional_marketplaces, expected_marketplace_ids",
+        [
+            pytest.param(None, [US], id="option_not_set"),
+            pytest.param([], [US], id="no_additional_marketplaces"),
+            pytest.param(["US"], [US], id="only_the_region_listed_again"),
+            pytest.param(["CA", "MX"], [US, CA, MX], id="additional_marketplaces"),
+        ],
+    )
+    @freeze_time(NOW.isoformat())
+    def test_orders_of_every_marketplace_are_requested_at_once(self, requests_mock, additional_marketplaces, expected_marketplace_ids):
+        orders_mock, _ = _mock_orders_api(requests_mock)
+
+        output = read_output(_config_builder("US", additional_marketplaces), "Orders", SyncMode.incremental)
+
+        # Amazon takes a comma-separated list of marketplaces, so the number of requests does not grow with the marketplaces.
+        assert set(_requested_marketplace_ids(orders_mock)) == {",".join(expected_marketplace_ids)}
+        assert sorted((record.record.data["AmazonOrderId"], record.record.data["MarketplaceId"]) for record in output.records) == sorted(
+            (f"order-{marketplace_id}", marketplace_id) for marketplace_id in expected_marketplace_ids
+        )
+        # Orders are not requested per marketplace, so the state keeps its format whatever the number of marketplaces.
+        state = _state(output)
+        assert "LastUpdateDate" in state
+        for per_partition_state_key in ("states", "state", "use_global_cursor", "lookback_window"):
+            assert per_partition_state_key not in state
+
+    @pytest.mark.parametrize(
+        "additional_marketplaces, expected_marketplace_ids",
+        [
+            pytest.param(None, [US], id="option_not_set"),
+            pytest.param(["CA"], [US, CA], id="additional_marketplaces"),
+        ],
+    )
+    @freeze_time(NOW.isoformat())
+    def test_order_items_get_the_marketplace_of_their_order(self, requests_mock, additional_marketplaces, expected_marketplace_ids):
+        _, order_items_mock = _mock_orders_api(requests_mock)
+
+        output = read_output(_config_builder("US", additional_marketplaces), "OrderItems", SyncMode.incremental)
+
+        assert sorted(
+            (record.record.data["OrderItemId"], record.record.data["AmazonOrderId"], record.record.data["MarketplaceId"])
+            for record in output.records
+        ) == sorted(
+            (f"item-of-order-{marketplace_id}", f"order-{marketplace_id}", marketplace_id) for marketplace_id in expected_marketplace_ids
+        )
+        # getOrderItems takes no marketplace: the marketplace comes from the order, not from the request
+        assert all("MarketplaceId" not in parse_qs(urlparse(request.url).query) for request in order_items_mock.request_history)
+
+    @pytest.mark.parametrize("additional_marketplaces", [None, [], ["CA", "MX"]])
+    def test_orders_never_keep_a_cursor_per_marketplace(self, additional_marketplaces):
+        stream = get_stream_by_name("Orders", _config("US", additional_marketplaces))
+
+        assert not isinstance(stream.cursor, ConcurrentPerPartitionCursor)
+
+    @pytest.mark.parametrize(
+        "additional_marketplaces, expected_marketplace_ids",
+        [
+            pytest.param(None, US, id="option_not_set"),
+            pytest.param(["CA", "MX"], f"{US},{CA},{MX}", id="additional_marketplaces"),
+        ],
+    )
+    @freeze_time("2017-02-25T00:00:00Z")
+    def test_connection_check_reads_orders_of_every_marketplace(self, requests_mock, additional_marketplaces, expected_marketplace_ids):
+        orders_mock, _ = _mock_orders_api(requests_mock)
+        config = _config("US", additional_marketplaces)
+        config["replication_start_date"] = "2017-01-25T00:00:00Z"
+        config["replication_end_date"] = "2017-02-25T00:00:00Z"
+        source = get_source(config)
+
+        # The connection check of a Seller account reads the first record of the Orders stream, so a marketplace the
+        # account cannot access fails the check.
+        result = source.check(logger, source._config)
+
+        assert result.status == Status.SUCCEEDED
+        assert _requested_marketplace_ids(orders_mock)[0] == expected_marketplace_ids
+
+
+class TestMarketplaceField:
+    @pytest.mark.parametrize("additional_marketplaces", [None, ["CA"]])
+    @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
+    def test_every_stream_requested_for_a_marketplace_has_a_marketplace_field(self, account_type, additional_marketplaces):
+        schemas = _schemas(_config("US", additional_marketplaces, account_type))
+
+        fields = {
+            name: [field for field in ("marketplaceId", "MarketplaceId") if field in schema.get("properties", {})]
+            for name, schema in schemas.items()
+        }
+        # one field per stream, never both
+        assert [name for name, marketplace_fields in fields.items() if len(marketplace_fields) > 1] == []
+        without_marketplace = sorted(name for name, marketplace_fields in fields.items() if not marketplace_fields)
+        assert without_marketplace == STREAMS_WITHOUT_MARKETPLACE[account_type]
+        assert sorted(name for name, marketplace_fields in fields.items() if marketplace_fields == ["MarketplaceId"]) == sorted(
+            name for name in STREAMS_WITH_AMAZON_MARKETPLACE_ID if name in schemas
+        )
+
+    @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
+    def test_additional_marketplaces_do_not_change_any_schema(self, account_type):
+        assert _schemas(_config("US", ["CA", "MX"], account_type)) == _schemas(_config("US", account_type=account_type))
+
+    @pytest.mark.parametrize(
+        "stream_name, field",
+        [
+            pytest.param("GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA", "marketplaceId", id="csv_report"),
+            pytest.param("GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT", "marketplaceId", id="json_report_without_cursor"),
+            pytest.param("GET_SALES_AND_TRAFFIC_REPORT", "marketplaceId", id="report_that_always_had_the_field"),
+            pytest.param("FbaInboundShipments", "marketplaceId", id="fulfillment_inbound_shipments"),
+            pytest.param("FbaInboundShipmentItems", "marketplaceId", id="fulfillment_inbound_shipment_items"),
+            pytest.param("OrderItems", "MarketplaceId", id="order_items"),
+            pytest.param("Orders", "MarketplaceId", id="orders"),
+        ],
+    )
+    def test_marketplace_field_is_a_nullable_string(self, stream_name, field):
+        schema = get_stream_by_name(stream_name, _config("US")).get_json_schema()
+
+        assert schema["properties"][field]["type"] == ["null", "string"]
+
+    @pytest.mark.parametrize(
+        "record_marketplace_id, input_date",
+        [
+            pytest.param(US, "1/13/17", id="us_report_is_month_first"),
+            pytest.param(CA, "13/1/17", id="ca_report_is_day_first"),
+            pytest.param(None, "1/13/17", id="record_without_marketplace_uses_the_region"),
+        ],
+    )
+    def test_seller_feedback_dates_use_the_format_of_the_marketplace_of_the_record(self, record_marketplace_id, input_date):
+        transformer = SellerFeedbackReportsTypeTransformer(config={"marketplace_id": US})
+        schema = get_stream_by_name("GET_SELLER_FEEDBACK_DATA", _config("US", ["CA"])).get_json_schema()
+        record = {"date": input_date, "rating": 1, "comments": "c", "response": "r", "order_id": "1", "rater_email": "e"}
+        if record_marketplace_id:
+            record["marketplaceId"] = record_marketplace_id
+
+        transformer.transform(record, schema)
+
+        assert record["date"] == "2017-01-13"
+
+
+class TestPartitionsAndState:
+    @pytest.mark.parametrize(
+        "marketplace_ids, expected_partitions",
+        [
+            pytest.param([US, CA], [{"marketplace_id": US}, {"marketplace_id": CA}], id="one_partition_per_marketplace"),
+            pytest.param([US], [{}], id="single_marketplace_is_not_partitioned"),
+        ],
+    )
+    @pytest.mark.parametrize("values_from_config", [False, True])
+    def test_partition_router(self, values_from_config, marketplace_ids, expected_partitions):
+        router = MarketplacePartitionRouter(
+            values="{{ config['marketplace_ids'] }}" if values_from_config else marketplace_ids,
+            cursor_field="marketplace_id",
+            config={"marketplace_ids": marketplace_ids},
+            parameters={},
+        )
+
+        assert [dict(stream_slice.partition) for stream_slice in router.stream_slices()] == expected_partitions
+        # The CDK chooses the cursor, and with it the state format, from the type of the partition router.
+        assert isinstance(router, SinglePartitionRouter) == (len(marketplace_ids) == 1)
+
+    @pytest.mark.parametrize(
+        "additional_marketplaces, expected_per_partition_cursor",
+        [
+            pytest.param(None, False, id="option_not_set"),
+            pytest.param([], False, id="no_additional_marketplaces"),
+            pytest.param(["US"], False, id="only_the_region_listed_again"),
+            pytest.param(["CA"], True, id="additional_marketplaces"),
+        ],
+    )
+    def test_report_streams_keep_a_cursor_per_marketplace_only_with_additional_marketplaces(
+        self, additional_marketplaces, expected_per_partition_cursor
+    ):
+        stream = get_stream_by_name("GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA", _config("US", additional_marketplaces))
+
+        assert isinstance(stream.cursor, ConcurrentPerPartitionCursor) == expected_per_partition_cursor
+
+    def test_settlement_report_keeps_its_own_partitions(self):
+        """The settlement stream lists the reports Amazon generated; it is never requested per marketplace."""
+        single = get_stream_by_name(SETTLEMENT_STREAM, _config("US"))
+        several = get_stream_by_name(SETTLEMENT_STREAM, _config("US", ["CA"]))
+
+        assert type(several.cursor) is type(single.cursor)
+        assert several.get_json_schema() == single.get_json_schema()
+
+    @pytest.mark.parametrize(
+        "marketplace_ids, state, expected_state",
+        [
+            pytest.param(
+                [US],
+                {
+                    "use_global_cursor": False,
+                    "states": [
+                        {"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}},
+                        {"partition": {"marketplace_id": CA}, "cursor": {"dataEndTime": "2023-01-20"}},
+                    ],
+                    "state": {"dataEndTime": "2023-01-20"},
+                    "lookback_window": 60,
+                },
+                {"dataEndTime": "2023-01-15"},
+                id="cursor_of_the_remaining_marketplace",
+            ),
+            pytest.param(
+                [MX],
+                {
+                    "use_global_cursor": False,
+                    "states": [{"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}}],
+                    "state": {"dataEndTime": "2023-01-20"},
+                },
+                {"dataEndTime": "2023-01-20"},
+                id="shared_cursor_when_the_marketplace_has_none",
+            ),
+            pytest.param(
+                [US],
+                {"use_global_cursor": True, "state": {"dataEndTime": "2023-01-20"}, "lookback_window": 60},
+                {"dataEndTime": "2023-01-20"},
+                id="state_with_a_shared_cursor_only",
+            ),
+            pytest.param([US], {"use_global_cursor": False, "states": []}, {}, id="per_marketplace_state_without_cursors"),
+        ],
+    )
+    def test_given_single_marketplace_then_per_marketplace_state_becomes_plain_state(self, marketplace_ids, state, expected_state):
+        migration = SingleMarketplaceStateMigration(config={"marketplace_id": marketplace_ids[0], "marketplace_ids": marketplace_ids})
+
+        assert migration.should_migrate(state)
+        assert migration.migrate(state) == expected_state
+
+    @pytest.mark.parametrize(
+        "marketplace_ids, state",
+        [
+            pytest.param([US], {}, id="no_state"),
+            pytest.param([US], {"dataEndTime": "2023-01-15"}, id="plain_state_of_a_single_marketplace"),
+            pytest.param(
+                [US, CA],
+                {"use_global_cursor": False, "states": [{"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}}]},
+                id="per_marketplace_state_of_several_marketplaces",
+            ),
+            pytest.param([US, CA], {"dataEndTime": "2023-01-15"}, id="plain_state_of_several_marketplaces"),
+        ],
+    )
+    def test_state_is_left_alone_when_the_cursor_can_read_it(self, marketplace_ids, state):
+        migration = SingleMarketplaceStateMigration(config={"marketplace_id": marketplace_ids[0], "marketplace_ids": marketplace_ids})
+
+        assert not migration.should_migrate(state)
+
+
+class TestPrimaryKeys:
+    """
+    Primary keys never change for a source with a single marketplace. With additional marketplaces, only the keys that
+    identify a row within one marketplace get `marketplaceId`.
+    """
+
+    @pytest.mark.parametrize("additional_marketplaces", [None, [], ["US"]])
+    def test_given_single_marketplace_then_primary_keys_are_the_declared_ones(self, additional_marketplaces):
+        primary_keys = _primary_keys(_config("US", additional_marketplaces))
+
+        expected = {**PRIMARY_KEYS_THAT_NEED_THE_MARKETPLACE, **PRIMARY_KEYS_THAT_NEVER_CHANGE}
+        assert {name: primary_keys[name] for name in expected} == expected
+
+    @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
+    def test_given_additional_marketplaces_then_marketplace_id_is_added_to_the_keys_that_need_it(self, account_type):
+        single = _primary_keys(_config("US", account_type=account_type))
+        several = _primary_keys(_config("US", ["CA"], account_type))
+
+        assert {name: key for name, key in several.items() if key != single[name]} == {
+            name: key + ["marketplaceId"] for name, key in PRIMARY_KEYS_THAT_NEED_THE_MARKETPLACE.items()
+        }
+
+    @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
+    def test_additional_marketplaces_change_neither_the_number_nor_the_order_of_streams(self, account_type):
+        single = _primary_keys(_config("US", account_type=account_type))
+        several = _primary_keys(_config("US", ["CA"], account_type))
+
+        assert list(several) == list(single)
+
+    @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
+    @pytest.mark.parametrize("additional_marketplaces", [[], ["US"]])
+    def test_given_single_marketplace_then_catalog_is_the_same_as_without_the_option(self, additional_marketplaces, account_type):
+        source_without_option = get_source(_config("US", account_type=account_type))
+        source = get_source(_config("US", additional_marketplaces, account_type))
+
+        assert [stream.as_airbyte_stream() for stream in source.streams(source._config)] == [
+            stream.as_airbyte_stream() for stream in source_without_option.streams(source_without_option._config)
+        ]

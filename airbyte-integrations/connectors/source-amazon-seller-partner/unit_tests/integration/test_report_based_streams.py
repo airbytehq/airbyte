@@ -2408,3 +2408,246 @@ class TestReportOptions:
 
         output = self._read(stream_name, _config)
         assert len(output.records) == DEFAULT_EXPECTED_NUMBER_OF_RECORDS
+
+
+@freezegun.freeze_time(NOW.isoformat())
+class TestAdditionalMarketplaces:
+    """
+    Every record of a report carries the marketplace the report was requested for. With `additional_marketplaces`, a
+    report stream is requested once per marketplace and keeps a cursor per marketplace. Without them the requests and
+    the state are the same as before the option existed, and the state survives adding and removing marketplaces.
+    """
+
+    stream_name = "GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL"
+    cursor_field = "dataEndTime"
+    us_marketplace_id = MARKETPLACE_ID
+    ca_marketplace_id = "A2EUQ1WTGCTBG2"
+
+    @staticmethod
+    def _read(
+        stream_name: str,
+        config_: ConfigBuilder,
+        sync_mode: SyncMode = SyncMode.incremental,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ) -> EntrypointOutput:
+        return read_output(config_builder=config_, stream_name=stream_name, sync_mode=sync_mode, state=state)
+
+    def _create_report_request_body(self, marketplace_id: str, data_start_time: str = CONFIG_START_DATE) -> dict:
+        return {
+            "reportType": self.stream_name,
+            "marketplaceIds": [marketplace_id],
+            "dataStartTime": data_start_time,
+            "dataEndTime": CONFIG_END_DATE,
+        }
+
+    @staticmethod
+    def _mock_report(http_mocker: HttpMocker, stream_name: str, create_report_request_body: dict, data_format: str = "csv") -> None:
+        """Mocks a report from its creation to its download. The report is identified by the marketplace it is requested for."""
+        marketplace = create_report_request_body["marketplaceIds"][0].lower()
+        report_id = f"report-{marketplace}"
+        report_document_id = f"document-{marketplace}"
+        document_download_url = f"https://test.com/download/{marketplace}"
+        http_mocker.post(
+            _create_report_request(stream_name).with_body(create_report_request_body).build(),
+            _create_report_response(report_id),
+        )
+        http_mocker.get(
+            _check_report_status_request(report_id).build(),
+            _check_report_status_response(stream_name, report_document_id=report_document_id),
+        )
+        http_mocker.get(
+            _get_document_download_url_request(report_document_id).build(),
+            _get_document_download_url_response(document_download_url, report_document_id),
+        )
+        http_mocker.get(
+            _download_document_request(document_download_url).build(),
+            _download_document_response(stream_name, data_format=data_format),
+        )
+
+    @staticmethod
+    def _records_per_marketplace(output: EntrypointOutput) -> dict:
+        records_per_marketplace: dict = {}
+        for record in output.records:
+            marketplace_id = record.record.data.get("marketplaceId")
+            records_per_marketplace[marketplace_id] = records_per_marketplace.get(marketplace_id, 0) + 1
+        return records_per_marketplace
+
+    @staticmethod
+    def _cursors_per_marketplace(output: EntrypointOutput) -> dict:
+        state = output.most_recent_state.stream_state.__dict__
+        return {partition_state["partition"]["marketplace_id"]: partition_state["cursor"] for partition_state in state["states"]}
+
+    @HttpMocker()
+    def test_given_additional_marketplaces_when_read_then_report_requested_for_each_marketplace(self, http_mocker: HttpMocker) -> None:
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        # The HTTP mocker fails the test unless every mocked request is sent, so both marketplaces must be requested.
+        self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.us_marketplace_id))
+        self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.ca_marketplace_id))
+
+        output = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
+
+        assert self._records_per_marketplace(output) == {
+            self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+            self.ca_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+        }
+        cursors = self._cursors_per_marketplace(output)
+        assert sorted(cursors) == sorted([self.us_marketplace_id, self.ca_marketplace_id])
+        for cursor in cursors.values():
+            assert pendulum.parse(cursor[self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+
+    @pytest.mark.parametrize(
+        "additional_marketplaces",
+        [
+            pytest.param(None, id="option_not_set"),
+            pytest.param([], id="no_additional_marketplaces"),
+            pytest.param(["US"], id="only_the_region_listed_again"),
+        ],
+    )
+    @HttpMocker()
+    def test_given_no_additional_marketplaces_when_read_then_request_and_state_are_unchanged(
+        self, additional_marketplaces: Optional[List[str]], http_mocker: HttpMocker
+    ) -> None:
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.us_marketplace_id))
+        config_builder = config()
+        if additional_marketplaces is not None:
+            config_builder = config_builder.with_additional_marketplaces(additional_marketplaces)
+
+        output = self._read(self.stream_name, config_builder)
+
+        # The record carries the marketplace with a single marketplace too.
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS}
+        state = output.most_recent_state.stream_state.__dict__
+        assert pendulum.parse(state[self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+        for per_partition_state_key in ("states", "state", "use_global_cursor", "lookback_window"):
+            assert per_partition_state_key not in state
+
+    @HttpMocker()
+    def test_given_state_of_single_marketplace_when_marketplaces_added_then_every_marketplace_continues_from_it(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        The state a stream had before marketplaces were added is the starting point of every marketplace, so the added
+        marketplaces are not read from the start date.
+        """
+        state_cursor_value = "2023-01-15T00:00:00Z"
+        initial_state = StateBuilder().with_stream_state(self.stream_name, {self.cursor_field: state_cursor_value}).build()
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
+            self._mock_report(
+                http_mocker, self.stream_name, self._create_report_request_body(marketplace_id, data_start_time=state_cursor_value)
+            )
+
+        output = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]), state=initial_state)
+
+        assert self._records_per_marketplace(output) == {
+            self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+            self.ca_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+        }
+        assert sorted(self._cursors_per_marketplace(output)) == sorted([self.us_marketplace_id, self.ca_marketplace_id])
+
+    @pytest.mark.parametrize(
+        "region, expected_data_start_time",
+        [
+            pytest.param("US", "2023-01-15T00:00:00Z", id="cursor_of_the_remaining_marketplace"),
+            pytest.param("MX", "2023-01-20T00:00:00Z", id="shared_cursor_when_the_marketplace_has_none"),
+        ],
+    )
+    @HttpMocker()
+    def test_given_state_of_several_marketplaces_when_marketplaces_removed_then_stream_continues_from_it(
+        self, region: str, expected_data_start_time: str, http_mocker: HttpMocker
+    ) -> None:
+        """
+        The state a stream had with several marketplaces is not read again from the start date once the source syncs a
+        single marketplace: the stream continues from the cursor of that marketplace and goes back to the plain state.
+        """
+        marketplace_id = {"US": self.us_marketplace_id, "MX": "A1AM78C64UM0Y8"}[region]
+        per_marketplace_state = {
+            "use_global_cursor": False,
+            "states": [
+                {"partition": {"marketplace_id": self.us_marketplace_id}, "cursor": {self.cursor_field: "2023-01-15T00:00:00Z"}},
+                {"partition": {"marketplace_id": self.ca_marketplace_id}, "cursor": {self.cursor_field: "2023-01-20T00:00:00Z"}},
+            ],
+            "state": {self.cursor_field: "2023-01-20T00:00:00Z"},
+            "lookback_window": 0,
+        }
+        initial_state = StateBuilder().with_stream_state(self.stream_name, per_marketplace_state).build()
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        self._mock_report(
+            http_mocker, self.stream_name, self._create_report_request_body(marketplace_id, data_start_time=expected_data_start_time)
+        )
+        config_builder = config()
+        config_builder.build()["region"] = region
+
+        output = self._read(self.stream_name, config_builder, state=initial_state)
+
+        assert self._records_per_marketplace(output) == {marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS}
+        state = output.most_recent_state.stream_state.__dict__
+        assert pendulum.parse(state[self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+        for per_partition_state_key in ("states", "state", "use_global_cursor", "lookback_window"):
+            assert per_partition_state_key not in state
+
+    @HttpMocker()
+    def test_given_additional_marketplaces_when_read_sales_and_traffic_then_marketplace_id_is_the_requested_marketplace(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """This stream had `marketplaceId` before report streams could be requested per marketplace."""
+        stream_name = "GET_SALES_AND_TRAFFIC_REPORT"
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
+            create_report_request_body = {
+                "reportType": stream_name,
+                "marketplaceIds": [marketplace_id],
+                "dataStartTime": "2023-01-01T00:00:00Z",
+                "dataEndTime": "2023-01-01T23:59:59Z",
+                "reportOptions": {"asinGranularity": "PARENT"},
+            }
+            self._mock_report(http_mocker, stream_name, create_report_request_body, data_format="json")
+
+        output = self._read(
+            stream_name,
+            config().with_end_date(pendulum.datetime(2023, 1, 2)).with_additional_marketplaces(["CA"]),
+            sync_mode=SyncMode.full_refresh,
+        )
+
+        assert self._records_per_marketplace(output) == {
+            self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+            self.ca_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+        }
+
+    @HttpMocker()
+    def test_given_additional_marketplaces_when_read_stream_without_cursor_then_report_requested_for_each_marketplace(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        stream_name = "GET_VENDOR_FORECASTING_RETAIL_REPORT"
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
+            create_report_request_body = {
+                "reportType": "GET_VENDOR_FORECASTING_REPORT",
+                "marketplaceIds": [marketplace_id],
+                "reportOptions": {"sellingProgram": "RETAIL"},
+            }
+            self._mock_report(http_mocker, stream_name, create_report_request_body, data_format="json")
+
+        output = self._read(
+            stream_name,
+            config().with_account_type("Vendor").with_additional_marketplaces(["CA"]),
+            sync_mode=SyncMode.full_refresh,
+        )
+
+        assert self._records_per_marketplace(output) == {
+            self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+            self.ca_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
+        }

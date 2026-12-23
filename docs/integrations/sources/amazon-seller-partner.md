@@ -44,6 +44,8 @@ The connector supports the following Amazon marketplace regions: AE (United Arab
 
 Both GB and UK refer to the United Kingdom marketplace and can be used interchangeably. For the complete list of Amazon marketplace IDs, see the [Amazon SP-API documentation](https://developer-docs.amazon.com/sp-api/docs/marketplace-ids).
 
+A source syncs the marketplace you select in **AWS Region**. To sync more marketplaces of the same account from one source, see [Multiple marketplaces](#multiple-marketplaces).
+
 ## Setup guide
 
 ## Step 1: Set up Amazon Seller Partner
@@ -94,7 +96,8 @@ To pass the check for Seller and Vendor accounts, you must have access to the [O
     - **Inbound Rolling Days**: Used only when `Inbound Replication Mode=rolling_days`. Required when `Inbound Replication Mode=rolling_days`. Default: `30`. Minimum: `1`.
     - **Inbound Start Datetime** / **Inbound End Datetime**: Used only when `Inbound Replication Mode=fixed`. `Inbound Start Datetime` is required when `Inbound Replication Mode=fixed`. `Inbound End Datetime` is optional; if not set, the connector uses the current UTC time. Format: `YYYY-MM-DDTHH:MM:SSZ` (UTC), e.g. `2026-01-25T00:00:00Z`.
     These options affect the following streams: **FbaInboundShipments** and **FbaInboundShipmentItems**.
-18. Click `Set up source`.
+18. Optionally, for **Additional Marketplaces**, select other marketplaces of the same selling partner account to sync from this source. They must be served by the same Selling Partner API endpoint as the marketplace in **AWS Region**. See [Multiple marketplaces](#multiple-marketplaces).
+19. Click `Set up source`.
 
 <!-- /env:cloud -->
 
@@ -128,7 +131,8 @@ To pass the check for Seller and Vendor accounts, you must have access to the [O
     - **Inbound Rolling Days**: Used only when `Inbound Replication Mode=rolling_days`. Required when `Inbound Replication Mode=rolling_days`. Default: `30`. Minimum: `1`.
     - **Inbound Start Datetime** / **Inbound End Datetime**: Used only when `Inbound Replication Mode=fixed`. `Inbound Start Datetime` is required when `Inbound Replication Mode=fixed`. `Inbound End Datetime` is optional; if not set, the connector uses the current UTC time. Format: `YYYY-MM-DDTHH:MM:SSZ` (UTC), e.g. `2026-01-25T00:00:00Z`.
     These options affect the following streams: **FbaInboundShipments** and **FbaInboundShipmentItems**.
-16. Click `Set up source`.
+16. Optionally, for **Additional Marketplaces**, select other marketplaces of the same selling partner account to sync from this source. They must be served by the same Selling Partner API endpoint as the marketplace in **AWS Region**. See [Multiple marketplaces](#multiple-marketplaces).
+17. Click `Set up source`.
 
 <!-- /env:oss -->
 
@@ -290,6 +294,51 @@ Before 6.0.4, every sync of the Vendor Sales, Vendor Traffic, and Net Pure Produ
 ### Entity-Relationship Diagram (ERD)
 <EntityRelationshipDiagram></EntityRelationshipDiagram>
 </HideInUI>
+
+## Multiple marketplaces
+
+A source syncs the marketplace you select in **AWS Region**. From version 7.1.0, you can list other marketplaces of the same selling partner account in **Additional Marketplaces** to sync them from the same source, for example CA and MX next to US.
+
+All marketplaces of a source must be served by the same Selling Partner API endpoint. The source sends every request to the endpoint of **AWS Region**, and an authorization is valid for the marketplaces of that endpoint only.
+
+| Selling Partner API endpoint | Marketplaces |
+| :--- | :--- |
+| North America | BR, CA, MX, US |
+| Europe | AE, BE, DE, EG, ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK |
+| Far East | AU, JP, SG |
+
+If **Additional Marketplaces** contains a marketplace of a different endpoint than **AWS Region**, the connection check fails with a configuration error that names those marketplaces. Set up one source per endpoint. A marketplace that you list twice, or that is the same as **AWS Region**, is synced once.
+
+### Marketplace of a record
+
+Every stream that the connector requests for a marketplace has a field with that marketplace. The field is there with a single marketplace too.
+
+| Streams | Marketplace field | With additional marketplaces |
+| :--- | :--- | :--- |
+| `Orders` | `MarketplaceId`, which Amazon returns with each order | One request returns the orders of all marketplaces. |
+| `OrderItems` | `MarketplaceId` of the order the item belongs to | Follows `Orders`. |
+| Report streams, except the Flat File V2 Settlement Report | `marketplaceId`, the marketplace the report was requested for | The connector requests one report per marketplace and keeps a separate cursor per marketplace. |
+| `FbaInboundShipments` | `marketplaceId`, the marketplace the shipments were requested for | The connector requests the shipments once per marketplace. |
+| `FbaInboundShipmentItems` | `marketplaceId` of the shipment the item belongs to | Follows `FbaInboundShipments`. |
+
+These streams have no marketplace field, because Amazon takes no marketplace in the request and returns none with the record:
+
+- `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2`. The connector lists the settlement reports Amazon generated for the account instead of requesting a report for a marketplace. Amazon's rows name the marketplace in `marketplace-name`.
+- `ListFinancialEvents` and `ListFinancialEventGroups`.
+- `VendorOrders`, `VendorOrdersStatus`, and `VendorDirectFulfillmentShipping`.
+
+`MarketplaceId` in `OrderItems` and `marketplaceId` in the report and Fulfillment Inbound streams are new in version 7.1.0. Only `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` had `marketplaceId` before. After you upgrade, refresh the source schema of a connection to add the new columns to the destination. Primary keys, cursors, and state don't change.
+
+### Adding and removing marketplaces
+
+You can change **Additional Marketplaces** on a source that is already syncing. The connection keeps syncing without further steps:
+
+- **Cursors.** When you add marketplaces, `Orders` and the report streams continue from their existing cursor for every marketplace. When you remove all additional marketplaces again, the report streams continue from the cursor of the marketplace in **AWS Region**.
+- **History of an added marketplace.** Because the streams continue from their cursor, an added marketplace is synced from that point on, not from your **Start Date**. To load its history, clear the streams you need it for. Clearing deletes the data of these streams from the destination, and the next sync reads every marketplace from the **Start Date**.
+- **Primary keys.** `listing-id` and `browseNodeId` identify a row within one marketplace. With additional marketplaces, the primary key of `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, and `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` is `listing-id` and `marketplaceId`, and the primary key of `GET_XML_BROWSE_TREE_DATA` is `browseNodeId` and `marketplaceId`. If you sync one of these five streams with a sync mode that deduplicates, refresh the source schema and clear that stream after you add the first additional marketplace or remove the last one. The primary keys of all other streams never change.
+- **More requests.** The number of report and Fulfillment Inbound requests is multiplied by the number of marketplaces, and all of them count toward the same Amazon rate limits. Expect report streams to take longer. See [Rate Limit issue for Report Streams](#rate-limit-issue-for-report-streams).
+- **Report options apply to every marketplace.** The connector sends the same [report options](#report-options) for each marketplace.
+- **Downgrades.** Versions before 7.1.0 can't read the per-marketplace state of the report streams and read them again from your **Start Date**. Before you downgrade a connector that has additional marketplaces, remove them and run one sync.
 
 ## Report options
 
@@ -521,7 +570,7 @@ You may also combine this with a smaller **Financial Events Step Size** (e.g., 1
 
 ### Date format in the Flat File Feedback Report
 
-Amazon writes the `date` column of the Flat File Feedback Report (`GET_SELLER_FEEDBACK_DATA`) in the local date format of each marketplace, for example `MM/DD/YY` for the US, `DD.MM.YY` for Germany, and `YY/MM/DD` for Japan. The connector converts these values to `YYYY-MM-DD` based on the marketplace for the region you selected. From 7.0.4, the connector accepts both two-digit and four-digit years, so a UK value of `16/09/2026` becomes `2026-09-16`. Before 7.0.4, four-digit years caused the sync to fail.
+Amazon writes the `date` column of the Flat File Feedback Report (`GET_SELLER_FEEDBACK_DATA`) in the local date format of each marketplace, for example `MM/DD/YY` for the US, `DD.MM.YY` for Germany, and `YY/MM/DD` for Japan. The connector converts these values to `YYYY-MM-DD` based on the marketplace for the region you selected. With [additional marketplaces](#multiple-marketplaces), it uses the format of the marketplace each report was requested for. From 7.0.4, the connector accepts both two-digit and four-digit years, so a UK value of `16/09/2026` becomes `2026-09-16`. Before 7.0.4, four-digit years caused the sync to fail.
 
 If Amazon returns a date the connector can't parse, the sync fails with an error like `Could not parse the 'date' value '...' in the GET_SELLER_FEEDBACK_DATA report for marketplace ...`. Disable the Flat File Feedback Report stream to keep other streams syncing, and report the value and marketplace to Airbyte.
 
@@ -542,6 +591,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 7.1.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the optional **Additional Marketplaces** setting to sync several marketplaces of the same Selling Partner API endpoint from one source. Add the marketplace of a record to every stream that is requested for a marketplace: `marketplaceId` in the report and Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. Refresh the source schema to add the new columns. See [Multiple marketplaces](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#multiple-marketplaces). |
 | 7.0.6 | 2026-12-21 | [94537](https://github.com/airbytehq/airbyte/pull/94537) | Add `afn-fc-transfer-quantity`, `afn-onhand-buyable-quantity`, `store`, and the European `afn-fulfillable-quantity-local` and `afn-fulfillable-quantity-remote` columns to the `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA` schema, and `Store` to the `GET_LEDGER_DETAIL_VIEW_DATA` and `GET_LEDGER_SUMMARY_VIEW_DATA` schemas. |
 | 7.0.5 | 2026-11-17 | [90445](https://github.com/airbytehq/airbyte/pull/90445) | Update dependencies |
 | 7.0.4 | 2026-11-16 | [92536](https://github.com/airbytehq/airbyte/pull/92536) | Fix date parsing for the Seller Feedback report when Amazon returns 4-digit years. |
