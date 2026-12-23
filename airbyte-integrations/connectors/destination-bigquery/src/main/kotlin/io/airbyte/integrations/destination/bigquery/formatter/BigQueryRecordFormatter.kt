@@ -51,7 +51,9 @@ import java.util.concurrent.TimeUnit
 class BigQueryRecordFormatter(
     private val columnNameMapping: ColumnNameMapping,
     private val legacyRawTablesOnly: Boolean,
+    rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES,
 ) : RecordFormatter {
+    private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
 
     override fun formatRecord(record: DestinationRecordRaw): String {
         val enrichedRecord =
@@ -127,6 +129,41 @@ class BigQueryRecordFormatter(
             } else {
                 (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
             }
+
+        if (legacyRawTablesOnly) return outputRecord.serializeToString()
+
+        // Count the encoded row and its newline without retaining an oversized JSON string.
+        val counter = BigQueryRowSizeLimiter.Utf8CountingWriter(bufferLimit = 64 * 1024)
+        Jsons.writeValue(counter, outputRecord)
+        val rowBytes = counter.size + 1
+        if (rowSizeLimiter.fits(rowBytes)) {
+            return counter.bufferedJson ?: outputRecord.serializeToString()
+        }
+
+        val fields =
+            enrichedRecord.declaredFields.keys.mapNotNull { field ->
+                val column = columnNameMapping[field] ?: return@mapNotNull null
+                val value = outputRecord[column] ?: return@mapNotNull null
+                val size =
+                    BigQueryRowSizeLimiter.jsonFieldBytes(
+                        column,
+                        BigQueryRowSizeLimiter.jsonValueBytes(value),
+                    )
+                BigQueryRowSizeLimiter.Field(field, size, 0)
+            }
+        val changes =
+            rowSizeLimiter.changes(
+                record.stream,
+                rowBytes,
+                fields,
+                enrichedRecord.hasExistingChanges(),
+            )
+        for (change in changes) {
+            outputRecord.remove(columnNameMapping[change.field])
+            enrichedRecord.declaredFields.getValue(change.field).nullify(change.reason)
+        }
+        outputRecord[Meta.COLUMN_NAME_AB_META] =
+            (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
 
         return outputRecord.serializeToString()
     }

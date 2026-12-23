@@ -40,7 +40,9 @@ import io.airbyte.cdk.load.message.DestinationRecordRaw
 import io.airbyte.cdk.load.message.Meta
 import io.airbyte.cdk.load.util.serializeToString
 import io.airbyte.integrations.destination.bigquery.BigQueryConsts
+import io.airbyte.integrations.destination.bigquery.formatter.BIGQUERY_ROW_BUDGET_BYTES
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter
+import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRowSizeLimiter
 import io.airbyte.protocol.models.v0.AirbyteRecordMessageMetaChange
 import java.math.BigDecimal
 import java.math.RoundingMode
@@ -55,7 +57,9 @@ class ProtoToBigQueryCSVRowGenerator(
     private val header: Array<String>,
     private val stream: DestinationStream,
     private val fieldAccessors: Array<FieldAccessor>,
+    rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES,
 ) {
+    private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
 
     // Pre-compute unknown columns to track parsing failures
     private val unknownColumnChanges =
@@ -113,6 +117,20 @@ class ProtoToBigQueryCSVRowGenerator(
 
         val allChanges = record.rawData.sourceMeta.changes + unknownColumnChanges + parsingFailures
         rowBuf[idxMeta] = buildMetaString(record, allChanges)
+        val sizeChanges =
+            rowSizeLimiter.csvChanges(
+                stream,
+                rowBuf.asList(),
+                header.asList(),
+                rowIndex.keys,
+                hasExistingChanges = allChanges.isNotEmpty(),
+            )
+        if (sizeChanges.isNotEmpty()) {
+            for (change in sizeChanges) {
+                rowBuf[rowIndex.getValue(change.field)] = BigQueryConsts.NULL_MARKER
+            }
+            rowBuf[idxMeta] = buildMetaString(record, allChanges + sizeChanges)
+        }
 
         return rowBuf
     }

@@ -5,6 +5,7 @@
 package io.airbyte.integrations.destination.bigquery.formatter
 
 import com.fasterxml.jackson.core.io.JsonStringEncoder
+import com.fasterxml.jackson.databind.JsonNode
 import com.google.cloud.bigquery.QueryParameterValue
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.data.AirbyteValue
@@ -54,7 +55,9 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
     private val columnNameMapping: ColumnNameMapping,
     private val stream: DestinationStream,
     private val legacyRawTablesOnly: Boolean = false,
+    rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES,
 ) : RecordFormatter {
+    private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
 
     // Pre-compute unknown columns to track parsing failures
     private val unknownColumnChanges =
@@ -78,77 +81,94 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
         }
 
         val proxy = src.asAirbyteValueProxy()
-
-        val parsingFailures = mutableListOf<Meta.Change>()
-
-        return buildJsonRecord(record, proxy, parsingFailures)
-    }
-
-    private fun buildJsonRecord(
-        record: DestinationRecordRaw,
-        proxy: AirbyteValueProxy,
-        parsingFailures: MutableList<Meta.Change>,
-    ): String {
-        val estimatedCapacity = 256 + fieldAccessors.size * 32
-
-        return buildString(estimatedCapacity) {
-            append('{')
-
-            var needsComma = false
-
-            needsComma = appendRecordFields(this, proxy, parsingFailures, needsComma)
-
-            appendMetaFields(this, record, parsingFailures, needsComma)
-
-            append('}')
-        }
-    }
-
-    private fun appendRecordFields(
-        builder: StringBuilder,
-        proxy: AirbyteValueProxy,
-        parsingFailures: MutableList<Meta.Change>,
-        needsComma: Boolean,
-    ): Boolean {
-        var addComma = needsComma
-
+        val allChanges = record.rawData.sourceMeta.changes.toMutableList()
+        allChanges.addAll(unknownColumnChanges)
         if (legacyRawTablesOnly) {
-            if (addComma) builder.append(',')
-
-            builder.append('"').append(Meta.COLUMN_NAME_DATA).append("\":")
-
-            val validatedJsonData = buildValidatedJsonData(proxy, parsingFailures)
-            builder.append('"').append(escape(validatedJsonData)).append('"')
-
-            addComma = true
-        } else {
-            fieldAccessors.forEach { accessor ->
-                val result = extractTypedValueWithErrorHandling(proxy, accessor)
-
-                if (result.parsingError != null) {
-                    parsingFailures.add(result.parsingError)
-                }
-
-                if (addComma) builder.append(',')
-
-                val columnName = columnNameMapping[accessor.name]!!
-                builder.append('"').append(escape(columnName)).append("\":")
-                appendJsonValue(builder, result.value, result.isRawJson)
-
-                addComma = true
+            val validatedJsonData = buildValidatedJsonData(proxy, allChanges)
+            return buildString {
+                append("{\"").append(Meta.COLUMN_NAME_DATA).append("\":")
+                append('"').append(escape(validatedJsonData)).append('"')
+                append(',')
+                appendMetaFields(this, record, allChanges)
+                append('}')
             }
         }
 
-        return addComma
+        val fields = fieldAccessors.map { accessor ->
+            val result = extractTypedValueWithErrorHandling(proxy, accessor)
+            result.parsingError?.let(allChanges::add)
+            DirectField(accessor.name, columnNameMapping[accessor.name]!!, result)
+        }
+        val row = buildDirectRow(record, fields, allChanges)
+        val rowBytes = BigQueryRowSizeLimiter.utf8Bytes(row) + 1 // newline
+        if (rowSizeLimiter.fits(rowBytes)) return row
+
+        // Only an oversized row needs the size of each field.
+        val sizes = fields.map { field ->
+            val overhead = BigQueryRowSizeLimiter.jsonFieldBytes(field.column, 0)
+            BigQueryRowSizeLimiter.Field(
+                name = field.name,
+                size = overhead + field.result.serializedSize(),
+                nullSize = overhead + 4, // JSON null
+            )
+        }
+        val changes =
+            rowSizeLimiter.changes(
+                stream,
+                rowBytes,
+                sizes,
+                hasExistingChanges = allChanges.isNotEmpty(),
+            )
+        return buildDirectRow(
+            record,
+            fields,
+            allChanges + changes,
+            nulledFields = changes.mapTo(mutableSetOf()) { it.field },
+        )
     }
+
+    private data class DirectField(
+        val name: String,
+        val column: String,
+        val result: ExtractionResult,
+    )
+
+    private fun buildDirectRow(
+        record: DestinationRecordRaw,
+        fields: List<DirectField>,
+        allChanges: List<Meta.Change>,
+        nulledFields: Set<String> = emptySet(),
+    ): String =
+        buildString(256 + fields.size * 32) {
+            append('{')
+            for (field in fields) {
+                append('"').append(escape(field.column)).append("\":")
+                if (field.name in nulledFields) {
+                    append("null")
+                } else {
+                    appendJsonValue(this, field.result.value, field.result.isRawJson)
+                }
+                append(',')
+            }
+            appendMetaFields(this, record, allChanges)
+            append('}')
+        }
+
+    private fun ExtractionResult.serializedSize(): Long =
+        when {
+            value == null -> 4
+            value is JsonNode -> BigQueryRowSizeLimiter.jsonValueBytes(value)
+            value is String && isRawJson -> BigQueryRowSizeLimiter.utf8Bytes(value)
+            value is Boolean || value is Number ->
+                BigQueryRowSizeLimiter.utf8Bytes(value.toString())
+            else -> BigQueryRowSizeLimiter.jsonStringBytes(value.toString())
+        }
 
     private fun appendMetaFields(
         builder: StringBuilder,
         record: DestinationRecordRaw,
-        parsingFailures: MutableList<Meta.Change>,
-        needsComma: Boolean,
+        allChanges: List<Meta.Change>,
     ) {
-        if (needsComma) builder.append(',')
         builder
             .append('"')
             .append(Meta.COLUMN_NAME_AB_RAW_ID)
@@ -170,7 +190,6 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
             .append(stream.generationId)
 
         builder.append(",\"").append(Meta.COLUMN_NAME_AB_META).append("\":")
-        val allChanges = record.rawData.sourceMeta.changes + unknownColumnChanges + parsingFailures
 
         if (legacyRawTablesOnly) {
             // In legacy mode, serialize meta as escaped JSON string
@@ -455,17 +474,17 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
                         }
                     }
                 }
-                ExtractionResult(proxy.getJsonNode(accessor)?.toString(), null, true)
+                ExtractionResult(proxy.getJsonNode(accessor), null, true)
             }
             is UnknownType -> {
                 ExtractionResult(null, null)
             }
             is ArrayType,
             is ObjectType -> {
-                ExtractionResult(proxy.getJsonNode(accessor)?.toString(), null, true)
+                ExtractionResult(proxy.getJsonNode(accessor), null, true)
             }
             else -> {
-                ExtractionResult(proxy.getJsonNode(accessor)?.toString(), null, true)
+                ExtractionResult(proxy.getJsonNode(accessor), null, true)
             }
         }
     }
@@ -650,7 +669,7 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
     private fun appendJsonValue(builder: StringBuilder, value: Any?, isRawJson: Boolean = false) {
         when {
             value == null -> builder.append("null")
-            isRawJson && value is String -> builder.append(value) // Raw JSON, don't escape
+            isRawJson -> builder.append(value) // Raw JSON, don't escape
             value is String -> builder.append('"').append(escape(value)).append('"')
             value is Boolean -> builder.append(value)
             value is Number -> builder.append(value)
