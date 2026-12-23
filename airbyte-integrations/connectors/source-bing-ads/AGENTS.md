@@ -29,3 +29,16 @@ The `campaigns` stream calls `GetCampaignsByAccountId`, which only returns campa
 The `ads` stream has the same behavior: `GetAdsByAdGroupId` only returns ads whose type is listed in the required `AdTypes` request field, so the manifest sends every documented [AdType](https://learn.microsoft.com/en-us/advertising/campaign-management-service/adtype?view=bingads-13) value. Keep both lists in sync with Microsoft's value sets.
 
 **Why this matters:** A missing type is silent data loss. Campaigns or ads of that type are never returned, there is no error or warning, and their ad groups and ads are also missing because `ad_groups` and `ads` are child streams of `campaigns`.
+
+## 5. Custom Report Values Are Serialized in Component Mappings and Validated
+
+The "Custom reports" `dynamic_streams` entry builds its stream definitions from `custom_reports` via `components_mapping`. A mapping result meets `ast.literal_eval` before YAML, so every config-derived value in those mappings must be written as an exact string or a list of strings — not pasted raw:
+
+- Use `{{ '%r' | format(x) }}` with `value_type: string` for a value that is the whole mapping, and `| map('string') | list` for the two column lists. `| tojson` alone or `value_type: string` alone is **not** enough here (the literal step unquotes a bare JSON string, and `value_type: string` can still decode a quoted literal). `report_aggregation` is additionally `| trim`-med, and loses one pair of wrapping quotes around an alphanumeric value, because the previous parsing steps stripped surrounding whitespace and those quotes.
+- The stream name mapping (`field_path: ["name"]`) is left as pasted text on purpose: the parse it goes through normalizes names (text after `#` dropped, surrounding whitespace and quotes removed), and those normalized names are the stream names existing connections sync, so changing it would rename streams. The stream name is also rendered again at runtime.
+- The name is kept safe by `CustomReportsValidationStrategy` (in `components.py`, wired under `spec.config_normalization_rules`), which rejects a report `name` containing `{` or `\`, and any other custom-report string containing `{{`, `{%` or `{#`, before any stream is built.
+- The `report_aggregation` enum is declared under `items` in the spec, which JSON Schema ignores for a string, so the spec does **not** enforce it. Do not rely on it being validated.
+
+`unit_tests/test_custom_report_mappings.py` pins these behaviors. The `report_aggregation` representation cases only hold on CDK >= 7.2.2 (the image CDK) and are guarded.
+
+**Why this matters:** Pasting a config value raw lets it change the structure of a stream definition, which the CDK then builds as trusted; serializing keeps it data. The validation closes the report name, which serialization intentionally leaves alone.

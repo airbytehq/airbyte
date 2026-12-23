@@ -164,6 +164,18 @@ def find_stream(stream_name, config, state=None):
     raise ValueError(f"Stream {stream_name} not found")
 
 
+def get_retriever(stream_name, config, state=None):
+    """Return the SimpleRetriever backing a stream's concurrent partition generator (CDK 7)."""
+    stream = find_stream(stream_name, config, state)
+    return stream._stream_partition_generator._partition_factory._retriever
+
+
+def get_partition_slicer(stream_name, config, state=None):
+    """Return the partition router that generates a stream's partitions (CDK 7)."""
+    stream = find_stream(stream_name, config, state)
+    return stream._stream_partition_generator._stream_slicer
+
+
 def create_zip_from_csv(filename: str) -> bytes:
     """
     Creates a zip file containing a CSV file from the resource/response folder.

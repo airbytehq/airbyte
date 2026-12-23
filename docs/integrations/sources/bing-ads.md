@@ -62,7 +62,7 @@ The tenant is used in the authentication URL, for example: `https://login.micros
 9. For **Lookback window**, enter the number of days before the saved report cursor to re-read for late conversions or corrected metrics. Round conversion windows measured in hours or minutes up to whole days. This applies to all report streams in incremental mode, including budget summary and custom reports, whether or not **Reports Replication Start Date** is set. That start date remains the earliest date to read. Bulk entity streams ignore this setting. If you're not using incremental report streams, leave it at the default value of 0.
 10. (Optional) For **Number of concurrent workers**, enter the number of worker threads to use during a sync, from 1 to 20. The default of 10 works for most accounts. Increase it to speed up syncs for accounts with many reports.
 11. For _Custom Reports_, see the [custom reports](#custom-reports) section.
-12. For _Report Name_, enter the name that you want for your custom report.
+12. For _Report Name_, enter the name that you want for your custom report. The name cannot contain `{` or `\`.
 13. For _Reporting Data Object_, add the Bing Ads Reporting Object that you want to sync in the custom report.
 14. For _Columns_, add the columns of the Reporting Data Object that you want to see in the custom report.
 15. For _Aggregation_, add the time aggregation. See the [report aggregation](#report-aggregation) section.
@@ -87,7 +87,7 @@ The tenant is used in the authentication URL, for example: `https://login.micros
 9. For **Lookback window**, enter the number of days before the saved report cursor to re-read for late conversions or corrected metrics. Round conversion windows measured in hours or minutes up to whole days. This applies to all report streams in incremental mode, including budget summary and custom reports, whether or not **Reports Replication Start Date** is set. That start date remains the earliest date to read. Bulk entity streams ignore this setting. If you're not using incremental report streams, leave it at the default value of 0.
 10. (Optional) For **Number of concurrent workers**, enter the number of worker threads to use during a sync, from 1 to 20. The default of 10 works for most accounts. Increase it to speed up syncs for accounts with many reports.
 11. For _Custom Reports_, see the [custom reports](#custom-reports) section.
-12. For _Report Name_, enter the name that you want for your custom report.
+12. For _Report Name_, enter the name that you want for your custom report. The name cannot contain `{` or `\`.
 13. For _Reporting Data Object_, add the Bing Ads Reporting Object that you want to sync in the custom report.
 14. For _Columns_, add the columns of the Reporting Data Object that you want to see in the custom report.
 15. For _Aggregation_, select the time aggregation. See the [report aggregation](#report-aggregation) section.
@@ -359,6 +359,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :--------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3.0.27 | 2026-12-07 | [94207](https://github.com/airbytehq/airbyte/pull/94207) | Serialize custom report values in component mappings and validate custom report fields |
 | 3.0.26 | 2026-11-17 | [93079](https://github.com/airbytehq/airbyte/pull/93079) | Update dependencies |
 | 3.0.25 | 2026-11-16 | [79187](https://github.com/airbytehq/airbyte/pull/79187) | Fail report streams with a clear config error when the authenticated user lacks access to an account (Bing Ads error 2003), instead of a generic async job failure |
 | 3.0.24 | 2026-11-16 | [92762](https://github.com/airbytehq/airbyte/pull/92762) | Prevent bulk sync failures when saved timestamps approach the 30-day limit. |
