@@ -151,3 +151,21 @@ def test_set_issues_expand_is_kept(issues_expand: list) -> None:
     migrated = _migrate({**_API_TOKEN_CONFIG, "issues_expand": issues_expand})
 
     assert migrated["issues_expand"] == issues_expand
+
+
+@pytest.mark.parametrize("config", [{}, {"issues_expand": None}, {"issues_expand": []}], ids=["missing", "null", "empty"])
+def test_issues_expand_default_is_not_saved(config: dict, capsys: pytest.CaptureFixture) -> None:
+    """
+    A `CONTROL` message makes the platform save the full config. That save replaces an external secret reference
+    with a copy of the secret, so the default must stay in memory.
+    """
+    _migrate({**_API_TOKEN_CONFIG, **config})
+
+    assert "CONNECTOR_CONFIG" not in capsys.readouterr().out
+
+
+def test_changed_config_gives_a_control_message(capsys: pytest.CaptureFixture) -> None:
+    """Control for the test above: `capsys` sees the message of a real config migration."""
+    _migrate({**_API_TOKEN_CONFIG, "domain": "https://x.atlassian.net"})
+
+    assert "CONNECTOR_CONFIG" in capsys.readouterr().out

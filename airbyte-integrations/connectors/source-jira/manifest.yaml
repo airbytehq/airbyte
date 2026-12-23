@@ -12446,8 +12446,8 @@ definitions:
             "{{ ('and project in ' + '(' + stream_slice.project_id + ') ') if stream_slice.project_id
             else '' }}"
             "ORDER BY updated asc"
-          # The config migration in `spec` writes the default into a config without a value. The default here is for
-          # callers that give the stream a config from before the migration.
+          # The config transformation in `spec` sets the default when the config has no value. The default here is for
+          # callers that give the stream a config from before the transformation.
           # An empty list renders as an empty string, so the CDK drops the `expand` parameter.
           expand: "{{ config.get('issues_expand', ['renderedFields', 'transitions', 'changelog']) | join(',') }}"
         error_handler:
@@ -14692,15 +14692,15 @@ spec:
                 path: ["domain"]
                 value: "{{ config.get('domain', '').split('://', 1)[-1].rstrip('/') }}"
             condition: "{{ config.get('domain', '') != '' and ('://' in config.get('domain', '') or config.get('domain', '').endswith('/')) }}"
-      - type: ConfigMigration
-        description: Write the default `issues_expand` into a config that has no value
-        transformations:
-          - type: ConfigAddFields
-            fields:
-              - type: AddedFieldDefinition
-                path: ["issues_expand"]
-                value: "{{ ['renderedFields', 'transitions', 'changelog'] }}"
-            condition: "{{ config.get('issues_expand') is none }}"
+    # A transformation changes the config in memory only. A config migration also makes the platform save the
+    # full config, and that save replaces an external secret reference with a copy of the secret.
+    transformations:
+      - type: ConfigAddFields
+        fields:
+          - type: AddedFieldDefinition
+            path: ["issues_expand"]
+            value: "{{ ['renderedFields', 'transitions', 'changelog'] }}"
+        condition: "{{ config.get('issues_expand') is none }}"
     validations:
       - type: DpathValidator
         field_path: ["domain"]
