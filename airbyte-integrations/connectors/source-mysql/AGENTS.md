@@ -32,6 +32,12 @@ The configured SSL mode and certificate material are mapped into JDBC properties
 
 **Why this matters:** Broadening the classification can make permanent failures retry indefinitely, while narrowing it can fail syncs for the known transient binlog cases.
 
+## 6. JDBC URL Params are allow-listed on Airbyte Cloud
+
+On Airbyte Cloud, `jdbc_url_params` names outside `ALLOWED_JDBC_URL_PARAMS` are ignored with a warning. The parameters in `MySqlJdbcUrlParams.kt` that read local files or load classes are refused everywhere. The same parsed parameters reach Debezium under the `database.` prefix.
+
+**Why this matters:** Connector/J matches names case-sensitively and also reads aliases, so an allow-list entry must name the spelling users write, and an alias of a denied property must not be added. List only names that tune performance or keep existing results unchanged.
+
 ## Reproducing bugs and testing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#reproducing-bugs-locally) for the local harness and the

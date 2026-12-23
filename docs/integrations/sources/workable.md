@@ -16,7 +16,7 @@ You can find or create a Workable access token within the [Workable Integrations
 2. In the left navigation bar, click **Sources**. In the top-right corner, click **+new source**.
 3. On the Set up the source page, enter the name for the Workable connector and select **Workable** from the Source type dropdown.
 4. Enter your `api_token` - Workable Access Token.
-5. Enter your `account_subdomain` - Sub-domain for your organization on Workable, e.g. https://YOUR_ACCOUNT_SUBDOMAIN.workable.com.
+5. For `account_subdomain`, enter only your Workable account subdomain, such as `mycompany` for `mycompany.workable.com`.
 6. Enter your `created_after_date` - The earliest created at date from which you want to sync your Workable data.
 7. Click **Set up source**.
 
@@ -25,13 +25,13 @@ You can find or create a Workable access token within the [Workable Integrations
 1. Navigate to the Airbyte Open Source dashboard.
 2. Set the name for your source.
 3. Enter your `api_token` - Workable Access Token.
-4. Enter your `account_subdomain` - Sub-domain for your organization on Workable, e.g. https://YOUR_ACCOUNT_SUBDOMAIN.workable.com.
+4. For `account_subdomain`, enter only your Workable account subdomain, such as `mycompany` for `mycompany.workable.com`.
 5. Enter your `created_after_date` - The earliest created at date from which you want to sync your Workable data.
 6. Click **Set up source**.
 
 ## Supported sync modes
 
-The Workable source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Workable source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |
@@ -58,6 +58,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject              |
 | :------ | :--------- | :------------------------------------------------------- | :------------------- |
+| 0.2.19 | 2026-12-08 | [94293](https://github.com/airbytehq/airbyte/pull/94293) | Validate `account_subdomain` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
 | 0.2.18 | 2026-11-09 | [91459](https://github.com/airbytehq/airbyte/pull/91459) | Fix check and discover failing on page size option configuration; upgrade base image to `source-declarative-manifest:7.47.0` |
 | 0.2.17 | 2026-06-02 | [79074](https://github.com/airbytehq/airbyte/pull/79074) | Update dependencies |
 | 0.2.16 | 2025-05-24 | [60781](https://github.com/airbytehq/airbyte/pull/60781) | Update dependencies |

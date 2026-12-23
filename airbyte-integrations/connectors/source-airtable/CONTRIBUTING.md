@@ -8,7 +8,7 @@ Airtable's OAuth implementation issues single-use refresh tokens. Every time an 
 
 ## 2. Short-Lived Access Tokens (60-Minute Expiry)
 
-In addition to the single-use refresh tokens above, Airtable access tokens expire **60 minutes after they are issued** ([Airtable token expiry docs](https://airtable.com/developers/web/api/oauth-reference#token-expiry-refresh-tokens)). This means tokens are refreshed frequently, and the single-use rotation in section 1 happens on every refresh.
+Airtable access tokens expire after **60 minutes** ([Airtable token expiry docs](https://airtable.com/developers/web/api/oauth-reference#token-expiry-refresh-tokens)). If Airtable rejects an OAuth access token during a sync, the connector tries to refresh it and retry the request; a rejected personal access token still fails immediately.
 
 **Why this matters:** During long syncs or extended local testing sessions, expect a token refresh (and refresh-token rotation) roughly every hour. This makes the persistence concern in section 1 more likely to surface than for connectors whose access tokens live for days.
 

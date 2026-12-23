@@ -3,7 +3,7 @@
 Airbyte's certified MySQL connector offers the following features:
 
 - Multiple methods of keeping your data fresh, including [Change Data Capture (CDC)](https://docs.airbyte.com/understanding-airbyte/cdc) using the [binlog](https://dev.mysql.com/doc/refman/8.0/en/binary-log.html).
-- All available [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes), providing flexibility in how data is delivered to your destination.
+- All available [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing flexibility in how data is delivered to your destination.
 - Reliable replication at any table size with [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing) and chunking of database reads.
 
 The contents below include a 'Quick Start' guide, advanced setup steps, and reference information (data type mapping and changelogs).
@@ -88,7 +88,7 @@ To fill out the required information:
 1. Enter the hostname, port number, and name for your MySQL database. On Airbyte Cloud, the host must be reachable from the internet: a database on `localhost`, `127.0.0.1` or a private network address is reachable from Airbyte Cloud only through an [SSH tunnel](#connection-via-ssh-tunnel), which also provides the encryption Airbyte Cloud requires. Enter only the hostname or IP address in **Host**, not a URL and not `host:port`.
 2. Enter the username and password you created in [Step 1](#step-1-create-a-dedicated-read-only-mysql-user).
 3. Select an SSL mode. You will most frequently choose `required` or `verify_ca`. Both of these always require encryption. `verify_ca` also requires certificates from your MySQL database. See [here](#ssl-modes) to learn about other SSL modes and SSH tunneling. On Airbyte Cloud, the connection must be encrypted: use one of these SSL modes, or an [SSH tunnel](#connection-via-ssh-tunnel).
-4. Select `Read Changes using Binary Log (CDC)` from available replication methods.
+4. For **Update Method**, select **Read Changes using Change Data Capture (CDC)**.
 
 <!-- env:cloud -->
 
@@ -175,6 +175,23 @@ ssh-keygen -t rsa -m PEM -f myuser_rsa
 
 This produces the private key in pem format, and the public key remains in the standard format used by the `authorized_keys` file on your bastion host. The public key should be added to your bastion host to whichever user you want to use with Airbyte. The private key is provided via copy-and-paste to the Airbyte connector configuration screen, so it may log in to the bastion.
 
+## JDBC URL Params
+
+**JDBC URL Params** takes `name=value` pairs separated by `&`, for example `socketTimeout=600000&serverTimezone=UTC`. Each pair must have a name and a value. A name can't appear twice with different capitalization. MySQL Connector/J matches names exactly, so write them as shown below.
+
+On Airbyte Cloud, the connector accepts the following parameter names. Starting with version 3.53.16, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. Self-managed Airbyte accepts any name, except the parameters that read local files or load classes, which are refused everywhere.
+
+| Purpose | Parameters |
+| :--- | :--- |
+| Timeouts and keep-alive | `connectTimeout`, `socketTimeout`, `tcpKeepAlive`, `netTimeoutForStreamingResults`, `interactiveClient` |
+| Network | `tcpNoDelay`, `tcpRcvBuf`, `tcpSndBuf`, `tcpTrafficClass`, `useCompression`, `maxAllowedPacket`, `useUnbufferedInput`, `useReadAheadInput` |
+| Fetching and caching | `defaultFetchSize`, `largeRowSizeThreshold`, `cachePrepStmts`, `prepStmtCacheSize`, `prepStmtCacheSqlLimit`, `useServerPrepStmts`, `cacheResultSetMetadata`, `metadataCacheSize`, `cacheServerConfiguration`, `maintainTimeStats`, `dontTrackOpenResources` |
+| Date and time values | `connectionTimeZone`, `serverTimezone`, `forceConnectionTimeZoneToSession`, `preserveInstants`, `zeroDateTimeBehavior` |
+| Authentication | `allowPublicKeyRetrieval` |
+| Labels | `connectionAttributes` |
+
+Set the SSL mode, certificates and credentials in their own fields. To read `TINYINT(1)` columns as integers, turn on **Treat TINYINT(1) Columns as Integers** instead of setting `tinyInt1isBit`. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, including `sslMode` and `useCursorFetch`. Variables in `sessionVariables` are set before the connector's own `autocommit=0`.
+
 ## Limitations & Troubleshooting
 
 To see connector limitations, or troubleshoot your MySQL connector, see more [in our MySQL troubleshooting guide](/integrations/sources/mysql/mysql-troubleshooting).
@@ -238,6 +255,10 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version     | Date       | Pull Request                                               | Subject                                                                                                                                          |
 |:------------|:-----------|:-----------------------------------------------------------|:-------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.53.16     | 2026-12-22 | [94580](https://github.com/airbytehq/airbyte/pull/94580)   | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. Malformed parameters, and a name repeated with different capitalization, are now refused instead of ignored. On self-managed Airbyte, a JDBC URL parameter now replaces the connector's own setting of the same name. Upgrade to Bulk CDK extract 1.4.0. |
+| 3.53.15     | 2026-12-21 | [94557](https://github.com/airbytehq/airbyte/pull/94557)   | Keep SSH-tunnelled reads alive when the connector pauses reading for more than 60 seconds, for instance while the destination is busy; the tunnel no longer closes the connection with a MySQL EOF error. |
+| 3.53.14     | 2026-12-17 | [85349](https://github.com/airbytehq/airbyte/pull/85349)   | Fix concurrent initial snapshot dropping every row sharing the minimum first primary-key column value on tables with composite primary keys.   |
+| 3.53.13     | 2026-12-08 | [94223](https://github.com/airbytehq/airbyte/pull/94223)   | Accept only a hostname or an IP address in Host; reject JDBC URL params that read local files or load classes by name.                           |
 | 3.53.12     | 2026-12-02 | [94002](https://github.com/airbytehq/airbyte/pull/94002)   | Update base image to java-connector-base 2.0.5                                                                                                   |
 | 3.53.11     | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065)   | Docker image security bump |
 | 3.53.10     | 2026-10-21 | [89636](https://github.com/airbytehq/airbyte/pull/89636)   | Upgrade to Bulk CDK 1.2.3: fix critical CVEs in Apache MINA (mina-core 2.0.31), MINA SSHD 2.20.0 and BouncyCastle 1.86; Kafka 4.1.2, Jetty 12.0.40, plexus-utils 3.6.2. |

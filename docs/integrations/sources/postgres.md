@@ -6,7 +6,7 @@ Airbyte's certified Postgres connector offers the following features:
 
 - Replicate data from tables, views and materialized views. Other data objects won't be replicated to the destination like indexes, permissions.
 - Multiple methods of keeping your data fresh, including [Change Data Capture (CDC)](https://docs.airbyte.com/understanding-airbyte/cdc) and replication using the [xmin system column](#xmin).
-- All available [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes), providing flexibility in how data is delivered to your destination.
+- All available [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing flexibility in how data is delivered to your destination.
 - Reliable replication at any table size with [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing) and chunking of database reads.
 
 The contents below include a 'Quick Start' guide, advanced setup steps, and reference information (data type mapping, and changelogs). See [here](https://docs.airbyte.com/integrations/sources/postgres/postgres-troubleshooting) to troubleshoot issues with the Postgres connector.
@@ -61,7 +61,7 @@ To fill out the required information:
 </FieldAnchor>
 3. Enter the username you created in [Step 1](#step-1-create-a-dedicated-read-only-postgres-user). If your Postgres user authenticates with a password, enter it in the **Password** field. The password is optional — some PostgreSQL authentication methods (such as `trust`, `peer`, or certificate-based auth) do not require one.
 4. Select an SSL mode. You will most frequently choose `require` or `verify-ca`. Both of these always require encryption. `verify-ca` also requires certificates from your Postgres database. Airbyte Cloud never connects unencrypted: the unencrypted modes `disable`, `allow` and `prefer` are accepted on Airbyte Cloud only together with an SSH tunnel (see [Connecting with SSL or SSH Tunneling](#connecting-with-ssl-or-ssh-tunneling)).
-5. Select `Standard (xmin)` from available replication methods. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
+5. For **Update Method**, select **Detect Changes with Xmin System Column**. This uses the [xmin system column](#xmin) to reliably replicate data from your database.
    1. If your database is particularly large (> 500 GB), you will benefit from [configuring your Postgres source using logical replication (CDC)](#cdc).
 
 <!-- env:cloud -->
@@ -299,6 +299,21 @@ To configure the Airbyte Postgres source with Entra authentication:
 3. Enable the **Entra service principal authentication** toggle.
 4. Provide the **Entra tenant ID** and **Entra client (or app) ID** of the service principal.
 
+## JDBC URL Params
+
+**JDBC URL Params** takes `name=value` pairs separated by `&`, for example `socketTimeout=600&ApplicationName=airbyte`. Each pair must have a name and a value. A name can't appear twice with different capitalization. The PostgreSQL JDBC driver matches names exactly, so write them as shown below.
+
+On Airbyte Cloud, the connector accepts the following parameter names. Starting with version 3.8.17, it ignores any other name in **JDBC URL Params** and logs a warning. A future major version will fail the connection check instead. Self-managed Airbyte accepts any name.
+
+| Purpose | Parameters |
+| :--- | :--- |
+| Timeouts and keep-alive | `connectTimeout`, `loginTimeout`, `socketTimeout`, `cancelSignalTimeout`, `sslResponseTimeout`, `tcpKeepAlive` |
+| Network buffers | `tcpNoDelay`, `receiveBufferSize`, `sendBufferSize`, `maxSendBufferSize` |
+| Fetching and caching | `defaultRowFetchSize`, `adaptiveFetch`, `adaptiveFetchMaximum`, `adaptiveFetchMinimum`, `maxResultBuffer`, `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB` |
+| Logging and labels | `logServerErrorDetail`, `ApplicationName` |
+
+Set the SSL mode, certificates and credentials in their own fields. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, including `sslmode`.
+
 ## Limitations & Troubleshooting
 
 To see connector limitations, or troubleshoot your Postgres connector, see more [in our Postgres troubleshooting guide](/integrations/sources/postgres/postgres-troubleshooting).
@@ -369,6 +384,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                    |
 |---------|------------|----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.8.17 | 2026-12-17 | [94529](https://github.com/airbytehq/airbyte/pull/94529) | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in [JDBC URL Params](#jdbc-url-params), with a warning; a future major version will refuse them. Malformed parameters, and a name repeated with different capitalization, are now refused instead of ignored. On self-managed Airbyte, a JDBC URL parameter now replaces the connector's own setting of the same name, including `sslmode`. |
+| 3.8.16 | 2026-12-14 | [94459](https://github.com/airbytehq/airbyte/pull/94459) | Give the CDC replication connection the same driver properties as regular connections, including the SSL settings. It previously did not verify the server certificate or present a client certificate. |
+| 3.8.15 | 2026-12-09 | [94340](https://github.com/airbytehq/airbyte/pull/94340) | Classify connection timeouts (connect timeout and loginTimeout) as transient errors to allow sync retries. Fix an error-matching pattern to correctly classify backend I/O errors as transient. |
 | 3.8.14 | 2026-12-02 | [94009](https://github.com/airbytehq/airbyte/pull/94009) | Update base image to java-connector-base 2.0.6. |
 | 3.8.13 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 3.8.12 | 2026-11-13 | [92647](https://github.com/airbytehq/airbyte/pull/92647) | Upgrade to Bulk CDK 1.2.4: exit when the output channel fails (e.g. Broken pipe after a destination failure) instead of hanging. |

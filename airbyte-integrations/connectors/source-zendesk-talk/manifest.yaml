@@ -585,6 +585,14 @@ api_budget:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["subdomain"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.ZendeskSubdomainValidation
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

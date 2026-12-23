@@ -7,6 +7,7 @@ import gzip
 import json
 import time
 from abc import ABC, abstractmethod
+from datetime import datetime, timedelta
 from io import StringIO
 from typing import Any, Dict, Iterable, List, Mapping, MutableMapping, Optional, Union
 from urllib.parse import urlsplit
@@ -204,7 +205,18 @@ class IterableExportStream(IterableStream, CheckpointMixin, ABC):
             self.state = self._get_updated_state(self.state, record)
             if self._sync_start_cursor is not None and record[self.cursor_field] <= self._sync_start_cursor:
                 continue
-            yield record
+            yield {**record, self.cursor_field: self._cursor_to_string(record[self.cursor_field])}
+
+    @staticmethod
+    def _cursor_to_string(value: datetime) -> str:
+        """
+        The orjson serializer of CDK 7 does not accept pendulum `DateTime` values. Keep the record format of the
+        earlier CDK serializer: ISO 8601, with `Z` for a UTC offset of zero.
+        """
+        text = value.isoformat()
+        if value.utcoffset() == timedelta(0):
+            return text[: -len("+00:00")] + "Z"
+        return text
 
     def _get_updated_state(
         self,

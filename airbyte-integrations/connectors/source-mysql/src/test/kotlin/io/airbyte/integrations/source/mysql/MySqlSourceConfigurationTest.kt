@@ -2,6 +2,7 @@
 package io.airbyte.integrations.source.mysql
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.check.CloudHostCheck
 import io.airbyte.cdk.command.AIRBYTE_CLOUD_ENV
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
 import io.airbyte.cdk.command.FeatureFlag
@@ -20,6 +21,7 @@ import java.time.Duration
 import javax.net.ssl.SSLContext
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 @MicronautTest(environments = [Environment.TEST, AIRBYTE_CLOUD_ENV], rebuildContext = true)
 class MySqlSourceConfigurationTest {
@@ -39,8 +41,7 @@ class MySqlSourceConfigurationTest {
     @Property(name = "airbyte.connector.config.database", value = "SYSTEM")
     @Property(
         name = "airbyte.connector.config.jdbc_url_params",
-        value =
-            "theAnswerToLiveAndEverything=42&sessionVariables=max_execution_time=10000&foo=bar&",
+        value = "theAnswerToLiveAndEverything=42&socketTimeout=600000&foo=bar&",
     )
     fun testParseJdbcParameters() {
         val pojo: MySqlSourceConfigurationSpecification = pojoSupplier.get()
@@ -59,10 +60,48 @@ class MySqlSourceConfigurationTest {
         Assertions.assertEquals(config.jdbcProperties["useCursorFetch"], "true")
         Assertions.assertEquals(config.jdbcProperties["sessionVariables"], "autocommit=0")
 
-        Assertions.assertEquals(config.jdbcProperties["theAnswerToLiveAndEverything"], "42")
-        Assertions.assertEquals(config.jdbcProperties["foo"], "bar")
+        Assertions.assertEquals("600000", config.jdbcProperties["socketTimeout"])
+        // On Airbyte Cloud, names outside the allow list are ignored.
+        Assertions.assertNull(config.jdbcProperties["theAnswerToLiveAndEverything"])
+        Assertions.assertNull(config.jdbcProperties["foo"])
         // test default value
         Assertions.assertEquals(config.jdbcProperties["sslMode"], "required")
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.host", value = "localhost")
+    @Property(name = "airbyte.connector.config.port", value = "12345")
+    @Property(name = "airbyte.connector.config.username", value = "FOO")
+    @Property(name = "airbyte.connector.config.password", value = "BAR")
+    @Property(name = "airbyte.connector.config.database", value = "SYSTEM")
+    @Property(
+        name = "airbyte.connector.config.jdbc_url_params",
+        value = "connectTimeout=1000&allowLoadLocalInfile=true",
+    )
+    fun testRejectsUnsupportedJdbcParameter() {
+        val pojo: MySqlSourceConfigurationSpecification = pojoSupplier.get()
+
+        val e = assertThrows<ConfigErrorException> { factory.makeWithoutExceptionHandling(pojo) }
+
+        Assertions.assertEquals(
+            "The JDBC URL parameter 'allowLoadLocalInfile' is not supported. " +
+                "Remove it from JDBC URL Params.",
+            e.message,
+        )
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.host", value = "localhost,replica")
+    @Property(name = "airbyte.connector.config.port", value = "12345")
+    @Property(name = "airbyte.connector.config.username", value = "FOO")
+    @Property(name = "airbyte.connector.config.password", value = "BAR")
+    @Property(name = "airbyte.connector.config.database", value = "SYSTEM")
+    fun testRejectsHostThatIsNotOneHostnameOrIpAddress() {
+        val pojo: MySqlSourceConfigurationSpecification = pojoSupplier.get()
+
+        val e = assertThrows<ConfigErrorException> { factory.makeWithoutExceptionHandling(pojo) }
+
+        Assertions.assertEquals(CloudHostCheck.HOST_SYNTAX_MESSAGE, e.message)
     }
 
     @Test
@@ -155,7 +194,8 @@ class MySqlSourceConfigurationTest {
 
         // Outside Airbyte Cloud the same configuration is accepted as-is.
         val config: MySqlSourceConfiguration =
-            MySqlSourceConfigurationFactory().makeWithoutExceptionHandling(pojo)
+            MySqlSourceConfigurationFactory(featureFlags = emptySet())
+                .makeWithoutExceptionHandling(pojo)
         Assertions.assertEquals("preferred", config.jdbcProperties["sslMode"])
         Assertions.assertTrue(config.sshTunnel is SshNoTunnelMethod)
     }

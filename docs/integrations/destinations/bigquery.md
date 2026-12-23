@@ -20,12 +20,12 @@ This page guides you through setting up the BigQuery destination connector.
   queries, create the datasets in the same location on Google Cloud. For more information, read
   [Introduction to Datasets](https://cloud.google.com/bigquery/docs/datasets-intro)
 
-- (Required for Airbyte Cloud; Optional for Airbyte Open Source) A Google Cloud
+- A Google Cloud
   [Service Account](https://cloud.google.com/iam/docs/service-accounts) with the
   [`BigQuery User`](https://cloud.google.com/bigquery/docs/access-control#bigquery) and
-  [`BigQuery Data Editor`](https://cloud.google.com/bigquery/docs/access-control#bigquery) roles and
-  the
-  [Service Account Key in JSON format](https://cloud.google.com/iam/docs/creating-managing-service-account-keys).
+  [`BigQuery Data Editor`](https://cloud.google.com/bigquery/docs/access-control#bigquery) roles.
+  Airbyte Cloud requires a [service account key in JSON format](https://cloud.google.com/iam/docs/creating-managing-service-account-keys).
+  Deployments that provide a workload identity can use [keyless authentication](#keyless-authentication) instead.
 - If you're using Airbyte Cloud and this destination uses IP-based access controls, add
   Airbyte's [IP addresses](/platform/operating-airbyte/ip-allowlist) to your allowlist.
 
@@ -42,7 +42,7 @@ To use a Google Cloud Storage bucket:
 1. [Create a Cloud Storage bucket](https://cloud.google.com/storage/docs/creating-buckets) with the
    Protection Tools set to `none` or `Object versioning`. Make sure the bucket does not have a
    [retention policy](https://cloud.google.com/storage/docs/samples/storage-set-retention-policy).
-2. [Create an HMAC key and access ID](https://cloud.google.com/storage/docs/authentication/managing-hmackeys#create).
+2. If you use HMAC authentication, [create an HMAC key and access ID](https://cloud.google.com/storage/docs/authentication/managing-hmackeys#create).
 3. Grant the
    [`Storage Object Admin` role](https://cloud.google.com/storage/docs/access-control/iam-roles#standard-roles)
    to the Google Cloud [Service Account](https://cloud.google.com/iam/docs/service-accounts). This
@@ -56,6 +56,27 @@ Your bucket must be encrypted using a Google-managed encryption key (this is the
 when creating a new bucket). We currently do not support buckets using customer-managed encryption
 keys (CMEK). You can view this setting under the "Configuration" tab of your GCS bucket, in the
 `Encryption type` row.
+
+#### Keyless authentication
+
+Use [Application Default Credentials (ADC)](https://cloud.google.com/docs/authentication/application-default-credentials)
+to authenticate to BigQuery and Cloud Storage without storing keys in the destination configuration.
+
+1. Attach a Google Cloud service account to the workload that runs the connector. On GKE, you can
+   [bind the Kubernetes service account to a Google Cloud service account using Workload Identity Federation](https://cloud.google.com/kubernetes-engine/docs/how-to/workload-identity#kubernetes-sa-to-iam).
+   Make sure both connection checks and syncs run with this identity.
+2. Grant the service account **BigQuery User** on the project where jobs run and **BigQuery Data Editor**
+   on the destination datasets. If Airbyte must create a dataset, grant dataset creation permission on
+   the destination project.
+3. For GCS staging, grant the same account **Storage Object Admin** on the staging bucket. This allows
+   the connector to write and compose files, read them for the load job, and delete temporary objects.
+4. Select **Default Google Credentials** under **Authentication**. If you use **GCS Staging**,
+   choose its **Credential** separately: select **Default Google Credentials** and enter the bucket
+   name and path to stage without HMAC keys. Run **Test connection** to verify access.
+
+Keyless authentication is available in the OSS connector form on self-managed deployments that
+provide the workload identity. The Cloud form requires **Service Account Key JSON** and HMAC keys
+for GCS staging.
 
 #### Using Batched Standard Inserts
 
@@ -72,41 +93,28 @@ A simpler setup with no external staging required. Uses the BigQuery SDK to stre
    [Google Cloud project ID](https://cloud.google.com/resource-manager/docs/creating-managing-projects#identifying_projects).
 6. For **Dataset Location**, select the location of your BigQuery dataset.
 
-:::warning
-You cannot change the location later.
-:::
+   :::warning
+   You cannot change the location later.
+   :::
 
 7. For **Default Dataset ID**, enter the BigQuery
    [Dataset ID](https://cloud.google.com/bigquery/docs/datasets#create-dataset).
-8. For **Loading Method**, select [GCS Staging (Recommended)](#using-a-google-cloud-storage-bucket-recommended) or
-   [Batched Standard Inserts](#using-batched-standard-inserts).
-9. For **Service Account Key JSON (Required for cloud, optional for open-source)**, enter the Google
-   Cloud
+8. For **Loading Method**, select [**GCS Staging (Recommended)**](#using-a-google-cloud-storage-bucket-recommended) or
+   [**Batched Standard Inserts**](#using-batched-standard-inserts). If you select **GCS Staging (Recommended)**:
+   - Under **Credential**, select **HMAC Key** and enter the access ID and secret from Step 1, or follow the
+     [keyless setup](#keyless-authentication) if your deployment provides ADC.
+   - For **GCS Bucket Name**, enter the name of the bucket you created.
+   - For **GCS Bucket Path**, enter the directory in the bucket where Airbyte should write staging files.
+9. Under **Authentication**, select **Service Account Key** and enter the Google Cloud
    [Service Account Key in JSON format](https://cloud.google.com/iam/docs/creating-managing-service-account-keys).
+   The key is required on Airbyte-hosted data planes. On other deployments that support keyless
+   authentication, select **Default Google Credentials** instead.
 
-:::note
-Be sure to copy all contents in the Account Key JSON file including the surrounding braces.
-:::
+   :::note
+   Be sure to copy all contents in the Account Key JSON file including the surrounding braces.
+   :::
 
-11. For **Transformation Query Run Type (Optional)**, select **interactive** to have
-    [BigQuery run interactive query jobs](https://cloud.google.com/bigquery/docs/running-queries#queries)
-    or **batch** to have
-    [BigQuery run batch queries](https://cloud.google.com/bigquery/docs/running-queries#batch).
-
-:::note
-Interactive queries are executed as soon as possible and count towards daily concurrent
-quotas and limits, while batch queries are executed as soon as idle resources are available in
-the BigQuery shared resource pool. If BigQuery hasn't started the query within 24 hours,
-BigQuery changes the job priority to interactive. Batch queries don't count towards your
-concurrent rate limit, making it easier to start many queries at once.
-:::
-
-11. For **Google BigQuery Client Chunk Size (Optional)**, use the default value of 15 MiB. Later, if
-    you see networking or memory management problems with the sync (specifically on the
-    destination), try decreasing the chunk size. In that case, the sync will be slower but more
-    likely to succeed.
-
-12. For **Job Execution Project ID (Optional)**, leave the field empty to run BigQuery jobs in the
+10. For **Job Execution Project ID (Optional)**, leave the field empty to run BigQuery jobs in the
     project you entered as **Project ID**. To run them in a different project — for example to keep
     ingestion from competing with analytics workloads for the same project quotas — enter that
     project's ID.
@@ -122,7 +130,7 @@ role on the job project, in addition to its existing roles on the dataset projec
 ## Supported sync modes
 
 The BigQuery destination connector supports the following
-[sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+[sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Sync mode | Supported? |
 | :--- | :--- |
@@ -283,8 +291,14 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                               | Subject                                                                                                                                                                           |
-|:------------|:-----------|:-----------------------------------------------------------|:----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3.4.1 | 2026-12-22 | [94616](https://github.com/airbytehq/airbyte/pull/94616) | Report invalid JSON in **Service Account Key JSON** with a dedicated configuration error message instead of the unsupported credential type message. |
+| 3.4.0 | 2026-12-13 | [94432](https://github.com/airbytehq/airbyte/pull/94432) | Offer Default Google Credentials for BigQuery and GCS staging on self-managed deployments. Keep keys required for Cloud and clean up unfinished keyless staging uploads. |
+| 3.3.0 | 2026-12-09 | [94258](https://github.com/airbytehq/airbyte/pull/94258) | Require **Service Account Key JSON** on Airbyte Cloud. The Cloud connection form marks the field as required, and a configuration without a key is rejected with a configuration error. Self-managed deployments are not affected. |
+| 3.2.9 | 2026-12-09 | [94106](https://github.com/airbytehq/airbyte/pull/94106) | Internal: Write Fusion archive copies to Google Cloud Storage. Customer configuration is unchanged. |
+| 3.2.8 | 2026-12-08 | [94229](https://github.com/airbytehq/airbyte/pull/94229) | Request tokens from Google's token endpoint for every service account key. A key whose `token_uri` or `universe_domain` names another address is rejected with a configuration error. |
+| 3.2.7 | 2026-12-08 | [94221](https://github.com/airbytehq/airbyte/pull/94221) | Accept only service account keys in **Service Account Key JSON**. Other Google credential types are rejected with a configuration error. |
 | 3.2.6 | 2026-12-03 | [89610](https://github.com/airbytehq/airbyte/pull/89610) | Fix Append+Dedup syncs failing with "Column name row_number is ambiguous" when a stream has a column named `row_number`. |
 | 3.2.5 | 2026-12-03 | [94021](https://github.com/airbytehq/airbyte/pull/94021) | Update base image to java-connector-base 2.0.6 |
 | 3.2.4 | 2026-11-25 | [94066](https://github.com/airbytehq/airbyte/pull/94066) | Promote rc.1 |

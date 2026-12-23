@@ -37,6 +37,8 @@ To use this destination, you need:
 
 ## Set up Qdrant
 
+For Airbyte Cloud, use an HTTPS endpoint that resolves to a public IP address; use the HTTP and localhost examples only with self-managed Airbyte.
+
 ### Qdrant Cloud
 
 1. Create a cluster by following Qdrant's [cloud quickstart](https://qdrant.tech/documentation/quickstart-cloud/).
@@ -94,8 +96,10 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                              | Subject                                                                  |
+| Version | Date | Pull Request | Subject |
 | :------ | :--------- | :-------------------------------------------------------- | :----------------------------------------------------------------------- |
+| 0.2.1 | 2026-12-21 | [94573](https://github.com/airbytehq/airbyte/pull/94573) | Upgrade `airbyte-cdk` to `7.53.0` to bound response text in error messages |
+| 0.2.0 | 2026-12-21 | [94564](https://github.com/airbytehq/airbyte/pull/94564) | Upgrade the Airbyte CDK to `7.52.0`. Validate destination addresses on Cloud. |
 | 0.1.42 | 2026-08-13 | [84360](https://github.com/airbytehq/airbyte/pull/84360) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
 | 0.1.41 | 2025-05-10 | [59814](https://github.com/airbytehq/airbyte/pull/59814) | Update dependencies |
 | 0.1.40 | 2025-05-03 | [58718](https://github.com/airbytehq/airbyte/pull/58718) | Update dependencies |

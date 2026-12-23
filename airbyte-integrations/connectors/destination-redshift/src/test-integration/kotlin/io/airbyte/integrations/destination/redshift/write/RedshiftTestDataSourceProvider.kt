@@ -22,7 +22,9 @@ class RedshiftTestDataSourceProvider private constructor() {
                         ?: run {
                             val config = RedshiftTestConfigProvider.configFromFile()
                             logger.info { "Creating shared test DataSource" }
-                            RedshiftConnect(config).createDataSource().also { dataSource = it }
+                            RedshiftConnect(config, emptySet()).createDataSource().also {
+                                dataSource = it
+                            }
                         }
                 }
         }

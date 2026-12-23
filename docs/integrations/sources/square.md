@@ -42,7 +42,7 @@ This page contains the setup guide and reference information for the Square sour
 
 ## Supported sync modes
 
-The Square source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Square source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -96,6 +96,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                   |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------ |
+| 1.8.3 | 2026-12-21 | [90392](https://github.com/airbytehq/airbyte/pull/90392) | Simplify stream error handling configuration with no change in behavior |
 | 1.8.2 | 2026-11-10 | [91735](https://github.com/airbytehq/airbyte/pull/91735) | Update dependencies |
 | 1.8.1 | 2026-11-09 | [91287](https://github.com/airbytehq/airbyte/pull/91287) | Update external documentation URLs |
 | 1.8.1 | 2026-11-03 | [90784](https://github.com/airbytehq/airbyte/pull/90784) | Update dependencies |
