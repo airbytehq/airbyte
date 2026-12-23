@@ -341,22 +341,24 @@ Google Ads doesn't allow [metrics](https://developers.google.com/google-ads/api/
 Google Ads rejected the custom query for stream 'my_custom_stream': Unrecognized field in the query: 'asset_group_asset.performance_label'. Correct or remove the invalid field or clause in the custom query configuration.
 ```
 
-Starting in version 6.3.0, the connector uses Google Ads API v26. Google removed these fields and resources between v23 and v26. The connection test and schema discovery don't report a custom query that uses one of them, but its syncs fail with the error above until you edit the query:
+Starting in version 6.3.0, the connector uses Google Ads API v26. Google removed these items between v23 and v26. The connection test and schema discovery don't report a custom query that uses one of them, but its syncs fail with the error above until you edit the query:
 
-| Removed field or resource | Removed in | Replacement |
+| Removed item | Removed in | Replacement |
 |:---|:---|:---|
 | `campaign.video_brand_safety_suitability` | v24 | None for a campaign. `customer.video_brand_safety_suitability` has the setting for the account. |
+| `segments.click_type` in a query on `ad_group_asset`, `campaign_asset` or `customer_asset` | v24 | None |
+| `segments.ad_sub_network_type` in a query on `campaign_budget` | v24 | None |
+| Value `LOYALTY_SIGN_UPS` of `user_list_customer_type.customer_type_category` in a `WHERE` clause | v24 | None |
 | `campaign_lifecycle_goal` | v25 | `campaign_goal_config` |
 | `customer_lifecycle_goal` | v25 | `goal` |
-| `local_services_lead.contact_details.email` | v25 | None |
-| `ad_group_bid_modifier.hotel_advance_booking_window` | v26 | `ad_group_bid_modifier.advance_booking_window` |
-| `ad_group_bid_modifier.hotel_check_in_date_range` | v26 | `ad_group_bid_modifier.start_date_range` |
-| `ad_group_bid_modifier.hotel_check_in_day` | v26 | `ad_group_bid_modifier.start_day_of_week` |
-| `ad_group_bid_modifier.hotel_date_selection_type` | v26 | `ad_group_bid_modifier.user_set_dates` |
-| `ad_group_bid_modifier.hotel_length_of_stay` | v26 | `ad_group_bid_modifier.length_of_booking` |
+| `ad_group_bid_modifier.hotel_advance_booking_window.min_days`, `.max_days` | v26 | `ad_group_bid_modifier.advance_booking_window.min_days`, `.max_days` |
+| `ad_group_bid_modifier.hotel_check_in_date_range.start_date`, `.end_date` | v26 | `ad_group_bid_modifier.start_date_range.start_date`, `.end_date` |
+| `ad_group_bid_modifier.hotel_check_in_day.day_of_week` | v26 | `ad_group_bid_modifier.start_day_of_week.day_of_week` |
+| `ad_group_bid_modifier.hotel_date_selection_type.type` | v26 | `ad_group_bid_modifier.user_set_dates.type` |
+| `ad_group_bid_modifier.hotel_length_of_stay.min_nights`, `.max_nights` | v26 | `ad_group_bid_modifier.length_of_booking.min_days`, `.max_days` |
 | `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.enablement_setting` |
 
-The same change applies to these fields under `change_event.old_resource` and `change_event.new_resource`. Google also removed the value `LOYALTY_SIGN_UPS` of `user_list_customer_type.customer_type_category` in v24.
+Custom queries that select `change_event.old_resource`, `change_event.new_resource` or `local_services_lead.contact_details` still work, but these objects no longer contain the removed fields. For `local_services_lead.contact_details`, Google removed `email` in v25.
 
 The built-in `campaign` stream still declares the `campaign.video_brand_safety_suitability` field, but records have no value for it.
 
