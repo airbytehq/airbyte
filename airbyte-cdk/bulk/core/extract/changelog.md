@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.4.2 — 2026-12-22
+
+[#94531](https://github.com/airbytehq/airbyte/pull/94531) — Fix `JdbcSelectQuerier` emitting a record with null values when the connection is lost while a row is read. Any failure to read a value was treated as a value that cannot be converted, so the remaining columns of the row, the primary key or the cursor among them, became null and the record was emitted before the read failed. The read now fails with the driver's exception, and no record is emitted for that row, when the exception reports a failed connection (SQLState class `08`, the JDBC connection and timeout exception classes, a socket or channel I/O exception, an interruption) or when the result set, statement or connection reports that it is closed. A value that cannot be converted is still emitted as null with a `SOURCE_RETRIEVAL_ERROR` change. A value that is needed to record the position of the read (a non-emitted column) and cannot be read now fails the read, where before the value of the previous row was kept.
+
 ### 1.4.1 — 2026-12-21
 
 [#94556](https://github.com/airbytehq/airbyte/pull/94556) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
