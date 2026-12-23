@@ -197,7 +197,7 @@ Custom reports in the Pinterest connector allow you to create personalized analy
 your account. You can tailor these reports to your specific needs by choosing from various
 properties:
 
-1. **Name**: A unique identifier for the report.
+1. **Name**: A unique identifier for the report. A report name cannot contain `{` or `\`.
 2. **Level**: Specifies the data aggregation level, with options like ADVERTISER, CAMPAIGN,
    AD_GROUP, etc. The default level is ADVERTISER.
 3. **Granularity**: Determines the data granularity, such as TOTAL, DAY, HOUR, etc. The default is
@@ -271,8 +271,9 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version     | Date       | Pull Request                                             | Subject                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-|:------------|:-----------|:---------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| Version | Date | Pull Request | Subject |
+| :------------ | :----------- | :--------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2.5.1 | 2026-12-21 | [94368](https://github.com/airbytehq/airbyte/pull/94368) | Validate custom report values before streams are built. A report name can no longer contain `{` or `\`. |
 | 2.5.0 | 2026-12-07 | [94213](https://github.com/airbytehq/airbyte/pull/94213) | Stop requesting `CAMPAIGN_DAILY_SPEND_CAP` and `CAMPAIGN_LIFETIME_SPEND_CAP`, which have returned no data since [Pinterest API v5.31.0](https://github.com/pinterest/api-description/releases/tag/v5.31.0). The reporting fields remain nullable. For campaign budgets, use `daily_spend_cap` and `lifetime_spend_cap` from the `campaigns` stream. Airbyte removes the retired columns from saved custom reports. Syncing a report with no columns left raises a configuration error; edit the source and select at least one supported column. |
 | 2.4.5 | 2026-11-17 | [93313](https://github.com/airbytehq/airbyte/pull/93313) | Update dependencies |
 | 2.4.4 | 2026-11-11 | [92017](https://github.com/airbytehq/airbyte/pull/92017) | Fixed OAuth re-authentication keeping a stale cached access token, which caused connection checks to fail after re-authenticating. |
