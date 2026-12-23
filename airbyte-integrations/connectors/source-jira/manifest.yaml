@@ -14355,6 +14355,12 @@ definitions:
         pagination_strategy:
           type: CustomPaginationStrategy
           class_name: source_declarative_manifest.components.UpdatedWorklogsPaginationStrategy
+    # The partition key of `issue_worklogs`: one version of one worklog.
+    transformations:
+    - type: AddFields
+      fields:
+      - path: ["worklogVersion"]
+        value: "{{ record['worklogId'] }}:{{ record['updatedTime'] }}"
     # The endpoint does not return the worklogs that changed in the minute before the request.
     # The cursor keeps the newest `updatedTime` that the stream read, not the time of the request,
     # so the next sync reads those worklogs.
@@ -14398,8 +14404,9 @@ definitions:
           type: DefaultErrorHandler
           max_retries: 10
         request_body_json:
-          # stream_partition.worklog_id is a list of up to `group_size` worklog IDs.
-          ids: "{{ stream_partition.worklog_id }}"
+          # extra_fields['worklogId'] is a list of up to `group_size` worklog IDs. A worklog that changes during
+          # the sync can be in one list two times. The API docs say that `ids` has unique items.
+          ids: "{{ stream_slice.extra_fields['worklogId'] | unique | list }}"
       record_selector:
         type: RecordSelector
         extractor:
@@ -14427,16 +14434,18 @@ definitions:
         type: GroupingPartitionRouter
         # 1000 is the documented maximum of `ids`.
         group_size: 1000
-        # A worklog that changes during the sync comes again after its group. With `deduplicate: true` (the
-        # default) the router skips it, and the parent cursor moves past the change.
-        deduplicate: false
+        # Each page of the parent repeats the last worklogs of the page before it, and the router skips them. It
+        # keeps the keys of the full sync in memory, about 105 bytes for each worklog. The key contains the update
+        # time, because a worklog that changes during the sync comes again and the stream must read it again.
+        deduplicate: true
         underlying_partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
           - type: ParentStreamConfig
             stream: "#/definitions/updated_worklog_ids_stream"
-            parent_key: "worklogId"
-            partition_field: "worklog_id"
+            parent_key: "worklogVersion"
+            partition_field: "worklog_version"
+            extra_fields: [["worklogId"]]
             incremental_dependency: true
     $parameters:
       path: "worklog/list"
