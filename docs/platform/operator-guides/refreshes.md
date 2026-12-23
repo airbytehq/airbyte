@@ -96,10 +96,9 @@ Time passes, and you opt to do a Refresh and Remove History Sync to see if any u
 | user_id (pk) | name   | \_airbyte_extracted_at | \_airbyte_generation_id | \_airbyte_meta                 | \_airbyte_raw_id |
 | ------------ | ------ | ---------------------- | ----------------------- | ------------------------------ | ---------------- |
 | 1            | Evan   | 2024-02-02 12:00:00    | 1                       | `{ changes: [], sync_id: 2, }` | ddd-ddd          |
-| 2            | Davin  | 2024-01-01 12:00:00    | 0                       | `{ changes: [], sync_id: 1, }` | bbb-bbb          |
 | 3            | Benoit | 2024-02-02 12:00:00    | 1                       | `{ changes: [], sync_id: 2, }` | eee-eee          |
 
-Notice that user #2’s latest entry doesn’t belong to the current (e.g. `max(_airbyte_generation_id)`) generation. This informs you that the source no longer includes a record for this primary key, and it has been deleted. In your downstream tables or analysis, you can opt to exclude this record.
+User 2 is missing from the final table because the source no longer returns that record. The refresh replaces the old records with those from the new generation.
 
 ## Frequently Asked Questions (FAQ)
 

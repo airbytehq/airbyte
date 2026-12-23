@@ -44,7 +44,7 @@ A single stream clear will sync all enabled streams on the next sync.
 
 When clearing data is successfully completed, all the records are deleted from your destination tables (and files, if using local JSON or local CSV as the destination). The tables are not removed, they will only be emptied. However, files will be deleted.
 
-Clearing your data causes data downtime, meaning that your final tables will be empty once the Clear is complete. Clearing your data also blocks the running of regularly-scheduled syncs until they are complete. If you choose to clear your data while another sync is running, it will enqueue, and start at the end of the currently running sync.
+Your final tables are empty after the clear completes. Scheduled syncs don't run while Airbyte clears your data. You can't select **Clear data** in the connection settings while a sync is running. If you trigger a clear through the API while a sync is running, Airbyte cancels the sync before clearing your data.
 
 :::tip
 If you have any orphaned tables or files that are no longer being synced to, they should be cleaned up separately, as Airbyte will not clean them up for you. This can occur when the `Destination Namespace` or `Stream Prefix` connection configuration is changed for an existing connection.

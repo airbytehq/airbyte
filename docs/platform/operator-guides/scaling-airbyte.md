@@ -62,7 +62,7 @@ Data planes only make outbound requests to the control plane, so adding a data p
 Two settings determine how many jobs run at once.
 
 - **Data workers.** Your organization has a contracted number of data workers, allocated per region. When a region's data workers are all in use, new syncs in that region queue until capacity is available. You can move capacity between regions and enable on-demand capacity for critical connections. See [Manage and monitor data workers](../cloud/managing-airbyte-cloud/manage-data-workers.md).
-- **Launcher parallelism.** Each data plane's workload launcher claims and starts up to `workloadLauncher.parallelism` jobs at once (default: 10). This limits how many jobs one launcher replica is starting concurrently, not how many can run. Raise it in your data plane's Helm values if jobs are waiting to start while the cluster still has room. To scale the launcher horizontally or make it resilient, raise `workloadLauncher.replicaCount`; replicas share the claim queue.
+- **Launcher parallelism.** For each launcher replica, `workloadLauncher.parallelism` limits how many workloads it can start at once from each queue: default and high priority. The default is 10 per queue. This limits how many workloads the launcher can start at once, not how many can run. Raise it in your data plane's Helm values if jobs are waiting to start while the cluster still has room. To add launcher replicas, raise `workloadLauncher.replicaCount`. Replicas share both queues.
 
 Concurrency only helps if the cluster has room for the resulting pods. Raise launcher parallelism and cluster capacity together.
 

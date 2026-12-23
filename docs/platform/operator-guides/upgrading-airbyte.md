@@ -33,13 +33,12 @@ Upgrade by updating your `values.yaml` file and redeploying Airbyte. If you're n
    Pass your custom values file with `--values <your values file>` when you upgrade. Don't use `--reuse-values`: it reuses the old release's values instead of the new chart's defaults. This can omit new settings, such as `temporal.adminTools`, or retain outdated default images. Keep only your custom overrides in your values file, rather than copying all defaults from an older chart.
    :::
 
-4. Run the following command to upgrade.
+4. Run the following command to upgrade. Replace `2.x.x` with the chart version you want to install. This example uses `airbyte` as the Helm release and namespace, and `airbyte-v2` as the Helm repository name. Adjust these names to match your installation. If you use a custom values file, add `--values ./values.yaml` and adjust the path as needed.
 
    ```bash
-   helm upgrade airbyte airbyte/airbyte \
-   --namespace airbyte \           # Target Kubernetes namespace
-   --values ./values.yaml \       # Custom configuration values
-   --version 2.x.x                # Helm chart version to use
+   helm upgrade airbyte airbyte-v2/airbyte \
+     --namespace airbyte \
+     --version 2.x.x
    ```
 
    After 5 minutes, Helm prints a message showing how to port-forward Airbyte. This may take longer on Kubernetes clusters with slow internet connections. In general the message is as follows:
