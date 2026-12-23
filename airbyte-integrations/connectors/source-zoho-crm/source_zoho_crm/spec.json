@@ -62,6 +62,13 @@
         "minimum": 1,
         "description": "Maximum number of concurrent requests to the Zoho CRM API. When left empty, the connector detects your Zoho CRM edition via the organization API and uses that edition's limit (Free: 5, Standard: 10, Professional: 15, Enterprise: 20, Ultimate: 25), defaulting to 5 if detection fails. Set this to raise the limit without re-authenticating, or to throttle the connector when sharing API credits with other integrations.",
         "order": 6
+      },
+      "converted_leads": {
+        "title": "Converted Leads",
+        "type": "string",
+        "description": "Which leads the Leads stream syncs: `false` syncs only leads that haven't been converted, `true` syncs only converted leads, and `both` syncs all leads. When left empty, the connector doesn't send the filter and Zoho CRM returns only leads that haven't been converted. Other streams aren't affected.",
+        "enum": ["false", "true", "both"],
+        "order": 7
       }
     }
   },
