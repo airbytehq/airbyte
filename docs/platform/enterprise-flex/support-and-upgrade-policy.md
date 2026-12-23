@@ -13,7 +13,7 @@ This policy applies only to self-managed data planes you deploy with the `airbyt
 
 Airbyte aims to publish a new minor version of the data plane, like 2.4 or 2.5, approximately every two months, or about six times per year. Between minor versions, Airbyte may publish patch versions, like 2.4.1, for security issues and urgent bug fixes.
 
-Each version has [release notes](/release_notes/) that describe what's new and anything you need to know before you upgrade.
+See the [Enterprise Flex release notes](/release_notes/enterprise-flex) for what's new in each release and anything you need to know before you upgrade.
 
 ## Support window
 
@@ -37,6 +37,7 @@ Airbyte publishes security patches only for the latest minor version of each sup
 
 | Version | Release date       | End of support     |
 | ------- | ------------------ | ------------------ |
+| 2.6     | November 25, 2026  | January 25, 2028   |
 | 2.5     | November 6, 2026   | January 6, 2028    |
 | 2.4     | October 9, 2026    | December 9, 2027   |
 | 2.3     | September 15, 2026 | November 15, 2027  |
