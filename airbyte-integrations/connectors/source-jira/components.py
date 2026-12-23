@@ -11,12 +11,15 @@ from typing import Any, ClassVar, Dict, Iterable, List, Mapping, MutableMapping,
 
 from requests_cache import Response
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
+from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
 from airbyte_cdk.sources.declarative.validators import ValidationStrategy
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 # One or more RFC 1123 hostname labels separated by single dots, followed by
@@ -206,7 +209,7 @@ class LabelsRecordExtractor(DpathExtractor):
 
 
 @dataclass
-class IssueChangelogsExtractor(DpathExtractor):
+class IssueChangelogsExtractor(RecordExtractor):
     """
     Flattens the `POST /changelog/bulkfetch` response into one record per changelog entry.
 
@@ -224,18 +227,26 @@ class IssueChangelogsExtractor(DpathExtractor):
     held entries are not lost: the next sync reads the group again.
     """
 
-    def __post_init__(self, parameters: Mapping[str, Any]) -> None:
-        super().__post_init__(parameters)
+    def __post_init__(self) -> None:
         # Partitions run in parallel and share this extractor, so the key has the page token and the issue IDs.
         self._held_pages: Dict[Tuple[Optional[str], str], Dict[str, MutableMapping[str, Any]]] = {}
 
     def extract_records(self, response: Response) -> Iterable[Mapping[str, Any]]:
         request_body = json.loads(response.request.body)
         issue_ids = json.dumps(request_body["issueIdsOrKeys"])
-        held = self._held_pages.pop((request_body.get("nextPageToken"), issue_ids), {})
+        page_token = request_body.get("nextPageToken")
+        if page_token and (page_token, issue_ids) not in self._held_pages:
+            raise AirbyteTracedException(
+                message="The connector lost a part of the issue changelogs between two pages. The sync stops so that it does not skip changelogs.",
+                internal_message=f"No held page for the nextPageToken of a request with {len(request_body['issueIdsOrKeys'])} issues.",
+                failure_type=FailureType.system_error,
+            )
+        held = self._held_pages.pop((page_token, issue_ids), {})
 
+        # One parse gives the entries and the token. A full page has several MB.
+        body = response.json()
         page: Dict[str, MutableMapping[str, Any]] = {}
-        for changelog in self._extract_page(response):
+        for changelog in self._extract_page(body):
             changelog_id = changelog["id"]
             first_part = held.pop(changelog_id, None) or page.get(changelog_id)
             if first_part is not None:
@@ -249,14 +260,14 @@ class IssueChangelogsExtractor(DpathExtractor):
             page, held = held, {}
         yield from held.values()
 
-        next_page_token = response.json().get("nextPageToken")
+        next_page_token = body.get("nextPageToken")
         if next_page_token:
             self._held_pages[(next_page_token, issue_ids)] = page
         else:
             yield from page.values()
 
-    def _extract_page(self, response: Response) -> Iterable[MutableMapping[str, Any]]:
-        for issue in super().extract_records(response):
+    def _extract_page(self, body: Mapping[str, Any]) -> Iterable[MutableMapping[str, Any]]:
+        for issue in body.get("issueChangeLogs") or []:
             issue_id = issue.get("issueId")
             for changelog in issue.get("changeHistories") or []:
                 created = changelog.get("created")

@@ -6,7 +6,9 @@ from unittest.mock import MagicMock
 import pytest
 import requests
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.types import StreamSlice
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 @pytest.mark.parametrize(
@@ -185,7 +187,7 @@ def test_sprint_issues_substream_partition_router(fields_data, other_data, expec
     ],
 )
 def test_issue_changelogs_extractor(json_response, expected_output, components_module):
-    extractor = components_module.IssueChangelogsExtractor(["issueChangeLogs"], {}, {})
+    extractor = components_module.IssueChangelogsExtractor()
 
     response_mock = MagicMock(spec=requests.Response)
     response_mock.json.return_value = json_response
@@ -199,7 +201,7 @@ def test_issue_changelogs_extractor(json_response, expected_output, components_m
 
 def test_issue_changelogs_extractor_reads_the_first_page_again(components_module):
     """A second read of page 1 must not join its entries with the entries held from the first read."""
-    extractor = components_module.IssueChangelogsExtractor(["issueChangeLogs"], {}, {})
+    extractor = components_module.IssueChangelogsExtractor()
 
     def extract(request_token, response_token, field):
         json_response = {"issueChangeLogs": [{"issueId": "10001", "changeHistories": [{"id": "1", "items": [{"field": field}]}]}]}
@@ -216,7 +218,7 @@ def test_issue_changelogs_extractor_reads_the_first_page_again(components_module
 
 def test_issue_changelogs_extractor_joins_an_entry_across_an_empty_page(components_module):
     """An empty page with a token must not release the held entries, because the next page can have their other `items`."""
-    extractor = components_module.IssueChangelogsExtractor(["issueChangeLogs"], {}, {})
+    extractor = components_module.IssueChangelogsExtractor()
 
     def extract(request_token, response_token, change_histories):
         json_response = {"issueChangeLogs": [{"issueId": "10001", "changeHistories": change_histories}], "nextPageToken": response_token}
@@ -232,6 +234,38 @@ def test_issue_changelogs_extractor_joins_an_entry_across_an_empty_page(componen
         {"id": "1", "items": [{"field": "status"}, {"field": "labels"}], "issueId": "10001"}
     ]
     assert extractor._held_pages == {}
+
+
+def test_issue_changelogs_extractor_fails_without_the_held_page(components_module):
+    """A page that is not page 1 needs the held entries of the page before it. Without them, the sync would skip those entries."""
+    extractor = components_module.IssueChangelogsExtractor()
+
+    def extract(issue_id, request_token, response_token):
+        response_mock = MagicMock(spec=requests.Response, status_code=200)
+        response_mock.json.return_value = {
+            "issueChangeLogs": [{"issueId": issue_id, "changeHistories": [{"id": "1", "items": []}]}],
+            "nextPageToken": response_token,
+        }
+        response_mock.request = MagicMock(body=json.dumps({"issueIdsOrKeys": [issue_id], "nextPageToken": request_token}))
+        return list(extractor.extract_records(response_mock))
+
+    # The extractor holds a page for the same token, but it is the page of another group.
+    assert extract("10002", None, "page-2-token") == []
+    with pytest.raises(AirbyteTracedException) as error:
+        extract("10001", "page-2-token", None)
+
+    assert error.value.failure_type == FailureType.system_error
+    assert "lost a part of the issue changelogs" in error.value.message
+
+
+def test_issue_changelogs_extractor_parses_a_page_one_time(components_module):
+    """A page has up to 10000 rows, so a second parse costs time and memory."""
+    response_mock = MagicMock(spec=requests.Response, status_code=200)
+    response_mock.json.return_value = {"issueChangeLogs": [], "nextPageToken": "page-2-token"}
+    response_mock.request = MagicMock(body=b'{"issueIdsOrKeys": ["10001"]}')
+
+    assert list(components_module.IssueChangelogsExtractor().extract_records(response_mock)) == []
+    response_mock.json.assert_called_once()
 
 
 _PARENT_STATE = {"issues": {"updated": "2024-01-11T00:00:00+0000"}}

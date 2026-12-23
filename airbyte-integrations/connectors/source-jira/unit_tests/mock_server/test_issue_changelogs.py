@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 from unittest import TestCase
+from unittest.mock import patch
 
 import freezegun
 from conftest import get_source
@@ -14,7 +15,7 @@ from airbyte_cdk.test.mock_http import HttpMocker
 from airbyte_cdk.test.state_builder import StateBuilder
 from mock_server.config import ConfigBuilder
 from mock_server.request_builder import JiraRequestBuilder
-from mock_server.response_builder import JiraChangelogBulkResponseBuilder, JiraJqlResponseBuilder
+from mock_server.response_builder import JiraChangelogBulkResponseBuilder, JiraJqlResponseBuilder, JiraPaginatedResponseBuilder
 
 
 _NOW = datetime.now(timezone.utc)
@@ -66,6 +67,14 @@ _GLOBAL_STATE = {
         }
     },
 }
+
+
+def _two_projects_state() -> Dict[str, Any]:
+    parent_states = [
+        {"partition": {"project_id": project_id, "parent_slice": {}}, "cursor": {"updated": _PARENT_CURSOR}}
+        for project_id in ("10001", "10002")
+    ]
+    return {**_GLOBAL_STATE, "parent_state": {"issues": {**_GLOBAL_STATE["parent_state"]["issues"], "states": parent_states}}}
 
 
 def _changelog(changelog_id: str, created_ms: int) -> Dict[str, Any]:
@@ -323,6 +332,76 @@ class TestIssueChangelogsStream(TestCase):
                 ]
                 assert parent_cursors
                 assert all(cursor.startswith("2024-01-11T00:00:00") for cursor in parent_cursors)
+
+    def test_failed_request_with_two_projects_keeps_the_cursor_of_an_unread_project(self):
+        """
+        With `projects`, the parent has one cursor per project, and the first group has issues of the two projects.
+        The cursor of a project must not move when the stream did not read each of its issues.
+        """
+        first_project = [str(20000 + index) for index in range(600)]
+        second_project = [str(30000 + index) for index in range(401)]
+        groups = [first_project + second_project[:400], second_project[400:]]
+        cases = {"first_group": (0, ["10001", "10002"]), "second_group": (1, ["10002"])}
+        for name, (failed_group, projects_that_must_not_move) in cases.items():
+            with self.subTest(name), HttpMocker() as http_mocker:
+                config = ConfigBuilder().with_domain(_DOMAIN).with_projects(["PROJ1", "PROJ2"]).build()
+                state = StateBuilder().with_stream_state(_STREAM_NAME, _two_projects_state()).build()
+                http_mocker.get(
+                    JiraRequestBuilder.projects_endpoint(_DOMAIN).with_any_query_params().build(),
+                    JiraPaginatedResponseBuilder("values")
+                    .with_records([{"id": "10001", "key": "PROJ1"}, {"id": "10002", "key": "PROJ2"}])
+                    .with_pagination(start_at=0, max_results=50, total=2, is_last=True)
+                    .build(),
+                )
+                for project_id, issue_ids in (("10001", first_project), ("10002", second_project)):
+                    http_mocker.get(
+                        # The requests start at the saved parent cursor: 2024-01-11T00:00:00Z is 1704931200000.
+                        JiraRequestBuilder.issues_endpoint(_DOMAIN)
+                        .with_fields("*all")
+                        .with_jql(f"updated >= 1704931200000 and project in ({project_id}) ORDER BY updated asc")
+                        .with_expand("renderedFields,transitions,changelog")
+                        .with_max_results(50)
+                        .build(),
+                        JiraJqlResponseBuilder()
+                        .with_records([_issue(issue_id) for issue_id in issue_ids])
+                        .with_pagination(start_at=0, max_results=50, total=len(issue_ids), is_last=True)
+                        .build(),
+                    )
+                for index, group in enumerate(groups):
+                    response = JiraChangelogBulkResponseBuilder().with_issue(group[0], [_changelog(str(index), _JAN_14_MS)])
+                    http_mocker.post(_bulk_request(group), (response.with_status_code(400) if index == failed_group else response).build())
+
+                source = get_source(config=config, state=state)
+                catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.incremental).build()
+                output = read(source, config=config, catalog=catalog, state=state, expecting_exception=True)
+
+                assert output.errors
+                assert [record.record.data["id"] for record in output.records] == [str(1 - failed_group)]
+                assert output.state_messages
+                for message in output.state_messages:
+                    parent_state = message.state.stream.stream_state.__dict__["parent_state"]["issues"]
+                    cursors = {entry["partition"]["project_id"]: entry["cursor"]["updated"] for entry in parent_state["states"]}
+                    for project_id in projects_that_must_not_move:
+                        assert cursors[project_id].startswith("2024-01-11T00:00:00")
+
+    @HttpMocker()
+    def test_retries_a_server_error_ten_times(self, http_mocker: HttpMocker):
+        """The stream does not use the shared error handler, so it must set the same number of retries."""
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        _mock_issues(http_mocker, [_issue("10001")])
+        error = JiraChangelogBulkResponseBuilder().with_status_code(503).build()
+        success = JiraChangelogBulkResponseBuilder().with_issue("10001", [_changelog("1", _JAN_10_MS)]).build()
+        bulk_request = _bulk_request(["10001"])
+        http_mocker.post(bulk_request, [error] * 10 + [success])
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        with patch("time.sleep"):
+            output = read(source, config=config, catalog=catalog)
+
+        assert not output.errors
+        assert [record.record.data["id"] for record in output.records] == ["1"]
+        http_mocker.assert_number_of_calls(bulk_request, 11)
 
     @HttpMocker()
     def test_incremental_sync_resumes_from_global_state(self, http_mocker: HttpMocker):
