@@ -630,8 +630,27 @@ definitions:
             - type: ParentStreamConfig
               parent_key: id
               partition_field: id
+              incremental_dependency: true
               stream:
                 $ref: "#/definitions/streams/products"
+                incremental_sync:
+                  $ref: "#/definitions/parent_listing_cursor"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: date_modified_gmt
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S"
+        datetime_format: "%Y-%m-%dT%H:%M:%S"
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "1970-01-01T00:00:00"
+          datetime_format: "%Y-%m-%dT%H:%M:%S"
+        end_datetime:
+          type: MinMaxDatetime
+          # A cursor ahead of the worker clock must not suppress child reads.
+          datetime: "9999-12-31T00:00:00"
+          datetime_format: "%Y-%m-%dT%H:%M:%S"
+        global_substream_cursor: true
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -675,8 +694,27 @@ definitions:
             - type: ParentStreamConfig
               parent_key: id
               partition_field: id
+              incremental_dependency: true
               stream:
                 $ref: "#/definitions/streams/orders"
+                incremental_sync:
+                  $ref: "#/definitions/parent_listing_cursor"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: date_created_gmt
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S"
+        datetime_format: "%Y-%m-%dT%H:%M:%S"
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "1970-01-01T00:00:00"
+          datetime_format: "%Y-%m-%dT%H:%M:%S"
+        end_datetime:
+          type: MinMaxDatetime
+          # A cursor ahead of the worker clock must not suppress child reads.
+          datetime: "9999-12-31T00:00:00"
+          datetime_format: "%Y-%m-%dT%H:%M:%S"
+        global_substream_cursor: true
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -958,6 +996,21 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/tax_rates"
+  parent_listing_cursor:
+    type: DatetimeBasedCursor
+    cursor_field: date_modified_gmt
+    cursor_datetime_formats:
+      - "%Y-%m-%dT%H:%M:%S"
+    datetime_format: "%Y-%m-%dT%H:%M:%S"
+    start_datetime:
+      type: MinMaxDatetime
+      datetime: "{{ format_datetime(config['start_date'], '%Y-%m-%dT%H:%M:%S') }}"
+      datetime_format: "%Y-%m-%dT%H:%M:%S"
+    start_time_option:
+      type: RequestOption
+      field_name: modified_after
+      inject_into: request_parameter
+    lookback_window: P1D
   base_requester:
     type: HttpRequester
     url_base: https://{{ config['shop'] }}/wp-json/wc/v3

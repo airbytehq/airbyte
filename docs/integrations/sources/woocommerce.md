@@ -74,9 +74,9 @@ The WooCommerce source connector supports the following [sync modes](https://doc
 - [Product reviews](https://woocommerce.github.io/woocommerce-rest-api-docs/#product-reviews) (Incremental)
 - [Product shipping classes](https://woocommerce.github.io/woocommerce-rest-api-docs/#product-shipping-classes)
 - [Product tags](https://woocommerce.github.io/woocommerce-rest-api-docs/#product-tags)
-- [Product variations](https://woocommerce.github.io/woocommerce-rest-api-docs/#product-variations)
+- [Product variations](https://woocommerce.github.io/woocommerce-rest-api-docs/#product-variations) (Incremental)
 - [Products](https://woocommerce.github.io/woocommerce-rest-api-docs/#products) (Incremental)
-- [Refunds](https://woocommerce.github.io/woocommerce-rest-api-docs/#refunds)
+- [Refunds](https://woocommerce.github.io/woocommerce-rest-api-docs/#refunds) (Incremental, requires WooCommerce 7.6.0 or later)
 - [Shipping methods](https://woocommerce.github.io/woocommerce-rest-api-docs/#shipping-methods)
 - [Shipping zone locations](https://woocommerce.github.io/woocommerce-rest-api-docs/#shipping-zone-locations)
 - [Shipping zone methods](https://woocommerce.github.io/woocommerce-rest-api-docs/#shipping-zone-methods)
@@ -100,6 +100,12 @@ The WooCommerce REST API does not enforce built-in rate limits. Actual rate limi
 
 If your hosting environment supports higher throughput, you can increase the **Number of Concurrent Threads** setting (up to 12) in the connector configuration to speed up syncs. If you experience rate limiting errors, reduce this value.
 
+#### Incremental syncs of refunds and product variations
+
+- Incremental syncs of the Refunds stream require WooCommerce 7.6.0 or later. The connector finds new refunds by reading orders that changed since the last sync. On earlier versions, a partial refund doesn't update its order's modified date, so an incremental sync can miss it. On those versions, sync the stream with **Full Refresh | Overwrite**. After you upgrade WooCommerce, [refresh](/platform/operator-guides/refreshes) the stream once to pick up partial refunds that earlier incremental syncs missed.
+- When an order changes, the connector syncs all of its refunds again. When a product changes, it syncs all of its variations again. **Incremental | Append** adds these repeated records as new rows. Use **Incremental | Append + Deduped** to keep one row per refund or variation.
+- WooCommerce versions earlier than 5.8 ignore the modified date filter, so every incremental sync reads all product variations again.
+
 </details>
 
 ## IP allow list
@@ -113,6 +119,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                |
 |:--------| :--------- |:---------------------------------------------------------|:-----------------------------------------------------------------------|
+| 0.6.0 | 2026-10-16 | [89051](https://github.com/airbytehq/airbyte/pull/89051) | Add incremental sync support to the `product_variations` and `refunds` streams. |
 | 0.5.59 | 2026-11-10 | [91775](https://github.com/airbytehq/airbyte/pull/91775) | Update dependencies |
 | 0.5.58 | 2026-11-03 | [90815](https://github.com/airbytehq/airbyte/pull/90815) | Update dependencies |
 | 0.5.57 | 2026-10-27 | [90086](https://github.com/airbytehq/airbyte/pull/90086) | Update dependencies |
