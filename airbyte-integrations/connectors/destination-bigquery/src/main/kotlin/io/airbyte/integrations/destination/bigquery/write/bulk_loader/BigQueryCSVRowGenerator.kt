@@ -16,15 +16,20 @@ import io.airbyte.cdk.load.data.UnionType
 import io.airbyte.cdk.load.data.UnknownType
 import io.airbyte.cdk.load.data.csv.toCsvValue
 import io.airbyte.cdk.load.message.DestinationRecordRaw
+import io.airbyte.cdk.load.message.Meta
 import io.airbyte.cdk.load.util.serializeToString
 import io.airbyte.integrations.destination.bigquery.BigQueryConsts
+import io.airbyte.integrations.destination.bigquery.formatter.BIGQUERY_ROW_BUDGET_BYTES
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.formatTimeWithTimezone
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.formatTimeWithoutTimezone
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.formatTimestampWithTimezone
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.formatTimestampWithoutTimezone
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.validateAirbyteValue
+import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRowSizeLimiter
 
-class BigQueryCSVRowGenerator {
+class BigQueryCSVRowGenerator(rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES) {
+    private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
+
     fun generate(record: DestinationRecordRaw, schema: ObjectType): List<Any> {
         val enrichedRecord =
             record.asEnrichedDestinationRecordAirbyteValue(
@@ -65,12 +70,25 @@ class BigQueryCSVRowGenerator {
         }
 
         val values = enrichedRecord.allTypedFields
-        return schema.properties.map { (columnName, _) ->
-            val value = values[columnName]
+        val columns = schema.properties.keys.toList()
+        val row = columns.map { column ->
+            val value = values[column]
             if (value == null || value.abValue is NullValue) {
-                return@map BigQueryConsts.NULL_MARKER
+                BigQueryConsts.NULL_MARKER
+            } else {
+                value.abValue.toCsvValue()
             }
-            value.abValue.toCsvValue()
         }
+        val changes = rowSizeLimiter.csvChanges(row, columns, enrichedRecord.declaredFields.keys)
+        if (changes.isEmpty()) return row
+
+        val limitedRow = row.toMutableList()
+        for (change in changes) {
+            enrichedRecord.declaredFields.getValue(change.field).nullify(change.reason)
+            limitedRow[columns.indexOf(change.field)] = BigQueryConsts.NULL_MARKER
+        }
+        limitedRow[columns.indexOf(Meta.COLUMN_NAME_AB_META)] =
+            enrichedRecord.airbyteMeta.abValue.toCsvValue()
+        return limitedRow
     }
 }

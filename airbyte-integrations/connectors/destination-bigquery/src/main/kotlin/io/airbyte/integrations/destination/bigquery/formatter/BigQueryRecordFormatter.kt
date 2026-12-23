@@ -51,7 +51,9 @@ import java.util.concurrent.TimeUnit
 class BigQueryRecordFormatter(
     private val columnNameMapping: ColumnNameMapping,
     private val legacyRawTablesOnly: Boolean,
+    rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES,
 ) : RecordFormatter {
+    private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
 
     override fun formatRecord(record: DestinationRecordRaw): String {
         val enrichedRecord =
@@ -127,6 +129,29 @@ class BigQueryRecordFormatter(
             } else {
                 (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
             }
+
+        if (!legacyRawTablesOnly) {
+            val fieldSizes = outputRecord.mapValues { (column, value) ->
+                BigQueryRowSizeLimiter.jsonFieldBytes(
+                    column,
+                    BigQueryRowSizeLimiter.jsonValueBytes(value),
+                )
+            }
+            val fields =
+                enrichedRecord.declaredFields.keys.mapNotNull { field ->
+                    val column = columnNameMapping[field]
+                    fieldSizes[column]?.let { BigQueryRowSizeLimiter.Field(field, it, 0) }
+                }
+            val changes = rowSizeLimiter.changes(2 + fieldSizes.values.sum(), fields)
+            if (changes.isNotEmpty()) {
+                for (change in changes) {
+                    outputRecord.remove(columnNameMapping[change.field])
+                    enrichedRecord.declaredFields.getValue(change.field).nullify(change.reason)
+                }
+                outputRecord[Meta.COLUMN_NAME_AB_META] =
+                    (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
+            }
+        }
 
         return outputRecord.serializeToString()
     }

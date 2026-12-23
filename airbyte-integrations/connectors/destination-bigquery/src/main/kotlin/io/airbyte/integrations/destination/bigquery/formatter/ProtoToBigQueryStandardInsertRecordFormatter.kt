@@ -54,7 +54,9 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
     private val columnNameMapping: ColumnNameMapping,
     private val stream: DestinationStream,
     private val legacyRawTablesOnly: Boolean = false,
+    rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES,
 ) : RecordFormatter {
+    private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
 
     // Pre-compute unknown columns to track parsing failures
     private val unknownColumnChanges =
@@ -89,66 +91,76 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
         proxy: AirbyteValueProxy,
         parsingFailures: MutableList<Meta.Change>,
     ): String {
-        val estimatedCapacity = 256 + fieldAccessors.size * 32
+        if (legacyRawTablesOnly) {
+            val validatedJsonData = buildValidatedJsonData(proxy, parsingFailures)
+            return buildString {
+                append("{\"").append(Meta.COLUMN_NAME_DATA).append("\":")
+                append('"').append(escape(validatedJsonData)).append('"')
+                append(',')
+                appendMetaFields(this, record, parsingFailures)
+                append('}')
+            }
+        }
 
-        return buildString(estimatedCapacity) {
+        val fields = fieldAccessors.map { accessor ->
+            val result = extractTypedValueWithErrorHandling(proxy, accessor)
+            result.parsingError?.let(parsingFailures::add)
+            DirectField(accessor.name, columnNameMapping[accessor.name]!!, result)
+        }
+        val meta = buildString { appendMetaFields(this, record, parsingFailures) }
+        val sizes = fields.map { field ->
+            val size =
+                BigQueryRowSizeLimiter.jsonFieldBytes(
+                    field.column,
+                    field.result.serializedSize(),
+                )
+            val nullSize = BigQueryRowSizeLimiter.jsonFieldBytes(field.column, 4)
+            BigQueryRowSizeLimiter.Field(field.name, size, nullSize)
+        }
+        val changes =
+            rowSizeLimiter.changes(
+                3 + BigQueryRowSizeLimiter.utf8Bytes(meta) + sizes.sumOf { it.size },
+                sizes,
+            )
+        val nulledFields = changes.mapTo(mutableSetOf()) { it.field }
+
+        return buildString(256 + fieldAccessors.size * 32) {
             append('{')
-
-            var needsComma = false
-
-            needsComma = appendRecordFields(this, proxy, parsingFailures, needsComma)
-
-            appendMetaFields(this, record, parsingFailures, needsComma)
-
+            for (field in fields) {
+                append('"').append(escape(field.column)).append("\":")
+                if (field.name in nulledFields) {
+                    append("null")
+                } else {
+                    appendJsonValue(this, field.result.value, field.result.isRawJson)
+                }
+                append(',')
+            }
+            if (changes.isEmpty()) append(meta)
+            else appendMetaFields(this, record, parsingFailures + changes)
             append('}')
         }
     }
 
-    private fun appendRecordFields(
-        builder: StringBuilder,
-        proxy: AirbyteValueProxy,
-        parsingFailures: MutableList<Meta.Change>,
-        needsComma: Boolean,
-    ): Boolean {
-        var addComma = needsComma
+    private data class DirectField(
+        val name: String,
+        val column: String,
+        val result: ExtractionResult,
+    )
 
-        if (legacyRawTablesOnly) {
-            if (addComma) builder.append(',')
-
-            builder.append('"').append(Meta.COLUMN_NAME_DATA).append("\":")
-
-            val validatedJsonData = buildValidatedJsonData(proxy, parsingFailures)
-            builder.append('"').append(escape(validatedJsonData)).append('"')
-
-            addComma = true
-        } else {
-            fieldAccessors.forEach { accessor ->
-                val result = extractTypedValueWithErrorHandling(proxy, accessor)
-
-                if (result.parsingError != null) {
-                    parsingFailures.add(result.parsingError)
-                }
-
-                if (addComma) builder.append(',')
-
-                val columnName = columnNameMapping[accessor.name]!!
-                builder.append('"').append(escape(columnName)).append("\":")
-                appendJsonValue(builder, result.value, result.isRawJson)
-
-                addComma = true
-            }
+    private fun ExtractionResult.serializedSize(): Long =
+        when {
+            value == null -> 4
+            value is String && isRawJson -> BigQueryRowSizeLimiter.utf8Bytes(value)
+            value is Boolean || value is Number ->
+                BigQueryRowSizeLimiter.utf8Bytes(value.toString())
+            else -> BigQueryRowSizeLimiter.jsonStringBytes(value.toString())
         }
-
-        return addComma
-    }
 
     private fun appendMetaFields(
         builder: StringBuilder,
         record: DestinationRecordRaw,
-        parsingFailures: MutableList<Meta.Change>,
-        needsComma: Boolean,
+        parsingFailures: List<Meta.Change>,
     ) {
-        if (needsComma) builder.append(',')
         builder
             .append('"')
             .append(Meta.COLUMN_NAME_AB_RAW_ID)
