@@ -26,7 +26,7 @@ Private Links offer several advantages for security-conscious organizations.
 
 ## How it works
 
-With Private Links, you create a VPC endpoint service in your cloud provider that exposes your data source or destination. Airbyte then creates a VPC endpoint that connects to your endpoint service, establishing a private network path between Airbyte's infrastructure and your resources.
+For most services, you create a VPC endpoint service that exposes your data source or destination. Airbyte then creates a VPC endpoint that connects to your endpoint service. For Amazon S3, Airbyte creates the VPC endpoint for your bucket without a VPC endpoint service in your account.
 
 When a sync runs, Airbyte routes traffic through this private connection rather than over the public internet. Your resources never need public IP addresses or internet-facing firewall rules. All communication happens within the cloud provider's internal network.
 
@@ -62,9 +62,9 @@ Airbyte's PrivateLink endpoints are located in `us-east-1` (US) and `eu-west-3` 
 
 Private Links are currently limited to sources and destinations running in AWS. This includes services like Snowflake, Databricks, and PostgreSQL hosted on AWS. If you need to connect to resources outside of AWS, Private Links are not yet available.
 
-Private Links currently support only VPC endpoint services backed by a Network Load Balancer (NLB) that you create and manage in your own AWS account. Airbyte doesn't host the NLB or the underlying service for you.
+For services other than Amazon S3, Private Links require a VPC endpoint service backed by a Network Load Balancer (NLB) that you create and manage in your own AWS account. Airbyte doesn't host the NLB or the underlying service for you.
 
-If you need a PrivateLink for an S3 bucket, [talk to sales](https://airbyte.com/company/talk-to-sales) so we can scope your requirements.
+If your organization has the Private Links add-on, you can create a Private Link for an S3 bucket directly in **Workspace settings** > **Private Links**. Follow [Step 4](#step-4-create-the-private-link-in-airbyte).
 
 For managed AWS services like RDS or Aurora, additional configuration is required to expose them via AWS PrivateLink. See [Using Private Links with AWS managed services](#using-private-links-with-aws-managed-services) for details.
 
@@ -75,6 +75,8 @@ Before setting up a Private Link, ensure you have the following:
 - **Airbyte Cloud Private Links add-on enabled**: Private Links is an add-on feature. [Talk to sales](https://airbyte.com/company/talk-to-sales) to enable it for your organization.
 
 - **AWS infrastructure**: Your source or destination must be running in AWS, since Private Links is currently AWS-only.
+
+The following prerequisites apply only if you're connecting to a VPC endpoint service. For S3, you don't need to create a VPC endpoint service or a Network Load Balancer.
 
 - **Permissions to create VPC endpoint services**: You need IAM permissions to create and configure VPC endpoint services in your AWS account, including:
 
@@ -89,6 +91,8 @@ Before setting up a Private Link, ensure you have the following:
   - `elasticloadbalancing:RegisterTargets`
 
 ## Set up a Private Link
+
+For S3, start at [Step 4](#step-4-create-the-private-link-in-airbyte) once your organization has the Private Links add-on. For a VPC endpoint service, start at Step 1.
 
 ### Step 1: Contact Airbyte
 
@@ -118,10 +122,12 @@ Create the Private Link from your Airbyte Cloud workspace settings.
 
 1. In Airbyte Cloud, go to **Workspace settings** > **Private Links**.
 2. Enter a **Name** for the Private Link (for example, `my-production-link`).
-3. Enter your **Endpoint Service Name** (for example, `com.amazonaws.vpce.us-east-1.vpce-svc-05df72d283c05fbc7`).
+3. Select the tab for your resource:
+   - **Endpoint**: Enter your **Endpoint Service Name** (for example, `com.amazonaws.vpce.us-east-1.vpce-svc-05df72d283c05fbc7`).
+   - **Storage**: Enter the AWS **Region** where your S3 bucket is located and the **Bucket** name.
 4. Click **Create Private Link**.
 
-Airbyte creates a VPC endpoint that connects to your endpoint service.
+Airbyte creates the VPC endpoint. If you selected **Endpoint**, continue to Step 5. If you selected **Storage**, you don't need to accept a connection request.
 
 Snowflake setup isn't fully self-serve. Airbyte handles DNS for Snowflake connectors on its side, so after you create the Private Link in this step and accept the connection request in Step 5, follow [Using Private Links with Snowflake](#using-private-links-with-snowflake) to share the configuration Airbyte needs to finish setup.
 
