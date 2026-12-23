@@ -87,6 +87,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 0.4.4 | 2026-12-09 | [94242](https://github.com/airbytehq/airbyte/pull/94242) | Declare `profile.googleExternalId`, `profile.googleGroupEmail` and `source.id` on `groups`. |
 | 0.4.3 | 2026-12-08 | [94272](https://github.com/airbytehq/airbyte/pull/94272) | Replace the custom tenant name validator with the built-in `ValidateRegex` and update to `source-declarative-manifest` `7.50.5`. |
 | 0.4.2 | 2026-12-08 | [94244](https://github.com/airbytehq/airbyte/pull/94244) | Validate the Okta tenant name before building request URLs. |
 | 0.4.1 | 2026-11-17 | [93305](https://github.com/airbytehq/airbyte/pull/93305) | Update dependencies |

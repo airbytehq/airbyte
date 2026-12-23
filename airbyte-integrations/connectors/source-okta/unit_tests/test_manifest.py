@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
-from airbyte_cdk.test.entrypoint_wrapper import read
+from airbyte_cdk.test.entrypoint_wrapper import discover, read
 from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 from airbyte_cdk.test.mock_http.request import ANY_QUERY_PARAMS
 from airbyte_cdk.test.state_builder import StateBuilder
@@ -268,3 +268,14 @@ def test_retry_waits_for_rate_limit_reset(status: int, reset_in: int | None, exp
         assert [m.record.data["id"] for m in output.records] == ["one"]
         http.assert_number_of_calls(request, 2)
     assert waits and abs(max(waits) - expected_wait) <= 2
+
+
+def test_groups_schema_declares_google_fields_and_source() -> None:
+    # Groups imported from Google Workspace carry the Google group's id and email in their profile, and every app group
+    # carries the app that imported it. Destinations that only write declared fields would drop them otherwise.
+    output = discover(get_source(config()), config())
+    groups = next(s for s in output.catalog.catalog.streams if s.name == "groups").json_schema["properties"]
+    profile = groups["profile"]["properties"]
+    for field in ("googleExternalId", "googleGroupEmail"):
+        assert profile[field]["type"] == ["string", "null"]
+    assert groups["source"]["properties"]["id"]["type"] == ["string", "null"]
