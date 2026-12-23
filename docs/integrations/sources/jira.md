@@ -227,7 +227,7 @@ In the list above, a subset of streams makes one HTTP request per issue. These s
 
 The Issue worklogs stream reads up to 1,000 worklogs per request, so it isn't in this list. It reads the worklogs that changed since the last sync for the whole site. If you set the **Projects** field, the stream sends one more request per 1,000 worklogs to keep only the worklogs of issues in those projects. Jira doesn't return a worklog that changed in the minute before the request, so the stream reads that worklog in the next sync.
 
-The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent, and the items of one entry can be in a different sequence than in the Jira UI. If an issue changes during the sync, the stream reads its changelog again and emits its entries two times. A sync mode with deduplication removes these repeats; other sync modes keep them.
+The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent, and the items of one entry can be in a different sequence than in the Jira UI. If an issue changes during the sync, the stream can read its changelog again and emit its entries two times. A sync mode with deduplication removes these repeats; other sync modes keep them.
 
 ### Entity-Relationship Diagram (ERD)
 <EntityRelationshipDiagram></EntityRelationshipDiagram>
