@@ -1,0 +1,339 @@
+# exchangerates.dev source: Airbyte low-code (declarative) manifest.
+#
+# Reads the exchangerates.dev API (https://exchangerates.dev/docs/): the daily rate of
+# each currency you choose against a base currency over a date range, the newest rate
+# of every active currency, and the list of currencies. The key goes in the
+# X-API-Key header. The rate streams ask for CSV (a documented format), which gives one
+# flat row per day and currency.
+#
+# Error semantics:
+#   * 401/403 -> FAIL the sync (config_error)
+#   * 400/404 -> FAIL the sync (config_error): usually a currency code the API does not know
+#   * 429     -> rate limited, wait and retry (Retry-After, else exponential)
+#   * 5xx     -> retry
+
+version: 7.53.0
+
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - latest_rates
+    - exchange_rates
+
+definitions:
+  requester:
+    type: HttpRequester
+    url_base: https://api.exchangerates.dev
+    http_method: GET
+    authenticator:
+      type: ApiKeyAuthenticator
+      api_token: "{{ config['api_key'] }}"
+      inject_into:
+        type: RequestOption
+        inject_into: header
+        field_name: X-API-Key
+    error_handler:
+      type: CompositeErrorHandler
+      error_handlers:
+        - type: DefaultErrorHandler
+          max_retries: 5
+          backoff_strategies:
+            - type: WaitTimeFromHeader
+              header: Retry-After
+              max_waiting_time_in_seconds: 600
+            - type: ExponentialBackoffStrategy
+              factor: 5
+          response_filters:
+            - type: HttpResponseFilter
+              action: FAIL
+              failure_type: config_error
+              http_codes: [401, 403]
+              error_message: >-
+                exchangerates.dev rejected the API key. Check the key at
+                https://exchangerates.dev (the free plan needs no card).
+            - type: HttpResponseFilter
+              action: FAIL
+              failure_type: config_error
+              http_codes: [400, 404]
+              error_message: >-
+                exchangerates.dev could not answer this request. The usual causes are
+                a currency code it does not know in Base currency or Currencies (one
+                unknown code fails the whole call), a retired base currency (it has
+                history but no latest rate), or a Start date before 1980-01-01.
+                Check the codes against the currencies stream.
+            - type: HttpResponseFilter
+              action: RATE_LIMITED
+              http_codes: [429]
+            - type: HttpResponseFilter
+              action: RETRY
+              http_codes: [500, 502, 503, 504]
+
+  csv_decoder:
+    type: CsvDecoder
+    set_values_to_none:
+      - ""
+
+streams:
+  # One row per day and currency. Days without a stored rate (weekends, for example) are
+  # not in the data. Each sync starts 7 days before the last day it saw.
+  - type: DeclarativeStream
+    name: exchange_rates
+    primary_key:
+      - base
+      - date
+      - currency
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: "/v1/rates/timeseries/{{ (config.get('base_currency') or 'USD') | upper }}"
+        request_parameters:
+          symbols: "{{ config['symbols'] | join(',') }}"
+          decimal_places: "10"
+          format: csv
+      decoder:
+        $ref: "#/definitions/csv_decoder"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+    incremental_sync:
+      type: DatetimeBasedCursor
+      cursor_field: date
+      datetime_format: "%Y-%m-%d"
+      cursor_datetime_formats:
+        - "%Y-%m-%d"
+      start_datetime:
+        type: MinMaxDatetime
+        datetime: "{{ config['start_date'] }}"
+        datetime_format: "%Y-%m-%d"
+        max_datetime: "{{ today_utc() }}"
+      end_datetime:
+        type: MinMaxDatetime
+        datetime: "{{ today_utc() }}"
+        datetime_format: "%Y-%m-%d"
+      step: P365D
+      cursor_granularity: P1D
+      lookback_window: P7D
+      start_time_option:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: start_date
+      end_time_option:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: end_date
+    transformations:
+      - type: RemoveFields
+        field_pointers:
+          - ["start_date"]
+          - ["end_date"]
+      # CSV gives text; the rate is a number.
+      - type: AddFields
+        fields:
+          - path: ["rate"]
+            value: "{{ record['rate'] }}"
+            value_type: number
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          base:
+            type: string
+            description: Base currency code.
+          date:
+            type: string
+            format: date
+            description: The day the rate is from.
+          currency:
+            type: string
+            description: Quote currency code.
+          rate:
+            type: number
+            description: How many units of the quote currency one unit of the base currency buys.
+
+  # The newest rate of every active currency against the base currency.
+  - type: DeclarativeStream
+    name: latest_rates
+    primary_key:
+      - base
+      - currency
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: "/v1/rates/latest/{{ (config.get('base_currency') or 'USD') | upper }}"
+        request_parameters:
+          decimal_places: "10"
+          format: csv
+      decoder:
+        $ref: "#/definitions/csv_decoder"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+    transformations:
+      # CSV gives text; the rate is a number.
+      - type: AddFields
+        fields:
+          - path: ["rate"]
+            value: "{{ record['rate'] }}"
+            value_type: number
+      # A pair is only as recent as its older currency: the day of each rate is the
+      # older of the quote's and the base's own fallback date, else the as_of day.
+      - type: AddFields
+        fields:
+          - path: ["rate_date"]
+            value: >-
+              {{ [record['fallback_date'] or record['as_of'][:10],
+              record['base_fallback_date'] or record['as_of'][:10]] | min }}
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          base:
+            type: string
+            description: Base currency code.
+          currency:
+            type: string
+            description: Quote currency code.
+          rate:
+            type: number
+            description: How many units of the quote currency one unit of the base currency buys.
+          rate_date:
+            type: [ "null", string ]
+            format: date
+            description: The day this rate is from.
+          as_of:
+            type: [ "null", string ]
+            format: date-time
+            description: The newest date among the rates in the reply, at 00:00 UTC. Not a time of day.
+          fallback_date:
+            type: [ "null", string ]
+            format: date
+            description: Set when the quote currency's newest rate is older than as_of.
+          base_fallback_date:
+            type: [ "null", string ]
+            format: date
+            description: Set when the base currency's rate is older than as_of (a base other than USD).
+
+  # Every currency or reference code the API knows, active and retired.
+  - type: DeclarativeStream
+    name: currencies
+    primary_key:
+      - code
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: /v1/rates/assets
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - data
+            - "*"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          code:
+            type: string
+            description: Currency or reference code.
+          name:
+            type: [ "null", string ]
+          name_plural:
+            type: [ "null", string ]
+          symbol:
+            type: [ "null", string ]
+          symbol_native:
+            type: [ "null", string ]
+          decimal_digits:
+            type: [ "null", integer ]
+          type:
+            type: [ "null", string ]
+            description: The kind of code, for example fiat.
+          status:
+            type: [ "null", string ]
+            description: "active (has a latest rate) or retired (history only)."
+          canonical_code:
+            type: [ "null", string ]
+            description: For a compatibility alias, the code that is really priced.
+          historical_available_from:
+            type: [ "null", string ]
+            format: date
+          historical_available_to:
+            type: [ "null", string ]
+            format: date
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: exchangerates.dev
+    required:
+      - api_key
+      - start_date
+      - symbols
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API key
+        description: >-
+          Your exchangerates.dev API key, sent in the X-API-Key header. Create a
+          free key at https://exchangerates.dev (the free plan needs no card).
+        airbyte_secret: true
+        order: 0
+      start_date:
+        type: string
+        title: Start date
+        description: >-
+          The first day of rates for the exchange_rates stream, YYYY-MM-DD, not
+          earlier than 1980-01-01. History starts on 1980-01-02 (later for some
+          currencies). A date in the future is treated as today.
+        format: date
+        pattern: ^(19[89][0-9]|2[0-9]{3})-[0-9]{2}-[0-9]{2}$
+        examples:
+          - "2024-01-01"
+        order: 1
+      symbols:
+        type: array
+        title: Currencies
+        description: >-
+          Up to 10 currency codes (ISO 4217) for the exchange_rates stream, for
+          example EUR and GBP. One unknown code makes the whole request fail. For
+          every active currency use the latest_rates stream, or create another source
+          for more currencies.
+        items:
+          type: string
+          pattern: ^[A-Za-z]{3}$
+        minItems: 1
+        maxItems: 10
+        examples:
+          - ["EUR", "GBP", "JPY"]
+        order: 2
+      base_currency:
+        type: string
+        title: Base currency
+        description: >-
+          The currency the rates are quoted against. Defaults to USD. Use one source
+          per base currency.
+        pattern: ^[A-Za-z]{3}$
+        default: USD
+        order: 3
