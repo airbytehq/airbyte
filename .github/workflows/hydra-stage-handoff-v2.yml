@@ -6,8 +6,7 @@ name: "Hydra: Stage Handoff v2 (hydra-driven)"
 # Shape:
 #   1. Trigger fires: workflow_dispatch, repository_dispatch (session
 #      completion), `hyd-chain-v2` being added to a PR (pull_request labeled),
-#      or a required CI check completing (check_run for the octavia-bot
-#      Summary check, workflow_run for the other six). CI wakes exit in the
+#      or a required CI workflow completing (workflow_run). CI wakes exit in the
 #      `gate` job until all 7 required checks have completed. The remaining
 #      Phase 2 triggers — pull_request synchronize and the weekend cron — land
 #      in separate PRs.
@@ -55,30 +54,22 @@ on:
   # automation that adds the label must use an App token.
   pull_request:
     types: [labeled]
-  # Required-CI-check completions. The 7 required checks on `master` come
-  # from two kinds of producer, and each needs its own trigger:
-  #   - "Connector CI Checks Summary" is posted by the octavia-bot GitHub App
-  #     via the Checks API, so it fires `check_run`.
-  #   - The other six are plain Actions jobs. GitHub never fires `check_run`
-  #     for check suites created by Actions, so they're caught with
-  #     `workflow_run` on the workflows that produce them.
-  # The job-level `if:` below narrows both triggers. The names are duplicated
-  # from branch protection for v1; HYD-375 moves them to a repo variable with
-  # a drift-detection CI check.
+  # The required checks are Actions jobs, so listen for `workflow_run`
+  # on the workflows that produce them.
   # Disabled until v2 is ready to roll out; uncomment to enable CI wakes.
-  # check_run:
-  #   types: [completed]
   # workflow_run:
   #   types: [completed]
   #   # Workflow names (not check names). Produced checks, in order:
   #   #   Format Check; CDK Check + Bulk CDK version check result; Enforce PR
-  #   #   structure; Check Changelog Updated; Connectors CDK Version Check.
+  #   #   structure; Check Changelog Updated; Connectors CDK Version Check;
+  #   #   Connector CI Checks Summary.
   #   workflows:
   #     - "Global Format Check"
   #     - "Java CDK Tests"
   #     - "PR cannot modify both bulk CDK and connectors"
   #     - "Changelog Update Check"
   #     - "Connectors CDK Version Check"
+  #     - "Connector CI"
   workflow_dispatch:
     inputs:
       pr:
@@ -96,7 +87,7 @@ on:
         type: boolean
         default: false
 
-run-name: "Hydra v2 handoff for PR #${{ github.event.inputs.pr || github.event.client_payload.pr || github.event.pull_request.number || github.event.check_run.pull_requests[0].number || github.event.workflow_run.pull_requests[0].number }}"
+run-name: "Hydra v2 handoff for PR #${{ github.event.inputs.pr || github.event.client_payload.pr || github.event.pull_request.number || github.event.workflow_run.pull_requests[0].number }}"
 
 # GITHUB_TOKEN is unused: all reads/writes go through the Octavia app token.
 permissions: {}
@@ -120,9 +111,6 @@ jobs:
       (github.event_name == 'pull_request' &&
         github.event.label.name == 'hyd-chain-v2' &&
         github.event.pull_request.head.repo.full_name == github.repository) ||
-      (github.event_name == 'check_run' &&
-        github.event.check_run.pull_requests[0] != null &&
-        github.event.check_run.name == 'Connector CI Checks Summary') ||
       (github.event_name == 'workflow_run' &&
         github.event.workflow_run.pull_requests[0] != null)
     steps:
@@ -132,25 +120,24 @@ jobs:
           INPUT_PR: ${{ github.event.inputs.pr }}
           CLIENT_PR: ${{ github.event.client_payload.pr }}
           LABELED_PR: ${{ github.event.pull_request.number }}
-          CHECK_PR: ${{ github.event.check_run.pull_requests[0].number }}
           WORKFLOW_RUN_PR: ${{ github.event.workflow_run.pull_requests[0].number }}
         run: |
           set -euo pipefail
-          PR="${INPUT_PR:-${CLIENT_PR:-${LABELED_PR:-${CHECK_PR:-$WORKFLOW_RUN_PR}}}}"
+          PR="${INPUT_PR:-${CLIENT_PR:-${LABELED_PR:-$WORKFLOW_RUN_PR}}}"
           if [[ -z "$PR" ]]; then
-            echo "::error::no PR number resolved from inputs, client_payload, pull_request, check_run, or workflow_run"
+            echo "::error::no PR number resolved from inputs, client_payload, pull_request, or workflow_run"
             exit 1
           fi
           echo "number=$PR" | tee -a "$GITHUB_OUTPUT"
 
       - name: Pass dispatch and label wakes through
         id: ci-wake
-        if: github.event_name != 'check_run' && github.event_name != 'workflow_run'
+        if: github.event_name != 'workflow_run'
         run: echo "ready=true" | tee -a "$GITHUB_OUTPUT"
 
       - name: Authenticate as GitHub App
         id: get-app-token
-        if: github.event_name == 'check_run' || github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run'
         uses: actions/create-github-app-token@v3.0.0
         with:
           owner: airbytehq
@@ -160,7 +147,7 @@ jobs:
 
       - name: Check required checks on head SHA
         id: checks
-        if: github.event_name == 'check_run' || github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run'
         env:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           PR_NUMBER: ${{ steps.pr.outputs.number }}

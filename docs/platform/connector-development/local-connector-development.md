@@ -243,11 +243,18 @@ Maintainers can execute any of the following connector admin commands upon reque
 - `/build-connector-images` - Builds and publishes a pre-release docker image for the modified connector(s).
 - `/poe` - Run a Poe task.
 
-When working on PRs from forks, maintainers can apply `/format-fix` to help expedite formatting fixes, and `/run-connector-tests` if the fork does not have sufficient secrets bootstrapping or other permissions needed to fully test the connector changes.
-
 Note:
 
 - Slash commands may only be executed by maintainers, and they run with the context and the permissions from the main repo.
+
+## Testing fork connector pull requests
+
+Fork pull requests do not receive Airbyte's test credentials. If the connector test matrix requires integration tests, **Connector CI Checks Summary** fails on the fork. Airbyte maintainers should:
+
+1. Review the exact commits to be tested for malicious code, including changes to workflows, build scripts, tests, and dependencies. Do not run unreviewed changes with Airbyte credentials.
+2. Push only the reviewed changes to a `community-contributions/<name>` branch in `airbytehq/airbyte`. Preserve contributor authorship, for example by cherry-picking the reviewed commits.
+3. Open an internal pull request from that branch and link to the original fork pull request. Review any further changes before pushing them to the Airbyte-owned branch.
+4. Merge the internal pull request once the required checks and reviews pass. Close the original fork pull request with a link to the merged internal pull request.
 
 ## Breaking Changes
 

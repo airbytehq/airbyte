@@ -51,7 +51,7 @@ Airbyte is revamping its core Java destinations codebase. We're not reviewing/ac
 6. Submit a Pull Request so that we can review your changes.
 7. [Link an existing Issue](https://docs.github.com/en/issues/tracking-your-work-with-issues/linking-a-pull-request-to-an-issue) that doesn't include the `needs triage` label to your Pull Request. Pull requests without an issue attached take longer to review.
 8. Write a PR title and description that follows the [Pull Request Handbook](./resources/pull-requests-handbook.md).
-9. An Airbyte maintainer will trigger the CI tests for you and review the code.
+9. An Airbyte maintainer will review the code and approve CI runs if needed. If your changes require connector integration tests that use Airbyte credentials, the maintainer will [open an internal pull request to run those tests](/platform/connector-development/local-connector-development#testing-fork-connector-pull-requests).
 10. Review and respond to feedback and questions by Airbyte maintainers.
 11. Merge the contribution.
 
