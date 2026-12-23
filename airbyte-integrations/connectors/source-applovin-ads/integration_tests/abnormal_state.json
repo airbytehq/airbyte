@@ -1,0 +1,57 @@
+[
+  {
+    "type": "STREAM",
+    "stream": {
+      "stream_descriptor": {
+        "name": "advertiser_report_daily"
+      },
+      "stream_state": {
+        "day": "2999-01-01"
+      }
+    }
+  },
+  {
+    "type": "STREAM",
+    "stream": {
+      "stream_descriptor": {
+        "name": "advertiser_report_hourly"
+      },
+      "stream_state": {
+        "day": "2999-01-01"
+      }
+    }
+  },
+  {
+    "type": "STREAM",
+    "stream": {
+      "stream_descriptor": {
+        "name": "web_report_daily"
+      },
+      "stream_state": {
+        "day": "2999-01-01"
+      }
+    }
+  },
+  {
+    "type": "STREAM",
+    "stream": {
+      "stream_descriptor": {
+        "name": "web_report_hourly"
+      },
+      "stream_state": {
+        "day": "2999-01-01"
+      }
+    }
+  },
+  {
+    "type": "STREAM",
+    "stream": {
+      "stream_descriptor": {
+        "name": "asset_report_daily"
+      },
+      "stream_state": {
+        "date": "2999-01-01"
+      }
+    }
+  }
+]
