@@ -117,10 +117,10 @@ jobs:
           # When publishing, we build and push a multi-arch image
 
       - name: Run Vulnerability Scan
-        uses: anchore/scan-action@v7.4.3
+        # References an action in the same repository at the running commit.
+        uses: $/.github/actions/grype-scan
         with:
           image: "${{ steps.vars.outputs.FULL_IMAGE_REF }}"
-          output-format: "table"
           severity-cutoff: high
           fail-build: ${{ github.event.inputs.require-security-check }}
 
