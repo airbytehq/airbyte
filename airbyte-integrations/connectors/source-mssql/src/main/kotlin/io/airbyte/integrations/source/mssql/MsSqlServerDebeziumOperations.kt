@@ -237,8 +237,16 @@ class MsSqlServerDebeziumOperations(
         offset: DebeziumOffset,
         schemaHistory: DebeziumSchemaHistory?,
     ): JsonNode {
-        // The idle check must see Debezium's raw offset: sanitizeOffset undoes the heartbeat
-        // write that shows Debezium read past the saved transaction.
+        // sanitizeOffset fixes heartbeat corruption: when a sync finds nothing new, Debezium
+        // writes (commit_lsn, NULL, 0) for the saved transaction and drops snapshot_completed,
+        // so the next sync would start at that transaction and emit its events again.
+        // sanitizeOffset restores the saved change_lsn and event_serial_no to prevent that.
+        //
+        // The idle check runs first, on Debezium's raw offset: that NULL change_lsn is its
+        // evidence that Debezium read past the saved transaction, and sanitizeOffset would undo
+        // it. When the idle offset advances, sanitizeOffset is not needed: the new offset points
+        // past the upper bound with snapshot_completed, so the next sync starts after it and
+        // never re-reads the saved transaction. Otherwise sanitizeOffset applies as before.
         val stateOffset: DebeziumOffset =
             markFullyRead(advanceIdleOffset(offset) ?: sanitizeOffset(offset))
 
