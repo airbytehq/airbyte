@@ -110,3 +110,15 @@ Two things to know when a value does go away:
   unrecognized filter value instead of rejecting it (the behavior documented above for *empty* values),
   the child would emit whole-site aggregate rows labelled with that value, and no single response would
   reveal it. Detecting that needs a cross-partition metric comparison, not an error handler.
+
+---
+
+## 5. Custom Report Names and Dimensions Are Held to Fixed Shapes by Validation
+
+Custom reports become streams through the `components_mapping` of the `dynamic_streams` block. The
+report name is parsed by the resolver and rendered again at runtime, so
+`spec.config_normalization_rules.validations` refuses a name that contains `{` or `\`. The dimension
+list is passed to custom components as an object, and the `enum` in the spec and in `validations` holds
+it to the five allowed values. Do not remove either rule, do not allow a free-form dimension without
+reviewing all four dimension mappings, and do not add `| tojson` or `value_type: string` to the `name`
+mapping: that renames existing streams. See AGENTS.md for the full rules.
