@@ -51,6 +51,31 @@ import DocCardList from '@theme/DocCardList';
 If you were already logged into your company’s IdP somewhere else, you might not see a login screen. In this case, Airbyte forwards you directly to Airbyte's logged-in area.
 :::
 
+## SSO across multiple Airbyte Cloud organizations
+
+### Some of your organizations use SSO and others don't
+
+If Airbyte requires SSO for your email domain, use **Continue with SSO** and the company identifier for the organization you sign in through, even if you want to open an organization that doesn't use SSO. After you sign in, you can access the organizations where you already have permission.
+
+### Multiple organizations verify the same email domain
+
+Each organization can verify the same domain using its own DNS verification record. Verifying a domain doesn't activate SSO. More than one organization can use SSO for the same verified domain, but each needs a distinct company identifier. Setting up SSO in both doesn't give an existing account a second way to sign in. If Airbyte blocks activation because another organization uses the domain, [open a support ticket with Airbyte Support](https://support.airbyte.com/).
+
+### An organization adds or removes SSO
+
+When an organization activates SSO, users whose email domain requires it should sign in through that organization's identity provider, unless their account already uses another organization's SSO. Those accounts stay linked to their current provider. If you need to switch your account to a different provider, [open a support ticket](https://support.airbyte.com/).
+
+Switching to SSO doesn't remove access to other organizations. If activation is blocked because users with that email domain also belong to other organizations, [open a support ticket](https://support.airbyte.com/).
+
+Removing SSO doesn't remove organization permissions. Users who signed in through that organization may need to sign in again with the same email address. Another organization can still require SSO for the domain. If you're unable to sign in or regain access with the same email address, [open a support ticket](https://support.airbyte.com/).
+
+### You leave the organization you sign in through
+
+Leaving an organization doesn't automatically change how you sign in. If its identity provider still lets you sign in, you can use that sign-in method to open other organizations where you still have permission.
+
+- **Your remaining organization uses SSO.** Its SSO doesn't automatically take over for your account. If you lose access to the original identity provider or can't sign in with the remaining organization's company identifier, [open a support ticket](https://support.airbyte.com/).
+- **Your remaining organization doesn't use SSO.** Airbyte may still require SSO for your email domain, even though the remaining organization doesn't use it. If you lose access to your original sign-in method and can't use standard sign-in, [open a support ticket](https://support.airbyte.com/).
+
 ## Troubleshooting
 
 If you contact [Airbyte Support](https://support.airbyte.com/) about an SSO login problem, including a HAR file and the details of the relevant network requests helps Airbyte diagnose your issue and turn around a resolution faster.
