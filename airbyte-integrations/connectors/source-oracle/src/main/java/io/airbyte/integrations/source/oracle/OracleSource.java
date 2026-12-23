@@ -6,6 +6,7 @@ package io.airbyte.integrations.source.oracle;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.google.common.collect.ImmutableMap;
 import io.airbyte.cdk.db.factory.DatabaseDriver;
 import io.airbyte.cdk.db.jdbc.JdbcDatabase;
@@ -26,6 +27,7 @@ import java.io.IOException;
 import java.io.PrintWriter;
 import java.nio.charset.StandardCharsets;
 import java.sql.JDBCType;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -79,6 +81,9 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
 
   @Override
   public JsonNode toDatabaseConfig(final JsonNode config) {
+    OracleConnectionValidation.host(config.get(JdbcUtils.HOST_KEY).asText());
+    OracleConnectionValidation.jdbcUrlParams(config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(null));
+
     final List<String> additionalParameters = new ArrayList<>();
 
     /*
@@ -99,15 +104,24 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
       final String connectionType = connectionData.has("connection_type") ? connectionData.get("connection_type").asText()
           : UNRECOGNIZED;
       connectionString = switch (connectionType) {
-        case SERVICE_NAME -> buildConnectionString(config, protocol.toString(), SERVICE_NAME.toUpperCase(),
-            config.get(CONNECTION_DATA).get(SERVICE_NAME).asText());
-        case SID -> buildConnectionString(config, protocol.toString(), SID.toUpperCase(), config.get(CONNECTION_DATA).get(SID).asText());
+        case SERVICE_NAME -> {
+          final String serviceName = connectionData.get(SERVICE_NAME).asText();
+          OracleConnectionValidation.serviceName(serviceName);
+          yield buildConnectionString(config, protocol.toString(), SERVICE_NAME.toUpperCase(), serviceName);
+        }
+        case SID -> {
+          final String sid = connectionData.get(SID).asText();
+          OracleConnectionValidation.sid(sid);
+          yield buildConnectionString(config, protocol.toString(), SID.toUpperCase(), sid);
+        }
         default -> throw new IllegalArgumentException("Unrecognized connection type: " + connectionType);
       };
     } else {
       // To keep backward compatibility with existing connectors which doesn't have connection_data
       // and use only sid.
-      connectionString = buildConnectionString(config, protocol.toString(), SID.toUpperCase(), config.get(SID).asText());
+      final String sid = config.get(SID).asText();
+      OracleConnectionValidation.sid(sid);
+      connectionString = buildConnectionString(config, protocol.toString(), SID.toUpperCase(), sid);
     }
 
     final ImmutableMap.Builder<Object, Object> configBuilder = ImmutableMap.builder()
@@ -137,6 +151,20 @@ public class OracleSource extends AbstractJdbcSource<JDBCType> implements Source
     }
 
     return Jsons.jsonNode(configBuilder.build());
+  }
+
+  /**
+   * The base class reads {@code connection_properties} from the source config and passes the pairs to
+   * the driver. The spec has no such field, so it is removed before the base class sees it.
+   */
+  @Override
+  public JdbcDatabase createDatabase(final JsonNode sourceConfig) throws SQLException {
+    if (sourceConfig.has(JdbcUtils.CONNECTION_PROPERTIES_KEY)) {
+      final ObjectNode declaredConfig = sourceConfig.deepCopy();
+      declaredConfig.remove(JdbcUtils.CONNECTION_PROPERTIES_KEY);
+      return super.createDatabase(declaredConfig);
+    }
+    return super.createDatabase(sourceConfig);
   }
 
   private Protocol obtainConnectionProtocol(final JsonNode encryption, final List<String> additionalParameters) {
