@@ -16,18 +16,16 @@ definitions:
         type: BearerAuthenticator
         api_token: "{{ config[\"access_token\"] }}"
       error_handler:
-        type: CompositeErrorHandler
-        error_handlers:
-          - type: DefaultErrorHandler
-            response_filters:
-              - type: HttpResponseFilter
-                action: RATE_LIMITED
-                http_codes:
-                  - 429
-                error_message: There is a rate limit of 50 requests per second.
-            backoff_strategies:
-              - type: ConstantBackoffStrategy
-                backoff_time_in_seconds: 1
+        type: DefaultErrorHandler
+        response_filters:
+          - type: HttpResponseFilter
+            action: RATE_LIMITED
+            http_codes:
+              - 429
+            error_message: There is a rate limit of 50 requests per second.
+        backoff_strategies:
+          - type: ConstantBackoffStrategy
+            backoff_time_in_seconds: 1
     SimpleRetriever:
       paginator:
         type: DefaultPaginator
@@ -133,6 +131,28 @@ streams:
                 type:
                   - number
                   - 'null'
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -336,6 +356,253 @@ streams:
                 type:
                   - number
                   - 'null'
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
+          createdAt:
+            type:
+              - string
+              - 'null'
+          updatedAt:
+            type:
+              - string
+              - 'null'
+          relationships:
+            type:
+              - object
+              - 'null'
+            properties:
+              data:
+                type:
+                  - array
+                  - 'null'
+                items:
+                  type:
+                    - object
+                    - 'null'
+                  properties:
+                    type:
+                      type:
+                        - string
+                        - 'null'
+                    target:
+                      type:
+                        - object
+                        - 'null'
+                      properties:
+                        type:
+                          type:
+                            - string
+                            - 'null'
+                        id:
+                          type:
+                            - string
+                            - 'null'
+                        links:
+                          type:
+                            - object
+                            - 'null'
+                          properties:
+                            self:
+                              type:
+                                - string
+                                - 'null'
+                            html:
+                              type:
+                                - string
+                                - 'null'
+              links:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  next:
+                    type:
+                      - string
+                      - 'null'
+        additionalProperties: true
+    state_migrations: []
+  - type: DeclarativeStream
+    name: subfeatures
+    retriever:
+      type: SimpleRetriever
+      paginator:
+        $ref: "#/definitions/linked/SimpleRetriever/paginator"
+      requester:
+        type: HttpRequester
+        url: https://api.productboard.com/v2/entities
+        use_cache: false
+        http_method: GET
+        authenticator:
+          $ref: "#/definitions/linked/HttpRequester/authenticator"
+        error_handler:
+          $ref: "#/definitions/linked/HttpRequester/error_handler"
+        request_parameters:
+          type[]: subfeature
+          fields[]: all
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - data
+      ignore_stream_slicer_parameters_on_paginated_requests: false
+    primary_key:
+      - id
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        type: object
+        $schema: http://json-schema.org/schema#
+        required:
+          - id
+        properties:
+          type:
+            type:
+              - string
+              - 'null'
+          id:
+            type: string
+          links:
+            type:
+              - object
+              - 'null'
+            properties:
+              self:
+                type:
+                  - string
+                  - 'null'
+              html:
+                type:
+                  - string
+                  - 'null'
+          fields:
+            type:
+              - object
+              - 'null'
+            additionalProperties: true
+            properties:
+              description:
+                type:
+                  - string
+                  - 'null'
+              name:
+                type:
+                  - string
+                  - 'null'
+              status:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  id:
+                    type:
+                      - string
+                      - 'null'
+                  name:
+                    type:
+                      - string
+                      - 'null'
+              owner:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  id:
+                    type:
+                      - string
+                      - 'null'
+                  email:
+                    type:
+                      - string
+                      - 'null'
+              timeframe:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  startDate:
+                    type:
+                      - string
+                      - 'null'
+                  endDate:
+                    type:
+                      - string
+                      - 'null'
+                  granularity:
+                    type:
+                      - string
+                      - 'null'
+              teams:
+                type:
+                  - array
+                  - 'null'
+              archived:
+                type:
+                  - boolean
+                  - 'null'
+              workProgress:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  value:
+                    type:
+                      - number
+                      - 'null'
+                  mode:
+                    type:
+                      - string
+                      - 'null'
+              tags:
+                type:
+                  - array
+                  - 'null'
+              effort:
+                type:
+                  - number
+                  - 'null'
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -496,6 +763,28 @@ streams:
                 type:
                   - number
                   - 'null'
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -600,7 +889,24 @@ streams:
             type:
               - object
               - 'null'
-            additionalProperties: true
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           id:
             type: string
           links:
@@ -653,6 +959,27 @@ streams:
                       - string
                       - 'null'
                   email:
+                    type:
+                      - string
+                      - 'null'
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  id:
+                    type:
+                      - string
+                      - 'null'
+                  origin:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
                     type:
                       - string
                       - 'null'
@@ -749,7 +1076,7 @@ streams:
         type: RequestOption
         field_name: updatedFrom
         inject_into: request_parameter
-      cursor_granularity: PT0.000001S
+      cursor_granularity: PT0S
       cursor_datetime_formats:
         - "%Y-%m-%dT%H:%M:%S.%fZ"
         - "%Y-%m-%dT%H:%M:%SZ"
@@ -841,6 +1168,28 @@ streams:
                 type:
                   - string
                   - 'null'
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -992,6 +1341,28 @@ streams:
                 type:
                   - string
                   - 'null'
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -1127,6 +1498,28 @@ streams:
                 type:
                   - boolean
                   - "null"
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -1322,6 +1715,28 @@ streams:
                     type:
                       - number
                       - "null"
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
@@ -1491,6 +1906,23 @@ streams:
                 type:
                   - boolean
                   - "null"
+              timeframe:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  endDate:
+                    type:
+                      - string
+                      - 'null'
+                  startDate:
+                    type:
+                      - string
+                      - 'null'
+                  granularity:
+                    type:
+                      - string
+                      - 'null'
               workProgress:
                 type:
                   - object
@@ -1504,6 +1936,28 @@ streams:
                     type:
                       - number
                       - "null"
+          metadata:
+            type:
+              - object
+              - 'null'
+            properties:
+              source:
+                type:
+                  - object
+                  - 'null'
+                properties:
+                  system:
+                    type:
+                      - string
+                      - 'null'
+                  recordId:
+                    type:
+                      - string
+                      - 'null'
+                  url:
+                    type:
+                      - string
+                      - 'null'
           createdAt:
             type:
               - string
