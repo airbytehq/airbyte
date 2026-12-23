@@ -78,6 +78,7 @@ If you see performance issues, contact [Convex support](mailto:support@convex.de
 
 | Version | Date       | Pull Request                                             | Subject                                                           |
 |:--------| :--------- | :------------------------------------------------------- | :---------------------------------------------------------------- |
+| 0.3.1 | 2026-12-16 | [94489](https://github.com/airbytehq/airbyte/pull/94489) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 0.3.0 | 2026-12-11 | [94410](https://github.com/airbytehq/airbyte/pull/94410) | Validate destination addresses on Cloud and limit error response text length. |
 | 0.2.20 | 2026-10-12 | [88404](https://github.com/airbytehq/airbyte/pull/88404) | Mark `access_key` as `airbyte_secret` (boolean instead of the string "true") |
 | 0.2.19 | 2026-10-08 | [88204](https://github.com/airbytehq/airbyte/pull/88204) | Preserve checkpoint IDs and fix namespaced overwrite and dedup setup |
