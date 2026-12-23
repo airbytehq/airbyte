@@ -260,6 +260,24 @@ concurrent script queries per project.
 - Alternatively, reduce the number of concurrently syncing streams or connections targeting the
   project.
 
+### Handling large rows in BigQuery
+
+BigQuery limits each row to [100 MB](https://cloud.google.com/bigquery/quotas#load_jobs) during
+load jobs. When a row exceeds this limit, the connector sets fields to null, starting with the
+largest, until the row fits. Each affected field is recorded in `_airbyte_meta.changes` with the
+reason `DESTINATION_RECORD_SIZE_LIMITATION`.
+
+- In sync modes with deduplication, the connector excludes primary key and cursor
+  fields from this process. If the row still exceeds the limit, the sync fails with a configuration
+  error.
+- With **Legacy raw tables** enabled, the connector doesn't reduce the size of oversized rows.
+  Rows exceeding the 100 MB limit may cause the sync to fail.
+
+BigQuery enforces separate size limits when returning query results. If you encounter
+`Response too large to return` when querying data in BigQuery after a successful Airbyte sync,
+a row may exceed the query response size limit. Try excluding large columns from your query or
+using `SUBSTR` to retrieve part of a large string value.
+
 ### Load job timeouts
 
 If your sync fails with `Fail to complete a load job in big query`:
@@ -293,7 +311,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 3.4.2 | 2026-12-23 | [94619](https://github.com/airbytehq/airbyte/pull/94619) | Keep oversized rows in direct-load mode by setting the largest fields to null and recording the changes in `_airbyte_meta.changes`. |
+| 3.4.2 | 2026-12-23 | [94619](https://github.com/airbytehq/airbyte/pull/94619) | Load rows over BigQuery's 100 MB limit by setting their largest fields to null and recording the changes in `_airbyte_meta.changes`. Previously these rows failed the sync. Doesn't apply to legacy raw tables. |
 | 3.4.1 | 2026-12-22 | [94616](https://github.com/airbytehq/airbyte/pull/94616) | Report invalid JSON in **Service Account Key JSON** with a dedicated configuration error message instead of the unsupported credential type message. |
 | 3.4.0 | 2026-12-13 | [94432](https://github.com/airbytehq/airbyte/pull/94432) | Offer Default Google Credentials for BigQuery and GCS staging on self-managed deployments. Keep keys required for Cloud and clean up unfinished keyless staging uploads. |
 | 3.3.0 | 2026-12-09 | [94258](https://github.com/airbytehq/airbyte/pull/94258) | Require **Service Account Key JSON** on Airbyte Cloud. The Cloud connection form marks the field as required, and a configuration without a key is rejected with a configuration error. Self-managed deployments are not affected. |

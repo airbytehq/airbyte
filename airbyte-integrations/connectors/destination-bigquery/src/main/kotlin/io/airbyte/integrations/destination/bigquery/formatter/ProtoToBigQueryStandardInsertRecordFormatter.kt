@@ -5,6 +5,7 @@
 package io.airbyte.integrations.destination.bigquery.formatter
 
 import com.fasterxml.jackson.core.io.JsonStringEncoder
+import com.fasterxml.jackson.databind.JsonNode
 import com.google.cloud.bigquery.QueryParameterValue
 import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.data.AirbyteValue
@@ -80,51 +81,65 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
         }
 
         val proxy = src.asAirbyteValueProxy()
-
-        val parsingFailures = mutableListOf<Meta.Change>()
-
-        return buildJsonRecord(record, proxy, parsingFailures)
-    }
-
-    private fun buildJsonRecord(
-        record: DestinationRecordRaw,
-        proxy: AirbyteValueProxy,
-        parsingFailures: MutableList<Meta.Change>,
-    ): String {
+        val allChanges = record.rawData.sourceMeta.changes.toMutableList()
+        allChanges.addAll(unknownColumnChanges)
         if (legacyRawTablesOnly) {
-            val validatedJsonData = buildValidatedJsonData(proxy, parsingFailures)
+            val validatedJsonData = buildValidatedJsonData(proxy, allChanges)
             return buildString {
                 append("{\"").append(Meta.COLUMN_NAME_DATA).append("\":")
                 append('"').append(escape(validatedJsonData)).append('"')
                 append(',')
-                appendMetaFields(this, record, parsingFailures)
+                appendMetaFields(this, record, allChanges)
                 append('}')
             }
         }
 
         val fields = fieldAccessors.map { accessor ->
             val result = extractTypedValueWithErrorHandling(proxy, accessor)
-            result.parsingError?.let(parsingFailures::add)
+            result.parsingError?.let(allChanges::add)
             DirectField(accessor.name, columnNameMapping[accessor.name]!!, result)
         }
-        val meta = buildString { appendMetaFields(this, record, parsingFailures) }
+        val row = buildDirectRow(record, fields, allChanges)
+        val rowBytes = BigQueryRowSizeLimiter.utf8Bytes(row) + 1 // newline
+        if (rowSizeLimiter.fits(rowBytes)) return row
+
+        // Only an oversized row needs the size of each field.
         val sizes = fields.map { field ->
-            val size =
-                BigQueryRowSizeLimiter.jsonFieldBytes(
-                    field.column,
-                    field.result.serializedSize(),
-                )
-            val nullSize = BigQueryRowSizeLimiter.jsonFieldBytes(field.column, 4)
-            BigQueryRowSizeLimiter.Field(field.name, size, nullSize)
+            val overhead = BigQueryRowSizeLimiter.jsonFieldBytes(field.column, 0)
+            BigQueryRowSizeLimiter.Field(
+                name = field.name,
+                size = overhead + field.result.serializedSize(),
+                nullSize = overhead + 4, // JSON null
+            )
         }
         val changes =
             rowSizeLimiter.changes(
-                3 + BigQueryRowSizeLimiter.utf8Bytes(meta) + sizes.sumOf { it.size },
+                stream,
+                rowBytes,
                 sizes,
+                hasExistingChanges = allChanges.isNotEmpty(),
             )
-        val nulledFields = changes.mapTo(mutableSetOf()) { it.field }
+        return buildDirectRow(
+            record,
+            fields,
+            allChanges + changes,
+            nulledFields = changes.mapTo(mutableSetOf()) { it.field },
+        )
+    }
 
-        return buildString(256 + fieldAccessors.size * 32) {
+    private data class DirectField(
+        val name: String,
+        val column: String,
+        val result: ExtractionResult,
+    )
+
+    private fun buildDirectRow(
+        record: DestinationRecordRaw,
+        fields: List<DirectField>,
+        allChanges: List<Meta.Change>,
+        nulledFields: Set<String> = emptySet(),
+    ): String =
+        buildString(256 + fields.size * 32) {
             append('{')
             for (field in fields) {
                 append('"').append(escape(field.column)).append("\":")
@@ -135,21 +150,14 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
                 }
                 append(',')
             }
-            if (changes.isEmpty()) append(meta)
-            else appendMetaFields(this, record, parsingFailures + changes)
+            appendMetaFields(this, record, allChanges)
             append('}')
         }
-    }
-
-    private data class DirectField(
-        val name: String,
-        val column: String,
-        val result: ExtractionResult,
-    )
 
     private fun ExtractionResult.serializedSize(): Long =
         when {
             value == null -> 4
+            value is JsonNode -> BigQueryRowSizeLimiter.jsonValueBytes(value)
             value is String && isRawJson -> BigQueryRowSizeLimiter.utf8Bytes(value)
             value is Boolean || value is Number ->
                 BigQueryRowSizeLimiter.utf8Bytes(value.toString())
@@ -159,7 +167,7 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
     private fun appendMetaFields(
         builder: StringBuilder,
         record: DestinationRecordRaw,
-        parsingFailures: List<Meta.Change>,
+        allChanges: List<Meta.Change>,
     ) {
         builder
             .append('"')
@@ -182,7 +190,6 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
             .append(stream.generationId)
 
         builder.append(",\"").append(Meta.COLUMN_NAME_AB_META).append("\":")
-        val allChanges = record.rawData.sourceMeta.changes + unknownColumnChanges + parsingFailures
 
         if (legacyRawTablesOnly) {
             // In legacy mode, serialize meta as escaped JSON string
@@ -467,17 +474,17 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
                         }
                     }
                 }
-                ExtractionResult(proxy.getJsonNode(accessor)?.toString(), null, true)
+                ExtractionResult(proxy.getJsonNode(accessor), null, true)
             }
             is UnknownType -> {
                 ExtractionResult(null, null)
             }
             is ArrayType,
             is ObjectType -> {
-                ExtractionResult(proxy.getJsonNode(accessor)?.toString(), null, true)
+                ExtractionResult(proxy.getJsonNode(accessor), null, true)
             }
             else -> {
-                ExtractionResult(proxy.getJsonNode(accessor)?.toString(), null, true)
+                ExtractionResult(proxy.getJsonNode(accessor), null, true)
             }
         }
     }
@@ -662,7 +669,7 @@ class ProtoToBigQueryStandardInsertRecordFormatter(
     private fun appendJsonValue(builder: StringBuilder, value: Any?, isRawJson: Boolean = false) {
         when {
             value == null -> builder.append("null")
-            isRawJson && value is String -> builder.append(value) // Raw JSON, don't escape
+            isRawJson -> builder.append(value) // Raw JSON, don't escape
             value is String -> builder.append('"').append(escape(value)).append('"')
             value is Boolean -> builder.append(value)
             value is Number -> builder.append(value)

@@ -130,28 +130,40 @@ class BigQueryRecordFormatter(
                 (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
             }
 
-        if (!legacyRawTablesOnly) {
-            val fieldSizes = outputRecord.mapValues { (column, value) ->
-                BigQueryRowSizeLimiter.jsonFieldBytes(
-                    column,
-                    BigQueryRowSizeLimiter.jsonValueBytes(value),
-                )
-            }
-            val fields =
-                enrichedRecord.declaredFields.keys.mapNotNull { field ->
-                    val column = columnNameMapping[field]
-                    fieldSizes[column]?.let { BigQueryRowSizeLimiter.Field(field, it, 0) }
-                }
-            val changes = rowSizeLimiter.changes(2 + fieldSizes.values.sum(), fields)
-            if (changes.isNotEmpty()) {
-                for (change in changes) {
-                    outputRecord.remove(columnNameMapping[change.field])
-                    enrichedRecord.declaredFields.getValue(change.field).nullify(change.reason)
-                }
-                outputRecord[Meta.COLUMN_NAME_AB_META] =
-                    (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
-            }
+        if (legacyRawTablesOnly) return outputRecord.serializeToString()
+
+        // Count the encoded row and its newline without retaining an oversized JSON string.
+        val counter = BigQueryRowSizeLimiter.Utf8CountingWriter(bufferLimit = 64 * 1024)
+        Jsons.writeValue(counter, outputRecord)
+        val rowBytes = counter.size + 1
+        if (rowSizeLimiter.fits(rowBytes)) {
+            return counter.bufferedJson ?: outputRecord.serializeToString()
         }
+
+        val fields =
+            enrichedRecord.declaredFields.keys.mapNotNull { field ->
+                val column = columnNameMapping[field] ?: return@mapNotNull null
+                val value = outputRecord[column] ?: return@mapNotNull null
+                val size =
+                    BigQueryRowSizeLimiter.jsonFieldBytes(
+                        column,
+                        BigQueryRowSizeLimiter.jsonValueBytes(value),
+                    )
+                BigQueryRowSizeLimiter.Field(field, size, 0)
+            }
+        val changes =
+            rowSizeLimiter.changes(
+                record.stream,
+                rowBytes,
+                fields,
+                enrichedRecord.hasExistingChanges(),
+            )
+        for (change in changes) {
+            outputRecord.remove(columnNameMapping[change.field])
+            enrichedRecord.declaredFields.getValue(change.field).nullify(change.reason)
+        }
+        outputRecord[Meta.COLUMN_NAME_AB_META] =
+            (enrichedRecord.airbyteMeta.abValue as ObjectValue).values
 
         return outputRecord.serializeToString()
     }

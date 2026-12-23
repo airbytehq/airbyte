@@ -117,7 +117,14 @@ class ProtoToBigQueryCSVRowGenerator(
 
         val allChanges = record.rawData.sourceMeta.changes + unknownColumnChanges + parsingFailures
         rowBuf[idxMeta] = buildMetaString(record, allChanges)
-        val sizeChanges = rowSizeLimiter.csvChanges(rowBuf.asList(), header.asList(), rowIndex.keys)
+        val sizeChanges =
+            rowSizeLimiter.csvChanges(
+                stream,
+                rowBuf.asList(),
+                header.asList(),
+                rowIndex.keys,
+                hasExistingChanges = allChanges.isNotEmpty(),
+            )
         if (sizeChanges.isNotEmpty()) {
             for (change in sizeChanges) {
                 rowBuf[rowIndex.getValue(change.field)] = BigQueryConsts.NULL_MARKER

@@ -26,6 +26,7 @@ import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordForm
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.formatTimestampWithoutTimezone
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRecordFormatter.Companion.validateAirbyteValue
 import io.airbyte.integrations.destination.bigquery.formatter.BigQueryRowSizeLimiter
+import io.airbyte.integrations.destination.bigquery.formatter.hasExistingChanges
 
 class BigQueryCSVRowGenerator(rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES) {
     private val rowSizeLimiter = BigQueryRowSizeLimiter(rowBudgetBytes)
@@ -79,7 +80,14 @@ class BigQueryCSVRowGenerator(rowBudgetBytes: Long = BIGQUERY_ROW_BUDGET_BYTES) 
                 value.abValue.toCsvValue()
             }
         }
-        val changes = rowSizeLimiter.csvChanges(row, columns, enrichedRecord.declaredFields.keys)
+        val changes =
+            rowSizeLimiter.csvChanges(
+                record.stream,
+                row,
+                columns,
+                enrichedRecord.declaredFields.keys,
+                enrichedRecord.hasExistingChanges(),
+            )
         if (changes.isEmpty()) return row
 
         val limitedRow = row.toMutableList()
