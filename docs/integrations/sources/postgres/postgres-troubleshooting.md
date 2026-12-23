@@ -14,6 +14,24 @@ import TabItem from '@theme/TabItem';
   - Resetting a single table within the connection without resetting the rest of the destination tables in that connection
 - Changing a column data type or removing a column might break connections.
 
+### Partitioned parent tables
+
+A [partitioned parent table](https://www.postgresql.org/docs/current/ddl-partitioning.html#DDL-PARTITIONING-DECLARATIVE) has no physical storage of its own. Its rows are stored in the child partitions. The parent has no filenode, so Airbyte can't split it into parallel reads or resume a read using physical row locations (CTIDs). Airbyte reads the parent as a single, non-resumable partition. Large tables can take longer to sync, and an interrupted read must restart from the beginning of that partition.
+
+This limitation affects full refreshes, Xmin and cursor-based incremental reads, and CDC snapshots. It doesn't apply to CDC reads from the write-ahead log.
+
+To identify partitioned parent tables, look for `relkind = 'p'` in [`pg_class`](https://www.postgresql.org/docs/current/catalog-pg-class.html):
+
+```sql
+SELECT oid::regclass AS partitioned_table
+FROM pg_catalog.pg_class
+WHERE relkind = 'p';
+```
+
+For large tables, select the child partitions that store the rows (the leaf partitions) as separate streams instead of selecting the parent. As you create new leaf partitions, refresh the source schema and add the new streams to the connection.
+
+If you use CDC with leaf streams, make sure the publication covers those partitions and publishes changes under their own table names. A publication that includes the parent also covers its current and future partitions. Keep [`publish_via_partition_root`](https://www.postgresql.org/docs/current/sql-createpublication.html#SQL-CREATEPUBLICATION-PARAMS-WITH-PUBLISH-VIA-PARTITION-ROOT) set to `false` (the default) so changes are published under the leaf table names, not the parent's.
+
 ### Xmin Limitations
 
 There are some notable shortcomings associated with the Xmin replication method:
