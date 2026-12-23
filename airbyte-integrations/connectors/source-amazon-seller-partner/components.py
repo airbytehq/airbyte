@@ -1487,7 +1487,7 @@ class ValidateMarketplacesShareEndpoint(ValidationStrategy):
             raise AirbyteTracedException(
                 message=(
                     f"Unsupported marketplace in the source configuration: {', '.join(map(str, unknown_marketplaces))}. "
-                    f"AWS Region and Additional Marketplaces accept these values: {', '.join(MARKETPLACES)}."
+                    f"Marketplace and Additional Marketplaces accept these values: {', '.join(MARKETPLACES)}."
                 ),
                 failure_type=FailureType.config_error,
             )
@@ -1502,8 +1502,8 @@ class ValidateMarketplacesShareEndpoint(ValidationStrategy):
         if mismatches:
             raise AirbyteTracedException(
                 message=(
-                    "Additional Marketplaces must be served by the same Selling Partner API endpoint as the marketplace selected "
-                    f"in AWS Region. {self._describe(primary_marketplace_id)} is served by the "
+                    "Additional Marketplaces must be served by the same Selling Partner API endpoint as the one selected "
+                    f"in Marketplace. {self._describe(primary_marketplace_id)} is served by the "
                     f"{_SP_API_REGION_NAMES[primary_sp_api_region]} endpoint, but {', '.join(mismatches)}. "
                     "Remove these marketplaces from Additional Marketplaces and set up a separate source for each endpoint."
                 ),

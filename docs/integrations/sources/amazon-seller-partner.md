@@ -40,13 +40,11 @@ This page contains the setup guide and reference information for the [Amazon Sel
 
 ## Supported marketplaces
 
-Each source replicates a single Amazon marketplace, selected with the **Marketplace** setting. To sync several marketplaces, create one source per marketplace.
+A source syncs the Amazon marketplace selected with the **Marketplace** setting. To sync more marketplaces of the same selling partner account from the same source, add them in **Additional Marketplaces**. See [Multiple marketplaces](#multiple-marketplaces).
 
 The connector supports the following Amazon marketplaces: AE (United Arab Emirates), AU (Australia), BE (Belgium), BR (Brazil), CA (Canada), DE (Germany), EG (Egypt), ES (Spain), FR (France), GB (United Kingdom), IE (Ireland), IN (India), IT (Italy), JP (Japan), MX (Mexico), NL (Netherlands), PL (Poland), SA (Saudi Arabia), SE (Sweden), SG (Singapore), TR (Turkey), UK (United Kingdom), and US (United States).
 
 Both GB and UK refer to the United Kingdom marketplace and can be used interchangeably. For the complete list of Amazon marketplace IDs, see the [Amazon SP-API documentation](https://developer-docs.amazon.com/sp-api/docs/marketplace-ids).
-
-A source syncs the marketplace you select in **AWS Region**. To sync more marketplaces of the same account from one source, see [Multiple marketplaces](#multiple-marketplaces).
 
 ## Setup guide
 
@@ -98,7 +96,7 @@ To pass the check for Seller and Vendor accounts, you must have access to the [O
     - **Inbound Rolling Days**: Used only when `Inbound Replication Mode=rolling_days`. Required when `Inbound Replication Mode=rolling_days`. Default: `30`. Minimum: `1`.
     - **Inbound Start Datetime** / **Inbound End Datetime**: Used only when `Inbound Replication Mode=fixed`. `Inbound Start Datetime` is required when `Inbound Replication Mode=fixed`. `Inbound End Datetime` is optional; if not set, the connector uses the current UTC time. Format: `YYYY-MM-DDTHH:MM:SSZ` (UTC), e.g. `2026-01-25T00:00:00Z`.
     These options affect the following streams: **FbaInboundShipments** and **FbaInboundShipmentItems**.
-18. Optionally, for **Additional Marketplaces**, select other marketplaces of the same selling partner account to sync from this source. They must be served by the same Selling Partner API endpoint as the marketplace in **AWS Region**. See [Multiple marketplaces](#multiple-marketplaces).
+18. Optionally, for **Additional Marketplaces**, select other marketplaces of the same selling partner account to sync from this source. They must be served by the same Selling Partner API endpoint as the one selected in **Marketplace**. See [Multiple marketplaces](#multiple-marketplaces).
 19. Click `Set up source`.
 
 <!-- /env:cloud -->
@@ -133,7 +131,7 @@ To pass the check for Seller and Vendor accounts, you must have access to the [O
     - **Inbound Rolling Days**: Used only when `Inbound Replication Mode=rolling_days`. Required when `Inbound Replication Mode=rolling_days`. Default: `30`. Minimum: `1`.
     - **Inbound Start Datetime** / **Inbound End Datetime**: Used only when `Inbound Replication Mode=fixed`. `Inbound Start Datetime` is required when `Inbound Replication Mode=fixed`. `Inbound End Datetime` is optional; if not set, the connector uses the current UTC time. Format: `YYYY-MM-DDTHH:MM:SSZ` (UTC), e.g. `2026-01-25T00:00:00Z`.
     These options affect the following streams: **FbaInboundShipments** and **FbaInboundShipmentItems**.
-16. Optionally, for **Additional Marketplaces**, select other marketplaces of the same selling partner account to sync from this source. They must be served by the same Selling Partner API endpoint as the marketplace in **AWS Region**. See [Multiple marketplaces](#multiple-marketplaces).
+16. Optionally, for **Additional Marketplaces**, select other marketplaces of the same selling partner account to sync from this source. They must be served by the same Selling Partner API endpoint as the one selected in **Marketplace**. See [Multiple marketplaces](#multiple-marketplaces).
 17. Click `Set up source`.
 
 <!-- /env:oss -->
@@ -252,7 +250,7 @@ Amazon assigns the orders it fulfils for your other sales channels through Multi
 From version 7.2.0, the `NonAmazonOrders` and `NonAmazonOrderItems` streams read them. They have the same fields, primary keys, and cursors as `Orders` and `OrderItems`, so you can combine the tables in the destination. Every record has the `MarketplaceId` `A2ZV50J4W1RKNI`.
 
 - **Select the streams to sync them.** They're separate streams with their own state. `Orders` and `OrderItems` don't change.
-- **Seller accounts with the US marketplace only.** The streams are available when **AWS Region** or **Additional Marketplaces** contains US. Amazon doesn't publish the Non-Amazon marketplaces of other countries.
+- **Seller accounts with the US marketplace only.** The streams are available when **Marketplace** or **Additional Marketplaces** contains US. Amazon doesn't publish the Non-Amazon marketplaces of other countries.
 - **Same rate limits as Orders.** The streams read the Orders API and share its rate limits with `Orders` and `OrderItems`. The **Include PII** setting applies to them too.
 - **Depends on the Orders v0 API.** Amazon [deprecated](https://developer-docs.amazon.com/sp-api/docs/sp-api-deprecations) Orders v0, which these streams read, and plans to remove it on March 27, 2027. Developers [report](https://github.com/amzn/selling-partner-api-models/issues/5295) that the replacement `searchOrders` operation rejects the Non-Amazon marketplace, so these streams may stop returning data when Amazon removes Orders v0.
 
@@ -313,9 +311,9 @@ Before 6.0.4, every sync of the Vendor Sales, Vendor Traffic, and Net Pure Produ
 
 ## Multiple marketplaces
 
-A source syncs the marketplace you select in **AWS Region**. From version 7.1.0, you can list other marketplaces of the same selling partner account in **Additional Marketplaces** to sync them from the same source, for example CA and MX next to US.
+A source syncs the marketplace you select in **Marketplace**. From version 7.1.0, you can list other marketplaces of the same selling partner account in **Additional Marketplaces** to sync them from the same source, for example CA and MX next to US.
 
-All marketplaces of a source must be served by the same Selling Partner API endpoint. The source sends every request to the endpoint of **AWS Region**, and an authorization is valid for the marketplaces of that endpoint only.
+All marketplaces of a source must be served by the same Selling Partner API endpoint. The source sends every request to the endpoint of the marketplace selected in **Marketplace**, and an authorization is valid for the marketplaces of that endpoint only.
 
 | Selling Partner API endpoint | Marketplaces |
 | :--- | :--- |
@@ -323,7 +321,7 @@ All marketplaces of a source must be served by the same Selling Partner API endp
 | Europe | AE, BE, DE, EG, ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK |
 | Far East | AU, JP, SG |
 
-If **Additional Marketplaces** contains a marketplace of a different endpoint than **AWS Region**, the connection check fails with a configuration error that names those marketplaces. Set up one source per endpoint. A marketplace that you list twice, or that is the same as **AWS Region**, is synced once.
+If **Additional Marketplaces** contains a marketplace of a different endpoint than the one selected in **Marketplace**, the connection check fails with a configuration error that names those marketplaces. Set up one source per endpoint. A marketplace that you list twice, or that you already selected in **Marketplace**, is synced once.
 
 ### Marketplace of a record
 
@@ -350,7 +348,7 @@ These streams have no marketplace field, because Amazon takes no marketplace in 
 
 You can change **Additional Marketplaces** on a source that is already syncing. The connection keeps syncing without further steps:
 
-- **Cursors.** When you add marketplaces, `Orders` and the report streams continue from their existing cursor for every marketplace. When you remove all additional marketplaces again, the report streams continue from the cursor of the marketplace in **AWS Region**.
+- **Cursors.** When you add marketplaces, `Orders` and the report streams continue from their existing cursor for every marketplace. When you remove all additional marketplaces again, the report streams continue from the cursor of the marketplace selected in **Marketplace**.
 - **History of an added marketplace.** Because the streams continue from their cursor, an added marketplace is synced from that point on, not from your **Start Date**. To load its history, clear the streams you need it for. Clearing deletes the data of these streams from the destination, and the next sync reads every marketplace from the **Start Date**.
 - **Primary keys.** `listing-id` and `browseNodeId` identify a row within one marketplace. With additional marketplaces, the primary key of `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, and `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` is `listing-id` and `marketplaceId`, and the primary key of `GET_XML_BROWSE_TREE_DATA` is `browseNodeId` and `marketplaceId`. If you sync one of these five streams with a sync mode that deduplicates, refresh the source schema and clear that stream after you add the first additional marketplace or remove the last one. The primary keys of all other streams never change.
 - **More requests.** The number of report and Fulfillment Inbound requests is multiplied by the number of marketplaces, and all of them count toward the same Amazon rate limits. Expect report streams to take longer. See [Rate Limit issue for Report Streams](#rate-limit-issue-for-report-streams).

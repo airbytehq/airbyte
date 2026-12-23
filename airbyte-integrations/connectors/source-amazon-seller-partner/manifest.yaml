@@ -47,9 +47,9 @@ spec:
         order: 1
       region:
         title: Marketplace
-        description: Select the Amazon marketplace to sync. Each source replicates a
-          single marketplace; to sync several, create one source per marketplace.
-          This is not an AWS infrastructure region.
+        description: Select the Amazon marketplace to sync. To sync more marketplaces from
+          this source, add them in Additional Marketplaces. This is not an AWS
+          infrastructure region.
         enum:
         - AE
         - AU
@@ -81,7 +81,7 @@ spec:
         title: Additional Marketplaces
         description: >-
           Other marketplaces of the same selling partner account to sync together with the
-          marketplace selected in AWS Region. They must belong to the same Selling Partner API
+          one selected in Marketplace. They must belong to the same Selling Partner API
           endpoint as that marketplace: North America (BR, CA, MX, US), Europe (AE, BE, DE, EG,
           ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK) or Far East (AU, JP, SG). The
           connection check fails for a marketplace of another endpoint; set up a separate
