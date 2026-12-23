@@ -243,6 +243,10 @@ class IssueChangelogsExtractor(DpathExtractor):
                 changelog = first_part
             # A joined entry moves to this page, because the page after it can have more of its `items`.
             page[changelog_id] = changelog
+
+        if not page:
+            # The page after an empty page can have the other `items` of a held entry.
+            page, held = held, {}
         yield from held.values()
 
         next_page_token = response.json().get("nextPageToken")

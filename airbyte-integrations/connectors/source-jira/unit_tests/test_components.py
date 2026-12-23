@@ -214,6 +214,26 @@ def test_issue_changelogs_extractor_reads_the_first_page_again(components_module
     assert extract("page-2-token", None, "labels") == [{"id": "1", "items": [{"field": "status"}, {"field": "labels"}], "issueId": "10001"}]
 
 
+def test_issue_changelogs_extractor_joins_an_entry_across_an_empty_page(components_module):
+    """An empty page with a token must not release the held entries, because the next page can have their other `items`."""
+    extractor = components_module.IssueChangelogsExtractor(["issueChangeLogs"], {}, {})
+
+    def extract(request_token, response_token, change_histories):
+        json_response = {"issueChangeLogs": [{"issueId": "10001", "changeHistories": change_histories}], "nextPageToken": response_token}
+        response_mock = MagicMock(spec=requests.Response, status_code=200)
+        response_mock.json.return_value = json_response
+        response_mock.content = json.dumps(json_response).encode("utf-8")
+        response_mock.request = MagicMock(body=json.dumps({"issueIdsOrKeys": ["10001"], "nextPageToken": request_token}))
+        return list(extractor.extract_records(response_mock))
+
+    assert extract(None, "page-2-token", [{"id": "1", "items": [{"field": "status"}]}]) == []
+    assert extract("page-2-token", "page-3-token", []) == []
+    assert extract("page-3-token", None, [{"id": "1", "items": [{"field": "labels"}]}]) == [
+        {"id": "1", "items": [{"field": "status"}, {"field": "labels"}], "issueId": "10001"}
+    ]
+    assert extractor._held_pages == {}
+
+
 _PARENT_STATE = {"issues": {"updated": "2024-01-11T00:00:00+0000"}}
 _GLOBAL_STATE = {"updated": "2024-01-10T00:00:00+0000"}
 _PER_ISSUE_STATES = [{"partition": {"issue_id": "10001"}, "cursor": {"updated": "2024-01-10T00:00:00+0000"}}]
