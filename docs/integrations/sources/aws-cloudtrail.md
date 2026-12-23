@@ -47,6 +47,10 @@ The rate of lookup requests for `events` stream is limited to two per second, pe
 
 Please, follow this [steps](https://docs.aws.amazon.com/powershell/latest/userguide/pstools-appendix-sign-up.html) to get your AWS access key and secret.
 
+The start date is optional. Without a start date, the first sync reads the events of the last 90 days. CloudTrail event history keeps no older events. For this reason, a start date older than 90 days has the same effect as no start date.
+
+The connector reads the events in windows of one day and saves the state after each day. If a sync fails, the next sync continues from the last day that it read.
+
 ## IP allow list
 
 If you use Airbyte Cloud and your organization restricts access to specific IPs, add the [Airbyte Cloud IP addresses](https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist) to your allow list.
@@ -58,6 +62,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 1.1.2   | 2026-12-22 | [94538](https://github.com/airbytehq/airbyte/pull/94538) | Fix `management_events`, which returned no records since 1.1.0: read the records from the `Events` field of the response. Without a start date, start 90 days back and not at the start of the sync day. Read the events in windows of one day, so that a failed sync keeps the days that it read. Start at most 90 days back, also when the start date is older. Update the base image to `source-declarative-manifest` 7.53.0. |
 | 1.1.1   | 2026-12-08 | [94298](https://github.com/airbytehq/airbyte/pull/94298) | Validate `aws_region_name` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
 | 1.1.0   | 2024-10-29 | [47287](https://github.com/airbytehq/airbyte/pull/47287) | Migrate to manifest only format |
 | 1.0.20  | 2024-10-29 | [47768](https://github.com/airbytehq/airbyte/pull/47768) | Update dependencies |
