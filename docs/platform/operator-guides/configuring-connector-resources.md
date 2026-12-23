@@ -50,10 +50,10 @@ Instance-wide requirements affect all job containers that you don't override som
 
 You can use SQL to configure connector definitions, affecting all connectors of that type.
 
-1. Connect to the database and run the following query with the image name replaced to find the connector definition ID.
+1. Connect to the database and run the following query with the connector name replaced to find the connector definition ID.
 
    ```sql
-   select * from actor_definition where actor_definition.docker_repository like '%<image-name>';
+   select id, name from actor_definition where name ilike '%<connector-name>%';
    ```
 
 2. Run the following command with the resource requirements and the connector definition ID filled in.
