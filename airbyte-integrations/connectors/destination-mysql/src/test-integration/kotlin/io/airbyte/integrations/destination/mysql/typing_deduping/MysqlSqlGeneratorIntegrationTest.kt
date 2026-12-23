@@ -16,8 +16,10 @@ import io.airbyte.cdk.integrations.base.JavaBaseConstants.COLUMN_NAME_DATA
 import io.airbyte.cdk.integrations.base.JavaBaseConstants.COLUMN_NAME_EMITTED_AT
 import io.airbyte.cdk.integrations.destination.jdbc.typing_deduping.JdbcSqlGenerator
 import io.airbyte.cdk.integrations.standardtest.destination.typing_deduping.JdbcSqlGeneratorIntegrationTest
+import io.airbyte.commons.json.Jsons
 import io.airbyte.integrations.base.destination.typing_deduping.DestinationHandler
 import io.airbyte.integrations.base.destination.typing_deduping.StreamId
+import io.airbyte.integrations.base.destination.typing_deduping.TyperDeduperUtil.executeTypeAndDedupe
 import io.airbyte.integrations.base.destination.typing_deduping.migrators.MinimumDestinationState
 import io.airbyte.integrations.destination.mysql.MySQLDestination
 import io.airbyte.integrations.destination.mysql.MySQLNameTransformer
@@ -25,6 +27,7 @@ import io.airbyte.integrations.destination.mysql.MysqlTestDatabase
 import io.airbyte.integrations.destination.mysql.MysqlTestSourceOperations
 import io.airbyte.integrations.destination.mysql.typing_deduping.MysqlSqlGenerator.Companion.TIMESTAMP_FORMATTER
 import java.time.OffsetDateTime
+import java.util.Optional
 import org.jooq.DataType
 import org.jooq.Field
 import org.jooq.SQLDialect
@@ -113,6 +116,43 @@ class MysqlSqlGeneratorIntegrationTest :
         val initialStatus = initialStatuses.first()
         Assertions.assertTrue(initialStatus.isFinalTablePresent)
         Assertions.assertFalse(initialStatus.isSchemaMismatch)
+    }
+
+    @Test
+    @Throws(Exception::class)
+    fun longStringValuesArePreserved() {
+        createRawTable(streamId)
+        createFinalTable(incrementalDedupStream, "")
+        val longStrings = listOf(512, 513, 1227).map { length -> "a".repeat(length) }
+        insertRawTableRecords(
+            streamId,
+            longStrings.mapIndexed { index, value ->
+                Jsons.deserialize(
+                    """
+                    {
+                      "_airbyte_raw_id": "00000000-0000-0000-0000-00000000000$index",
+                      "_airbyte_extracted_at": "2023-01-01T00:00:0${index}Z",
+                      "_airbyte_data": {
+                        "id1": ${index + 1},
+                        "id2": 100,
+                        "updated_at": "2023-01-01T00:00:00Z",
+                        "string": "$value"
+                      }
+                    }
+
+                    """
+                        .trimIndent(),
+                )
+            },
+        )
+
+        executeTypeAndDedupe(generator, destinationHandler, incrementalDedupStream, Optional.empty(), "")
+
+        val finalRecords = dumpFinalTableRecords(streamId, "").associateBy { it["id1"].asInt() }
+        Assertions.assertEquals(3, finalRecords.size)
+        longStrings.forEachIndexed { index, value ->
+            Assertions.assertEquals(value, finalRecords.getValue(index + 1)["string"].asText())
+        }
     }
 
     override fun toJsonValue(valueAsString: String?): Field<*> {
