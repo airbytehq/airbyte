@@ -75,6 +75,7 @@ The following AppsFlyer report types are not currently synced by this connector:
 
 - **90-day raw data window**: AppsFlyer only serves raw data reports for the most recent 90 days. The connector caps the effective start date at 90 days ago, so historical raw data older than 90 days cannot be retrieved.
 - **Rate limits and quotas**: AppsFlyer enforces daily quotas on the Pull API. When the raw data quota is exhausted, the connector waits until quota resets at midnight (UTC) before retrying. When an aggregate report limit is reached, the connector waits and retries. The connector also honors the `Retry-After` header and retries on HTTP 429 and 5xx responses.
+- **Row limit per request**: Each raw data request asks for at most 1,000,000 rows, the most AppsFlyer returns for one request. When a window holds more rows, AppsFlyer returns only the newest ones and drops the rest without any error. The connector treats a response that reaches the limit as incomplete, discards it, splits the time window in half and requests each half again, down to a minimum window of one hour. If a one-hour window still reaches the limit, the sync fails with an error instead of dropping data. Large first syncs, refreshes and catch-ups of high-volume apps therefore use more raw data requests, which count toward your daily quota.
 
 ## IP allow list
 
@@ -87,6 +88,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                           | Subject                                     |
 | :------ | :--------- | :----------------------------------------------------- | :------------------------------------------ |
+| 0.3.4 | 2026-12-09 | [94339](https://github.com/airbytehq/airbyte/pull/94339) | Split raw data requests that reach the 1M row cap into smaller time windows so no rows are dropped |
 | 0.3.3 | 2026-08-04 | [83360](https://github.com/airbytehq/airbyte/pull/83360) | Update dependencies |
 | 0.3.2 | 2026-07-28 | [78563](https://github.com/airbytehq/airbyte/pull/78563) | Update dependencies |
 | 0.3.1 | 2026-07-23 | [82242](https://github.com/airbytehq/airbyte/pull/82242) | Bump base image to python-connector-base 4.1.1 (Python 3.13.14) |

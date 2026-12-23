@@ -13,11 +13,13 @@ import pendulum
 import requests
 from pendulum.tz.timezone import Timezone
 
+from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.sources.streams.http import HttpStream
 from airbyte_cdk.sources.streams.http.requests_native_auth import TokenAuthenticator
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 from .fields import *
 
@@ -172,8 +174,69 @@ class IncrementalAppsflyerStream(AppsflyerStream, ABC):
         return dates
 
 
+class RawDataSliceTruncated(Exception):
+    """A raw data response reached the row cap, so AppsFlyer dropped the oldest rows of the window."""
+
+    def __init__(self, row_count: int):
+        super().__init__(row_count)
+        self.row_count = row_count
+
+
 class RawDataMixin:
     additional_fields = additional_fields.raw_data
+    # Smallest window that is still split when a response reaches the row cap.
+    min_window = timedelta(hours=1)
+
+    def count_rows(self, response: requests.Response) -> int:
+        lines = (line.decode("utf-8") for line in response.iter_lines())
+        return max(sum(1 for _ in csv.reader(lines)) - 1, 0)
+
+    def is_truncated(self, row_count: int) -> bool:
+        # AppsFlyer returned 999,999 data rows for a 1,000,000 row cap, so one row less than the cap already counts as a full response.
+        return row_count >= self.maximum_rows - 1
+
+    def parse_response(self, response: requests.Response, **kwargs) -> Iterable[Mapping]:
+        # Checked before the first record is emitted, so a truncated window never yields partial data.
+        row_count = self.count_rows(response)
+        if self.is_truncated(row_count):
+            raise RawDataSliceTruncated(row_count)
+        yield from super().parse_response(response, **kwargs)
+
+    def read_records(
+        self,
+        sync_mode: SyncMode,
+        cursor_field: List[str] = None,
+        stream_slice: Mapping[str, Any] = None,
+        stream_state: Mapping[str, Any] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        truncated_row_count = None
+        try:
+            yield from super().read_records(sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state)
+        except RawDataSliceTruncated as truncated:
+            truncated_row_count = truncated.row_count
+        if truncated_row_count is None:
+            return
+        # Split outside the except block so the discarded response and its traceback are freed before the halves are read.
+        start = stream_slice[self.cursor_field]
+        end = stream_slice[self.cursor_field + "_end"]
+        if end - start <= self.min_window:
+            raise AirbyteTracedException(
+                message=(
+                    f"AppsFlyer returned {truncated_row_count} rows, the row limit of a single request, for the {self.name} stream between "
+                    f"{start} and {end}. Rows beyond the limit are dropped by AppsFlyer, and this window is too small to split further, "
+                    "so the sync stops instead of losing data."
+                ),
+                internal_message=f"{self.name} window {start} to {end} reached maximum_rows={self.maximum_rows} at the minimum window",
+                failure_type=FailureType.config_error,
+            )
+        middle = (start + (end - start) / 2).replace(microsecond=0)
+        self.logger.warning(
+            f"AppsFlyer {self.name} response for {start} to {end} reached the row limit of {self.maximum_rows}; "
+            f"requesting {start} to {middle} and {middle} to {end} separately."
+        )
+        for first, last in ((start, middle), (middle, end)):
+            half = {**stream_slice, self.cursor_field: first, self.cursor_field + "_end": last}
+            yield from self.read_records(sync_mode, cursor_field=cursor_field, stream_slice=half, stream_state=stream_state)
 
     def request_params(
         self, stream_state: Mapping[str, Any], stream_slice: Mapping[str, any] = None, next_page_token: Mapping[str, Any] = None
