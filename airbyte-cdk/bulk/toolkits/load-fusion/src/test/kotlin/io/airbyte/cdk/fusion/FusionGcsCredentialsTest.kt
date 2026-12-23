@@ -80,6 +80,45 @@ class FusionGcsCredentialsTest {
     }
 
     @Test
+    fun `disabled marker aborts credential refresh without waiting`() {
+        write(start.plusSeconds(1860), token)
+        val credentials = credentials { error("Unexpected credential poll: $it") }
+        credentials.readUsableToken()
+        file.writeText("""{"disabled":true,"reason":"not_enabled"}""")
+
+        val error =
+            assertThrows(FusionUploadDisabledException::class.java) {
+                credentials.readUsableToken()
+            }
+        assertEquals("not_enabled", error.reason)
+    }
+
+    @Test
+    fun `disabled marker aborts a refresh already waiting for a replacement token`() {
+        write(start, token)
+        var polls = 0
+        val credentials = credentials {
+            assertEquals(1, ++polls)
+            file.writeText("""{"disabled":true,"reason":"not_enabled"}""")
+        }
+
+        assertThrows(FusionUploadDisabledException::class.java) { credentials.readUsableToken() }
+        assertEquals(1, polls)
+    }
+
+    @Test
+    fun `scope changes still fail credential refresh`() {
+        write(start.plusSeconds(1860), token)
+        val credentials =
+            FusionGcsCredentials(file, bucket, "different/scope/", clock) {
+                error("Unexpected credential poll: $it")
+            }
+
+        val error = assertThrows(FusionTokenException::class.java) { credentials.readUsableToken() }
+        assertEquals("Fusion GCS token scope changed at $file", error.message)
+    }
+
+    @Test
     fun `expired token is reread every five seconds up to ten minutes after its expiry`() {
         val oldExpiry = start.minusSeconds(1)
         write(oldExpiry, token)
