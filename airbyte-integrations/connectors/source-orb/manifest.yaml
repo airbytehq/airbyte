@@ -2803,7 +2803,8 @@ streams:
 concurrency_level:
   type: ConcurrencyLevel
   # One worker creates partitions while the queue is full, so two workers leave a single reader for
-  # `credits_ledger_entries`. More than three workers are not faster at 9 requests per second.
+  # `credits_ledger_entries`. A fourth worker helps only when Orb takes more than about 220 ms to answer,
+  # and it can use up the retries on accounts with a lower limit (5 requests per second in test mode).
   default_concurrency: 3
 api_budget:
   type: HTTPAPIBudget
