@@ -322,7 +322,7 @@ class MondayGraphqlRequester(HttpRequester):
                 fields.append(field)
 
         # when querying the boards stream (object_name == "boards"), filter by board_ids if they provided in the config
-        if object_name == "boards" and "board_ids" in self.config:
+        if object_name == "boards" and self.config.get("board_ids"):
             # if we are building a query for incremental syncs, board ids are already present under 'ids' key in object_arguments (as a result of fetching the activity_logs stream first)
             # These ids are already an intersection of the board_ids provided in the config and the ones that must be fetched for the incremental sync and need not be overridden
             if "ids" not in object_arguments:
@@ -373,10 +373,11 @@ class MondayGraphqlRequester(HttpRequester):
         else:
             query = self._build_query("items_page", field_schema, limit=nested_limit)
             # since items are a subresource of boards, when querying items, filter by board_ids if provided in the config
-            if "board_ids" in self.config and "ids" not in object_arguments:
+            if self.config.get("board_ids") and "ids" not in object_arguments:
                 object_arguments["ids"] = self.config.get("board_ids")
             arguments = self._get_object_arguments(**object_arguments)
-            query = f"boards({arguments}){{{query}}}"
+            arguments = f"({arguments})" if arguments else ""
+            query = f"boards{arguments}{{{query}}}"
 
         return query
 
@@ -425,11 +426,12 @@ class MondayGraphqlRequester(HttpRequester):
             created_at = datetime.fromtimestamp(int(created_at)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
         query = self._build_query(object_name, field_schema, limit=nested_limit, page=sub_page, fromt=created_at)
-        if "board_ids" in self.config and "ids" not in object_arguments:
+        if self.config.get("board_ids") and "ids" not in object_arguments:
             object_arguments["ids"] = self.config.get("board_ids")
         arguments = self._get_object_arguments(**object_arguments)
+        arguments = f"({arguments})" if arguments else ""
 
-        return f"boards({arguments}){{{query}}}"
+        return f"boards{arguments}{{{query}}}"
 
     def get_request_headers(
         self,
