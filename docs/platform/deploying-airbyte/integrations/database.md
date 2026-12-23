@@ -14,6 +14,10 @@ Airbyte requires Postgres 13 or later. Airbyte tests its deployments through Pos
 
 ## Secrets
 
+With Helm chart V2, you can supply database credentials in a Kubernetes Secret or set `global.database.user` and `global.database.password` directly in `values.yaml`. For direct values, leave the Secret name and key overrides unset so Helm writes the credentials to `<release>-airbyte-secrets`.
+
+To use your own Secret, set `global.database.secretName`. If it isn't set, the chart uses `global.secretName` before falling back to the Helm-created Secret. The default keys for the primary database are `DATABASE_USER` and `DATABASE_PASSWORD`. This example uses custom key names that match the values below:
+
 ```yaml
 apiVersion: v1
 kind: Secret
@@ -21,14 +25,13 @@ metadata:
   name: airbyte-config-secrets
 type: Opaque
 stringData:
-  # Database Secrets
-  database-user: ## e.g. airbyte
-  database-password: ## e.g. password
+  database-user: "<username>"
+  database-password: "<password>"
 ```
 
 ## Values
 
-Add external database details to your `values.yaml` file. This disables the default internal Postgres database (`airbyte/db`), and configures your external Postgres database. You can override all of the values below by setting them in the airbyte-config-secrets or set them directly in the `values.yaml` file. **The database password is a special case in that it must be set in the [airbyte-config-secrets](#secrets).**
+Add the external database details to your `values.yaml` file and turn off the internal Postgres database. This example uses the Secret from the previous section and reuses its primary credentials for the replica references:
 
 ```yaml title="values.yaml"
 postgresql:
@@ -38,21 +41,21 @@ global:
   database:
     type: external
 
-    # -- Secret name where database credentials are stored
-    secretName: "" # e.g. "airbyte-config-secrets"
-
-    # -- The database host
-    host: ""
-
-    # -- The database port
-    port: ""
-
-    # -- The database name
-    name: ""
-
-    # -- The key within `secretName` where database user is stored
-    userSecretKey: "" # e.g. "database-user"
-
-    # -- The key within `secretName` where password is stored
-    passwordSecretKey: "" # e.g."database-password"
+    secretName: airbyte-config-secrets
+    host: "<database-host>"
+    port: 5432
+    name: "<database-name>"
+    userSecretKey: database-user
+    passwordSecretKey: database-password
+    replica:
+      userSecretKey: database-user
+      passwordSecretKey: database-password
 ```
+
+## Read replica
+
+If you have a read replica, set `global.database.replica.url` to its JDBC URL. If you omit it, the chart uses the primary database URL.
+
+When Helm creates the Secret, it uses `global.database.replica.user` and `global.database.replica.password` if set, or the primary credentials otherwise. When you supply your own Secret, the chart reads the replica credentials from that same Secret. It expects `CONFIG_DATABASE_REPLICA_USER` and `CONFIG_DATABASE_REPLICA_PASSWORD` by default, even if you don't configure a replica. If you set `global.cloudSqlProxy.enabled: true`, the chart omits these credential references.
+
+If your Secret only contains the primary credentials, set `global.database.replica.userSecretKey` and `global.database.replica.passwordSecretKey` to the primary key names, as in the example. If you use the default primary names, point them to `DATABASE_USER` and `DATABASE_PASSWORD`, respectively. Alternatively, add both replica keys to the Secret with the appropriate credentials.
