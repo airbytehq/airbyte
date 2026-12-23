@@ -63,7 +63,9 @@ Each organization can verify the same domain using its own DNS verification reco
 
 ### An organization adds or removes SSO
 
-When an organization activates SSO, users whose email domain requires it should sign in through the organization's identity provider. Switching to SSO doesn't remove their access to other organizations. If activation is blocked because users with that email domain also belong to other organizations, [open a support ticket](https://support.airbyte.com/).
+When an organization activates SSO, users whose email domain requires it should sign in through that organization's identity provider, unless their account already uses another organization's SSO. Those accounts stay linked to their current provider. If you need to switch your account to a different provider, [open a support ticket](https://support.airbyte.com/).
+
+Switching to SSO doesn't remove access to other organizations. If activation is blocked because users with that email domain also belong to other organizations, [open a support ticket](https://support.airbyte.com/).
 
 Removing SSO doesn't remove organization permissions. Users who signed in through that organization may need to sign in again with the same email address. Another organization can still require SSO for the domain. If you're unable to sign in or regain access with the same email address, [open a support ticket](https://support.airbyte.com/).
 
