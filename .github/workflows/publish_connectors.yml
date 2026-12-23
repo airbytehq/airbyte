@@ -87,9 +87,8 @@ permissions:
 env:
   PUBLISH_CHECKOUT_REF: ${{ inputs.pr && format('refs/pull/{0}/head', inputs.pr) || '' }}
   RELEASE_IMMEDIATELY_PHRASE: Release immediately (bypasses automatic progressive rollout)
-  # Temporary: rollout Autopilot and finalize are down, so every GA publish releases immediately.
-  # Set back to "false" once progressive rollouts can advance again.
-  BYPASS_AUTO_PROGRESSIVE_ROLLOUTS: "true"
+  # Set to "true" to bypass automatic progressive rollouts and release every GA publish immediately.
+  BYPASS_AUTO_PROGRESSIVE_ROLLOUTS: "false"
   # `production` for real publishes (master push, or a `none`/`rc` release that is not a dry run);
   # `gitops-prod` for prerelease and dry-run publishes.
   SENTRY_ENVIRONMENT: >-
