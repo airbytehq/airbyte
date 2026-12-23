@@ -12294,8 +12294,9 @@ definitions:
           type: DefaultErrorHandler
           max_retries: 10
         request_body_json:
-          # stream_partition.issue_id is a list of up to `group_size` issue IDs.
-          issueIdsOrKeys: "{{ stream_partition.issue_id }}"
+          # stream_partition.issue_id is a list of up to `group_size` issue IDs. An issue that changes during the
+          # sync can be in one list two times. The API docs do not say how Jira answers a repeated ID.
+          issueIdsOrKeys: "{{ stream_partition.issue_id | unique | list }}"
           # 10000 is the documented maximum. It counts the rows in `items`, so a full page can split one
           # changelog entry. The extractor joins the parts.
           maxResults: 10000

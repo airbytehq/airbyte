@@ -576,3 +576,23 @@ class TestIssueChangelogsStream(TestCase):
 
         assert not output.errors
         assert {record.record.data["id"] for record in output.records} == {"1", "2"}
+
+    @HttpMocker()
+    def test_issue_that_comes_two_times_in_one_group_is_requested_one_time(self, http_mocker: HttpMocker):
+        """The API docs do not say how Jira answers a repeated ID, so the request contains each ID one time."""
+        config = ConfigBuilder().with_domain(_DOMAIN).build()
+        _mock_issues(http_mocker, [_issue("10001"), _issue("10002"), _issue("10001", "2024-01-16T00:00:00.000+0000")])
+        http_mocker.post(
+            _bulk_request(["10001", "10002"]),
+            JiraChangelogBulkResponseBuilder()
+            .with_issue("10001", [_changelog("1", _JAN_10_MS)])
+            .with_issue("10002", [_changelog("2", _JAN_12_MS)])
+            .build(),
+        )
+
+        source = get_source(config=config)
+        catalog = CatalogBuilder().with_stream(_STREAM_NAME, SyncMode.full_refresh).build()
+        output = read(source, config=config, catalog=catalog)
+
+        assert not output.errors
+        assert _fields_by_record(output) == [("10001", "1", ["status"]), ("10002", "2", ["status"])]
