@@ -149,6 +149,13 @@ def test_spec(source):
     assert isinstance(spec, ConnectorSpecification)
 
 
+@pytest.mark.parametrize(("edition", "allows_local"), [("cloud", False), ("COMMUNITY", True)])
+def test_spec_respects_airbyte_edition(source, monkeypatch, edition, allows_local):
+    monkeypatch.setenv("AIRBYTE_EDITION", edition)
+    providers = source.spec(logger).connectionSpecification["properties"]["provider"]["oneOf"]
+    assert any(provider["properties"]["storage"]["const"] == "local" for provider in providers) == allows_local
+
+
 def test_check(source, config):
     expected = AirbyteConnectionStatus(status=Status.SUCCEEDED)
     actual = source.check(logger=logger, config=config)
