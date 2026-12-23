@@ -38,6 +38,11 @@ Following up on the example of `extract-jdbc`, a source connector needs to imple
 generation interfaces and, for schema discovery, may prefer to query system tables directly
 instead of relying on the generic JDBC metadata methods.
 
+Most toolkits belong to the extract core or to the load core and are released with it.
+The [`security` toolkit](toolkits/security/README.md) is the exception: it depends on the base
+only, sources and destinations both use it, and it has its own version.
+A connector lists it with that version, for example `toolkits = ['extract-jdbc', 'security:0.1.0']`.
+
 ## Dependencies
 
 The Bulk CDK gradle build relies heavily on so-called [BOM dependencies](https://maven.apache.org/guides/introduction/introduction-to-dependency-mechanism.html#bill-of-materials-bom-poms).
@@ -93,18 +98,33 @@ If there's truly a need to develop both simultaneously, then the way to go may b
 The CDK version is a SemVer version which is published here: [maven repository that the jars are published to](https://airbyte.mycloudrepo.io/public/repositories/airbyte-public-jars/io/airbyte/bulk-cdk/).
 Some legacy versions don't follow the SemVer format. Any CDK version with 0.x e.g. 0.600 is an example.
 
-Artifact publication happens via a [github workflow](../../.github/workflows/publish-bulk-cdk.yml)
-which gets triggered by any push to the master branch, i.e. after merging a pull request.
+Artifact publication happens via one github workflow for each package
+([base](../../.github/workflows/java-bulk-cdk-base-publish.yml),
+[extract](../../.github/workflows/java-bulk-cdk-extract-publish.yml),
+[load](../../.github/workflows/java-bulk-cdk-load-publish.yml),
+[security toolkit](../../.github/workflows/java-bulk-cdk-security-publish.yml))
+which gets triggered by any push to the master branch that changes a file of that package, i.e. after merging a pull request.
 
-The bulk CDK is split into three independently versioned packages: base, extract, and load.
-Each package has its own `version.properties` file:
+The bulk CDK is split into four independently versioned packages: base, extract, load, and the security toolkit.
+The extract and load packages each contain a core and its toolkits.
+Each package has its own `version.properties` file and a `changelog.md` file next to it:
 - `core/base/version.properties`
 - `core/extract/version.properties`
 - `core/load/version.properties`
+- `toolkits/security/version.properties`
 
 The contributor needs to manually bump the version in the appropriate `version.properties` file before merging.
 
 In the build process, we check that the version doesn't already exist in the Maven repository.
+
+| Package | Version check | Build | Publish |
+| --- | --- | --- | --- |
+| base | `checkBaseVersion` | `baseCdkBuild` | `baseCdkPublish` |
+| extract | `checkExtractVersion` | `extractCdkBuild` | `extractCdkPublish` |
+| load | `checkLoadVersion` | `loadCdkBuild` | `loadCdkPublish` |
+| security toolkit | `checkSecurityVersion` | `securityCdkBuild` | `securityCdkPublish` |
+
+These are tasks of the `:airbyte-cdk:bulk` project, for example `./gradlew :airbyte-cdk:bulk:securityCdkBuild`.
 
 ## Licensing
 

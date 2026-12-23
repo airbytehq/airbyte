@@ -1,0 +1,130 @@
+# Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+
+name: Bulk CDK Security Toolkit Tests
+
+# The security toolkit declares a published version of bulk-cdk-core-base. This workflow builds
+# and tests it twice: against that published base, which is what a release is built from, and
+# against core/base as it is in the pull request, so that a base change that breaks the toolkit
+# is found before the base is released.
+#
+# Each build runs every test of the toolkit, also those that start a PostgreSQL and a SQL Server
+# container, so the two builds are two jobs. Measured on a developer machine with the images
+# present and --rerun-tasks, each build takes about 3 minutes; the time limit of a job leaves
+# room for a runner that downloads the dependencies and the images first.
+on:
+  pull_request:
+    paths:
+      - "airbyte-cdk/bulk/toolkits/security/**"
+      - "airbyte-cdk/bulk/core/base/**"
+      - "airbyte-cdk/bulk/build.gradle"
+      - "airbyte-cdk/bulk/gradle.properties"
+      # The build logic that the toolkit is built with
+      - "build.gradle"
+      - "settings.gradle"
+      - "gradle.properties"
+      - "gradle/wrapper/**"
+      - "buildSrc/**"
+      - ".github/workflows/java-bulk-cdk-security-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pinned-base:
+    name: Security Toolkit Check (pinned base)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Airbyte
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          gradle-version: wrapper
+
+      # The tests pull the database images from Docker Hub. The login only raises the pull limit:
+      # a pull request from a fork pulls without a login, and a login step that does not
+      # succeed does not fail the job.
+      - name: Get Docker Hub OIDC token
+        id: docker-hub-oidc
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
+        continue-on-error: true
+        uses: docker/oidc-action@96ba694c64860c7209bcd1ede7d698c71564ef78 # v1.2.0
+        with:
+          connection-id: ${{ vars.DOCKER_HUB_OIDC_READ_ONLY_CONNECTION_ID }}
+          expires-in: 1800
+
+      - name: Docker login
+        if: steps.docker-hub-oidc.outcome == 'success'
+        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        with:
+          username: airbyte
+          password: ${{ steps.docker-hub-oidc.outputs.token }}
+
+      - name: Build and test against the pinned base
+        env:
+          CI: true
+        run: ./gradlew :airbyte-cdk:bulk:securityCdkBuild
+
+  base-in-checkout:
+    name: Security Toolkit Check (base in this checkout)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Checkout Airbyte
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Setup Java
+        uses: actions/setup-java@be666c2fcd27ec809703dec50e508c2fdc7f6654 # v5.2.0
+        with:
+          distribution: "zulu"
+          java-version: "21"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5.0.2
+        with:
+          gradle-version: wrapper
+
+      # See the job above.
+      - name: Get Docker Hub OIDC token
+        id: docker-hub-oidc
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork == false
+        continue-on-error: true
+        uses: docker/oidc-action@96ba694c64860c7209bcd1ede7d698c71564ef78 # v1.2.0
+        with:
+          connection-id: ${{ vars.DOCKER_HUB_OIDC_READ_ONLY_CONNECTION_ID }}
+          expires-in: 1800
+
+      - name: Docker login
+        if: steps.docker-hub-oidc.outcome == 'success'
+        uses: docker/login-action@b45d80f862d83dbcd57f89517bcf500b2ab88fb2 # v4.0.0
+        with:
+          username: airbyte
+          password: ${{ steps.docker-hub-oidc.outputs.token }}
+
+      - name: Build and test against the base in this checkout
+        env:
+          CI: true
+        run: ./gradlew :airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-security:check -PsecurityToolkitBaseFromSource

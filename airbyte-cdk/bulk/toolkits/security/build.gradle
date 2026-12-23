@@ -1,0 +1,114 @@
+import groovy.json.JsonSlurper
+
+// Neutral security toolkit: shared security code for sources (extract) and destinations (load).
+// It depends on core/base only and has its own version (version.properties in this directory).
+// A connector gets it only by listing it in its own build; see README.md.
+
+// The base version this toolkit is built against and declares to its consumers.
+// It must be a PUBLISHED version of bulk-cdk-core-base, never the version on master: the
+// dependency is written as module coordinates (not `project(...)`) so that the published metadata
+// records this version whatever core/base/version.properties says when the toolkit is published.
+// `api`, so that a connector whose core needs an older base resolves a base at least this new.
+def pinnedBaseVersion = '1.1.0'
+def baseModule = 'io.airbyte.bulk-cdk:bulk-cdk-core-base'
+
+// -PsecurityToolkitBaseFromSource builds and tests the toolkit against core/base as it is in this
+// checkout instead, to find out before a base release whether that release breaks the toolkit.
+// Nothing can be published in that mode (see the end of this file).
+def baseFromSource = providers.gradleProperty('securityToolkitBaseFromSource').isPresent()
+def base = baseFromSource
+    ? project(':airbyte-cdk:bulk:core:bulk-cdk-core-base')
+    : "$baseModule:$pinnedBaseVersion"
+
+dependencies {
+    api base
+    // PEM and key handling. The BouncyCastle jars must share one version; 1.86 is the version the
+    // base constrains the family to.
+    implementation 'org.bouncycastle:bcprov-jdk18on:1.86'
+    implementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
+
+    // Test fixtures: JUnit and Testcontainers core come with the base fixtures, which are declared
+    // the same way as the base; BouncyCastle creates the test certificates and keys (1.86 is the
+    // version core/base constrains).
+    testFixturesApi testFixtures(base)
+    testFixturesImplementation 'org.bouncycastle:bcprov-jdk18on:1.86'
+    testFixturesImplementation 'org.bouncycastle:bcpkix-jdk18on:1.86'
+    // The conformance suite collects the log lines of an operation with a Log4j appender. The base
+    // brings log4j-core at run time, at the version of the log4j platform.
+    testFixturesImplementation 'org.apache.logging.log4j:log4j-core'
+
+    // Tests only. No extract or load module is on any class path of this build: the tests that
+    // compare this toolkit with code of another module use recorded outcomes.
+    // CloudConnectionPolicyTest reads the log events; the base brings log4j-core at
+    // run time, at the version of the log4j platform.
+    testImplementation 'org.apache.logging.log4j:log4j-core'
+    // The conformance suite is proven with two real drivers, each behind a miniature connector that
+    // exists in the tests only. The drivers are on the test class path and nowhere else: the main
+    // code and the test fixtures have no driver. The versions are those of connectors in this
+    // repository.
+    testImplementation 'org.postgresql:postgresql:42.7.14'
+    testImplementation 'com.microsoft.sqlserver:mssql-jdbc:13.4.0.jre11'
+    // Runs the suite as JUnit runs it and reads the events of its dynamic tests.
+    testImplementation 'org.junit.platform:junit-platform-testkit'
+}
+
+// -DskipSlowTests=true, the switch that the connector builds read, leaves out the tests of this
+// module that start a database container. They carry the JUnit tag `slow`. The workflows do not
+// set the switch for this module, so CI runs every test.
+def withSlowTests = System.getProperty('skipSlowTests', 'false') == 'false'
+test {
+    if (!withSlowTests) {
+        options {
+            excludeTags 'slow'
+        }
+    }
+}
+
+def toolkitVersion = project.version.toString()
+
+// Fails unless every dependency on bulk-cdk-core-base in the metadata that is about to be
+// published carries the pinned version. Publishing depends on it, and so does `check`.
+def verifyPublishedBaseVersion = tasks.register('verifyPublishedBaseVersion') {
+    description = 'Checks that the published metadata declares the pinned bulk-cdk-core-base version.'
+    group = 'verification'
+    def pomFile = layout.buildDirectory.file('publications/cdk/pom-default.xml')
+    def moduleFile = layout.buildDirectory.file('publications/cdk/module.json')
+    dependsOn 'generatePomFileForCdkPublication', 'generateMetadataFileForCdkPublication'
+    inputs.files(pomFile, moduleFile)
+    inputs.property('pinnedBaseVersion', pinnedBaseVersion)
+    // With the base built from source, the metadata names whatever version core/base has in this
+    // checkout. That metadata is never published.
+    onlyIf { !baseFromSource }
+    doLast {
+        def found = []
+        def pom = new groovy.xml.XmlSlurper(false, false).parse(pomFile.get().asFile)
+        pom.dependencies.dependency
+            .findAll { it.artifactId.text() == 'bulk-cdk-core-base' }
+            .each { found << ["pom (scope ${it.scope.text()})", it.version.text()] }
+        def module = new JsonSlurper().parse(moduleFile.get().asFile)
+        module.variants.each { variant ->
+            variant.dependencies
+                .findAll { it.module == 'bulk-cdk-core-base' }
+                .each { found << ["module metadata (variant ${variant.name})", (it.version ?: [:]).requires] }
+        }
+        if (found.isEmpty()) {
+            throw new GradleException('The published metadata declares no dependency on bulk-cdk-core-base.')
+        }
+        def wrong = found.findAll { it[1] != pinnedBaseVersion }
+        if (!wrong.isEmpty()) {
+            throw new GradleException(
+                "bulk-cdk-core-base must be published as $pinnedBaseVersion, but: " +
+                    wrong.collect { "${it[0]} declares ${it[1]}" }.join('; '))
+        }
+        logger.lifecycle("bulk-cdk-toolkit-security ${toolkitVersion} declares bulk-cdk-core-base ${pinnedBaseVersion} in ${found.size()} places")
+    }
+}
+tasks.named('check') { dependsOn verifyPublishedBaseVersion }
+tasks.withType(AbstractPublishToMaven).configureEach {
+    dependsOn verifyPublishedBaseVersion
+    doFirst {
+        if (baseFromSource) {
+            throw new GradleException('Do not publish with -PsecurityToolkitBaseFromSource: the toolkit must be built against, and declare, the published bulk-cdk-core-base it pins.')
+        }
+    }
+}

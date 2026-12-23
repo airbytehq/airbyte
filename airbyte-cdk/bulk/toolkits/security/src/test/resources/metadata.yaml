@@ -1,0 +1,4 @@
+# Read by the command line entry point of the CDK, which ConnectorOperationsTest starts with the
+# probe connector of the tests. The toolkit itself has no metadata.
+data:
+  dockerRepository: airbyte/tls-conformance-probe

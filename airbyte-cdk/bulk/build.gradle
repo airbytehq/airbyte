@@ -14,8 +14,9 @@ plugins {
 final var baseVersionFile = file("core/base/version.properties")
 final var extractVersionFile = file("core/extract/version.properties")
 final var loadVersionFile = file("core/load/version.properties")
+final var securityVersionFile = file("toolkits/security/version.properties")
 
-// Base, extract, and load packages have their own independent versions
+// Base, extract, load and the security toolkit have their own independent versions
 final var baseVersion = {
     var props = new Properties()
     baseVersionFile.withInputStream(props::load)
@@ -34,6 +35,11 @@ final var loadVersion = {
     return props.getProperty('version', 'undefined')
 }()
 
+final var securityVersion = {
+    var props = new Properties()
+    securityVersionFile.withInputStream(props::load)
+    return props.getProperty('version', 'undefined')
+}()
 
 allprojects {
     version = baseVersion
@@ -141,12 +147,43 @@ def loadProjects = [
     ':airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-load-fusion',
 ]
 
-// Override base, extract, and load packages to use their own independent versions
+// The security toolkit depends on core/base only and is used by sources and destinations alike,
+// so it belongs to neither group above and has its own version.
+def securityProjects = [
+    ':airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-security',
+]
+
+// Override base, extract, load and security packages to use their own independent versions
 project(':airbyte-cdk:bulk:core:bulk-cdk-core-base') {
     version = baseVersion
 }
 extractProjects.each { project(it).version = extractVersion }
 loadProjects.each { project(it).version = loadVersion }
+securityProjects.each { project(it).version = securityVersion }
+
+// A connector uses the security toolkit only if its own build lists it. No other CDK module may
+// bring it along: this fails the build when a module outside the security group declares the
+// toolkit in a configuration that its consumers see (api, implementation, runtimeOnly or the
+// testFixtures counterparts).
+gradle.projectsEvaluated {
+    def securityNames = securityProjects.collect { project(it).name }
+    def offenders = subprojects
+        .findAll { !(it.path in securityProjects) }
+        .collectMany { module ->
+            module.configurations
+                .findAll { it.canBeConsumed }
+                .collectMany { configuration ->
+                    configuration.allDependencies
+                        .findAll { it.group == 'io.airbyte.bulk-cdk' && it.name in securityNames }
+                        .collect { "${module.path} (${configuration.name})" }
+                }
+        }
+    if (!offenders.isEmpty()) {
+        throw new GradleException(
+            "The security toolkit is opt-in for each connector, so no other Bulk CDK module may " +
+                "depend on it. Remove the dependency from: ${offenders.unique().join(', ')}")
+    }
+}
 
 // Configure Dokka (Gradle plugin V2 DSL) for all subprojects
 subprojects {
@@ -188,7 +225,7 @@ subprojects {
 
 // Aggregate the API docs of every module that has main Kotlin sources into one site.
 // Generate with `./gradlew :airbyte-cdk:bulk:dokkaGenerate`.
-def documentedProjects = ([':airbyte-cdk:bulk:core:bulk-cdk-core-base'] + extractProjects + loadProjects)
+def documentedProjects = ([':airbyte-cdk:bulk:core:bulk-cdk-core-base'] + extractProjects + loadProjects + securityProjects)
     .findAll { project(it).file('src/main/kotlin').directory }
 
 dependencies {
@@ -202,8 +239,11 @@ dokka {
     }
 }
 
-// Helper function to check if a version exists in the Maven repository
-def checkVersionExists(String artifactName, String versionToCheck) {
+// Helper function to check if a version exists in the Maven repository.
+// neverPublishedAllowed: true only for an artifact whose first release is still to come. The
+// repository has no maven-metadata.xml for it and answers 404, which then means that no version
+// exists. For every other artifact a 404 is an unexpected response and fails the check.
+def checkVersionExists(String artifactName, String versionToCheck, boolean neverPublishedAllowed = false) {
     var repoUrl = "https://airbyte.mycloudrepo.io/public/repositories/airbyte-public-jars"
     var groupIdUrl = "${repoUrl}/io/airbyte/bulk-cdk"
     var artifactUrl = "${groupIdUrl}/${artifactName}"
@@ -215,6 +255,10 @@ def checkVersionExists(String artifactName, String versionToCheck) {
         connection.setDoInput(true)
         var responseCode = connection.getResponseCode()
 
+        if (responseCode == 404 && neverPublishedAllowed) {
+            logger.lifecycle("${artifactName} has no published version yet")
+            return
+        }
         if (responseCode != 200) {
             throw new GradleException("Unexpected HTTP response code ${responseCode} from ${metadataXmlUrl} : expected 200.")
         }
@@ -264,6 +308,15 @@ tasks.register('checkLoadVersion') {
     }
 }
 
+tasks.register('checkSecurityVersion') {
+    description = "Check that the security toolkit version doesn't exist"
+    doLast {
+        // The toolkit has no release yet. Remove the third argument after the first release, so
+        // that a 404 fails this check as it fails the checks of the other packages.
+        checkVersionExists('bulk-cdk-toolkit-security', securityVersion.toString(), true)
+    }
+}
+
 // Build and publish tasks for individual packages
 tasks.register('baseCdkBuild') {
     description = "Build the base CDK package"
@@ -290,4 +343,13 @@ tasks.register('loadCdkBuild') {
 tasks.register('loadCdkPublish') {
     description = "Publish the load CDK package and toolkits"
     dependsOn loadProjects.collect { "$it:publish" }
+}
+
+tasks.register('securityCdkBuild') {
+    description = "Build the security toolkit against the published base version it declares"
+    dependsOn securityProjects.collect { "$it:build" }
+}
+tasks.register('securityCdkPublish') {
+    description = "Publish the security toolkit"
+    dependsOn securityProjects.collect { "$it:publish" }
 }
