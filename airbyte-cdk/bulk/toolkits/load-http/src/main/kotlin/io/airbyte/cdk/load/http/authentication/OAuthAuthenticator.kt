@@ -14,6 +14,7 @@ import io.airbyte.cdk.load.http.decoder.JsonDecoder
 import io.airbyte.cdk.load.http.okhttp.AirbyteOkHttpClient
 import io.micronaut.http.HttpHeaders
 import java.lang.IllegalStateException
+import java.net.URLEncoder
 import java.time.Clock
 import java.time.Instant
 import okhttp3.Interceptor
@@ -76,8 +77,10 @@ class OAuthAuthenticator(
                     Constants.CLIENT_SECRET_FIELD_NAME to clientSecret,
                     Constants.REFRESH_TOKEN_FIELD_NAME to refreshToken,
                 )
-                .map { (key, value) -> "$key=$value" }
-                .joinToString(separator = "&") { it }
+                .entries
+                .joinToString(separator = "&") { (key, value) ->
+                    "$key=${URLEncoder.encode(value, Charsets.UTF_8)}"
+                }
         val response: Response =
             httpClient.send(
                 Request(

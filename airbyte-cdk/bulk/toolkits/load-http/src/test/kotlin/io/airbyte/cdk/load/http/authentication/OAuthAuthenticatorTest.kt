@@ -5,14 +5,17 @@
 package io.airbyte.cdk.load.http.authentication
 
 import io.airbyte.cdk.load.http.HttpClient
+import io.airbyte.cdk.load.http.Request as CdkRequest
 import io.airbyte.cdk.load.http.Response
 import io.micronaut.http.HttpHeaders
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.slot
 import io.mockk.verify
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneId
+import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import okhttp3.Interceptor
 import okhttp3.Request
@@ -146,6 +149,29 @@ class OAuthAuthenticatorTest {
 
         // Without expires_in, token is never considered expired (backward compatible)
         verify(exactly = 1) { httpClient.send(any()) }
+    }
+
+    @Test
+    internal fun `test queryForAccessToken form encodes each credential as UTF-8`() {
+        val auth =
+            OAuthAuthenticator(
+                A_ENDPOINT,
+                "caf\u00e9 100%",
+                "client+secret&value",
+                "refresh+token=value",
+                httpClient,
+            )
+        mockCall()
+
+        auth.queryForAccessToken()
+
+        val request = slot<CdkRequest>()
+        verify(exactly = 1) { httpClient.send(capture(request)) }
+        assertEquals(
+            "grant_type=refresh_token&client_id=caf%C3%A9+100%25&" +
+                "client_secret=client%2Bsecret%26value&refresh_token=refresh%2Btoken%3Dvalue",
+            request.captured.body?.decodeToString(),
+        )
     }
 
     @Test
