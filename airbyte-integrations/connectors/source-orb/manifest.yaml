@@ -521,6 +521,9 @@ definitions:
           api_token: "{{ config['api_key'] }}"
         request_body_json: {}
         path: invoices
+        request_parameters:
+          # By default, Orb returns only issued, paid and synced invoices.
+          status[]: "{{ ['void', 'paid', 'issued', 'synced'] }}"
       record_selector:
         type: RecordSelector
         extractor:
@@ -590,8 +593,7 @@ definitions:
             type:
             - string
           status:
-            description: "The current status of the invoice (e.g., pending, paid,
-              voided)."
+            description: "The current status of the invoice: issued, paid, synced or void."
             type:
             - string
           memo:
@@ -705,18 +707,6 @@ definitions:
         type: RequestOption
         field_name: invoice_date[gte]
         inject_into: request_parameter
-    partition_router:
-    - type: ListPartitionRouter
-      values:
-      - void
-      - paid
-      - issued
-      - synced
-      cursor_field: status
-      request_option:
-        type: RequestOption
-        inject_into: request_parameter
-        field_name: status[]
   credits_ledger_entries_stream:
     type: DeclarativeStream
     name: credits_ledger_entries
@@ -2259,6 +2249,9 @@ streams:
         api_token: "{{ config['api_key'] }}"
       request_body_json: {}
       path: invoices
+      request_parameters:
+        # By default, Orb returns only issued, paid and synced invoices.
+        status[]: "{{ ['void', 'paid', 'issued', 'synced'] }}"
     record_selector:
       type: RecordSelector
       extractor:
@@ -2327,7 +2320,7 @@ streams:
           type:
           - string
         status:
-          description: "The current status of the invoice (e.g., pending, paid, voided)."
+          description: "The current status of the invoice: issued, paid, synced or void."
           type:
           - string
         memo:
@@ -2441,18 +2434,6 @@ streams:
       type: RequestOption
       field_name: invoice_date[gte]
       inject_into: request_parameter
-  partition_router:
-  - type: ListPartitionRouter
-    values:
-    - void
-    - paid
-    - issued
-    - synced
-    cursor_field: status
-    request_option:
-      type: RequestOption
-      inject_into: request_parameter
-      field_name: status[]
 - type: DeclarativeStream
   name: credits_ledger_entries
   primary_key: id
@@ -3154,7 +3135,7 @@ schemas:
         type:
         - string
       status:
-        description: "The current status of the invoice (e.g., pending, paid, voided)."
+        description: "The current status of the invoice: issued, paid, synced or void."
         type:
         - string
       memo:
