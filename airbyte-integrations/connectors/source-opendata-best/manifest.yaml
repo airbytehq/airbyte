@@ -1,0 +1,470 @@
+version: 7.49.0
+
+type: DeclarativeSource
+
+description: >-
+  OpenData (opendata.best) delivers structured, real-time public web data
+  (e-commerce listings and prices, property listings, hotel prices, jobs,
+  local businesses, events and more) from 100+ sources, billed per delivered
+  row. The catalog streams are free and need no account; the extraction
+  stream runs one collection job per sync with an OpenData API key.
+
+check:
+  type: CheckStream
+  stream_names:
+    - account_usage
+
+definitions:
+  base_requester:
+    type: HttpRequester
+    url_base: https://ai.opendata.best
+    http_method: POST
+    request_headers:
+      Content-Type: application/json
+      Accept: application/json
+  mcp_error_handler:
+    type: DefaultErrorHandler
+    max_retries: 30
+    backoff_strategies:
+      - type: ConstantBackoffStrategy
+        backoff_time_in_seconds: 15
+    response_filters:
+      # A job that is still collecting returns a page with no rows; wait and read the same offset again.
+      - type: HttpResponseFilter
+        action: RETRY
+        predicate: >-
+          {{ 'rowCount' in response.get('result', {}).get('structuredContent', {})
+          and response.get('result', {}).get('structuredContent', {}).get('rowCount') == 0
+          and not response.get('result', {}).get('structuredContent', {}).get('done') }}
+      - type: HttpResponseFilter
+        action: FAIL
+        failure_type: config_error
+        http_codes:
+          - 401
+          - 403
+        error_message: >-
+          The OpenData API key is missing, invalid or revoked. Create a key at
+          https://shop.opendata.best/pages/account/ai and update the source.
+      - type: HttpResponseFilter
+        action: IGNORE
+        predicate: >-
+          {{ response.get('result', {}).get('isError')
+          and response.get('result', {}).get('structuredContent', {}).get('error', {}).get('code') == 'no_results' }}
+      - type: HttpResponseFilter
+        action: FAIL
+        failure_type: config_error
+        predicate: >-
+          {{ response.get('result', {}).get('isError')
+          and not response.get('result', {}).get('structuredContent', {}).get('error', {}).get('retryable') }}
+        error_message: >-
+          OpenData rejected the request
+          ({{ response.get('result', {}).get('structuredContent', {}).get('error', {}).get('code') }}):
+          {{ response.get('result', {}).get('structuredContent', {}).get('error', {}).get('message') }}
+      - type: HttpResponseFilter
+        action: FAIL
+        failure_type: transient_error
+        predicate: "{{ response.get('result', {}).get('isError') }}"
+        error_message: >-
+          OpenData could not finish the request and nothing was charged
+          ({{ response.get('result', {}).get('structuredContent', {}).get('error', {}).get('code') }}):
+          {{ response.get('result', {}).get('structuredContent', {}).get('error', {}).get('message') }}
+      - type: HttpResponseFilter
+        action: FAIL
+        failure_type: system_error
+        predicate: "{{ response.get('error') }}"
+        error_message: "OpenData returned a JSON-RPC error: {{ response.get('error', {}).get('message') }}"
+  bearer_auth:
+    type: BearerAuthenticator
+    api_token: "{{ config['api_key'] }}"
+  open_schema:
+    type: InlineSchemaLoader
+    schema:
+      $schema: http://json-schema.org/draft-07/schema#
+      type: object
+      additionalProperties: true
+      properties: {}
+
+  streams:
+    packs:
+      type: DeclarativeStream
+      name: packs
+      primary_key:
+        - vertical
+      retriever:
+        type: SimpleRetriever
+        requester:
+          type: HttpRequester
+          url_base: https://ai.opendata.best
+          path: /packs
+          http_method: GET
+          authenticator:
+            type: NoAuth
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - packs
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/packs"
+
+    sources:
+      type: DeclarativeStream
+      name: sources
+      primary_key:
+        - site
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: /public/mcp
+          authenticator:
+            type: NoAuth
+          error_handler:
+            $ref: "#/definitions/mcp_error_handler"
+          # The JSON "true" keeps this body a raw JSON string; a body without true/false/null would be
+          # parsed by the interpolator into a Python dict and sent form-encoded.
+          request_body:
+            type: RequestBodyPlainText
+            value: >-
+              {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "search_sources",
+              "arguments": {"query": "", "category": "{{ stream_partition['category'] }}", "limit": 50}, "_meta": {"airbyte": true}}}
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - result
+              - structuredContent
+              - matches
+        partition_router:
+          type: ListPartitionRouter
+          cursor_field: category
+          values:
+            - Artificial Intelligence/Machine Learning
+            - Business
+            - Data
+            - eCommerce
+            - Entertainment
+            - Events
+            - Finance
+            - Food
+            - Jobs
+            - Mapping
+            - Movies
+            - News, Media
+            - Social
+            - Tools
+            - Travel
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/sources"
+
+    source_details:
+      type: DeclarativeStream
+      name: source_details
+      primary_key:
+        - site
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: /public/mcp
+          authenticator:
+            type: NoAuth
+          error_handler:
+            $ref: "#/definitions/mcp_error_handler"
+          # The JSON "true" keeps this body a raw JSON string; a body without true/false/null would be
+          # parsed by the interpolator into a Python dict and sent form-encoded.
+          request_body:
+            type: RequestBodyPlainText
+            value: >-
+              {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "describe_source",
+              "arguments": {"site": "{{ config.get('site', 'ebay-com') }}"}, "_meta": {"airbyte": true}}}
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - result
+              - structuredContent
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/source_details"
+
+    account_usage:
+      type: DeclarativeStream
+      name: account_usage
+      primary_key: []
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: /mcp
+          authenticator:
+            $ref: "#/definitions/bearer_auth"
+          error_handler:
+            $ref: "#/definitions/mcp_error_handler"
+          # The JSON "true" keeps this body a raw JSON string; a body without true/false/null would be
+          # parsed by the interpolator into a Python dict and sent form-encoded.
+          request_body:
+            type: RequestBodyPlainText
+            value: >-
+              {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "get_account_usage",
+              "arguments": {}, "_meta": {"airbyte": true}}}
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - result
+              - structuredContent
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - checked_at
+              value: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+      schema_loader:
+        $ref: "#/definitions/open_schema"
+
+    extraction_rows:
+      type: DeclarativeStream
+      name: extraction_rows
+      primary_key: []
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: /mcp
+          authenticator:
+            $ref: "#/definitions/bearer_auth"
+          error_handler:
+            $ref: "#/definitions/mcp_error_handler"
+          # The first request starts the job; later pages read it by jobId and offset. The JSON "true"
+          # keeps the body a raw JSON string instead of a form-encoded Python dict.
+          request_body:
+            type: RequestBodyPlainText
+            value: >-
+              {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":
+              {% if next_page_token %}{"name": "get_job_results", "arguments":
+              {"jobId": "{{ next_page_token['next_page_token']['jobId'] }}",
+              "offset": {{ next_page_token['next_page_token']['offset'] }}}{% else %}{"name": "run_extraction",
+              "arguments": {"site": "{{ config.get('site', 'ebay-com') }}", "endpoint": "{{ config.get('endpoint', 'search') }}",
+              "arguments": {{ config.get('arguments', '{}') }}, "maxResults": {{ config.get('max_results', 10) }}}{% endif %},
+              "_meta": {"airbyte": true}}}
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - result
+              - structuredContent
+              - rows
+        paginator:
+          type: DefaultPaginator
+          pagination_strategy:
+            type: CursorPagination
+            cursor_value: >-
+              {{ {'jobId': response.get('result', {}).get('structuredContent', {}).get('jobId'),
+              'offset': response.get('result', {}).get('structuredContent', {}).get('nextOffset',
+              response.get('result', {}).get('structuredContent', {}).get('rowsDelivered', 0))} }}
+            stop_condition: >-
+              {{ response.get('result', {}).get('isError')
+              or not response.get('result', {}).get('structuredContent', {}).get('jobId')
+              or (response.get('result', {}).get('structuredContent', {}).get('done')
+              and not response.get('result', {}).get('structuredContent', {}).get('hasMore')) }}
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - opendata_site
+              value: "{{ config.get('site', 'ebay-com') }}"
+            - path:
+                - opendata_endpoint
+              value: "{{ config.get('endpoint', 'search') }}"
+      schema_loader:
+        $ref: "#/definitions/open_schema"
+
+streams:
+  - $ref: "#/definitions/streams/packs"
+  - $ref: "#/definitions/streams/sources"
+  - $ref: "#/definitions/streams/source_details"
+  - $ref: "#/definitions/streams/account_usage"
+  - $ref: "#/definitions/streams/extraction_rows"
+
+spec:
+  type: Spec
+  connection_specification:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    required:
+      - api_key
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: >-
+          OpenData API key (starts with odk_). Create one at
+          https://shop.opendata.best/pages/account/ai. The packs, sources and
+          source_details streams are free; account_usage is free; extraction_rows
+          is billed per delivered row.
+        airbyte_secret: true
+        order: 0
+      site:
+        type: string
+        title: Source
+        description: >-
+          Source slug for the source_details and extraction_rows streams, for
+          example ebay-com, booking-com or zillow-com. The sources stream lists
+          every slug.
+        default: ebay-com
+        order: 1
+      endpoint:
+        type: string
+        title: Endpoint
+        description: Endpoint name of the source, for example search. source_details lists the endpoints.
+        default: search
+        order: 2
+      arguments:
+        type: string
+        title: Endpoint inputs (JSON)
+        description: >-
+          JSON object with the endpoint inputs described in source_details,
+          for example {"keyword": "air fryer", "market": "US"}.
+        default: '{"keyword": "air fryer", "market": "US"}'
+        order: 3
+      max_results:
+        type: integer
+        title: Max rows per sync
+        description: >-
+          Row cap for the extraction job in each sync. Every delivered row is
+          billed; the source's own row limit also applies. Zero-row and failed
+          jobs are never charged.
+        default: 10
+        minimum: 1
+        maximum: 100
+        order: 4
+    additionalProperties: true
+
+metadata:
+  autoImportSchema:
+    packs: false
+    sources: false
+    source_details: false
+    account_usage: false
+    extraction_rows: false
+  testedStreams: {}
+  assist: {}
+
+schemas:
+  packs:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      vertical:
+        type: string
+      sites:
+        type:
+          - array
+          - "null"
+        items:
+          type: string
+      endpointCount:
+        type:
+          - integer
+          - "null"
+      siteCount:
+        type:
+          - integer
+          - "null"
+      mcpUrl:
+        type:
+          - string
+          - "null"
+  sources:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      site:
+        type: string
+      title:
+        type:
+          - string
+          - "null"
+      category:
+        type:
+          - string
+          - "null"
+      vertical:
+        type:
+          - string
+          - "null"
+      shortDescription:
+        type:
+          - string
+          - "null"
+      unitPriceMicrousd:
+        type:
+          - integer
+          - "null"
+      maxRows:
+        type:
+          - integer
+          - "null"
+      endpoints:
+        type:
+          - array
+          - "null"
+        items:
+          type: string
+  source_details:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      site:
+        type: string
+      title:
+        type:
+          - string
+          - "null"
+      category:
+        type:
+          - string
+          - "null"
+      vertical:
+        type:
+          - string
+          - "null"
+      shortDescription:
+        type:
+          - string
+          - "null"
+      unitPriceMicrousd:
+        type:
+          - integer
+          - "null"
+      unitPriceUsd:
+        type:
+          - number
+          - "null"
+      defaultRows:
+        type:
+          - integer
+          - "null"
+      maxRows:
+        type:
+          - integer
+          - "null"
+      endpoints:
+        type:
+          - object
+          - "null"
+        additionalProperties: true
