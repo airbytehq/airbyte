@@ -15,7 +15,7 @@ airbyte-cdk = "7.51.2"
 
 [tool.poetry.group.dev.dependencies]
 requests-mock = "^1.9.3"
-pytest = "^8.0.0"
+pytest = "^9.0.3"
 pytest-mock = "^3.6.1"
 freezegun = "^1.5.1"
 ruff = "^0.9.0"
