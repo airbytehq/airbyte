@@ -125,16 +125,28 @@ The output of this command will include the name of the replication slot to fill
 
 For each table you want to replicate with CDC, follow the steps below:
 
-1. Add the replication identity (the method of distinguishing between rows) for each table you want to replicate:
-
-   ```sql
-   ALTER TABLE tbl1 REPLICA IDENTITY DEFAULT;
-   ```
-
-   In rare cases, if your tables use data types that support [TOAST](https://www.postgresql.org/docs/current/storage-toast.html) or have very large field values, consider instead using replica identity type full:
+1. Set the replica identity (how PostgreSQL identifies rows for replication) for each table. For tables with large [TOAST-able](https://www.postgresql.org/docs/current/storage-toast.html) values, such as `text`, `varchar`, `json`, `jsonb`, `bytea`, or arrays, use `REPLICA IDENTITY FULL`:
 
    ```sql
    ALTER TABLE tbl1 REPLICA IDENTITY FULL;
+   ```
+
+   PostgreSQL typically compresses or stores values out of line using TOAST when a row exceeds about 2 kB.
+
+   :::warning
+   With `REPLICA IDENTITY DEFAULT` or `REPLICA IDENTITY USING INDEX`, PostgreSQL can omit an unchanged TOASTed value from the CDC event when an `UPDATE` changes another column. Airbyte can write a placeholder (such as `java.lang.Object@<hash>`, `__debezium_unavailable_value`, or an array of character codes) or `null` instead. In **Incremental | Append + Deduped** syncs, this silently overwrites the correct value in the destination. Only `REPLICA IDENTITY FULL` avoids this limitation.
+   :::
+
+   With `FULL`, PostgreSQL writes the entire old row, including large values, to the write-ahead log (WAL) for each `UPDATE` or `DELETE`. The additional WAL volume grows with both the update rate and the size of those values. Replica identity is a table-level setting that affects every logical replication consumer of the table.
+
+   For a partitioned table, set `FULL` on each leaf partition. In PostgreSQL 17 testing, setting `FULL` only on the parent did not deliver unchanged TOASTed values, even with `publish_via_partition_root = true`.
+
+   Changing replica identity doesn't repair rows already written to the destination. After setting `FULL`, [refresh the affected streams](https://docs.airbyte.com/platform/operator-guides/refreshes) to restore the correct values.
+
+   For other tables, use `REPLICA IDENTITY DEFAULT`:
+
+   ```sql
+   ALTER TABLE tbl1 REPLICA IDENTITY DEFAULT;
    ```
 
 2. Create the Postgres publication. You should include all tables you want to replicate as part of the publication:
