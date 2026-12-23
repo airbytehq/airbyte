@@ -17,16 +17,21 @@ import java.util.logging.LogRecord
 import java.util.logging.Logger
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.parallel.ResourceLock
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.MethodSource
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
 
 class MssqlConnectionValidationTest {
+    private val certificate =
+        requireNotNull(javaClass.classLoader.getResource("certificates/test-ca-1.pem")).readText()
+
     @ParameterizedTest
     @MethodSource("unsupportedKeys")
     fun `rejects unsupported JDBC keys without their values`(key: String) {
@@ -44,6 +49,87 @@ class MssqlConnectionValidationTest {
         assertNull(error.cause)
     }
 
+    @ParameterizedTest
+    @ValueSource(
+        strings =
+            [
+                "trustStore",
+                "TRUSTSTORE",
+                " trustStore ",
+                "serverCertificate",
+                "SERVERCERTIFICATE",
+                "clientCertificate",
+                "clientcertificate",
+                "clientKey",
+                " CLIENTKEY ",
+                "keyStoreLocation",
+                "keystorelocation",
+            ],
+    )
+    fun `rejects JDBC parameters that name a file without their values`(key: String) {
+        for (sslMethod in
+            listOf(
+                Unencrypted(),
+                EncryptedTrust(),
+                EncryptedVerify(),
+                EncryptedVerify(certificate = certificate),
+            )) {
+            val config =
+                DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                    sslMethod = sslMethod,
+                    jdbcUrlParams = "loginTimeout=30;$key=/path/must-stay-private",
+                )
+            val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+            val name = key.trim()
+            val alternative =
+                if (name.equals("trustStore", ignoreCase = true)) {
+                    " To verify the server with your own certificate, set SSL Method to " +
+                        "Encrypted (verify certificate) and paste the certificate into Certificate."
+                } else {
+                    ""
+                }
+            assertEquals(
+                "JDBC parameter '$name' is not supported, because it names a file on the " +
+                    "connector's file system.$alternative",
+                error.message,
+            )
+            assertNull(error.cause)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["JavaKeyStorePassword", "javakeystorepassword"])
+    fun `rejects the key store authentication that reads a key store file`(value: String) {
+        val config =
+            DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                jdbcUrlParams = "keyStoreAuthentication=$value;keyStoreSecret=must-stay-private",
+            )
+        val error = assertThrows<ConfigErrorException> { config.toSQLServerDataSource() }
+        assertEquals(
+            "JDBC parameter 'keyStoreAuthentication' has an unsupported value.",
+            error.message,
+        )
+        assertNull(error.cause)
+    }
+
+    /** These name no file, so saved configurations that carry them keep working. */
+    @ParameterizedTest
+    @ValueSource(strings = ["trustStoreType", "TRUSTSTORETYPE"])
+    fun `accepts a trust store type in JDBC URL Params`(key: String) {
+        for (sslMethod in listOf(Unencrypted(), EncryptedTrust(), EncryptedVerify())) {
+            val config =
+                DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                    sslMethod = sslMethod,
+                    jdbcUrlParams = "loginTimeout=30;$key=PKCS12",
+                )
+            val dataSource = config.toSQLServerDataSource()
+            assertTrue(dataSource.url.contains(";$key={PKCS12}"), dataSource.url)
+            assertTrue(dataSource.trustStore.isNullOrEmpty(), dataSource.trustStore)
+        }
+    }
+
+    // Static mocks are global: tests that mock the tunnel must not overlap.
+    @ResourceLock("createTunnelSession")
     @ParameterizedTest
     @ValueSource(
         strings = ["database", "databaseName", "DATABASE", " DatabaseName "],
@@ -321,25 +407,69 @@ class MssqlConnectionValidationTest {
                 .SQLServerDriver()
                 .getPropertyInfo(dataSource.url, java.util.Properties())
                 .associate { it.name to it.value }
+        // The two saved trust store settings are not sent to the driver.
         assertEquals("", properties["trustStorePassword"])
-        assertEquals("literal;password}", storedTrustStorePassword(dataSource))
+        assertNull(storedTrustStorePassword(dataSource))
+        assertFalse(dataSource.url.contains("trustStore", ignoreCase = true), dataSource.url)
         assertEquals("cert;name}", properties["hostNameInCertificate"])
     }
 
+    /** The driver would apply the password to Java's own trust store and fail on a wrong one. */
     @ParameterizedTest
     @NullSource
     @ValueSource(strings = ["store-password", "literal;password}", "R&D", "", " leading value "])
-    fun `keeps configured trust store passwords literal and out of the URL`(password: String?) {
+    fun `never sends the configured trust store password`(
+        password: String?,
+    ) {
+        for (parameters in listOf(null, "loginTimeout=30", "trustStoreType=PKCS12")) {
+            val config =
+                DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                    sslMethod = EncryptedVerify(trustStorePassword = password),
+                    jdbcUrlParams = parameters,
+                )
+            val dataSource = config.toSQLServerDataSource()
+            assertNull(storedTrustStorePassword(dataSource))
+            assertFalse(
+                dataSource.url.contains("trustStorePassword", ignoreCase = true),
+                dataSource.url,
+            )
+            assertTrue(dataSource.trustStore.isNullOrEmpty(), dataSource.trustStore)
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["trustStorePassword", "TRUSTSTOREPASSWORD"])
+    fun `the JDBC trust store password wins over the configured one`(key: String) {
         val config =
             DataSourceFactoryTest.Fixtures.defaultConfig.copy(
-                sslMethod = EncryptedVerify(trustStorePassword = password),
+                sslMethod = EncryptedVerify(trustStorePassword = "configured-password"),
+                jdbcUrlParams = "$key=jdbc-password",
             )
         val dataSource = config.toSQLServerDataSource()
-        assertEquals(password, storedTrustStorePassword(dataSource))
-        assertFalse(
-            dataSource.url.contains("trustStorePassword", ignoreCase = true),
-            dataSource.url,
-        )
+        assertEquals("jdbc-password", storedTrustStorePassword(dataSource))
+        assertFalse(dataSource.url.contains("password", ignoreCase = true), dataSource.url)
+    }
+
+    @Test
+    fun `never sends the configured trust store name`() {
+        for (parameters in listOf(null, "trustStorePassword=jdbc-password")) {
+            val config =
+                DataSourceFactoryTest.Fixtures.defaultConfig.copy(
+                    sslMethod =
+                        EncryptedVerify(
+                            trustStoreName = "configured-name",
+                            trustStorePassword = "configured-password",
+                        ),
+                    jdbcUrlParams = parameters,
+                )
+            val dataSource = config.toSQLServerDataSource()
+            assertFalse(
+                dataSource.url.contains("trustStoreName", ignoreCase = true),
+                dataSource.url,
+            )
+            assertFalse(dataSource.url.contains("configured", ignoreCase = true), dataSource.url)
+            assertNotEquals("configured-name", dataSource.trustStore)
+        }
     }
 
     @ParameterizedTest
@@ -661,6 +791,8 @@ class MssqlConnectionValidationTest {
         assertEquals("SQLEXPRESS", dataSource.instanceName)
     }
 
+    // Static mocks are global: tests that mock the tunnel must not overlap.
+    @ResourceLock("createTunnelSession")
     @ParameterizedTest
     @ValueSource(
         strings = ["server", "serverName", "port", "portNumber", "SERVERNAME", "PORTNUMBER"],
