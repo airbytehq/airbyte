@@ -15,7 +15,7 @@ from .helpers import CONFIG, manifest_path, read_stream
 
 
 URL = "https://example.trackhs.com/api/pms/reservations"
-PARAMS = {"size": "100", "sortColumn": "id", "updatedSince": "1900-01-01T00:00:00+0000"}
+PARAMS = {"size": "50", "sortColumn": "id", "updatedSince": "1900-01-01T00:00:00+0000"}
 
 
 def _page(ids: range) -> HttpResponse:
@@ -35,10 +35,13 @@ def test_reservations_repeated_scroll_token_reads_every_page_once() -> None:
         http_mocker.assert_number_of_calls(scroll_request, 3)
 
 
-@pytest.mark.parametrize("stream, url", [("reservations", URL), ("reservations_v2", "https://example.trackhs.com/api/v2/pms/reservations")])
-def test_reservations_expired_scroll_restarts_from_first_page(stream: str, url: str) -> None:
-    first_request = HttpRequest(url, query_params={**PARAMS, "scroll": "1"})
-    scroll_request = HttpRequest(url, query_params={**PARAMS, "scroll": "S"})
+@pytest.mark.parametrize(
+    "stream, url, size", [("reservations", URL, "50"), ("reservations_v2", "https://example.trackhs.com/api/v2/pms/reservations", "100")]
+)
+def test_reservations_expired_scroll_restarts_from_first_page(stream: str, url: str, size: str) -> None:
+    params = {**PARAMS, "size": size}
+    first_request = HttpRequest(url, query_params={**params, "scroll": "1"})
+    scroll_request = HttpRequest(url, query_params={**params, "scroll": "S"})
     expired = HttpResponse(json.dumps({"status": 422, "detail": "Scroll ID has expired."}), status_code=422)
     with HttpMocker() as http_mocker:
         http_mocker.get(first_request, [_page(range(1, 101)), _page(range(1, 101))])
