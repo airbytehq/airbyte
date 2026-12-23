@@ -3,7 +3,7 @@
 ## Overview
 
 The Orb source supports both Full Refresh and Incremental syncs. For incremental syncs, this source
-will only read and output new records based on their `created_at` timestamp.
+will only read and output new records. See [Note on Incremental Syncs](#note-on-incremental-syncs) for the field that each stream uses.
 
 ### Output schema
 
@@ -70,7 +70,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                               |
 |---------|------------| -------------------------------------------------------- |-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 2.1.26 | 2026-12-23 | [94622](https://github.com/airbytehq/airbyte/pull/94622) | Fix the `invoices` stream: read void invoices again. They were missing since version 2.0.0 |
+| 2.1.26 | 2026-12-23 | [94622](https://github.com/airbytehq/airbyte/pull/94622) | Fix the `invoices` stream: read void invoices again. They were missing since version 2.0.0. Refresh the `invoices` stream to get void invoices from before the last sync |
 | 2.1.24 | 2026-12-16 | [91425](https://github.com/airbytehq/airbyte/pull/91425) | Upgrade to source-declarative-manifest 7.51.2 and fix the `subscription_usage` stream: read usage for all subscriptions, emit one record per day with usage, request usage in 30-day windows, and apply `end_date` |
 | 2.1.23 | 2026-10-27 | [78910](https://github.com/airbytehq/airbyte/pull/78910) | Update dependencies |
 | 2.1.22 | 2025-05-24 | [60516](https://github.com/airbytehq/airbyte/pull/60516) | Update dependencies |
