@@ -1,0 +1,305 @@
+# DarkEye source: Airbyte low-code (declarative) manifest.
+#
+# DarkEye (https://darkeye.io) runs two threat-intelligence products with
+# public APIs, and this connector reads both for the domains you list:
+#   * HaveIBeenRansom (haveibeenransom.com): ransomware leak-site victims and
+#     data breaches tied to a domain, from GET /api/metadata/domain/<domain>.
+#     Metadata only (company, group, dates, country), never the leaked records.
+#   * Breach House (breach.house): ransomware victims, data breaches, leaked
+#     lead lists and stealer-log entries, from GET /api/v1/search.
+# Each product has its own optional API key. A product without a key is never
+# called and its streams are left out of the catalog. Every record
+# carries `product`, `category` and the `domain` it was found for.
+#
+# Error semantics:
+#   * 401/403                        -> FAIL the sync (config_error)
+#   * HaveIBeenRansom 429            -> FAIL (daily quota; it resets once a day)
+#   * HaveIBeenRansom success: false -> FAIL
+#   * Breach House 429 / any 5xx     -> retry (Retry-After, else exponential)
+
+version: 7.49.0
+type: DeclarativeSource
+
+# Checks every stream of each product that has a key (at most six requests).
+check:
+  type: CheckDynamicStream
+  stream_count: 6
+
+definitions:
+  auth_failure_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [401, 403]
+    error_message: >-
+      DarkEye rejected the API key. Check the HaveIBeenRansom key (your
+      profile on haveibeenransom.com) or the Breach House key (your panel on
+      breach.house), and that your plan includes API access.
+
+  # HaveIBeenRansom (one page of 20 sources per request).
+  hibr_requester:
+    type: HttpRequester
+    url_base: https://haveibeenransom.com
+    path: "/api/metadata/domain/{{ stream_partition.domain }}/{{ next_page_token.next_page_token if next_page_token else 1 }}"
+    http_method: GET
+    authenticator:
+      type: BearerAuthenticator
+      api_token: "{{ config['hibr_api_key'] }}"
+    request_headers:
+      Accept: application/json
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: ExponentialBackoffStrategy
+          factor: 5
+      response_filters:
+        - $ref: "#/definitions/auth_failure_filter"
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: transient_error
+          http_codes: [429]
+          error_message: >-
+            HaveIBeenRansom daily request quota used up. It resets once a day;
+            sync fewer domains or use a plan with a higher quota.
+        - type: HttpResponseFilter
+          action: FAIL
+          predicate: "{{ response.get('success') is sameas false }}"
+          error_message: HaveIBeenRansom reported an error for this domain.
+
+  hibr_paginator:
+    type: DefaultPaginator
+    pagination_strategy:
+      type: CursorPagination
+      cursor_value: "{{ response.get('pagination', {}).get('current_page', 1) + 1 }}"
+      stop_condition: "{{ not response.get('pagination', {}).get('has_next') }}"
+
+  hibr_domains:
+    type: ListPartitionRouter
+    cursor_field: domain
+    values: "{{ config['domains'] }}"
+
+  hibr_schema:
+    type: InlineSchemaLoader
+    schema:
+      $schema: http://json-schema.org/draft-07/schema#
+      type: object
+      additionalProperties: true
+      properties:
+        id: {type: [string, "null"]}
+        id_source: {type: [string, "null"]}
+        product: {type: string}
+        category: {type: string}
+        domain: {type: string}
+        group_name: {type: [string, "null"]}
+        post_title: {type: [string, "null"]}
+        post_url: {type: [string, "null"]}
+        website: {type: [string, "null"]}
+        country: {type: [string, "null"]}
+        description: {type: [string, "null"]}
+        discovered: {type: [string, "null"]}
+        indexed: {type: [string, "null"]}
+        Identities Found: {type: [integer, "null"]}
+
+  hibr_stream:
+    type: DeclarativeStream
+    primary_key: [id, domain]
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/hibr_requester"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [results]
+      paginator:
+        $ref: "#/definitions/hibr_paginator"
+      partition_router:
+        $ref: "#/definitions/hibr_domains"
+    schema_loader:
+      $ref: "#/definitions/hibr_schema"
+
+  # Breach House (one request per domain; `limit` results per section).
+  breach_house_requester:
+    type: HttpRequester
+    url_base: https://breach.house
+    path: /api/v1/search
+    http_method: GET
+    authenticator:
+      type: BearerAuthenticator
+      api_token: "{{ config['breach_house_api_key'] }}"
+    request_headers:
+      Accept: application/json
+    request_parameters:
+      q: "{{ stream_partition.domain }}"
+      limit: "{{ config.get('breach_house_limit', 200) }}"
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 5
+      response_filters:
+        - $ref: "#/definitions/auth_failure_filter"
+
+  breach_house_domains:
+    type: ListPartitionRouter
+    cursor_field: domain
+    values: "{{ config['domains'] }}"
+
+  breach_house_schema:
+    type: InlineSchemaLoader
+    schema:
+      $schema: http://json-schema.org/draft-07/schema#
+      type: object
+      additionalProperties: true
+      properties:
+        id: {type: [string, integer, "null"]}
+        victim_id: {type: [string, integer, "null"]}
+        product: {type: string}
+        category: {type: string}
+        domain: {type: string}
+        group_name: {type: [string, "null"]}
+        post_title: {type: [string, "null"]}
+        post_url: {type: [string, "null"]}
+        website: {type: [string, "null"]}
+        country: {type: [string, "null"]}
+        description: {type: [string, "null"]}
+        discovered: {type: [string, "null"]}
+        published: {type: [string, "null"]}
+        indexed: {type: [string, "null"]}
+
+  breach_house_stream:
+    type: DeclarativeStream
+    primary_key: [id, domain]
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/breach_house_requester"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: ["{{ parameters.section }}", results]
+      partition_router:
+        $ref: "#/definitions/breach_house_domains"
+    schema_loader:
+      $ref: "#/definitions/breach_house_schema"
+
+streams:
+  - type: ConditionalStreams
+    condition: "{{ config.get('hibr_api_key') }}"
+    streams:
+      - $ref: "#/definitions/hibr_stream"
+        name: hibr_ransomware
+        retriever:
+          $ref: "#/definitions/hibr_stream/retriever"
+          requester:
+            $ref: "#/definitions/hibr_requester"
+            request_parameters:
+              dataset: ransomware
+        transformations:
+          - type: AddFields
+            fields:
+              - {type: AddedFieldDefinition, path: [product], value: HaveIBeenRansom}
+              - {type: AddedFieldDefinition, path: [category], value: ransomware}
+              - {type: AddedFieldDefinition, path: [domain], value: "{{ stream_partition.domain }}"}
+      - $ref: "#/definitions/hibr_stream"
+        name: hibr_breaches
+        retriever:
+          $ref: "#/definitions/hibr_stream/retriever"
+          requester:
+            $ref: "#/definitions/hibr_requester"
+            request_parameters:
+              dataset: breach
+        transformations:
+          - type: AddFields
+            fields:
+              - {type: AddedFieldDefinition, path: [product], value: HaveIBeenRansom}
+              - {type: AddedFieldDefinition, path: [category], value: breach}
+              - {type: AddedFieldDefinition, path: [domain], value: "{{ stream_partition.domain }}"}
+  - type: ConditionalStreams
+    condition: "{{ config.get('breach_house_api_key') }}"
+    streams:
+      - $ref: "#/definitions/breach_house_stream"
+        name: breach_house_ransomware
+        $parameters: {section: ransomware}
+        transformations:
+          - type: AddFields
+            fields:
+              - {type: AddedFieldDefinition, path: [product], value: Breach House}
+              - {type: AddedFieldDefinition, path: [category], value: ransomware}
+              - {type: AddedFieldDefinition, path: [domain], value: "{{ stream_partition.domain }}"}
+      - $ref: "#/definitions/breach_house_stream"
+        name: breach_house_breaches
+        $parameters: {section: breaches}
+        transformations:
+          - type: AddFields
+            fields:
+              - {type: AddedFieldDefinition, path: [product], value: Breach House}
+              - {type: AddedFieldDefinition, path: [category], value: breach}
+              - {type: AddedFieldDefinition, path: [domain], value: "{{ stream_partition.domain }}"}
+      - $ref: "#/definitions/breach_house_stream"
+        name: breach_house_leads
+        $parameters: {section: leads}
+        transformations:
+          - type: AddFields
+            fields:
+              - {type: AddedFieldDefinition, path: [product], value: Breach House}
+              - {type: AddedFieldDefinition, path: [category], value: lead}
+              - {type: AddedFieldDefinition, path: [domain], value: "{{ stream_partition.domain }}"}
+      - $ref: "#/definitions/breach_house_stream"
+        name: breach_house_stealers
+        $parameters: {section: stealers}
+        transformations:
+          - type: AddFields
+            fields:
+              - {type: AddedFieldDefinition, path: [product], value: Breach House}
+              - {type: AddedFieldDefinition, path: [category], value: stealer}
+              - {type: AddedFieldDefinition, path: [domain], value: "{{ stream_partition.domain }}"}
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: DarkEye
+    required:
+      - domains
+    additionalProperties: true
+    properties:
+      domains:
+        type: array
+        title: Domains
+        description: Domains to look up, for example `example.com`. Each product is queried once per domain (HaveIBeenRansom once per page of 20 sources).
+        items:
+          type: string
+        minItems: 1
+        order: 0
+      hibr_api_key:
+        type: string
+        title: HaveIBeenRansom API key
+        description: >-
+          Token from your profile on haveibeenransom.com (any plan with API
+          access). Sent as a Bearer token. Leave empty to skip the hibr_* streams.
+        airbyte_secret: true
+        order: 1
+      breach_house_api_key:
+        type: string
+        title: Breach House API key
+        description: >-
+          Token from your panel on breach.house. Sent as a Bearer token. Leave
+          empty to skip the breach_house_* streams.
+        airbyte_secret: true
+        order: 2
+      breach_house_limit:
+        type: integer
+        title: Breach House results per section
+        description: Maximum results per section (ransomware, breaches, leads, stealers) for each domain. Breach House allows up to 200.
+        minimum: 1
+        maximum: 200
+        default: 200
+        order: 3
