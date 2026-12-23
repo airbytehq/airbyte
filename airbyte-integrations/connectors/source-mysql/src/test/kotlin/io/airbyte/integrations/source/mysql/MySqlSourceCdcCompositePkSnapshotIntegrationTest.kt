@@ -110,7 +110,9 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
             }
 
         val connectionFactory: JdbcConnectionFactory by lazy {
-            JdbcConnectionFactory(MySqlSourceConfigurationFactory().make(config()))
+            JdbcConnectionFactory(
+                MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config()),
+            )
         }
 
         val configuredCatalog: ConfiguredAirbyteCatalog by lazy {
@@ -128,7 +130,10 @@ class MySqlSourceCdcCompositePkSnapshotIntegrationTest {
                 )
             val stream: AirbyteStream =
                 MySqlSourceOperations()
-                    .create(MySqlSourceConfigurationFactory().make(config()), discoveredStream)
+                    .create(
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config()),
+                        discoveredStream,
+                    )
             val configuredStream: ConfiguredAirbyteStream =
                 CatalogHelpers.toDefaultConfiguredStream(stream)
                     .withSyncMode(SyncMode.INCREMENTAL)

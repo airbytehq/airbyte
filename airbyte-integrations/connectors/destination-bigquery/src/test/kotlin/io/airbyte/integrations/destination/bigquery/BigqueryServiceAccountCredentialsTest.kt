@@ -84,6 +84,35 @@ class BigqueryServiceAccountCredentialsTest {
     }
 
     @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidJsonCredentials")
+    fun `invalid JSON is rejected with a JSON parse error`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        credentialsJson: String,
+    ) {
+        val e = assertThrows<ConfigErrorException> { serviceAccountCredentials(credentialsJson) }
+
+        assertEquals(INVALID_SERVICE_ACCOUNT_KEY_JSON_MESSAGE, e.message)
+        assertNull(e.cause)
+        assertNoCredentialsBuiltAndNoRequestSent()
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("invalidJsonCredentials")
+    fun `the BigQuery client is not built for invalid JSON`(
+        @Suppress("UNUSED_PARAMETER") name: String,
+        credentialsJson: String,
+    ) {
+        val e =
+            assertThrows<ConfigErrorException> {
+                BigqueryBeansFactory().getBigqueryClient(config(credentialsJson))
+            }
+
+        assertEquals(INVALID_SERVICE_ACCOUNT_KEY_JSON_MESSAGE, e.message)
+        assertNull(e.cause)
+        assertNoCredentialsBuiltAndNoRequestSent()
+    }
+
+    @ParameterizedTest(name = "{0}")
     @MethodSource("rejectedCredentials")
     fun `anything other than a service account key is rejected`(
         @Suppress("UNUSED_PARAMETER") name: String,
@@ -311,6 +340,22 @@ class BigqueryServiceAccountCredentialsTest {
             )
 
         @JvmStatic
+        fun invalidJsonCredentials(): Stream<Arguments> =
+            Stream.of(
+                Arguments.of("invalid JSON", """{"type": "service_account""""),
+                Arguments.of("empty string", ""),
+                Arguments.of(
+                    "text after the JSON object",
+                    """{"type": "service_account"} {"type": "service_account"}""",
+                ),
+                Arguments.of("trailing comma", """{"type": "service_account",}"""),
+                Arguments.of(
+                    "unescaped newline in string",
+                    "{\"type\": \"service_account\", \"private_key\": \"line1\nline2\"}",
+                ),
+            )
+
+        @JvmStatic
         fun rejectedCredentials(): Stream<Arguments> =
             Stream.of(
                 Arguments.of(
@@ -362,12 +407,6 @@ class BigqueryServiceAccountCredentialsTest {
                 ),
                 Arguments.of("type is not a string", """{"type": ["service_account"]}"""),
                 Arguments.of("JSON that is not an object", """["service_account"]"""),
-                Arguments.of("invalid JSON", """{"type": "service_account""""),
-                Arguments.of("empty string", ""),
-                Arguments.of(
-                    "text after the JSON object",
-                    """{"type": "service_account"} {"type": "service_account"}""",
-                ),
             )
     }
 }
