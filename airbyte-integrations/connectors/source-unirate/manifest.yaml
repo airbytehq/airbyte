@@ -1,0 +1,164 @@
+# UniRate source: Airbyte low-code (declarative) manifest.
+#
+# Reads the UniRate API (https://unirateapi.com): latest exchange rates for one
+# or more base currencies and the current EU VAT rates. Both endpoints are on the free plan.
+# Authentication is the `api_key` query parameter.
+#
+# Error semantics:
+#   * 401/403   -> FAIL the sync (config_error)
+#   * 429 / 5xx -> retry (Retry-After, else exponential)
+
+version: 7.51.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - exchange_rates
+
+definitions:
+  requester:
+    type: HttpRequester
+    url_base: https://api.unirateapi.com/api/
+    http_method: GET
+    authenticator:
+      type: ApiKeyAuthenticator
+      api_token: "{{ config['api_key'] }}"
+      inject_into:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: api_key
+    request_headers:
+      Accept: application/json
+    error_handler:
+      type: CompositeErrorHandler
+      error_handlers:
+        - type: DefaultErrorHandler
+          max_retries: 5
+          backoff_strategies:
+            - type: WaitTimeFromHeader
+              header: Retry-After
+            - type: ExponentialBackoffStrategy
+              factor: 2
+          response_filters:
+            - type: HttpResponseFilter
+              action: FAIL
+              failure_type: config_error
+              http_codes: [401, 403]
+              error_message: >-
+                UniRate rejected the API key. Check the key at
+                https://unirateapi.com (a free key covers every stream here).
+            - type: HttpResponseFilter
+              action: RATE_LIMITED
+              http_codes: [429]
+            - type: HttpResponseFilter
+              action: RETRY
+              http_codes: [500, 502, 503, 504]
+
+streams:
+  - type: DeclarativeStream
+    name: exchange_rates
+    primary_key:
+      - base
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: rates
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: base
+        values: "{{ config.get('base_currencies', ['USD']) }}"
+        request_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: from
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          base:
+            type: string
+            description: ISO 4217 code of the base currency.
+          amount:
+            type: [ "null", number ]
+            description: Amount of the base currency the rates are quoted for (always 1).
+          rates:
+            type: [ "null", object ]
+            description: Map of currency code to the value of one unit of `base` in that currency.
+            additionalProperties:
+              type: [ "null", number ]
+
+  - type: DeclarativeStream
+    name: vat_rates
+    primary_key:
+      - country_code
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: vat/rates
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - vat_rates
+            - "*"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          country_code:
+            type: string
+            description: Two-letter country code as used by the EU (Greece is EL).
+          country_name:
+            type: [ "null", string ]
+            description: English country name.
+          vat_rate:
+            type: [ "null", number ]
+            description: Standard VAT rate in percent.
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: UniRate
+    required:
+      - api_key
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: >-
+          Your UniRate API key, sent as the api_key query parameter. Create a
+          free key at https://unirateapi.com.
+        airbyte_secret: true
+        order: 0
+      base_currencies:
+        type: array
+        minItems: 1
+        title: Base currencies
+        description: >-
+          ISO 4217 codes to fetch latest rates for. The exchange_rates stream
+          emits one record per base currency.
+        items:
+          type: string
+        default:
+          - USD
+        examples:
+          - [ "USD", "EUR" ]
+        order: 1
