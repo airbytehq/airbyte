@@ -219,6 +219,7 @@ internal constructor(
         for (attempt in 1..3) {
             if (disabled.get()) return
             try {
+                tokenFile.checkTokenFile()
                 credentials.getRequestMetadata(null)
                 val now = System.nanoTime()
                 if (now >= deadline) throw SocketTimeoutException("Fusion GCS upload timed out")

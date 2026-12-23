@@ -158,6 +158,18 @@ class GcsFusionUploaderTest {
     }
 
     @Test
+    fun `disabled marker during a retryable GCS failure stops the next request`() {
+        serve { exchange, _ ->
+            writeDisabledMarker()
+            exchange.reply(503)
+        }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+        }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun `malformed missing and changed token files still fail without disabling uploads`() {
         serve { exchange, _ -> exchange.reply(200) }
         GcsFusionUploader(config).use { uploader ->
