@@ -237,14 +237,24 @@ class MsSqlServerDebeziumOperations(
         offset: DebeziumOffset,
         schemaHistory: DebeziumSchemaHistory?,
     ): JsonNode {
-        // Sanitize offset before saving to state to fix heartbeat corruption
-        val sanitizedOffset = sanitizeOffset(offset)
+        // sanitizeOffset fixes heartbeat corruption: when a sync finds nothing new, Debezium
+        // writes (commit_lsn, NULL, 0) for the saved transaction and drops snapshot_completed,
+        // so the next sync would start at that transaction and emit its events again.
+        // sanitizeOffset restores the saved change_lsn and event_serial_no to prevent that.
+        //
+        // The idle check runs first, on Debezium's raw offset: that NULL change_lsn is its
+        // evidence that Debezium read past the saved transaction, and sanitizeOffset would undo
+        // it. When the idle offset advances, sanitizeOffset is not needed: the new offset points
+        // past the upper bound with snapshot_completed, so the next sync starts after it and
+        // never re-reads the saved transaction. Otherwise sanitizeOffset applies as before.
+        val stateOffset: DebeziumOffset =
+            markFullyRead(advanceIdleOffset(offset) ?: sanitizeOffset(offset))
 
         val stateNode: ObjectNode = Jsons.objectNode()
         // Serialize offset.
         val offsetNode: JsonNode =
             Jsons.objectNode().apply {
-                for ((k, v) in sanitizedOffset.wrapped) {
+                for ((k, v) in stateOffset.wrapped) {
                     put(Jsons.writeValueAsString(k), Jsons.writeValueAsString(v))
                 }
             }
@@ -276,6 +286,10 @@ class MsSqlServerDebeziumOperations(
     }
 
     override fun deserializeState(opaqueStateValue: JsonNode): DebeziumWarmStartState {
+        // Set again below only if this round starts from the saved offset; a reset or abort
+        // must not leave an earlier round's offset as the comparison point.
+        lastLoadedOffset = null
+        validatedStartLsns = emptyMap()
         val stateNode = opaqueStateValue[MSSQL_STATE]
         val offsetNode = stateNode[MSSQL_CDC_OFFSET] as JsonNode
         val offsetMap: Map<JsonNode, JsonNode> =
@@ -341,12 +355,24 @@ class MsSqlServerDebeziumOperations(
             }
 
         // Validate the saved LSN is still available in SQL Server
+        var startLsnsAtValidation: Map<String, Lsn> = emptyMap()
         val isLsnValid =
             try {
                 jdbcConnectionFactory.get().use { connection: Connection ->
                     val captureInstances = getAccessibleCaptureInstances(connection)
                     val configuredCaptureInstances =
                         validateConfiguredStreamsAreAccessible(captureInstances)
+                    // Before validating, so any later cleanup shows up as a changed start_lsn.
+                    startLsnsAtValidation =
+                        try {
+                            captureInstanceStartLsns(
+                                connection,
+                                configuredCaptureInstances.map { it.captureInstanceName },
+                            )
+                        } catch (e: Exception) {
+                            log.warn(e) { "Could not read capture instance start LSNs." }
+                            emptyMap()
+                        }
                     validateLsnStillAvailable(savedLsn, configuredCaptureInstances)
                 }
             } catch (e: ConfigErrorException) {
@@ -397,12 +423,13 @@ class MsSqlServerDebeziumOperations(
 
         // Store the loaded offset for heartbeat sanitization comparison
         lastLoadedOffset = offset
+        validatedStartLsns = startLsnsAtValidation
 
         return ValidDebeziumWarmStartState(offset, schemaHistory)
     }
 
     // Track the last loaded offset to detect heartbeat corruption
-    @Volatile private var lastLoadedOffset: DebeziumOffset? = null
+    @VisibleForTesting @Volatile internal var lastLoadedOffset: DebeziumOffset? = null
 
     /**
      * Sanitizes the offset before saving to state to fix heartbeat-induced corruption. SQL Server
@@ -473,6 +500,185 @@ class MsSqlServerDebeziumOperations(
         }
 
         return DebeziumOffset(mapOf(offsetKey to sanitizedValue))
+    }
+
+    // sys.fn_cdc_get_max_lsn() when this sync's CDC read started: the CDK's upper bound, which it
+    // fixes once per sync.
+    @Volatile private var syncUpperBound: Lsn? = null
+
+    // Each configured capture instance's start_lsn, read when the saved offset was validated.
+    @VisibleForTesting @Volatile internal var validatedStartLsns: Map<String, Lsn> = emptyMap()
+
+    private fun advanceIdleOffset(offset: DebeziumOffset): DebeziumOffset? {
+        val startingOffset = lastLoadedOffset ?: return null
+        val upperBound = syncUpperBound ?: return null
+        return idleOffsetAdvance(offset, startingOffset, upperBound) { after, upTo ->
+            try {
+                isSafeToAdvance(after, upTo)
+            } catch (e: Exception) {
+                log.warn(e) {
+                    "Could not check whether the CDC offset can move from $after to $upTo."
+                }
+                false
+            }
+        }
+    }
+
+    /**
+     * Returns the offset to save when this sync's CDC read made no progress, or null to keep
+     * Debezium's offset.
+     *
+     * Debezium only advances `commit_lsn` to real transactions (`cdc.lsn_time_mapping` rows with
+     * `tran_id <> 0x00`). When the captured tables are idle, `commit_lsn` stays put while the CDC
+     * cleanup job moves every capture instance's low watermark forward through SQL Server's
+     * no-change entries, until the saved LSN falls out of retention and the next sync fails.
+     *
+     * This moves the offset to [upperBound], the server's max LSN at the start of the read, but
+     * only when nothing can be skipped: the LSN did not move, the saved transaction was read to its
+     * end (`change_lsn` is null, which Debezium writes after scanning past it), and
+     * [isSafeToAdvance] confirms on the server that nothing lies between the two positions. The
+     * result has a null `change_lsn`, so [markFullyRead] makes Debezium resume after [upperBound].
+     */
+    internal fun idleOffsetAdvance(
+        offset: DebeziumOffset,
+        startingOffset: DebeziumOffset,
+        upperBound: Lsn,
+        isSafeToAdvance: (from: Lsn, to: Lsn) -> Boolean,
+    ): DebeziumOffset? {
+        if (offset.wrapped.size != 1 || startingOffset.wrapped.size != 1) return null
+        val offsetKey = offset.wrapped.keys.first()
+        if (offsetKey != startingOffset.wrapped.keys.first()) return null
+        val currentValue = offset.wrapped.values.first() as? ObjectNode ?: return null
+        val startValue = startingOffset.wrapped.values.first() as? ObjectNode ?: return null
+
+        val commitLsnText = currentValue["commit_lsn"]?.asText() ?: return null
+        if (commitLsnText != startValue["commit_lsn"]?.asText()) return null
+        val commitLsn =
+            try {
+                Lsn.valueOf(commitLsnText)
+            } catch (e: Exception) {
+                return null
+            }
+        if (!commitLsn.isAvailable || upperBound <= commitLsn) return null
+
+        if (!isNullChangeLsn(currentValue["change_lsn"])) {
+            log.info {
+                "Not advancing idle CDC offset at $commitLsn: the transaction at that LSN " +
+                    "may not be fully read."
+            }
+            return null
+        }
+        if (!isSafeToAdvance(commitLsn, upperBound)) {
+            log.info {
+                "Not advancing idle CDC offset at $commitLsn: the server does not confirm that " +
+                    "nothing lies between it and $upperBound."
+            }
+            return null
+        }
+
+        val advancedValue =
+            currentValue.deepCopy().apply {
+                remove("snapshot")
+                put("commit_lsn", upperBound.toString())
+                put("change_lsn", Lsn.NULL.toString())
+                put("event_serial_no", 0)
+            }
+        log.info {
+            "Advancing idle CDC offset from $commitLsn to $upperBound; no transactions in between."
+        }
+        return DebeziumOffset(mapOf(offsetKey to advancedValue))
+    }
+
+    /**
+     * Sets `snapshot_completed` on an offset whose `change_lsn` is null, so Debezium resumes after
+     * `commit_lsn` rather than at it.
+     *
+     * Debezium writes a null `change_lsn` only after reading through `commit_lsn` and finding
+     * nothing more, and the cold-start offset's `commit_lsn` is covered by the initial snapshot, so
+     * in both cases there is nothing left to read at `commit_lsn`. Debezium drops the flag when it
+     * writes a heartbeat offset. Without it, the next sync re-reads the transaction at `commit_lsn`
+     * and, when `commit_lsn` is a no-change LSN past Debezium's own read target (a cold start on an
+     * idle database, or an advanced idle offset), `fn_cdc_get_all_changes` fails with
+     * `max_iteration_transactions` set to 0. An explicit `false` (a snapshot in progress) is kept.
+     */
+    internal fun markFullyRead(offset: DebeziumOffset): DebeziumOffset {
+        if (offset.wrapped.size != 1) return offset
+        val value = offset.wrapped.values.first() as? ObjectNode ?: return offset
+        if (!isNullChangeLsn(value["change_lsn"]) || value.has(SNAPSHOT_COMPLETED)) return offset
+        val markedValue = value.deepCopy().apply { put(SNAPSHOT_COMPLETED, true) }
+        return DebeziumOffset(mapOf(offset.wrapped.keys.first() to markedValue))
+    }
+
+    private fun isNullChangeLsn(changeLsn: JsonNode?): Boolean =
+        changeLsn == null ||
+            changeLsn.isNull ||
+            (changeLsn.isTextual && changeLsn.asText() == Lsn.NULL.toString())
+
+    /**
+     * Whether the saved offset can move from [from] to [to] without skipping changes:
+     * 1. no real (`tran_id <> 0x00`) transaction in `(from, to]`, and
+     * 2. no configured capture instance's `start_lsn` changed since the saved offset was validated,
+     *    and none was dropped.
+     *
+     * Check 2 runs after check 1. CDC cleanup moves `start_lsn` before it deletes rows, one capture
+     * instance at a time, so cleanup that ran during this sync shows up as a changed `start_lsn`
+     * and this sync keeps its offset; the next sync's validation decides whether the offset still
+     * holds. Comparing against validation, rather than requiring every instance to cover [from],
+     * lets a capture instance created after [from] (a table added later) through.
+     */
+    @VisibleForTesting
+    internal fun isSafeToAdvance(from: Lsn, to: Lsn): Boolean {
+        val startLsnsAtValidation = validatedStartLsns
+        if (startLsnsAtValidation.isEmpty()) return false
+        return jdbcConnectionFactory.get().use { connection: Connection ->
+            val hasTransactions =
+                connection
+                    .prepareStatement(
+                        "SELECT TOP 1 start_lsn FROM cdc.lsn_time_mapping " +
+                            "WHERE tran_id <> 0x00 AND start_lsn > ? AND start_lsn <= ?",
+                    )
+                    .use { statement ->
+                        statement.queryTimeout = IDLE_CHECK_TIMEOUT_SECONDS
+                        statement.setBytes(1, from.binary)
+                        statement.setBytes(2, to.binary)
+                        statement.executeQuery().use { it.next() }
+                    }
+            if (hasTransactions) return@use false
+            captureInstanceStartLsns(
+                connection,
+                startLsnsAtValidation.keys.toList(),
+                IDLE_CHECK_TIMEOUT_SECONDS,
+            ) == startLsnsAtValidation
+        }
+    }
+
+    /** `start_lsn` of each named capture instance that still exists. */
+    private fun captureInstanceStartLsns(
+        connection: Connection,
+        instanceNames: List<String>,
+        queryTimeoutSeconds: Int = 0,
+    ): Map<String, Lsn> {
+        if (instanceNames.isEmpty()) return emptyMap()
+        val placeholders = instanceNames.joinToString(",") { "?" }
+        return connection
+            .prepareStatement(
+                "SELECT capture_instance, sys.fn_cdc_get_min_lsn(capture_instance) AS start_lsn " +
+                    "FROM cdc.change_tables WHERE capture_instance IN ($placeholders)",
+            )
+            .use { statement ->
+                statement.queryTimeout = queryTimeoutSeconds
+                instanceNames.forEachIndexed { i, name -> statement.setString(i + 1, name) }
+                statement.executeQuery().use {
+                    buildMap {
+                        while (it.next()) {
+                            put(
+                                it.getString("capture_instance"),
+                                Lsn.valueOf(it.getBytes("start_lsn")),
+                            )
+                        }
+                    }
+                }
+            }
     }
 
     /**
@@ -693,6 +899,8 @@ class MsSqlServerDebeziumOperations(
 
     override fun generateColdStartOffset(): DebeziumOffset {
         val currentLsn = getCurrentMaxLsn()
+        // The CDK calls this once per sync to compute the read's upper bound; keep the first.
+        if (syncUpperBound == null) syncUpperBound = currentLsn
         val databaseName = configuration.databaseName
 
         // Create offset structure that matches SQL Server Debezium connector format
@@ -710,7 +918,7 @@ class MsSqlServerDebeziumOperations(
             Jsons.objectNode().apply {
                 put("commit_lsn", currentLsn.toString())
                 put("snapshot", true)
-                put("snapshot_completed", true)
+                put(SNAPSHOT_COMPLETED, true)
             }
 
         val offset = DebeziumOffset(mapOf(key to value))
@@ -889,6 +1097,13 @@ class MsSqlServerDebeziumOperations(
         const val MSSQL_CDC_OFFSET = "mssql_cdc_offset"
         const val MSSQL_DB_HISTORY = "mssql_db_history"
         const val MSSQL_IS_COMPRESSED = "is_compressed"
+        const val SNAPSHOT_COMPLETED = "snapshot_completed"
+
+        /**
+         * A timeout only skips this sync's advance; the offset is saved unchanged. CDC cleanup, the
+         * only expected blocker, deletes in short batches, so this is generous on purpose.
+         */
+        const val IDLE_CHECK_TIMEOUT_SECONDS = 60
 
         /**
          * JDBC property keys that Debezium owns directly under `database.*` and must NOT be set via

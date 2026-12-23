@@ -10,6 +10,7 @@ Full technical detail for each item lives in [AGENTS.md](./AGENTS.md).
 2. **Cursor-incremental partitions omit the upper bound for datetime2(7)** -- The open-ended cursor partition protects high-precision `datetime2(7)` values from being dropped at the maximum boundary.
 3. **Null legacy cursor state resets to a cold start** -- Null migrated cursor state triggers a cold start rather than an invalid SQL predicate.
 4. **CDC starts at current max LSN and validates capture instances** -- Cold starts begin at the current CDC position, and unavailable capture-instance access is treated as a configuration problem rather than resettable history.
+5. **Idle CDC syncs advance the saved LSN to the server's max LSN** -- When the synced tables have no changes, the saved position moves forward after the connector confirms nothing would be skipped, so SQL Server CDC cleanup does not invalidate it.
 
 `source-mssql` is a Kotlin / bulk-CDK connector. Standard local commands:
 

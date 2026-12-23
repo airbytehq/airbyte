@@ -26,6 +26,14 @@ A cold CDC start reads `sys.fn_cdc_get_max_lsn()` as its starting point. For war
 
 **Why this matters:** The cold-start position and capture-instance checks define whether CDC can safely resume. Do not conflate missing permissions or capture instances with an expired LSN and automatically reset state.
 
+## 5. Idle CDC syncs advance the saved LSN to the server's max LSN
+
+Debezium only moves `commit_lsn` to real transactions (`cdc.lsn_time_mapping` rows with `tran_id <> 0x00`). When the captured tables have no changes, SQL Server still adds no-change rows (`tran_id = 0x00`) about every 5 minutes, and the CDC cleanup job moves each capture instance's `start_lsn` onto them. A saved LSN that never moves eventually falls below `start_lsn`. Debezium's heartbeat doesn't prevent this: it saves the current offset on quiet syncs, but that offset only reaches the last real CDC transaction in the database, so it stays put when nothing CDC-enabled in the database changes. On an idle sync, `serializeState` therefore advances the offset to the sync's upper bound (`sys.fn_cdc_get_max_lsn()` at the start of the read), but only when the LSN did not move, `change_lsn` is null (the saved transaction was fully read), and the server confirms it is safe: `cdc.lsn_time_mapping` has no real transaction in `(commit_lsn, upper bound]`, and then no configured capture instance's `start_lsn` changed (or disappeared) since the saved offset was validated. That last check catches cleanup deleting an unread transaction mid-sync, including cleanup that has only moved some capture instances. It compares against validation rather than requiring every instance to cover `commit_lsn`, because a capture instance created after `commit_lsn` (a table added later) never covers it. The check queries time out after 60 seconds; a timeout or error only skips the advance for that sync.
+
+Every saved offset with a null `change_lsn` also gets `snapshot_completed: true` (an explicit `false`, a snapshot in progress, is kept). A null `change_lsn` means the transaction at `commit_lsn` was fully read, or is covered by the snapshot for a cold-start offset. Debezium drops the flag when it writes a heartbeat offset.
+
+**Why this matters:** Without `snapshot_completed`, Debezium starts the next read *at* the saved LSN. That re-reads the saved transaction, and from a no-change LSN, which is past Debezium's own read target, `fn_cdc_get_all_changes` fails ("insufficient number of arguments") when `max_iteration_transactions` is 0. Removing any of the guards can skip changes. Debezium's `when_needed` snapshot check requires the saved LSN to be strictly above the oldest `start_lsn`, while the connector's own validation accepts equality.
+
 ## Reproducing bugs and testing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#reproducing-bugs-locally) for the merged local harness, troubleshooting, and comparison-mode guidance. The harness skills are
