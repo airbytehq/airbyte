@@ -23,7 +23,7 @@ google-api-python-client = "==1.12.8"
 airbyte-cdk = "^7"
 backoff = "==1.10.0"
 # google-api-python-client 1.12.8 imports pkg_resources, which setuptools 82 removed.
-setuptools = "<82"
+setuptools = "<85"
 
 [tool.poetry.scripts]
 source-google-directory = "source_google_directory.run:run"
