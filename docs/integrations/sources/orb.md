@@ -3,7 +3,7 @@
 ## Overview
 
 The Orb source supports both Full Refresh and Incremental syncs. For incremental syncs, this source
-will only read and output new records based on their `created_at` timestamp.
+will only read and output new records. See [Note on Incremental Syncs](#note-on-incremental-syncs) for the field that each stream uses.
 
 ### Output schema
 
@@ -14,6 +14,7 @@ This Source is capable of syncing the following core resources, each of which ha
 - [Customers](https://docs.withorb.com/reference/list-customers)
 - [Credits Ledger Entries](https://docs.withorb.com/reference/fetch-customer-credits-ledger)
 - [Subscription Usage](https://docs.withorb.com/reference/fetch-subscription-usage)
+- [Invoices](https://docs.withorb.com/api-reference/invoice/list-invoices): issued, paid, synced and void invoices. Draft invoices are not included.
 
 As a caveat, the Credits Ledger Entries must read all Customers for an incremental sync, but will only incrementally return new ledger entries for each customers.
 
@@ -21,9 +22,9 @@ Similarily, the Subscription Usage stream must read all Subscriptions for an inc
 
 ### Note on Incremental Syncs
 
-The Orb API does not allow querying objects based on an `updated_at` time. Therefore, this connector uses the `created_at` field (or the `timeframe_start` field in the Subscription Usage stream) to query for new data since the last sync.
+The Orb API does not allow querying objects based on an `updated_at` time. Therefore, this connector uses the `created_at` field (or the `timeframe_start` field in the Subscription Usage stream, and the `invoice_date` field in the Invoices stream) to query for new data since the last sync.
 
-In order to capture data that has been updated after creation, please run a periodic Full Refresh.
+In order to capture data that has been updated after creation, please run a periodic Full Refresh. For example, an incremental sync does not read an invoice again if it becomes void after the sync, unless its `invoice_date` is in the lookback window.
 
 ### Features
 
@@ -36,7 +37,11 @@ In order to capture data that has been updated after creation, please run a peri
 
 ### Performance considerations
 
-The Orb connector should not run into Orb API limitations under normal usage. Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
+To stay below the [Orb rate limits](https://docs.withorb.com/api-reference/rate-limits), the connector sends at most 9 requests per second to the credits ledger endpoint and at most 9 requests per second to the subscription usage endpoint. It retries a request that Orb rejects with a rate limit error up to 10 times, and waits for the time that Orb gives in the `Retry-After` header.
+
+The Credits Ledger Entries stream sends at least one request for each customer on every sync, so its duration grows with the number of customers. At 9 requests per second, 10,000 customers take about 20 minutes.
+
+Please [create an issue](https://github.com/airbytehq/airbyte/issues) if you see any rate limit issues that are not automatically retried successfully.
 
 :::warning
 The `credit_ledger_entries` stream will now include `events` data. This upgrade uses the `created_at` timestamps from the `credits` to establish a 30-day timeframe, with the earliest `created_at` as the starting point. This restriction is set by the Orb API.
@@ -69,6 +74,10 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                               |
 |---------|------------| -------------------------------------------------------- |-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 2.1.26 | 2026-12-23 | [94622](https://github.com/airbytehq/airbyte/pull/94622) | Fix the `invoices` stream: read void invoices again. They were missing since version 2.0.0. Refresh the `invoices` stream to get void invoices from before the last sync |
+| 2.1.25 | 2026-12-22 | [94605](https://github.com/airbytehq/airbyte/pull/94605) | Read `credits_ledger_entries` faster with a third worker, and limit ledger and subscription usage requests to 9 per second each, and retry them up to 10 times |
+| 2.1.24 | 2026-12-16 | [91425](https://github.com/airbytehq/airbyte/pull/91425) | Upgrade to source-declarative-manifest 7.51.2 and fix the `subscription_usage` stream: read usage for all subscriptions, emit one record per day with usage, request usage in 30-day windows, and apply `end_date` |
+| 2.1.23 | 2026-10-27 | [78910](https://github.com/airbytehq/airbyte/pull/78910) | Update dependencies |
 | 2.1.22 | 2025-05-24 | [60516](https://github.com/airbytehq/airbyte/pull/60516) | Update dependencies |
 | 2.1.21 | 2025-05-10 | [60083](https://github.com/airbytehq/airbyte/pull/60083) | Update dependencies |
 | 2.1.20 | 2025-05-04 | [59524](https://github.com/airbytehq/airbyte/pull/59524) | Update dependencies |

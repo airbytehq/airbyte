@@ -34,9 +34,12 @@ import java.io.InputStream
 import java.math.BigDecimal
 import java.util.concurrent.CompletableFuture
 import kotlin.test.assertEquals
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
+import org.junit.jupiter.api.Assertions.assertSame
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.extension.ExtendWith
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.Arguments
@@ -102,7 +105,7 @@ class BinaryRowInsertBufferTest {
     @ParameterizedTest
     @MethodSource("multiValueMatrix")
     fun `#accumulate serializes, writes and commits multi value fields`(
-        record: Map<String, AirbyteValue>
+        record: Map<String, AirbyteValue>,
     ) {
         val writer = mockk<RowBinaryFormatWriter>(relaxed = true)
         buffer.writer = writer
@@ -137,8 +140,57 @@ class BinaryRowInsertBufferTest {
             clickhouseClient.insert(
                 "`${tableName.namespace}`.`${tableName.name}`",
                 bufferedPayload,
-                ClickHouseFormat.RowBinary
+                ClickHouseFormat.RowBinary,
             )
+        }
+    }
+
+    @Test
+    fun `flush retries a failed insert with the same payload`() = runTest {
+        val payload = byteArrayOf(1, 2, 3)
+        buffer.inner.write(payload)
+        val sent = mutableListOf<List<Byte>>()
+        val response = mockk<InsertResponse>(relaxed = true)
+        every {
+            clickhouseClient.insert(any<String>(), any<InputStream>(), ClickHouseFormat.RowBinary)
+        } answers
+            {
+                sent.add(arg<InputStream>(1).readAllBytes().toList())
+                if (sent.size == 1) {
+                    CompletableFuture.failedFuture(IllegalArgumentException("insert failed"))
+                } else {
+                    CompletableFuture.completedFuture(response)
+                }
+            }
+
+        buffer.flush()
+
+        assertEquals(listOf(payload.toList(), payload.toList()), sent)
+    }
+
+    @Test
+    fun `flush throws the last exception after three failed attempts`() = runTest {
+        val failures = (1..3).map { IllegalStateException("insert failed on attempt $it") }
+        every {
+            clickhouseClient.insert(any<String>(), any<InputStream>(), ClickHouseFormat.RowBinary)
+        } returnsMany failures.map { CompletableFuture.failedFuture(it) }
+
+        assertSame(failures.last(), assertThrows<IllegalStateException> { buffer.flush() })
+        verify(exactly = 3) {
+            clickhouseClient.insert(any<String>(), any<InputStream>(), ClickHouseFormat.RowBinary)
+        }
+    }
+
+    @Test
+    fun `flush does not retry cancellation`() = runTest {
+        val failure = CancellationException("insert cancelled")
+        every {
+            clickhouseClient.insert(any<String>(), any<InputStream>(), ClickHouseFormat.RowBinary)
+        } returns CompletableFuture.failedFuture(failure)
+
+        assertSame(failure, assertThrows<CancellationException> { buffer.flush() })
+        verify(exactly = 1) {
+            clickhouseClient.insert(any<String>(), any<InputStream>(), ClickHouseFormat.RowBinary)
         }
     }
 
@@ -158,8 +210,8 @@ class BinaryRowInsertBufferTest {
                         "field7" to Fixtures.timeWithoutTimezoneValue,
                         "field8" to Fixtures.timestampWithTimezoneValue,
                         "field9" to Fixtures.timestampWithoutTimezoneValue,
-                        "field10" to Fixtures.nullValue
-                    )
+                        "field10" to Fixtures.nullValue,
+                    ),
                 ),
                 Arguments.of(
                     mapOf(
@@ -168,7 +220,7 @@ class BinaryRowInsertBufferTest {
                         "field3" to Fixtures.timeWithTimezoneValue,
                         "field4" to Fixtures.timestampWithTimezoneValue,
                         "field5" to Fixtures.timestampWithoutTimezoneValue,
-                    )
+                    ),
                 ),
                 Arguments.of(
                     mapOf(
@@ -180,7 +232,7 @@ class BinaryRowInsertBufferTest {
                         "field6" to Fixtures.stringValue,
                         "field7" to Fixtures.dateValue,
                         "field8" to Fixtures.nullValue,
-                    )
+                    ),
                 ),
                 Arguments.of(
                     mapOf(
@@ -189,7 +241,7 @@ class BinaryRowInsertBufferTest {
                         "field3" to Fixtures.stringValue,
                         "field4" to Fixtures.stringValue,
                         "field5" to Fixtures.dateValue,
-                    )
+                    ),
                 ),
             )
 
@@ -201,23 +253,23 @@ class BinaryRowInsertBufferTest {
                     mapOf(
                         "field1" to Fixtures.objectValue,
                         "field2" to Fixtures.arrayValue,
-                    )
+                    ),
                 ),
                 Arguments.of(
                     mapOf(
                         "field1" to Fixtures.arrayValue,
                         "field2" to Fixtures.objectValue,
-                    )
+                    ),
                 ),
                 Arguments.of(
                     mapOf(
                         "field1" to Fixtures.arrayValue,
-                    )
+                    ),
                 ),
                 Arguments.of(
                     mapOf(
                         "field1" to Fixtures.objectValue,
-                    )
+                    ),
                 ),
             )
     }

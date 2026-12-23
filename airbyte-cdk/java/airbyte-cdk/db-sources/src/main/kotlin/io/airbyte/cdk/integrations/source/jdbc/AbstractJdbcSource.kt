@@ -34,6 +34,7 @@ import io.airbyte.cdk.db.jdbc.JdbcConstants.JDBC_DECIMAL_DIGITS
 import io.airbyte.cdk.db.jdbc.JdbcConstants.JDBC_IS_NULLABLE
 import io.airbyte.cdk.db.jdbc.JdbcConstants.KEY_SEQ
 import io.airbyte.cdk.db.jdbc.JdbcDatabase
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.JdbcUtils.getFullyQualifiedTableName
 import io.airbyte.cdk.db.jdbc.StreamingJdbcDatabase
@@ -85,6 +86,7 @@ import javax.sql.DataSource
 import org.apache.commons.lang3.tuple.ImmutablePair
 
 private val LOGGER = KotlinLogging.logger {}
+
 /**
  * This class contains helper functions and boilerplate for implementing a source connector for a
  * relational DB source which can be accessed via JDBC driver. If you are implementing a connector
@@ -107,9 +109,27 @@ abstract class AbstractJdbcSource<Datatype>(
         this.sourceOperations = sourceOperations
     }
 
+    /**
+     * Parameter names that `jdbc_url_params` may set on the data source on Airbyte Cloud, in
+     * addition to [JdbcUrlParams.GLOBAL_ALLOWED]; any other name is refused there. Outside Airbyte
+     * Cloud every name is accepted. A connector that accepts no other names returns an empty set.
+     *
+     * The property is abstract so that each connector decides its list when it moves to this CDK
+     * version.
+     */
+    protected abstract val allowedJdbcUrlParams: Set<String>
+
+    /**
+     * What happens on Airbyte Cloud when `jdbc_url_params` has a name outside
+     * [allowedJdbcUrlParams]: [JdbcUrlParams.Enforcement.FAIL] refuses the configuration, and
+     * [JdbcUrlParams.Enforcement.IGNORE_AND_WARN] ignores those names and logs a warning. A
+     * connector adopting an allow list passes `IGNORE_AND_WARN` until its next major version.
+     */
+    protected abstract val jdbcUrlParamsEnforcement: JdbcUrlParams.Enforcement
+
     open fun supportResumableFullRefresh(
         database: JdbcDatabase,
-        airbyteStream: ConfiguredAirbyteStream
+        airbyteStream: ConfiguredAirbyteStream,
     ): Boolean {
         return false
     }
@@ -122,9 +142,9 @@ abstract class AbstractJdbcSource<Datatype>(
                 stream.isResumable =
                     supportResumableFullRefresh(
                         database,
-                        CatalogHelpers.toDefaultConfiguredStream(stream)
+                        CatalogHelpers.toDefaultConfiguredStream(stream),
                     )
-            }
+            },
         )
         return catalog
     }
@@ -133,7 +153,7 @@ abstract class AbstractJdbcSource<Datatype>(
         database: JdbcDatabase,
         airbyteStream: ConfiguredAirbyteStream,
         catalog: ConfiguredAirbyteCatalog?,
-        stateManager: StateManager?
+        stateManager: StateManager?,
     ): InitialLoadHandler<Datatype>? {
         return null
     }
@@ -148,13 +168,13 @@ abstract class AbstractJdbcSource<Datatype>(
         table: TableInfo<CommonField<Datatype>>,
         emittedAt: Instant,
         syncMode: SyncMode,
-        cursorField: Optional<String>
+        cursorField: Optional<String>,
     ): AutoCloseableIterator<AirbyteMessage> {
         if (supportResumableFullRefresh(database, airbyteStream) && syncMode == FULL_REFRESH) {
             val initialLoadHandler =
                 getInitialLoadHandler(database, airbyteStream, catalog, stateManager)
                     ?: throw IllegalStateException(
-                        "Must provide initialLoadHandler for resumable full refresh."
+                        "Must provide initialLoadHandler for resumable full refresh.",
                     )
             return augmentWithStreamStatus(
                 airbyteStream,
@@ -162,8 +182,8 @@ abstract class AbstractJdbcSource<Datatype>(
                     airbyteStream,
                     table,
                     Instant.now(),
-                    Optional.empty()
-                )
+                    Optional.empty(),
+                ),
             )
         }
 
@@ -192,14 +212,14 @@ abstract class AbstractJdbcSource<Datatype>(
                                 autoCloseableIterator,
                                 airbyteStream,
                                 defaultProducer,
-                                StateEmitFrequency(stateEmissionFrequency.toLong(), Duration.ZERO)
+                                StateEmitFrequency(stateEmissionFrequency.toLong(), Duration.ZERO),
                             )
                         },
                         iterator,
                         AirbyteStreamUtils.convertFromNameAndNamespace(
                             airbyteStream.stream.name,
-                            airbyteStream.stream.namespace
-                        )
+                            airbyteStream.stream.namespace,
+                        ),
                     )
             }
         }
@@ -211,14 +231,14 @@ abstract class AbstractJdbcSource<Datatype>(
     }
 
     protected open fun getSourceStateProducerForNonResumableFullRefreshStream(
-        database: JdbcDatabase
+        database: JdbcDatabase,
     ): SourceStateMessageProducer<AirbyteMessage>? {
         return null
     }
 
     open fun augmentWithStreamStatus(
         airbyteStream: ConfiguredAirbyteStream,
-        streamItrator: AutoCloseableIterator<AirbyteMessage>
+        streamItrator: AutoCloseableIterator<AirbyteMessage>,
     ): AutoCloseableIterator<AirbyteMessage> {
         // no-op
         return streamItrator
@@ -230,7 +250,7 @@ abstract class AbstractJdbcSource<Datatype>(
         schemaName: String?,
         tableName: String,
         syncMode: SyncMode,
-        cursorField: Optional<String>
+        cursorField: Optional<String>,
     ): AutoCloseableIterator<AirbyteRecordData> {
         LOGGER.info { "Queueing query for table: $tableName" }
         val airbyteStream = AirbyteStreamUtils.convertFromNameAndNamespace(tableName, schemaName)
@@ -245,7 +265,7 @@ abstract class AbstractJdbcSource<Datatype>(
                                     RelationalDbQueryUtils.getFullyQualifiedTableNameWithQuoting(
                                         schemaName,
                                         tableName,
-                                        quoteString!!
+                                        quoteString!!,
                                     )
 
                                 val wrappedColumnNames =
@@ -254,11 +274,11 @@ abstract class AbstractJdbcSource<Datatype>(
                                         connection,
                                         columnNames,
                                         schemaName,
-                                        tableName
+                                        tableName,
                                     )
                                 val sql =
                                     java.lang.StringBuilder(
-                                        "SELECT $wrappedColumnNames FROM $fullTableName"
+                                        "SELECT $wrappedColumnNames FROM $fullTableName",
                                     )
                                 // if the connector emits intermediate states, the incremental query
                                 // must be sorted by the cursor
@@ -275,17 +295,17 @@ abstract class AbstractJdbcSource<Datatype>(
                                 }
                                 preparedStatement
                             },
-                            sourceOperations::convertDatabaseRowToAirbyteRecordData
+                            sourceOperations::convertDatabaseRowToAirbyteRecordData,
                         )
                     return@Supplier AutoCloseableIterators.fromStream<AirbyteRecordData>(
                         stream,
-                        airbyteStream
+                        airbyteStream,
                     )
                 } catch (e: SQLException) {
                     throw java.lang.RuntimeException(e)
                 }
             },
-            airbyteStream
+            airbyteStream,
         )
     }
 
@@ -314,7 +334,7 @@ abstract class AbstractJdbcSource<Datatype>(
                     if (privileges.isEmpty()) {
                         LOGGER.info { "No table from schema $schema is accessible for the user." }
                         throw ConfigErrorException(
-                            "User lacks privileges to SELECT from any of the tables in schema $schema"
+                            "User lacks privileges to SELECT from any of the tables in schema $schema",
                         )
                     }
                 } else {
@@ -336,7 +356,7 @@ abstract class AbstractJdbcSource<Datatype>(
     @Trace(operationName = AbstractDbSource.Companion.CHECK_TRACE_OPERATION_NAME)
     @Throws(Exception::class)
     override fun getCheckOperations(
-        config: JsonNode?
+        config: JsonNode?,
     ): List<CheckedConsumer<JdbcDatabase, Exception>> {
         return ImmutableList.of(
             CheckedConsumer { database: JdbcDatabase ->
@@ -363,7 +383,7 @@ abstract class AbstractJdbcSource<Datatype>(
     @Throws(Exception::class)
     override fun discoverInternal(
         database: JdbcDatabase,
-        schema: String?
+        schema: String?,
     ): List<TableInfo<CommonField<Datatype>>> {
         val internalSchemas: Set<String> = HashSet(excludedInternalNameSpaces)
         LOGGER.info { "Internal schemas to exclude: $internalSchemas" }
@@ -375,17 +395,17 @@ abstract class AbstractJdbcSource<Datatype>(
                     connection.metaData.getColumns(getCatalog(database), schema, null, null)
                 }, // store essential column metadata to a Json object from the result set about
                 // each column
-                { resultSet: ResultSet -> this.getColumnMetadata(resultSet) }
+                { resultSet: ResultSet -> this.getColumnMetadata(resultSet) },
             )
             .filter(
-                excludeNotAccessibleTables(internalSchemas, tablesWithSelectGrantPrivilege)::test
+                excludeNotAccessibleTables(internalSchemas, tablesWithSelectGrantPrivilege)::test,
             ) // group by schema and table name to handle the case where a table with the same name
             // exists in
             // multiple schemas.
             .groupBy { t: JsonNode ->
                 ImmutablePair.of<String, String>(
                     t.get(INTERNAL_SCHEMA_NAME).asText(),
-                    t.get(INTERNAL_TABLE_NAME).asText()
+                    t.get(INTERNAL_TABLE_NAME).asText(),
                 )
             }
             .values
@@ -402,7 +422,7 @@ abstract class AbstractJdbcSource<Datatype>(
 
     protected fun excludeNotAccessibleTables(
         internalSchemas: Set<String>,
-        tablesWithSelectGrantPrivilege: Set<JdbcPrivilegeDto>?
+        tablesWithSelectGrantPrivilege: Set<JdbcPrivilegeDto>?,
     ): Predicate<JsonNode> {
         return Predicate<JsonNode> { jsonNode: JsonNode ->
             if (tablesWithSelectGrantPrivilege!!.isEmpty()) {
@@ -422,7 +442,7 @@ abstract class AbstractJdbcSource<Datatype>(
     // getPrivilegesTableForCurrentUser()
     protected open fun isNotInternalSchema(
         jsonNode: JsonNode,
-        internalSchemas: Set<String>
+        internalSchemas: Set<String>,
     ): Boolean {
         return !internalSchemas.contains(jsonNode.get(INTERNAL_SCHEMA_NAME).asText())
     }
@@ -430,19 +450,20 @@ abstract class AbstractJdbcSource<Datatype>(
     /**
      * @param resultSet Description of a column available in the table catalog.
      * @return Essential information about a column to determine which table it belongs to and its
-     * type.
+     *   type.
      */
     @Throws(SQLException::class)
     private fun getColumnMetadata(resultSet: ResultSet): JsonNode {
         val fieldMap =
             ImmutableMap.builder<
-                    String, Any
+                    String,
+                    Any,
                 >() // we always want a namespace, if we cannot get a schema, use db name.
                 .put(
                     INTERNAL_SCHEMA_NAME,
                     if (resultSet.getObject(JDBC_COLUMN_SCHEMA_NAME) != null)
                         resultSet.getString(JDBC_COLUMN_SCHEMA_NAME)
-                    else resultSet.getObject(JDBC_COLUMN_DATABASE_NAME)
+                    else resultSet.getObject(JDBC_COLUMN_DATABASE_NAME),
                 )
                 .put(INTERNAL_TABLE_NAME, resultSet.getString(JDBC_COLUMN_TABLE_NAME))
                 .put(INTERNAL_COLUMN_NAME, resultSet.getString(JDBC_COLUMN_COLUMN_NAME))
@@ -458,7 +479,7 @@ abstract class AbstractJdbcSource<Datatype>(
 
     @Throws(Exception::class)
     public override fun discoverInternal(
-        database: JdbcDatabase
+        database: JdbcDatabase,
     ): List<TableInfo<CommonField<Datatype>>> {
         return discoverInternal(database, null)
     }
@@ -472,12 +493,12 @@ abstract class AbstractJdbcSource<Datatype>(
     data class PrimaryKeyAttributesFromDb(
         val streamName: String,
         val primaryKey: String,
-        val keySequence: Int
+        val keySequence: Int,
     )
 
     override fun discoverPrimaryKeys(
         database: JdbcDatabase,
-        tableInfos: List<TableInfo<CommonField<Datatype>>>
+        tableInfos: List<TableInfo<CommonField<Datatype>>>,
     ): Map<String, MutableList<String>> {
         LOGGER.info { "Discover primary keys for tables: ${tableInfos.map { it.name }}" }
         try {
@@ -496,13 +517,13 @@ abstract class AbstractJdbcSource<Datatype>(
                             val streamName =
                                 getFullyQualifiedTableName(
                                     schemaName,
-                                    r.getString(JDBC_COLUMN_TABLE_NAME)
+                                    r.getString(JDBC_COLUMN_TABLE_NAME),
                                 )
                             val primaryKey: String = r.getString(JDBC_COLUMN_COLUMN_NAME)
                             val keySeq: Int = r.getInt(KEY_SEQ)
                             PrimaryKeyAttributesFromDb(streamName, primaryKey, keySeq)
-                        }
-                    )
+                        },
+                    ),
                 )
             if (!tablePrimaryKeys.isEmpty()) {
                 return tablePrimaryKeys
@@ -530,35 +551,35 @@ abstract class AbstractJdbcSource<Datatype>(
                                             connection.metaData.getPrimaryKeys(
                                                 getCatalog(database),
                                                 tableInfo.nameSpace,
-                                                tableInfo.name
+                                                tableInfo.name,
                                             )
                                         },
                                         { r: ResultSet ->
                                             PrimaryKeyAttributesFromDb(
                                                 streamName,
                                                 r.getString(JDBC_COLUMN_COLUMN_NAME),
-                                                r.getInt(KEY_SEQ)
+                                                r.getInt(KEY_SEQ),
                                             )
-                                        }
-                                    )
+                                        },
+                                    ),
                                 )
                             return@toMap primaryKeys.getOrDefault(
                                 streamName,
-                                mutableListOf<String>()
+                                mutableListOf<String>(),
                             )
                         } catch (e: SQLException) {
                             LOGGER.error { "Could not retrieve primary keys for $streamName: $e" }
                             return@toMap mutableListOf<String>()
                         }
-                    }
-                )
+                    },
+                ),
             )
     }
 
     override fun discoverTable(
         database: JdbcDatabase,
         schema: String,
-        tableName: String
+        tableName: String,
     ): TableInfo<CommonField<Datatype>>? {
         LOGGER.info { "Discover table: $schema.$tableName" }
         return database
@@ -566,12 +587,12 @@ abstract class AbstractJdbcSource<Datatype>(
                 { connection: Connection ->
                     connection.metaData.getColumns(getCatalog(database), schema, tableName, null)
                 },
-                { resultSet: ResultSet -> this.getColumnMetadata(resultSet) }
+                { resultSet: ResultSet -> this.getColumnMetadata(resultSet) },
             )
             .groupBy { t: JsonNode ->
                 ImmutablePair.of<String, String>(
                     t.get(INTERNAL_SCHEMA_NAME).asText(),
-                    t.get(INTERNAL_TABLE_NAME).asText()
+                    t.get(INTERNAL_TABLE_NAME).asText(),
                 )
             }
             .values
@@ -599,7 +620,7 @@ abstract class AbstractJdbcSource<Datatype>(
                         object :
                             CommonField<Datatype>(f.get(INTERNAL_COLUMN_NAME).asText(), datatype) {}
                     },
-            cursorFields = extractCursorFields(fields)
+            cursorFields = extractCursorFields(fields),
         )
     }
 
@@ -629,7 +650,7 @@ abstract class AbstractJdbcSource<Datatype>(
                                     RelationalDbQueryUtils.getFullyQualifiedTableNameWithQuoting(
                                         schemaName,
                                         tableName,
-                                        quoteString!!
+                                        quoteString!!,
                                     )
                                 val quotedCursorField: String =
                                     enquoteIdentifier(cursorInfo.cursorField, quoteString)
@@ -643,7 +664,7 @@ abstract class AbstractJdbcSource<Datatype>(
                                             fullTableName,
                                             quotedCursorField,
                                             cursorFieldType,
-                                            cursorInfo.cursor
+                                            cursorInfo.cursor,
                                         )
                                     LOGGER.info {
                                         "Table $tableName cursor count: expected ${cursorInfo.cursorRecordCount}, actual $actualRecordCount"
@@ -661,7 +682,7 @@ abstract class AbstractJdbcSource<Datatype>(
                                         connection,
                                         columnNames,
                                         schemaName,
-                                        tableName
+                                        tableName,
                                     )
 
                                 val sql =
@@ -671,7 +692,7 @@ abstract class AbstractJdbcSource<Datatype>(
                                                 "SELECT $wrappedColumnNames FROM $fullTableName WHERE $quotedCursorField $operator ?"
                                             else ->
                                                 "SELECT $wrappedColumnNames FROM $fullTableName WHERE $quotedCursorField $operator ? AND $quotedCursorField < ?"
-                                        }
+                                        },
                                     )
                                 // if the connector emits intermediate states, the incremental query
                                 // must be sorted by the cursor
@@ -687,7 +708,7 @@ abstract class AbstractJdbcSource<Datatype>(
                                     preparedStatement,
                                     1,
                                     cursorFieldType,
-                                    cursorInfo.cursor!!
+                                    cursorInfo.cursor!!,
                                 )
 
                                 if (cursorInfo.cutoffTime != null) {
@@ -704,7 +725,7 @@ abstract class AbstractJdbcSource<Datatype>(
                         )
                     return@lazyIterator AutoCloseableIterators.fromStream<AirbyteRecordData>(
                         stream,
-                        airbyteStream
+                        airbyteStream,
                     )
                 } catch (e: SQLException) {
                     throw RuntimeException(e)
@@ -725,7 +746,7 @@ abstract class AbstractJdbcSource<Datatype>(
         connection: Connection?,
         columnNames: List<String>,
         schemaName: String?,
-        tableName: String?
+        tableName: String?,
     ): String? {
         return RelationalDbQueryUtils.enquoteIdentifierList(columnNames, quoteString!!)
     }
@@ -736,7 +757,7 @@ abstract class AbstractJdbcSource<Datatype>(
         fullTableName: String?,
         quotedCursorField: String?,
         cursorFieldType: Datatype,
-        cursor: String?
+        cursor: String?,
     ): Long {
         val columnName = getCountColumnName()
         val cursorRecordStatement: PreparedStatement
@@ -750,7 +771,7 @@ abstract class AbstractJdbcSource<Datatype>(
                     "SELECT COUNT(*) AS %s FROM %s WHERE %s = ?",
                     columnName,
                     fullTableName,
-                    quotedCursorField
+                    quotedCursorField,
                 )
             cursorRecordStatement = connection.prepareStatement(cursorRecordQuery)
 
@@ -766,14 +787,16 @@ abstract class AbstractJdbcSource<Datatype>(
 
     @Throws(SQLException::class)
     public override fun createDatabase(config: JsonNode): JdbcDatabase {
-        return createDatabase(config, JdbcDataSourceUtils.DEFAULT_JDBC_PARAMETERS_DELIMITER)
-    }
-
-    @Throws(SQLException::class)
-    fun createDatabase(sourceConfig: JsonNode, delimiter: String): JdbcDatabase {
-        val jdbcConfig = toDatabaseConfig(sourceConfig)
+        // Check jdbc_url_params before toDatabaseConfig, so that connector code never reads a
+        // value this check refuses.
         val connectionProperties =
-            JdbcDataSourceUtils.getConnectionProperties(sourceConfig, delimiter)
+            JdbcUrlParams.parse(
+                config.path(JdbcUtils.JDBC_URL_PARAMS_KEY).asText(""),
+                allowedJdbcUrlParams,
+                checkAllowedNames = isCloudDeployment,
+                jdbcUrlParamsEnforcement,
+            )
+        val jdbcConfig = toDatabaseConfig(config)
         // Create the data source
         val dataSource =
             create(
@@ -786,7 +809,7 @@ abstract class AbstractJdbcSource<Datatype>(
                 driverClassName,
                 jdbcConfig[JdbcUtils.JDBC_URL_KEY].asText(),
                 connectionProperties,
-                getConnectionTimeout(connectionProperties)
+                getConnectionTimeout(connectionProperties),
             )
         // Record the data source so that it can be closed.
         dataSources.add(dataSource)
@@ -796,7 +819,7 @@ abstract class AbstractJdbcSource<Datatype>(
 
         quoteString =
             (if (quoteString == null) database.metaData.identifierQuoteString else quoteString)
-        database.sourceConfig = sourceConfig
+        database.sourceConfig = config
         database.databaseConfig = jdbcConfig
         return database
     }
@@ -823,14 +846,14 @@ abstract class AbstractJdbcSource<Datatype>(
                 } catch (e: Exception) {
                     LOGGER.warn(e) { "Unable to close data source." }
                 }
-            }
+            },
         )
         dataSources.clear()
     }
 
     protected fun identifyStreamsToSnapshot(
         catalog: ConfiguredAirbyteCatalog,
-        stateManager: StateManager
+        stateManager: StateManager,
     ): List<ConfiguredAirbyteStream> {
         val alreadySyncedStreams = stateManager.cdcStateManager.initialStreamsSynced
         if (
@@ -849,7 +872,7 @@ abstract class AbstractJdbcSource<Datatype>(
             .filter { c: ConfiguredAirbyteStream -> c.syncMode == INCREMENTAL }
             .filter { stream: ConfiguredAirbyteStream ->
                 newlyAddedStreams.contains(
-                    AirbyteStreamNameNamespacePair.fromAirbyteStream(stream.stream)
+                    AirbyteStreamNameNamespacePair.fromAirbyteStream(stream.stream),
                 )
             }
             .map { `object`: ConfiguredAirbyteStream -> Jsons.clone(`object`) }
@@ -865,7 +888,7 @@ abstract class AbstractJdbcSource<Datatype>(
         @VisibleForTesting
         @JvmStatic
         fun aggregatePrimateKeys(
-            entries: List<PrimaryKeyAttributesFromDb>
+            entries: List<PrimaryKeyAttributesFromDb>,
         ): Map<String, MutableList<String>> {
             val result: MutableMap<String, MutableList<String>> = HashMap()
             entries

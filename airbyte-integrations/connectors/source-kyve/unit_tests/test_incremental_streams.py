@@ -40,8 +40,8 @@ def test_stream_slices(patch_incremental_base_class):
     # TODO: replace this with your input parameters
     inputs = {"sync_mode": SyncMode.incremental, "cursor_field": [], "stream_state": {}}
     # TODO: replace this with your expected stream slices list
-    expected_stream_slice = [None]
-    assert stream.stream_slices(**inputs) == expected_stream_slice
+    expected_stream_slice = [{}]
+    assert list(stream.stream_slices(**inputs)) == expected_stream_slice
 
 
 def test_supports_incremental(patch_incremental_base_class, mocker):
@@ -57,6 +57,5 @@ def test_source_defined_cursor(patch_incremental_base_class):
 
 def test_stream_checkpoint_interval(patch_incremental_base_class):
     stream = IncrementalKyveStream(config, pool_data)
-    # TODO: replace this with your expected checkpoint interval
-    expected_checkpoint_interval = None
+    expected_checkpoint_interval = 1000
     assert stream.state_checkpoint_interval == expected_checkpoint_interval

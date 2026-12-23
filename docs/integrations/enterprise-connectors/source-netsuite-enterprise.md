@@ -4,108 +4,111 @@ enterprise-connector: true
 ---
 # Source NetSuite
 
-Airbyte’s incubating NetSuite enterprise source connector currently offers Full Refresh and cursor-based Incremental syncs for streams.
+The NetSuite enterprise source connector syncs data from NetSuite2.com through SuiteAnalytics Connect.
 
 ## Features
 
-| Feature           | Supported?\(Yes/No\) | Notes |
-| :---------------- | :------------------- | :---- |
-| Full Refresh Sync | Yes                  |       |
-| Incremental Sync  | Yes                  |       |
+| Sync mode | Supported | Notes |
+| :--- | :--- | :--- |
+| Full Refresh | Yes | Reads all rows in the selected streams. |
+| Incremental | Yes, for streams with an eligible cursor column | Select a cursor column that tracks inserts and updates. |
+
+## Streams
+
+Airbyte discovers streams from the tables and views available to your NetSuite role rather than using a fixed list. For record types and fields available to your role through NetSuite's APIs, use the Records Catalog in NetSuite. See [Connect Data Source](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/chapter_N752122.html). To check which tables and columns are available through SuiteAnalytics Connect, use the [`oa_tables` and `oa_columns` system tables](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4407755805.html). If a table or column is missing, verify that your role has access to it in NetSuite, then refresh the source schema in Airbyte.
 
 ## Prerequisites
 
-- Dedicated read-only Airbyte user with read-only access to tables needed for replication
-- A NetSuite environment using **SuiteAnalytics Connect** and the **NetSuite2.com** data source for integrations
-- Airbyte does not support connecting over SSL using custom Certificate Authority (CA)
+- A NetSuite account with **SuiteAnalytics Connect** enabled and access to the **NetSuite2.com** data source.
+- A dedicated NetSuite user with a role that has read access to the data you want to sync. Give the role the [**SuiteAnalytics Connect** permission](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4102771016.html) and the permissions required by your authentication method.
 
-## Setup Guide
+Roles with IP address restrictions can't access NetSuite2.com through SuiteAnalytics Connect. The **Administrator** role can connect only with OAuth 2.0. See [NetSuite2.com access restrictions](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162885566786.html).
 
-### Requirements
+## Set up the connector
 
-- **Host:** Service hostname
-- **Port:** Service port (Typically 1708)
-- **Account ID:** Identifies the NetSuite account (not the individual user account)
-- **Authentication method:** Select between username and password or token based authentication to connect with a NetSuite user account to connect with Airbyte. See details below.
-- **Role**: A user role with sufficient access on NetSuite for all tables to be replicated and is assigned to the user account
+### Connection settings
 
-To find details such as host, port, Account ID and role go on NetSuite home page, scroll down to Settings at the bottom left and click "Set Up SuiteAnalytics Connect".
+In NetSuite, select **Set Up Analytics Connect** under **Settings** on the home page to open the **SuiteAnalytics Connect Driver Download** page. Under **Your Configuration**, find **Service Host**, **Service Port**, **Account ID**, and **Role ID**.
 
-![NetSuite Setup](/assets/docs/enterprise-connectors/netsuite-setup.png)
+- **Host**: the service hostname or a single IPv4 or IPv6 address, without a scheme, port, or path.
+- **Port**: the service port, `1708` for SuiteAnalytics Connect. Enter the port here, not in **Host**. Airbyte accepts port numbers from `1` to `65535`.
+- **Account ID**: the ID of the NetSuite account, not of the individual user. Use up to 63 letters, digits, underscores, or hyphens. Start and end with a letter or digit. Airbyte trims surrounding spaces.
+- **Role ID**: the numeric ID of the role assigned to your NetSuite user. Airbyte trims surrounding spaces.
+- **User**: your NetSuite user's email address. Airbyte requires this field for all authentication methods.
+- **Authentication Method**: choose **Password Authentication**, **Token Based Authentication**, or **OAuth2 Authentication** and follow the setup steps below.
 
-Note: the role controls what is visible and not to the connector. At a minimum the "SuiteAnalytics Connect" permission is required to connect to SuiteAnalytics over JDBC, as described in [NetSuite SuiteAnalytics documentations](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4102771016.html#To-set-up-SuiteAnalytics-Connect-permissions-using-Manage-Roles%3A)
+A Host, Port, Account ID, or Role ID value that doesn't meet these rules returns a configuration error.
 
-### Authentication Methods
+![SuiteAnalytics Connect settings in NetSuite](/assets/docs/enterprise-connectors/netsuite-setup.png)
 
-Source NetSuite supports all authentication methods in SuiteAnalytics connect: username and password, Token Based Authentication (TBA) and OAuth 2.0 based authentication.
+### Authentication methods
 
-#### Username and Password
+Oracle [recommends OAuth 2.0 for SuiteAnalytics Connect](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0907011905.html). After you enter your connection and authentication settings, test and save the source in Airbyte.
 
-Fill in the username and password of the NetSuite user account.
-Ensure that the Role ID is assigned to this user (this can be done in the NetSuite UI by navigating to Setup > Users/Roles > Manage Users and selecting the user). The role must have sufficient permissions to access all the tables you want to replicate.
+#### Username and password
 
-#### Token Based Authentication (TBA)
+Enter the NetSuite user's password in **Password**. To verify that the user has the role you specified, open **Setup > Users/Roles > Manage Users** in NetSuite and select the user.
 
-Airbyte requires the following details in order to set up TBA:
-- **Client ID (Consumer Key)**
-- **Client Secret (Consumer Secret)**
-- **Token ID**
-- **Token Secret**
+Password authentication doesn't work with a role that requires two-factor authentication. Use OAuth 2.0 instead.
 
-The values are generated on netsuite as follows:
+#### Token-based authentication {#token-based-authentication-tba}
 
-1. Confirm the following features are enabled in NetSuite (Setup > Company > Enable Features > SuiteCloud)
-   - Client SuiteScript
-   - Server SuiteScript
-   - Token Based Authentication
-2. Create an Integration Record (Setup > Integration > Manage Integrations > New)
-   - Check the "Token Based Authentication" box only. (No need for TBA Authorization Flow)
-   - Upon creation copy and save the Consumer Key and Consumer Secret.
-3. Create an access token (Setup > Users/Roles > Access Tokens > New)
-   - Select the application you just created - this is the integration record name created in step 2.
-   - Select the user you want to use for the token. This user must have a role with the "Log in using Access Tokens" permission, in addition to "SuiteAnalytics Connect".
-   - Select the role you want to use for the token. **This would typically be the "Data Warehouse Integrator" role**.
-   - Upon creation copy and save the Token ID and Token Secret values.
-4. On the Airbyte source-netsuite's config page fill-in the Client ID, Client Secret, Token ID and Token Secret values and the role ID for the role the token was created for in step 3.
-5. Confirm NetSuite is accessible by clicking the "Test and save" button.
+1. In NetSuite, go to **Setup > Company > Enable Features > SuiteCloud**. Enable **Token-based Authentication**.
+2. Go to **Setup > Integration > Manage Integrations > New**. Create an integration record with only **Token-based Authentication** selected. Save the **Consumer Key** and **Consumer Secret**.
+3. Go to **Setup > Users/Roles > Access Tokens > New**. Select the integration record you created, the NetSuite user, and a role with **Log in using Access Tokens** and **SuiteAnalytics Connect** permissions. Save the **Token ID** and **Token Secret**.
+4. In Airbyte, enter the **Consumer Key**, **Consumer Secret**, **Token ID**, and **Token Secret**. Use the **Role ID** of the role you selected when creating the access token.
 
-#### OAuth 2.0 Based Authentication
+See [Oracle's token-based authentication requirements for SuiteAnalytics Connect](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_163239880280.html) for more details.
 
-Airbyte requires the following details in order to set up OAuth 2.0 Based Authentication:
-- **Client ID (Consumer Key)**
-- **Certificate ID**
-- **Private Key**
+#### OAuth 2.0 authentication
 
-The process of setting up OAuth 2.0 for NetSuite SuiteAnalytics Connect is as follows:
+1. Confirm that NetSuite has **OAuth 2.0** on. NetSuite turns it on automatically when you enable **SuiteAnalytics Connect**.
+2. Go to **Setup > Integration > Manage Integrations > New**. Create an integration record and select **Client Credentials (Machine to Machine) Grant** and the **SuiteAnalytics Connect** scope. You don't need the authorization code grant. Save the **Consumer Key**.
+3. Assign the NetSuite user the **Data Warehouse Integrator** role or a custom role. Make sure the role has **Log in Using OAuth 2.0 Access Tokens** and **SuiteAnalytics Connect** permissions, plus read access to the data you want to sync.
+4. Prepare an X.509 certificate and its matching private key. NetSuite requires an RSA key of 3072 or 4096 bits or an elliptic curve key on P-256, P-384, or P-521. NetSuite limits certificate validity to two years. For RSA keys, Airbyte signs OAuth 2.0 client assertions with probabilistic signature scheme padding: `PS256`, `PS384`, or `PS512`. See [Oracle's certificate requirements](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/subsect_162755332391.html) or use this example to generate an elliptic curve key and certificate:
 
-1. Confirm the following features are enabled in NetSuite (Setup > Company > Enable Features > SuiteCloud)
-    - Client SuiteScript
-    - Server SuiteScript
-    - OAUTH 2.0
-2. Create an Integration Record (Setup > Integration > Manage Integrations > New)
-    - Under OAuth 2.0 Check the "Client Credentials (Machine to Machine) Grant" box only. (No need for Authorization Code grant)
-    - Check the "SuiteAnalytics Connect" scope.
-    - Upon creation copy and save the Consumer Key.
-3. Set Permission (Setup > Users/Roles > Manage Users)
-    - Select or create the user you want to use for the token. This user must have a role with the "Log in using Access Tokens" permission, in addition to "SuiteAnalytics Connect".
-    - Select or create the role you want to use for the token. **This would typically be the "Data Warehouse Integrator" role**.
-4. Generate or upload the public key of a public/private key pair to NetSuite (Setup > Integration > Manage Authentication > OAuth 2.0 Client Credentials Setup)
-    - In case you need to generate a new key pair, the following OpenSSL command can be used:
+   ```bash
+   openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 365 -out public.pem -keyout private.pem
+   ```
 
-      ```bash
-            openssl req -new -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -pkeyopt ec_param_enc:named_curve -nodes -days 365 -out public.pem -keyout private.pem
-      ```
+5. Go to **Setup > Integration > Manage Authentication > OAuth 2.0 Client Credentials (M2M) Setup** and click **Create New**. Select the user, role, and integration record, then upload the public certificate (`public.pem` if you used the example). Save the mapping and copy the **Certificate ID**.
+6. In Airbyte, enter the **Consumer Key**, **Certificate ID**, and **Role ID** for the role in the mapping. Paste the contents of the matching private key file in **OAuth2 Private Key**.
 
-      Airbyte supports all key types supported by NetSuite.
-    - Upload the public key to NetSuite and save the Certificate ID.
-5. On the Airbyte source-netsuite's config page fill-in the Consumer key, Certificate ID and the role ID for the role the token was created or selected in step 3.
-6. Upload the private key that was generated in step 4.
-7. Confirm NetSuite is accessible by clicking the "Test and save" button.
+See [Oracle's OAuth 2.0 requirements for SuiteAnalytics Connect](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0907012731.html) for more details.
 
-Please consult the [NetSuite OAuth 2.0 for Connect documentation](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/article_0907012138.html) for further details.
+### Optional settings
 
+- **SSH Tunnel Method**: choose a direct connection or configure an SSH tunnel to reach the NetSuite host. With a tunnel, the driver connects to the local end of the tunnel, so add `HostNameInCertificate=<your service host>` to **JDBC URL Params** so the driver can match the server certificate.
+- **Concurrency**: the maximum number of concurrent queries, `1` by default. Each SuiteAnalytics Connect session can run one query at a time. The connection limit varies, and more than 50 open connections can cause errors. If connections fail after you increase concurrency, reduce it. See [SuiteAnalytics Connect connection limits](https://docs.oracle.com/en/cloud/saas/netsuite/ns-online-help/section_4153627846.html).
+- **Checkpoint Target Time Interval**: the target number of seconds between sync checkpoints, when possible. The default is `300`.
 
+### JDBC URL Params
 
+Enter optional NetSuite driver properties as `key=value` pairs separated by `&`, for example `queryTimeout=60&loginTimeout=30`.
 
+The connector encrypts the connection and doesn't support custom certificate authorities. The following properties return a configuration error:
 
+- Properties that name another server, a trust store file, a library path, a log or trace file, or other credentials.
+- The properties `ServerName`, `PortNumber`, `CustomProperties`, `user`, and `password`, when their value differs from the configured field. With token-based authentication, this also applies to `client_id`, `client_secret`, `token_id`, and `token_secret`. The connector accepts a value that matches the configured field.
 
+The connector ignores names that aren't driver properties, or that have no effect in this driver, and writes a warning to the log.
+
+## Changelog
+
+<details>
+  <summary>Expand to review</summary>
+
+| Version | Date       | Pull Request                                                    | Subject                                                                                                 |
+|:--------|:-----------|:----------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------|
+| 0.3.5   | 2026-12-09 | [522](https://github.com/airbytehq/airbyte-enterprise/pull/522) | Validate Host, Port, Account ID, Role ID, and driver properties                                         |
+| 0.3.4   | 2026-11-16 | [480](https://github.com/airbytehq/airbyte-enterprise/pull/480) | Read `TransactionAccountingLine` snapshots in transaction ID ranges to prevent repeated reads           |
+| 0.3.3   | 2026-10-17 | [472](https://github.com/airbytehq/airbyte-enterprise/pull/472) | Upgrade the Bulk Connector Development Kit to 1.1.22                                                    |
+| 0.3.2   | 2026-10-08 | [466](https://github.com/airbytehq/airbyte-enterprise/pull/466) | Persist the `transactionLine` cursor ceiling in grid checkpoints so a retried attempt doesn't miss rows |
+| 0.3.1   | 2026-08-17 | [461](https://github.com/airbytehq/airbyte-enterprise/pull/461) | Non-splittable `transactionLine` grid partitions                                                        |
+| 0.3.0   | 2026-08-17 | [455](https://github.com/airbytehq/airbyte-enterprise/pull/455) | Read `transactionLine` through a fixed `uniquekey` range grid                                           |
+| 0.2.7   | 2026-05-06 | [429](https://github.com/airbytehq/airbyte-enterprise/pull/429) | Make spec `additionalPropertiesMap` non-required                                                        |
+| 0.2.6   | 2026-01-08 | [339](https://github.com/airbytehq/airbyte-enterprise/pull/339) | Fix `transactionLine` incremental sync timing out on `SELECT MAX`                                       |
+| 0.2.5   | 2026-01-07 | [301](https://github.com/airbytehq/airbyte-enterprise/pull/301) | Set a max limit on the number of rows pulled by each query                                              |
+| 0.2.4   | -          | -                                                               | Previous changes                                                                                        |
+
+</details>

@@ -35,38 +35,39 @@ definitions:
     authenticator:
       $ref: "#/definitions/bearer_authenticator"
     http_method: GET
+    use_tcp_keepalive: true
+    connect_timeout_in_seconds: 30
+    read_timeout_in_seconds: 80
     request_headers:
       Stripe-Version: "2022-11-15"
       Stripe-Account: '{{ config.get("account_id") }}'
     error_handler:
-      type: CompositeErrorHandler
-      error_handlers:
-        - type: DefaultErrorHandler
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 403
-              error_message: >-
-                {{ response['error']['message'] }}
-        - type: DefaultErrorHandler
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 400
-              error_message: >-
-                {{ response['error']['message'] }}
-        - type: DefaultErrorHandler
-          response_filters:
-            - type: HttpResponseFilter
-              action: IGNORE
-              http_codes:
-                - 404
-              error_message: >-
-                Data was not found. Error message: {{ response['error']['message'] }} If this is a path for getting 
-                child attributes like /v1/checkout/sessions/<session_id>/line_items when running the incremental sync, 
-                you may safely ignore this warning.
+      type: DefaultErrorHandler
+      response_filters:
+        - $ref: "#/definitions/ignore_403_filter"
+        - type: HttpResponseFilter
+          action: IGNORE
+          http_codes:
+            - 400
+          error_message: >-
+            {{ response['error']['message'] }}
+        - $ref: "#/definitions/ignore_404_filter"
+  ignore_403_filter:
+    type: HttpResponseFilter
+    action: IGNORE
+    http_codes:
+      - 403
+    error_message: >-
+      {{ response['error']['message'] }}
+  ignore_404_filter:
+    type: HttpResponseFilter
+    action: IGNORE
+    http_codes:
+      - 404
+    error_message: >-
+      Data was not found. Error message: {{ response['error']['message'] }} If this is a path for getting 
+      child attributes like /v1/checkout/sessions/<session_id>/line_items when running the incremental sync, 
+      you may safely ignore this warning.
   bearer_authenticator:
     type: BearerAuthenticator
     api_token: "{{ config['client_secret'] }}"
@@ -195,6 +196,17 @@ definitions:
       datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
       datetime_format: "%Y-%m-%dT%H:%M:%SZ"
 
+  # A Connect platform's /v1/events never carries connected-account events, so accounts reads the list by created.
+  # The start defaults to 2010 so a full refresh keeps covering every account, and accounts_start_date lets a user
+  # move it; fixed step so num_workers reads windows in parallel.
+  accounts_cursor:
+    $ref: "#/definitions/entity_with_slice_cursor"
+    step: P30D
+    start_datetime:
+      type: MinMaxDatetime
+      datetime: "{{ format_datetime(config.get('accounts_start_date', '2010-01-01T00:00:00Z'), '%Y-%m-%dT%H:%M:%S%z') }}"
+      datetime_format: "%Y-%m-%dT%H:%M:%S%z"
+
   # Events flow components
   events_based_stream:
     $ref: "#/definitions/base_stream"
@@ -219,7 +231,7 @@ definitions:
               - data
               - object
               - updated
-            value: "{{ record.get('updated', record.get('created', now_utc().timestamp())) | int }}"
+            value: "{{ (record.get('updated', record.get('created', now_utc().timestamp())) | int) - (1 if record.get('type', '').endswith('.created') else 0) }}"
             value_type: integer
         condition: "{{ record.get('data', {}).get('object', False) }}"
       - type: DpathFlattenFields
@@ -227,6 +239,123 @@ definitions:
           - data
           - object
         replace_record: true
+
+  hydrated_events_based_stream:
+    $ref: "#/definitions/base_stream"
+    primary_key:
+      - id
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/base_requester"
+        path: "{{ stream_partition.object_id[0] }}"
+        request_parameters: {}
+        # Narrower than base_requester on purpose: a reread of a deleted object 404s and must be skipped,
+        # but 400/403 on a reread means a bad path or a permission problem and must not be swallowed.
+        error_handler:
+          type: DefaultErrorHandler
+          response_filters:
+            - type: HttpResponseFilter
+              action: IGNORE
+              http_codes:
+                - 404
+              error_message: >-
+                Object no longer exists; skipping hydration. {{ response['error']['message'] }}
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+        transform_before_filtering: true
+        schema_normalization: Default
+      partition_router:
+        # `deduplicate` relies on the CDK's global `seen_keys` set: grouping_partition_router deduplicates
+        # across the whole stream, not per group, despite what its docstring suggests. So group_size 1 plus
+        # deduplicate true means exactly one hydration request per unique object id in the sync.
+        type: GroupingPartitionRouter
+        group_size: 1
+        deduplicate: true
+        underlying_partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              parent_key: id
+              partition_field: object_id
+              stream:
+                $ref: "#/definitions/events_based_stream"
+              incremental_dependency: true
+              extra_fields:
+                - ["updated"]
+                - ["is_deleted"]
+    incremental_sync:
+      $ref: "#/definitions/entity_single_slice_cursor"
+      global_substream_cursor: true
+    transformations:
+      - type: AddFields
+        fields:
+          - path:
+              - updated
+            value: "{{ stream_slice.extra_fields['updated'][0] | int }}"
+            value_type: integer
+      - type: AddFields
+        fields:
+          - path:
+              - is_deleted
+            value: "{{ True }}"
+        condition: "{{ stream_slice.extra_fields['is_deleted'][0] }}"
+
+  hydrated_events_based_collection_stream:
+    $ref: "#/definitions/base_stream"
+    primary_key:
+      - id
+    retriever:
+      $ref: "#/definitions/base_retriever"
+      requester:
+        $ref: "#/definitions/base_requester"
+        path: "{{ stream_partition.object_id[0] }}"
+        request_parameters: {}
+        # See hydrated_events_based_stream: only 404 is ignorable on a reread, 400/403 must surface.
+        error_handler:
+          type: DefaultErrorHandler
+          response_filters:
+            - type: HttpResponseFilter
+              action: IGNORE
+              http_codes:
+                - 404
+              error_message: >-
+                Object no longer exists; skipping hydration. {{ response['error']['message'] }}
+      partition_router:
+        type: GroupingPartitionRouter
+        group_size: 1
+        deduplicate: true
+        underlying_partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              parent_key: id
+              partition_field: object_id
+              stream:
+                $ref: "#/definitions/events_based_stream"
+              incremental_dependency: true
+              extra_fields:
+                - ["updated"]
+                - ["is_deleted"]
+    incremental_sync:
+      $ref: "#/definitions/entity_single_slice_cursor"
+      global_substream_cursor: true
+    transformations:
+      - type: AddFields
+        fields:
+          - path:
+              - updated
+            value: "{{ stream_slice.extra_fields['updated'][0] | int }}"
+            value_type: integer
+      - type: AddFields
+        fields:
+          - path:
+              - is_deleted
+            value: "{{ True }}"
+        condition: "{{ stream_slice.extra_fields['is_deleted'][0] }}"
 
   events_objects_retriever:
     type: SimpleRetriever
@@ -982,31 +1111,28 @@ definitions:
             $ref: "#/schemas/top_ups"
 
     accounts:
-      type: StateDelegatingStream
-      api_retention_period: "{{ 'P30D' if 'accounts' in config.get('api_retention_streams', []) else '' }}"
+      $ref: "#/definitions/entity_restricted_stream"
+      retriever:
+        $ref: "#/definitions/base_retriever"
+        partition_router:
+          # A single static partition makes the cursor a ConcurrentPerPartitionCursor in global mode:
+          # created windows still run in parallel, but no STATE is emitted until the walk completes,
+          # so a killed attempt restarts instead of resuming from a checkpoint the now_utc() fallback
+          # could push ahead of windows still being read. Same pattern as bank_accounts.
+          type: ListPartitionRouter
+          cursor_field: accounts_walk
+          values:
+            - all
+      incremental_sync:
+        $ref: "#/definitions/accounts_cursor"
+        global_substream_cursor: true
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/accounts"
       $parameters:
         name: accounts
-      full_refresh_stream:
-        $ref: "#/definitions/entity_restricted_stream"
-        retriever:
-          $ref: "#/definitions/base_retriever"
-          $parameters:
-            path: accounts
-        schema_loader:
-          type: InlineSchemaLoader
-          schema:
-            $ref: "#/schemas/accounts"
-      incremental_stream:
-        $ref: "#/definitions/events_based_stream"
-        retriever:
-          $ref: "#/definitions/events_objects_retriever"
-          $parameters:
-            request_parameters:
-              types[]: '{{["account.updated", "account.external_account.created", "account.external_account.updated", "account.external_account.deleted"]}}'
-        schema_loader:
-          type: InlineSchemaLoader
-          schema:
-            $ref: "#/schemas/accounts"
+        path: accounts
 
     checkout_sessions:
       type: StateDelegatingStream
@@ -1167,6 +1293,12 @@ definitions:
         $ref: "#/definitions/base_retriever"
         $parameters:
           path: customers/{{ stream_partition.customer_id }}/balance_transactions
+        requester:
+          $ref: "#/definitions/base_requester"
+          error_handler:
+            type: DefaultErrorHandler
+            response_filters:
+              - $ref: "#/definitions/ignore_404_filter"
         partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -1174,7 +1306,55 @@ definitions:
               parent_key: id
               partition_field: customer_id
               stream:
-                $ref: "#/definitions/streams/customers"
+                $ref: "#/definitions/events_based_stream"
+                $parameters:
+                  name: cbt_customer_events
+                retriever:
+                  $ref: "#/definitions/events_objects_retriever"
+                  requester:
+                    $ref: "#/definitions/base_requester"
+                    path: events
+                    # must not IGNORE 400/403: an ignored events response would miss a customer update or delete
+                    error_handler:
+                      type: DefaultErrorHandler
+                      response_filters:
+                        - $ref: "#/definitions/ignore_404_filter"
+                  $parameters:
+                    request_parameters:
+                      types[]: '{{["customer.updated", "customer.deleted"]}}'
+                schema_loader:
+                  type: InlineSchemaLoader
+                  schema:
+                    $ref: "#/schemas/customers"
+                incremental_sync:
+                  $ref: "#/definitions/events_read_slice_cursor"
+                  lookback_window: P0D
+              incremental_dependency: true
+            - type: ParentStreamConfig
+              parent_key: id
+              partition_field: customer_id
+              stream:
+                $ref: "#/definitions/entity_stream"
+                $parameters:
+                  name: customers
+                retriever:
+                  $ref: "#/definitions/base_retriever"
+                  requester:
+                    $ref: "#/definitions/base_requester"
+                    # must not IGNORE 400/403: an ignored window or page would let the low-water mark move past unread customers
+                    error_handler:
+                      type: DefaultErrorHandler
+                      response_filters:
+                        - $ref: "#/definitions/ignore_404_filter"
+                  $parameters:
+                    path: customers
+                schema_loader:
+                  type: InlineSchemaLoader
+                  schema:
+                    $ref: "#/schemas/customers"
+                incremental_sync:
+                  $ref: "#/definitions/entity_with_slice_cursor"
+                  step: P7D
               incremental_dependency: true
       # This stream is not truly incremental on the child level.
       # We're configuring it this way to support incremental syncs on the parent only,
@@ -1183,6 +1363,9 @@ definitions:
         $ref: "#/definitions/entity_single_slice_cursor"
         cursor_field: created
         global_substream_cursor: true
+      state_migrations:
+        - type: CustomStateMigration
+          class_name: source_declarative_manifest.components.CustomerBalanceTransactionsEventsParentStateMigration
       transformations:
         - type: RemoveFields
           field_pointers:
@@ -1468,6 +1651,8 @@ definitions:
           requester:
             $ref: "#/definitions/base_requester"
             path: events
+            request_parameters:
+              types[]: '{{["invoice.created", "invoice.deleted", "invoice.updated"]}}'
           record_selector:
             type: RecordSelector
             extractor:
@@ -1482,33 +1667,66 @@ definitions:
                   - lines
                   - data
                 remain_original_record: true
+                truncation_indicator_path:
+                  - data
+                  - object
+                  - lines
+                  - has_more
+                truncated_list_retriever:
+                  type: SimpleRetriever
+                  requester:
+                    $ref: "#/definitions/base_requester"
+                    path: invoices/{{ stream_slice['parent_record']['data']['object']['id'] }}/lines
+                  record_selector:
+                    type: RecordSelector
+                    extractor:
+                      type: DpathExtractor
+                      field_path:
+                        - data
+                  paginator:
+                    $ref: "#/definitions/base_paginator"
             transform_before_filtering: true
           paginator:
             $ref: "#/definitions/base_paginator"
-          $parameters:
-            request_parameters:
-              types[]: '{{["invoice.created", "invoice.deleted", "invoice.updated"]}}'
         schema_loader:
           type: InlineSchemaLoader
           schema:
             $ref: "#/schemas/invoice_line_items"
         transformations:
+          # Events render lines at the account's default Stripe API version. Before 2019-12-03, line ids are legacy
+          # (ii_/sub_/su_/sli_; sub_ and su_ are the subscription id) and the il_ id is in `unique_id`.
+          # Keep `unique_id` and `unique_line_item_id` on the record (undeclared, so the platform drops them).
+          # Pinned-version /lines records have no `unique_id` (no-op).
+          - type: AddFields
+            fields:
+              - path:
+                  - subscription
+                value: "{{ record.get('id') }}"
+                value_type: string
+            condition: "{{ record.get('unique_id') and record.get('type') == 'subscription' and not record.get('subscription') and (record.get('id') or '').startswith(('sub_', 'su_')) }}"
+          - type: AddFields
+            fields:
+              - path:
+                  - id
+                value: "{{ record.get('unique_id') }}"
+                value_type: string
+            condition: "{{ record.get('unique_id') }}"
           - type: AddFields
             fields:
               - path:
                   - is_deleted
                 value: "{{ True }}"
-            condition: "{{ record.get('original_record', {}).get('type', '').endswith('.deleted') }}"
+            condition: "{{ (record.get('original_record') or {}).get('type', '').endswith('.deleted') }}"
           - type: AddFields
             fields:
               - path:
                   - invoice_updated
-                value: "{{ (record['original_record'].get('updated') or record['original_record'].get('created') or record['original_record'].get('data', {}).get('object', {}).get('updated') or record['original_record'].get('data', {}).get('object', {}).get('created') or now_utc().timestamp()) | int }}"
+                value: "{{ (((record.get('original_record') or {}).get('updated') or (record.get('original_record') or {}).get('created') or (record.get('original_record') or {}).get('data', {}).get('object', {}).get('updated') or (record.get('original_record') or {}).get('data', {}).get('object', {}).get('created') or now_utc().timestamp()) | int) - (1 if (record.get('original_record') or {}).get('type', '').endswith('.created') else 0) }}"
                 value_type: integer
               - path:
                   - invoice_id
-                value: "{{ record['original_record'].get('data', {}).get('object', {}).get('id') }}"
-            condition: "{{ record.get('original_record') }}"
+                value: "{{ (record.get('original_record') or {}).get('data', {}).get('object', {}).get('id') }}"
+            condition: "{{ (record.get('original_record') or {}) != {} }}"
           - type: RemoveFields
             field_pointers:
               - - original_record
@@ -1666,14 +1884,14 @@ definitions:
               - path:
                   - is_deleted
                 value: "{{ True }}"
-            condition: "{{ record.get('original_record', {}).get('type', '').endswith('.deleted') }}"
+            condition: "{{ (record.get('original_record') or {}).get('type', '').endswith('.deleted') }}"
           - type: AddFields
             fields:
               - path:
                   - subscription_updated
-                value: "{{ (record['original_record'].get('updated') or record['original_record'].get('created') or record['original_record'].get('data', {}).get('object', {}).get('updated') or record['original_record'].get('data', {}).get('object', {}).get('created') or now_utc().timestamp()) | int }}"
+                value: "{{ (((record.get('original_record') or {}).get('updated') or (record.get('original_record') or {}).get('created') or (record.get('original_record') or {}).get('data', {}).get('object', {}).get('updated') or (record.get('original_record') or {}).get('data', {}).get('object', {}).get('created') or now_utc().timestamp()) | int) - (1 if (record.get('original_record') or {}).get('type', '').endswith('.created') else 0) }}"
                 value_type: integer
-            condition: "{{ record.get('original_record') }}"
+            condition: "{{ (record.get('original_record') or {}) != {} }}"
           - type: RemoveFields
             field_pointers:
               - - original_record
@@ -1691,13 +1909,42 @@ definitions:
           type: SimpleRetriever
           requester:
             $ref: "#/definitions/base_requester"
-            path: customers/{{ stream_partition.customer_id }}/bank_accounts
+            path: customers
+            request_parameters:
+              expand[]: '{{["data.sources"]}}'
+            # this stream must not IGNORE HTTP 400, because an ignored 400 on a customers request would silently drop a whole created-date slice (400s here only come from malformed requests)
+            error_handler:
+              type: DefaultErrorHandler
+              response_filters:
+                - $ref: "#/definitions/ignore_403_filter"
+                - $ref: "#/definitions/ignore_404_filter"
           record_selector:
             type: RecordSelector
             extractor:
               type: DpathExtractor
               field_path:
                 - data
+              record_expander:
+                type: RecordExpander
+                expand_records_from_field:
+                  - sources
+                  - data
+                truncation_indicator_path:
+                  - sources
+                  - has_more
+                truncated_list_retriever:
+                  type: SimpleRetriever
+                  requester:
+                    $ref: "#/definitions/base_requester"
+                    path: customers/{{ stream_slice['parent_record']['id'] }}/bank_accounts
+                  record_selector:
+                    type: RecordSelector
+                    extractor:
+                      type: DpathExtractor
+                      field_path:
+                        - data
+                  paginator:
+                    $ref: "#/definitions/base_paginator"
             record_filter:
               condition: "{{ record['object'] == 'bank_account' }}"
             transform_before_filtering: true
@@ -1705,43 +1952,20 @@ definitions:
           paginator:
             $ref: "#/definitions/base_paginator"
           partition_router:
-            type: SubstreamPartitionRouter
-            parent_stream_configs:
-              - type: ParentStreamConfig
-                parent_key: id
-                partition_field: customer_id
-                extra_fields:
-                  - ["id"]
-                lazy_read_pointer: ["sources"]
-                stream:
-                  type: StateDelegatingStream
-                  api_retention_period: "{{ 'P30D' if 'customers' in config.get('api_retention_streams', []) else '' }}"
-                  $parameters:
-                    name: customers
-                  full_refresh_stream:
-                    $ref: "#/definitions/entity_stream"
-                    retriever:
-                      $ref: "#/definitions/base_retriever"
-                      requester:
-                        $ref: "#/definitions/base_requester"
-                        request_parameters:
-                          expand[]: '{{["data.sources"]}}'
-                      $parameters:
-                        path: customers
-                  incremental_stream:
-                    $ref: "#/definitions/events_based_stream"
-                    retriever:
-                      $ref: "#/definitions/events_objects_retriever"
-                      $parameters:
-                        request_parameters:
-                          types[]: '{{["customer.created", "customer.updated", "customer.deleted"]}}'
+            # A single static partition makes the cursor a ConcurrentPerPartitionCursor in global mode:
+            # date slices still run in parallel, but no STATE is emitted until the walk completes,
+            # so a killed attempt restarts instead of switching to the events path.
+            type: ListPartitionRouter
+            cursor_field: bank_accounts_walk
+            values:
+              - all
         schema_loader:
           type: InlineSchemaLoader
           schema:
             $ref: "#/schemas/bank_accounts"
         incremental_sync:
-          $ref: "#/definitions/entity_single_slice_cursor"
-          cursor_field: updated
+          $ref: "#/definitions/entity_with_slice_cursor"
+          step: P30D
           global_substream_cursor: true
         transformations:
           - type: AddFields
@@ -1825,43 +2049,8 @@ streams:
   - $ref: "#/definitions/streams/files"
   - $ref: "#/definitions/streams/file_links"
 
-  ## These streams are state condition streams and have two behaviors depending on whether the state is set:
-  # - No State: Runs the base stream.
-  # - State: Uses the event stream to call events related to streams (event types provided by params).
-  - $ref: "#/definitions/streams/application_fees"
-  - $ref: "#/definitions/streams/authorizations"
-  - $ref: "#/definitions/streams/cardholders"
-  - $ref: "#/definitions/streams/cards"
-  - $ref: "#/definitions/streams/charges"
-  - $ref: "#/definitions/streams/coupons"
-  - $ref: "#/definitions/streams/customers"
-  - $ref: "#/definitions/streams/disputes"
-  - $ref: "#/definitions/streams/invoice_items"
-  - $ref: "#/definitions/streams/invoices"
-  - $ref: "#/definitions/streams/payment_intents"
-  - $ref: "#/definitions/streams/payouts"
-  - $ref: "#/definitions/streams/plans"
-  - $ref: "#/definitions/streams/prices"
-  - $ref: "#/definitions/streams/products"
-  - $ref: "#/definitions/streams/promotion_codes"
-  - $ref: "#/definitions/streams/refunds"
-  - $ref: "#/definitions/streams/reviews"
-  - $ref: "#/definitions/streams/setup_intents"
-  - $ref: "#/definitions/streams/subscription_schedule"
-  - $ref: "#/definitions/streams/subscriptions"
-  - $ref: "#/definitions/streams/top_ups"
-  - $ref: "#/definitions/streams/transactions"
-  - $ref: "#/definitions/streams/transfers"
-
-  ## These streams are state condition streams with stricter behavior:
-  # - No State: Runs the base stream (endpoints strictly define allowed query params and return an error if unexpected params are present).
-  # - State: Uses the event stream to call events related to streams (event types provided by params).
+  # Reads the accounts list by created, not the Events API, so event_based_incremental_sync_mode does not apply.
   - $ref: "#/definitions/streams/accounts"
-  - $ref: "#/definitions/streams/checkout_sessions"
-  - $ref: "#/definitions/streams/credit_notes"
-  - $ref: "#/definitions/streams/early_fraud_warnings"
-  - $ref: "#/definitions/streams/external_account_bank_accounts"
-  - $ref: "#/definitions/streams/external_account_cards"
 
   # These streams are base incremental partition streams, with state condition streams as parents:
   - $ref: "#/definitions/streams/checkout_sessions_line_items"
@@ -1870,22 +2059,519 @@ streams:
   - $ref: "#/definitions/streams/setup_attempts"
   - $ref: "#/definitions/streams/transfer_reversals"
 
-  ## These streams are state condition streams with partition behavior:
-  # - No State: Runs the partition stream that shares the same parent state condition stream.
-  # - State: Uses the event stream to call events related to streams (event types provided by params).
-  - $ref: "#/definitions/streams/payment_methods"
-  - $ref: "#/definitions/streams/persons"
-
-  ## These streams are state condition streams with lazy read logic:
-  # - No State: Runs lazy read logic where the first N records are fetched from the parent, and pagination continues with the original logic if needed.
-  # - State: Uses the event stream to call events related to streams (event types provided by params).
-  - $ref: "#/definitions/streams/application_fees_refunds"
-  - $ref: "#/definitions/streams/bank_accounts"
-  - $ref: "#/definitions/streams/invoice_line_items"
-  - $ref: "#/definitions/streams/subscription_items"
-
   # These streams are base incremental partition streams with state condition streams as parents using lazy read logic:
   - $ref: "#/definitions/streams/usage_records"
+
+dynamic_streams:
+  ## These streams are state condition streams and have two behaviors depending on whether the state is set:
+  # - No State: Runs the base stream.
+  # - State: Uses the configured event stream variant to call events related to streams (event types provided by params).
+  - type: DynamicDeclarativeStream
+    stream_template:
+      $ref: "#/definitions/streams/customers"
+    components_resolver:
+      type: ParametrizedComponentsResolver
+      stream_parameters:
+        type: StreamParametersDefinition
+        list_of_parameters_for_stream:
+          - name: application_fees
+            stream:
+              $ref: "#/definitions/streams/application_fees"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/application_fees/incremental_stream"
+            hydrated_path: 'application_fees/{{ stream_partition.object_id[0] }}'
+          - name: authorizations
+            stream:
+              $ref: "#/definitions/streams/authorizations"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/authorizations/incremental_stream"
+            hydrated_path: 'issuing/authorizations/{{ stream_partition.object_id[0] }}'
+          - name: cardholders
+            stream:
+              $ref: "#/definitions/streams/cardholders"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/cardholders/incremental_stream"
+            hydrated_path: 'issuing/cardholders/{{ stream_partition.object_id[0] }}'
+          - name: cards
+            stream:
+              $ref: "#/definitions/streams/cards"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/cards/incremental_stream"
+            hydrated_path: 'issuing/cards/{{ stream_partition.object_id[0] }}'
+          - name: charges
+            stream:
+              $ref: "#/definitions/streams/charges"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+              retriever:
+                $ref: "#/definitions/hydrated_events_based_stream/retriever"
+                requester:
+                  $ref: "#/definitions/hydrated_events_based_stream/retriever/requester"
+                  request_parameters:
+                    # Retrieve endpoints take bare expansion paths; the `data.` prefix is list-only.
+                    expand[]: '{{["refunds"]}}'
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/charges/incremental_stream"
+              retriever:
+                $ref: "#/definitions/events_objects_retriever"
+                $parameters:
+                  request_parameters:
+                    # Refund events reread their charge (AddFields below). refund.updated covers all payment methods, charge.refund.updated only some;
+                    # airbytehq/airbyte#94395 drops charge.refund.updated in events mode (it would emit a refund as a charge), hydrated mode keeps it.
+                    types[]: '{{["charge.captured", "charge.expired", "charge.failed", "charge.pending", "charge.refunded", "charge.refund.updated", "charge.succeeded", "charge.updated", "refund.failed", "refund.updated"]}}'
+              transformations:
+                - $ref: "#/definitions/events_based_stream/transformations/0"
+                - $ref: "#/definitions/events_based_stream/transformations/1"
+                - $ref: "#/definitions/events_based_stream/transformations/2"
+                # A refund event carries the refund: reread its charge so the expanded refunds refresh.
+                - type: AddFields
+                  fields:
+                    - path:
+                        - id
+                      value: "{{ record.get('charge') }}"
+                  condition: "{{ record.get('object') == 'refund' }}"
+            hydrated_path: 'charges/{{ stream_partition.object_id[0] }}'
+          - name: coupons
+            stream:
+              $ref: "#/definitions/streams/coupons"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/coupons/incremental_stream"
+            hydrated_path: 'coupons/{{ stream_partition.object_id[0] }}'
+          - name: customers
+            stream:
+              $ref: "#/definitions/streams/customers"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/customers/incremental_stream"
+            hydrated_path: 'customers/{{ stream_partition.object_id[0] }}'
+          - name: disputes
+            stream:
+              $ref: "#/definitions/streams/disputes"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/disputes/incremental_stream"
+            hydrated_path: 'disputes/{{ stream_partition.object_id[0] }}'
+          - name: invoice_items
+            stream:
+              $ref: "#/definitions/streams/invoice_items"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/invoice_items/incremental_stream"
+            hydrated_path: 'invoiceitems/{{ stream_partition.object_id[0] }}'
+          - name: invoices
+            stream:
+              $ref: "#/definitions/streams/invoices"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+              retriever:
+                $ref: "#/definitions/hydrated_events_based_stream/retriever"
+                requester:
+                  $ref: "#/definitions/hydrated_events_based_stream/retriever/requester"
+                  request_parameters:
+                    # Retrieve endpoints take bare expansion paths; the `data.` prefix is list-only.
+                    expand[]: '{{["discounts", "total_tax_amounts.tax_rate"]}}'
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/invoices/incremental_stream"
+            hydrated_path: 'invoices/{{ stream_partition.object_id[0] }}'
+          - name: payment_intents
+            stream:
+              $ref: "#/definitions/streams/payment_intents"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/payment_intents/incremental_stream"
+            hydrated_path: 'payment_intents/{{ stream_partition.object_id[0] }}'
+          - name: payouts
+            stream:
+              $ref: "#/definitions/streams/payouts"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/payouts/incremental_stream"
+            hydrated_path: 'payouts/{{ stream_partition.object_id[0] }}'
+          - name: plans
+            stream:
+              $ref: "#/definitions/streams/plans"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+              retriever:
+                $ref: "#/definitions/hydrated_events_based_stream/retriever"
+                requester:
+                  $ref: "#/definitions/hydrated_events_based_stream/retriever/requester"
+                  request_parameters:
+                    # Retrieve endpoints take bare expansion paths; the `data.` prefix is list-only.
+                    expand[]: '{{["tiers"]}}'
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/plans/incremental_stream"
+            hydrated_path: 'plans/{{ stream_partition.object_id[0] }}'
+          - name: prices
+            stream:
+              $ref: "#/definitions/streams/prices"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/prices/incremental_stream"
+            hydrated_path: 'prices/{{ stream_partition.object_id[0] }}'
+          - name: products
+            stream:
+              $ref: "#/definitions/streams/products"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/products/incremental_stream"
+            hydrated_path: 'products/{{ stream_partition.object_id[0] }}'
+          - name: promotion_codes
+            stream:
+              $ref: "#/definitions/streams/promotion_codes"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/promotion_codes/incremental_stream"
+            hydrated_path: 'promotion_codes/{{ stream_partition.object_id[0] }}'
+          - name: refunds
+            stream:
+              $ref: "#/definitions/streams/refunds"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/refunds/incremental_stream"
+            hydrated_path: 'refunds/{{ stream_partition.object_id[0] }}'
+          - name: reviews
+            stream:
+              $ref: "#/definitions/streams/reviews"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/reviews/incremental_stream"
+            hydrated_path: 'reviews/{{ stream_partition.object_id[0] }}'
+          - name: setup_intents
+            stream:
+              $ref: "#/definitions/streams/setup_intents"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/setup_intents/incremental_stream"
+            hydrated_path: 'setup_intents/{{ stream_partition.object_id[0] }}'
+          - name: subscription_schedule
+            stream:
+              $ref: "#/definitions/streams/subscription_schedule"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/subscription_schedule/incremental_stream"
+            hydrated_path: 'subscription_schedules/{{ stream_partition.object_id[0] }}'
+          - name: subscriptions
+            stream:
+              $ref: "#/definitions/streams/subscriptions"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/subscriptions/incremental_stream"
+            hydrated_path: 'subscriptions/{{ stream_partition.object_id[0] }}'
+          - name: top_ups
+            stream:
+              $ref: "#/definitions/streams/top_ups"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/top_ups/incremental_stream"
+            hydrated_path: 'topups/{{ stream_partition.object_id[0] }}'
+          - name: transactions
+            stream:
+              $ref: "#/definitions/streams/transactions"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/transactions/incremental_stream"
+            hydrated_path: 'issuing/transactions/{{ stream_partition.object_id[0] }}'
+          - name: transfers
+            stream:
+              $ref: "#/definitions/streams/transfers"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/transfers/incremental_stream"
+            hydrated_path: 'transfers/{{ stream_partition.object_id[0] }}'
+          - name: checkout_sessions
+            stream:
+              $ref: "#/definitions/streams/checkout_sessions"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/checkout_sessions/incremental_stream"
+            hydrated_path: 'checkout/sessions/{{ stream_partition.object_id[0] }}'
+          - name: credit_notes
+            stream:
+              $ref: "#/definitions/streams/credit_notes"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/credit_notes/incremental_stream"
+            hydrated_path: 'credit_notes/{{ stream_partition.object_id[0] }}'
+          - name: early_fraud_warnings
+            stream:
+              $ref: "#/definitions/streams/early_fraud_warnings"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/early_fraud_warnings/incremental_stream"
+            hydrated_path: 'radar/early_fraud_warnings/{{ stream_partition.object_id[0] }}'
+          - name: external_account_bank_accounts
+            stream:
+              $ref: "#/definitions/streams/external_account_bank_accounts"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/external_account_bank_accounts/incremental_stream"
+            hydrated_path: 'accounts/{{ config["account_id"] }}/external_accounts/{{ stream_partition.object_id[0] }}'
+          - name: external_account_cards
+            stream:
+              $ref: "#/definitions/streams/external_account_cards"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/external_account_cards/incremental_stream"
+            hydrated_path: 'accounts/{{ config["account_id"] }}/external_accounts/{{ stream_partition.object_id[0] }}'
+          - name: payment_methods
+            stream:
+              $ref: "#/definitions/streams/payment_methods"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/payment_methods/incremental_stream"
+            hydrated_path: 'payment_methods/{{ stream_partition.object_id[0] }}'
+          - name: persons
+            stream:
+              $ref: "#/definitions/streams/persons"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/persons/incremental_stream"
+            hydrated_path: 'accounts/{{ stream_slice.extra_fields["account"][0] }}/persons/{{ stream_partition.object_id[0] }}'
+            hydrated_extra_fields:
+              - [updated]
+              - [is_deleted]
+              - [account]
+          - name: application_fees_refunds
+            stream:
+              $ref: "#/definitions/streams/application_fees_refunds"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/application_fees_refunds/incremental_stream"
+            hydrated_path: 'application_fees/{{ stream_slice.extra_fields["fee"][0] }}/refunds/{{ stream_partition.object_id[0] }}'
+            hydrated_extra_fields:
+              - [updated]
+              - [is_deleted]
+              - [fee]
+          - name: bank_accounts
+            stream:
+              $ref: "#/definitions/streams/bank_accounts"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/bank_accounts/incremental_stream"
+            hydrated_path: 'customers/{{ stream_slice.extra_fields["customer"][0] }}/bank_accounts/{{ stream_partition.object_id[0] }}'
+            hydrated_extra_fields:
+              - [updated]
+              - [is_deleted]
+              - [customer]
+          - name: invoice_line_items
+            stream:
+              $ref: "#/definitions/streams/invoice_line_items"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_collection_stream"
+              incremental_sync:
+                $ref: "#/definitions/entity_single_slice_cursor"
+                cursor_field: invoice_updated
+                global_substream_cursor: true
+              transformations:
+                - type: AddFields
+                  fields:
+                    - path:
+                        - invoice_id
+                      value: "{{ stream_partition.invoice_id[0] }}"
+                - type: AddFields
+                  fields:
+                    - path:
+                        - invoice_created
+                      value: "{{ stream_slice.extra_fields['created'][0] | int }}"
+                      value_type: integer
+                    - path:
+                        - invoice_updated
+                      value: "{{ stream_slice.extra_fields['updated'][0] | int }}"
+                      value_type: integer
+                - type: AddFields
+                  fields:
+                    - path:
+                        - is_deleted
+                      value: "{{ True }}"
+                  condition: "{{ stream_slice.extra_fields['is_deleted'][0] }}"
+              # No expand[]: same /lines request as full refresh (line items have no `taxes` at 2022-11-15).
+              retriever:
+                $ref: "#/definitions/hydrated_events_based_collection_stream/retriever"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/invoices/incremental_stream"
+            hydrated_path: 'invoices/{{ stream_partition.invoice_id[0] }}/lines'
+            hydrated_partition_field: invoice_id
+            hydrated_extra_fields:
+              - [updated]
+              - [is_deleted]
+              - [created]
+          - name: subscription_items
+            stream:
+              $ref: "#/definitions/streams/subscription_items"
+            hydrated_incremental_stream:
+              $ref: "#/definitions/hydrated_events_based_stream"
+              incremental_sync:
+                $ref: "#/definitions/entity_single_slice_cursor"
+                cursor_field: subscription_updated
+                global_substream_cursor: true
+              transformations:
+                - type: AddFields
+                  fields:
+                    - path:
+                        - subscription_updated
+                      value: "{{ stream_slice.extra_fields['subscription_updated'][0] | int }}"
+                      value_type: integer
+                - type: AddFields
+                  fields:
+                    - path:
+                        - is_deleted
+                      value: "{{ True }}"
+                  condition: "{{ stream_slice.extra_fields['is_deleted'][0] }}"
+            hydrated_parent_stream:
+              $ref: "#/definitions/streams/subscription_items/incremental_stream"
+            hydrated_path: 'subscription_items/{{ stream_partition.object_id[0] }}'
+            hydrated_extra_fields:
+              - [subscription_updated]
+              - [is_deleted]
+      components_mapping:
+        - type: ComponentMappingDefinition
+          field_path:
+            - name
+          value: "{{ components_values['name'] }}"
+        - type: ComponentMappingDefinition
+          field_path:
+            - $parameters
+            - name
+          value: "{{ components_values['name'] }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - api_retention_period
+          value: "{{ components_values['stream']['api_retention_period'] }}"
+        - type: ComponentMappingDefinition
+          field_path:
+            - full_refresh_stream
+          value: "{{ components_values['stream']['full_refresh_stream'] }}"
+        - type: ComponentMappingDefinition
+          field_path:
+            - full_refresh_stream
+            - name
+          value: "{{ components_values['name'] }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+          value: "{{ components_values['hydrated_incremental_stream'] if config.get('event_based_incremental_sync_mode', 'events') == 'hydrated_events' else components_values['stream']['incremental_stream'] }}"
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - name
+          value: "{{ components_values['name'] }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - schema_loader
+          value: "{{ components_values['stream']['incremental_stream']['schema_loader'] }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - requester
+            - path
+          # The escaped quotes are load-bearing. The resolver runs yaml.safe_load on the rendered value, and
+          # the requester later runs ast.literal_eval on the rendered path. Exactly one of those two strips
+          # the quotes: yaml.safe_load for plain paths, literal_eval for paths that embed double quotes such
+          # as extra_fields["fee"] (invalid YAML, so they pass through quoted). Dropping the quotes lets
+          # yaml.safe_load reinterpret a path as something other than a string.
+          value: "\"{{ components_values['hydrated_path'] if config.get('event_based_incremental_sync_mode', 'events') == 'hydrated_events' else components_values['stream']['incremental_stream']['retriever']['requester']['path'] }}\""
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - partition_router
+            - underlying_partition_router
+            - parent_stream_configs
+            - "0"
+            - stream
+          value: "{{ components_values['hydrated_parent_stream'] }}"
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - partition_router
+            - underlying_partition_router
+            - parent_stream_configs
+            - "0"
+            - stream
+            - name
+          # The events parent must not share the hydrated stream's name: the CDK walks parent stream names
+          # recursively (ConcurrentReadProcessor._collect_all_parent_stream_names), so a self-named parent never
+          # terminates. Empty in events mode, so nothing is created there.
+          value: "{{ components_values['name'] ~ '_hydration_events' if config.get('event_based_incremental_sync_mode', 'events') == 'hydrated_events' else '' }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - partition_router
+            - underlying_partition_router
+            - parent_stream_configs
+            - "0"
+            - stream
+            - incremental_sync
+            - step
+          # One Events request range whatever slice_range is (min_datetime starts it at most 30 days back): Stripe lists
+          # events newest-first, so the first-seen event that deduplicate keeps per object is its newest one.
+          value: "{{ 'P365D' if config.get('event_based_incremental_sync_mode', 'events') == 'hydrated_events' else '' }}"
+          create_or_update: true
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - partition_router
+            - underlying_partition_router
+            - parent_stream_configs
+            - "0"
+            - partition_field
+          value: "{{ components_values.get('hydrated_partition_field', 'object_id') }}"
+        - type: ComponentMappingDefinition
+          field_path:
+            - incremental_stream
+            - retriever
+            - partition_router
+            - underlying_partition_router
+            - parent_stream_configs
+            - "0"
+            - extra_fields
+          value: "{{ components_values.get('hydrated_extra_fields', [['updated'], ['is_deleted']]) }}"
 
 spec:
   type: Spec
@@ -1908,8 +2594,10 @@ spec:
         type: string
         title: Secret Key
         description: >-
-          Stripe API key (usually starts with 'sk_live_'; find yours <a
-          href="https://dashboard.stripe.com/apikeys">here</a>).
+          Create a restricted Stripe API key (starts with 'rk_') in your <a
+          href="https://dashboard.stripe.com/apikeys">Stripe Dashboard</a>. Grant
+          Read permissions for all available resources, then select the streams
+          you want to sync in Airbyte.
         airbyte_secret: true
         order: 1
       start_date:
@@ -1932,8 +2620,9 @@ spec:
         description: >-
           When set, the connector will always re-export data from the past N days,
           where N is the value set here. This is useful if your data is frequently updated
-          after creation. The Lookback Window only applies to streams that do not support event-based incremental syncs: Events,
-          SetupAttempts, ShippingRates, BalanceTransactions, Files, FileLinks, Refunds. More info <a
+          after creation. The Lookback Window applies to incremental syncs, including Accounts and the
+          event-based streams. For event-based streams, lookback is still constrained by Stripe's 30-day
+          Events API retention limit. More info <a
           href="https://docs.airbyte.com/integrations/sources/stripe#requirements">here</a>
         order: 3
       slice_range:
@@ -1958,6 +2647,23 @@ spec:
           The number of worker thread to use for the sync.
           The performance upper boundary depends on call_rate_limit setting and type of account.
         order: 5
+      event_based_incremental_sync_mode:
+        type: string
+        title: Event-based Incremental Sync Mode
+        description: >-
+          Selects which implementation is used for event-based incremental streams after state exists.
+          The legacy events mode emits the object embedded in the Stripe event payload. The hydrated
+          events mode uses the Stripe event only to identify changed records, then rereads each
+          changed record from the stream's resource endpoint before emitting it.
+          In events mode, fields removed or relocated in Stripe API versions newer than the connector's
+          pinned 2022-11-15 are silently absent from incremental records. Choose hydrated_events to avoid
+          that, at the cost of one extra API call per changed object.
+          This setting has no effect on Accounts, which does not read the Events API.
+        enum:
+          - events
+          - hydrated_events
+        default: events
+        order: 6
       call_rate_limit:
         type: integer
         title: Max number of API calls per second
@@ -1973,6 +2679,7 @@ spec:
           Select streams where cursor age is validated against the Stripe API 30-day event retention period.
           When a selected stream's cursor is older than 30 days, the connector performs a full refresh
           to avoid missing data. Streams not selected here will always use incremental sync regardless of cursor age.
+          This setting has no effect on Accounts, which does not read the Events API.
         items:
           type: string
           enum:
@@ -2014,6 +2721,20 @@ spec:
         uniqueItems: true
         default: []
         order: 7
+      accounts_start_date:
+        type: string
+        title: Accounts start date
+        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
+        description: >-
+          UTC date and time in the format 2010-01-01T00:00:00Z. The Accounts stream reads the connected
+          accounts created on or after this date. Keep the default to read every connected account; a later
+          date leaves out the accounts created before it, on full refreshes too. The Persons stream reads its
+          accounts from this stream, so their persons are left out as well.
+        default: "2010-01-01T00:00:00Z"
+        examples:
+          - "2010-01-01T00:00:00Z"
+        format: date-time
+        order: 8
   config_normalization_rules:
     type: ConfigNormalizationRules
     config_migrations:
@@ -2030,7 +2751,7 @@ spec:
 # Each worker handles a different time slice, preventing overlap.
 concurrency_level:
   type: ConcurrencyLevel
-  default_concurrency: "{{ config.get('num_workers', 4 if 'sk_test_' in config['client_secret'] else 10) }}"
+  default_concurrency: "{{ config.get('num_workers', 4 if config.get('client_secret', '').startswith(('sk_test_', 'rk_test_')) else 10) }}"
   max_concurrency: 100
 
 api_budget:
@@ -2050,8 +2771,7 @@ api_budget:
       rates:
         # Use call_rate_limit from config if provided, otherwise default to 25 (test/sandbox) or 100 (live)
         # Per Stripe docs: Live mode = 100 ops/sec, Sandbox = 25 ops/sec
-        # Sandbox secret keys begin with 'sk_test_', this is how we check which limit to use if live or sandbox account.
-        - limit: "{{ config.get('call_rate_limit', 25 if 'sk_test_' in config['client_secret'] else 100) }}"
+        - limit: "{{ config.get('call_rate_limit', 25 if config.get('client_secret', '').startswith(('sk_test_', 'rk_test_')) else 100) }}"
           interval: PT1S
       matchers: []
   # Tell the CDK to recognize 429 as rate limit hit and back off accordingly
@@ -14381,9 +15101,13 @@ schemas:
   payment_methods:
     $schema: https://json-schema.org/draft-07/schema#
     additionalProperties: true
+    # Keep this order. The CDK only recognises a schema root as a JSON schema when `type` is
+    # `object` or exactly `["null", "object"]` (ManifestComponentTransformer._is_json_schema_object).
+    # Any other order makes the transformer treat the schema as a component and propagate the
+    # stream template's `$parameters` (and `name`) into the schema root and every property.
     type:
-      - object
       - "null"
+      - object
     properties:
       acss_debit:
         properties:

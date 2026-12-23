@@ -15,9 +15,12 @@ airbyteBulkConnector {
 
 dependencies {
     api "com.google.protobuf:protobuf-java:4.27.5" // for fixing vulnerability of protobuf-java used by Debezium
+    // Base 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops
+    // reading it for 60 seconds. Remove once cdkVersion is an extract release on base 1.1.1 or later.
+    implementation 'io.airbyte.bulk-cdk:bulk-cdk-core-base:1.1.1'
     implementation 'com.mysql:mysql-connector-j:9.1.0'
-    implementation 'io.debezium:debezium-connector-mysql'
+    implementation 'io.debezium:debezium-connector-mysql:3.4.3.Final' // keep in step with Debezium in the Bulk CDK's extract-cdc toolkit
 
     testImplementation 'org.testcontainers:mysql'
-    testImplementation 'io.mockk:mockk:1.12.0'
+    testImplementation 'io.mockk:mockk:1.14.11'
 }

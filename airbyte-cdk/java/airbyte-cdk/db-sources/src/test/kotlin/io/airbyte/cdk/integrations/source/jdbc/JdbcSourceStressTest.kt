@@ -6,6 +6,7 @@ package io.airbyte.cdk.integrations.source.jdbc
 import com.fasterxml.jackson.databind.JsonNode
 import com.google.common.collect.ImmutableMap
 import io.airbyte.cdk.db.factory.DatabaseDriver
+import io.airbyte.cdk.db.jdbc.JdbcUrlParams
 import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.db.jdbc.streaming.AdaptiveStreamingQueryConfig
 import io.airbyte.cdk.integrations.base.IntegrationRunner
@@ -50,7 +51,7 @@ internal class JdbcSourceStressTest : JdbcStressTest() {
                     .put(JdbcUtils.DATABASE_KEY, schemaName)
                     .put(JdbcUtils.USERNAME_KEY, PSQL_DB.username)
                     .put(JdbcUtils.PASSWORD_KEY, PSQL_DB.password)
-                    .build()
+                    .build(),
             )
 
         val initScriptName = "init_$schemaName.sql"
@@ -77,7 +78,7 @@ internal class JdbcSourceStressTest : JdbcStressTest() {
         AbstractJdbcSource<JDBCType>(
             DRIVER_CLASS,
             Supplier { AdaptiveStreamingQueryConfig() },
-            JdbcUtils.defaultSourceOperations
+            JdbcUtils.defaultSourceOperations,
         ),
         Source {
         override fun toDatabaseConfig(config: JsonNode): JsonNode {
@@ -90,8 +91,8 @@ internal class JdbcSourceStressTest : JdbcStressTest() {
                             DatabaseDriver.POSTGRESQL.urlFormatString,
                             config[JdbcUtils.HOST_KEY].asText(),
                             config[JdbcUtils.PORT_KEY].asInt(),
-                            config[JdbcUtils.DATABASE_KEY].asText()
-                        )
+                            config[JdbcUtils.DATABASE_KEY].asText(),
+                        ),
                     )
 
             if (config.has(JdbcUtils.PASSWORD_KEY)) {
@@ -103,6 +104,9 @@ internal class JdbcSourceStressTest : JdbcStressTest() {
 
         override val excludedInternalNameSpaces =
             setOf("information_schema", "pg_catalog", "pg_internal", "catalog_history")
+
+        override val allowedJdbcUrlParams: Set<String> = emptySet()
+        override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
         companion object {
 

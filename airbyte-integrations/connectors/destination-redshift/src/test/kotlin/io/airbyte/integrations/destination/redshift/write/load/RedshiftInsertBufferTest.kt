@@ -41,7 +41,7 @@ internal class RedshiftInsertBufferTest {
             "_airbyte_extracted_at",
             "_airbyte_meta",
             "_airbyte_generation_id",
-            "name"
+            "name",
         )
 
     private val s3Config =
@@ -73,7 +73,7 @@ internal class RedshiftInsertBufferTest {
     @BeforeEach
     fun setUp() {
         coEvery { redshiftClient.uploadToS3(any(), any(), any()) } just Runs
-        coEvery { redshiftClient.copyFromS3(any(), any(), any(), any(), any()) } just Runs
+        coEvery { redshiftClient.copyFromS3(any(), any()) } just Runs
         coEvery { redshiftClient.deleteFromS3(any(), any()) } just Runs
 
         buffer = RedshiftInsertBuffer(tableName, columns, redshiftClient, configuration)
@@ -101,9 +101,6 @@ internal class RedshiftInsertBufferTest {
             redshiftClient.copyFromS3(
                 tableName = eq(tableName),
                 s3Path = match { it.startsWith("s3://my-bucket/staging/data/") },
-                accessKeyId = eq("AKID"),
-                secretAccessKey = eq("SECRET"),
-                region = eq("us-west-2"),
             )
             redshiftClient.deleteFromS3(eq("my-bucket"), any())
         }
@@ -117,7 +114,7 @@ internal class RedshiftInsertBufferTest {
         buffer.flush()
 
         coVerify(exactly = 0) { redshiftClient.uploadToS3(any(), any(), any()) }
-        coVerify(exactly = 0) { redshiftClient.copyFromS3(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 0) { redshiftClient.copyFromS3(any(), any()) }
     }
 
     @Test
@@ -183,7 +180,7 @@ internal class RedshiftInsertBufferTest {
             RedshiftInsertBuffer(tableName, columns, redshiftClient, noPrefixConfiguration)
 
         bufferNoPrefix.accumulate(
-            mapOf("_airbyte_raw_id" to StringValue("x"), "name" to StringValue("y"))
+            mapOf("_airbyte_raw_id" to StringValue("x"), "name" to StringValue("y")),
         )
         bufferNoPrefix.flush()
 
@@ -202,12 +199,12 @@ internal class RedshiftInsertBufferTest {
             RedshiftInsertBuffer(tableName, columns, redshiftClient, noPurgeConfiguration)
 
         noPurgeBuffer.accumulate(
-            mapOf("_airbyte_raw_id" to StringValue("x"), "name" to StringValue("y"))
+            mapOf("_airbyte_raw_id" to StringValue("x"), "name" to StringValue("y")),
         )
         noPurgeBuffer.flush()
 
         coVerify(exactly = 1) { redshiftClient.uploadToS3(any(), any(), any()) }
-        coVerify(exactly = 1) { redshiftClient.copyFromS3(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { redshiftClient.copyFromS3(any(), any()) }
         coVerify(exactly = 0) { redshiftClient.deleteFromS3(any(), any()) }
     }
 
@@ -218,7 +215,7 @@ internal class RedshiftInsertBufferTest {
                 mapOf(
                     "_airbyte_raw_id" to StringValue("id-$i"),
                     "name" to StringValue("name-$i"),
-                )
+                ),
             )
         }
         assertEquals(5, buffer.recordCount)
@@ -227,7 +224,7 @@ internal class RedshiftInsertBufferTest {
 
         // Single upload + COPY for all 5 records
         coVerify(exactly = 1) { redshiftClient.uploadToS3(any(), any(), any()) }
-        coVerify(exactly = 1) { redshiftClient.copyFromS3(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { redshiftClient.copyFromS3(any(), any()) }
 
         assertEquals(0, buffer.recordCount)
     }
@@ -241,13 +238,12 @@ internal class RedshiftInsertBufferTest {
         buffer.flush()
 
         coVerify(exactly = 2) { redshiftClient.uploadToS3(any(), any(), any()) }
-        coVerify(exactly = 2) { redshiftClient.copyFromS3(any(), any(), any(), any(), any()) }
+        coVerify(exactly = 2) { redshiftClient.copyFromS3(any(), any()) }
     }
 
     @Test
     fun `flush propagates exceptions from copyFromS3`() = runTest {
-        coEvery { redshiftClient.copyFromS3(any(), any(), any(), any(), any()) } throws
-            RuntimeException("COPY failed")
+        coEvery { redshiftClient.copyFromS3(any(), any()) } throws RuntimeException("COPY failed")
 
         buffer.accumulate(mapOf("_airbyte_raw_id" to StringValue("x")))
 
@@ -274,7 +270,7 @@ internal class RedshiftInsertBufferTest {
         val fileName = key.substringAfterLast("/")
         assertTrue(
             fileName.matches(Regex("""\d+_[a-f0-9]{8}\.csv\.gz""")),
-            "Default format: $fileName"
+            "Default format: $fileName",
         )
     }
 
@@ -288,7 +284,7 @@ internal class RedshiftInsertBufferTest {
         val fileName = key.substringAfterLast("/")
         assertTrue(
             fileName.matches(Regex("""\d+_[a-f0-9]{8}\.csv\.gz""")),
-            "Default format for blank: $fileName"
+            "Default format for blank: $fileName",
         )
     }
 
@@ -303,7 +299,7 @@ internal class RedshiftInsertBufferTest {
         // Should be like 2026_04_28.csv.gz (auto-appended extension)
         assertTrue(
             fileName.matches(Regex("""\d{4}_\d{2}_\d{2}\.csv\.gz""")),
-            "Date format: $fileName"
+            "Date format: $fileName",
         )
     }
 
@@ -381,7 +377,7 @@ internal class RedshiftInsertBufferTest {
         // Should be like 2026_04_0.csv.gz
         assertTrue(
             fileName.matches(Regex("""\d{4}_\d{2}_\d+\.csv\.gz""")),
-            "Extended date format: $fileName"
+            "Extended date format: $fileName",
         )
     }
 
@@ -440,7 +436,7 @@ internal class RedshiftInsertBufferTest {
         // Directory path should still be {bucketPath}/{namespace}/{tableName}/
         assertTrue(
             key.startsWith("staging/data/test_schema/test_table/"),
-            "Directory unchanged: $key"
+            "Directory unchanged: $key",
         )
     }
 

@@ -149,7 +149,7 @@ sealed class MySqlSourceJdbcResumablePartition(
                 FromSample(stream.name, stream.namespace, sampleRateInvPow2, sampleSize),
                 NoWhere,
                 OrderBy(checkpointColumns),
-                Limit(sampleSize.toLong())
+                Limit(sampleSize.toLong()),
             )
         return selectQueryGenerator.generate(querySpec.optimize())
     }
@@ -160,8 +160,13 @@ sealed class MySqlSourceJdbcResumablePartition(
                 lowerBound?.let { checkpointColumns.zip(it) } ?: listOf()
             val lowerBoundDisj: List<WhereClauseNode> =
                 zippedLowerBound.mapIndexed { idx: Int, (gtCol: EmittedField, gtValue: JsonNode) ->
+                    // The inclusive comparison applies to the last column of the *bound*, which
+                    // may be a strict prefix of the checkpoint columns (split partitions only
+                    // bound the first primary key column). Comparing against
+                    // checkpointColumns.size would make the lower bound exclusive for every
+                    // composite-key table and silently skip all rows sharing the minimum value.
                     val lastLeaf: WhereClauseLeafNode =
-                        if (isLowerBoundIncluded && idx == checkpointColumns.size - 1) {
+                        if (isLowerBoundIncluded && idx == zippedLowerBound.size - 1) {
                             GreaterOrEqual(gtCol, gtValue)
                         } else {
                             Greater(gtCol, gtValue)
@@ -202,8 +207,11 @@ class MySqlSourceJdbcRfrSnapshotPartition(
     primaryKey: List<EmittedField>,
     override val lowerBound: List<JsonNode>?,
     override val upperBound: List<JsonNode>?,
+    // Split partitions share their boundaries (each upper bound is the next lower bound) and the
+    // upper bound is always inclusive, so only the FIRST split may include its lower bound or the
+    // boundary rows would be read twice. The default keeps the resume-from-checkpoint behaviour.
+    override val isLowerBoundIncluded: Boolean = lowerBound != null,
 ) : MySqlSourceJdbcResumablePartition(selectQueryGenerator, streamState, primaryKey) {
-    override val isLowerBoundIncluded: Boolean = lowerBound != null
 
     // TODO: this needs to reflect lastRecord. Complete state needs to have last primary key value
     // in RFR case.
@@ -287,7 +295,7 @@ class MySqlSourceJdbcCdcSnapshotPartition(
     selectQueryGenerator: SelectQueryGenerator,
     override val streamState: DefaultJdbcStreamState,
     primaryKey: List<EmittedField>,
-    override val lowerBound: List<JsonNode>?
+    override val lowerBound: List<JsonNode>?,
 ) : MySqlSourceJdbcResumablePartition(selectQueryGenerator, streamState, primaryKey) {
     override val upperBound: List<JsonNode>? = null
     override val completeState: OpaqueStateValue
@@ -340,7 +348,7 @@ class MySqlSourceJdbcSnapshotWithCursorPartition(
         streamState,
         primaryKey,
         cursor,
-        cursorUpperBound
+        cursorUpperBound,
     ) {
     // UpperBound is not used because the partition is not splittable.
     override val upperBound: List<JsonNode>? = null
@@ -371,14 +379,14 @@ class MySqlSourceJdbcSplittableSnapshotWithCursorPartition(
     override val upperBound: List<JsonNode>?,
     cursor: EmittedField,
     cursorUpperBound: JsonNode?,
-    override val isLowerBoundIncluded: Boolean
+    override val isLowerBoundIncluded: Boolean,
 ) :
     MySqlSourceJdbcCursorPartition(
         selectQueryGenerator,
         streamState,
         primaryKey,
         cursor,
-        cursorUpperBound
+        cursorUpperBound,
     ) {
     override fun incompleteState(lastRecord: SelectQuerier.ResultRow): OpaqueStateValue =
         MySqlSourceJdbcStreamStateValue.snapshotWithCursorCheckpoint(
@@ -402,7 +410,7 @@ class MySqlSourceJdbcSplittableSnapshotWithCursorPartition(
                         checkpointColumns,
                         primaryKeyCheckpoint = upperBound,
                         cursor,
-                        stream
+                        stream,
                     )
             }
 }
@@ -424,7 +432,7 @@ class MySqlSourceJdbcCursorIncrementalPartition(
         streamState,
         listOf(cursor),
         cursor,
-        cursorUpperBound
+        cursorUpperBound,
     ) {
 
     override val lowerBound: List<JsonNode> = listOf(cursorLowerBound)
@@ -462,7 +470,10 @@ class MySqlJdbcConcurrentPartitionsCreatorFactory<
 }
 
 class MySqlJdbcConcurrentPartitionsCreator<
-    A : JdbcSharedState, S : JdbcStreamState<A>, P : JdbcPartition<S>>(
+    A : JdbcSharedState,
+    S : JdbcStreamState<A>,
+    P : JdbcPartition<S>,
+>(
     partition: P,
     partitionFactory: JdbcPartitionFactory<A, S, P>,
 ) : JdbcPartitionsCreator<A, S, P>(partition, partitionFactory) {
@@ -557,7 +568,7 @@ class MySqlJdbcConcurrentPartitionsCreator<
         jdbcConnectionFactory.get().use { connection ->
             val stmt =
                 connection.prepareStatement(
-                    tableEstimateQuery.format(stream.namespace, stream.name)
+                    tableEstimateQuery.format(stream.namespace, stream.name),
                 )
             val rs = stmt.executeQuery()
             if (rs.next()) {

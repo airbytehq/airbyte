@@ -13,16 +13,11 @@ data:
       enabled: false
       packageName: airbyte-source-productboard
   connectorBuildOptions:
-    baseImage: docker.io/airbyte/source-declarative-manifest:7.23.7@sha256:c8318a72046a68ab48bd5bd57adb459d5a69dead827356f19c2ef78fbecfe0c9
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.49.0@sha256:349bbed19f7f62315db4f04d87e2b0b52f9fd4b1131d78d6a981db1681d627ad
   connectorSubtype: api
   connectorType: source
   definitionId: 43ae66ee-e3df-4fb7-bff5-9625d25cdc14
   dockerImageTag: 1.0.0
-  releases:
-    breakingChanges:
-      1.0.0:
-        message: "Migrated to the Productboard V2 API. Removed streams that have no V2 equivalent (feedback-form-configurations, custom-fields, company-custom-fields, tags, feature-statuses, links, feature-release-assignments, custom-fields-values). Endpoints changed to /v2/*, and entity/note records now nest business fields under a `fields` object. Re-run discovery and refresh downstream tables after upgrading."
-        upgradeDeadline: "2026-08-24"
   dockerRepository: airbyte/source-productboard
   githubIssueLabel: source-productboard
   icon: icon.svg
@@ -40,8 +35,20 @@ data:
     sl: 100
   externalDocumentationUrls:
     - title: Productboard API reference
-      url: https://developer.productboard.com/reference/introduction
+      url: https://developer.productboard.com/
       type: api_reference
     - title: Productboard authentication
       url: https://developer.productboard.com/#section/Authentication
       type: authentication_guide
+  releases:
+    breakingChanges:
+      1.0.0:
+        message: "Migrated to the Productboard V2 API. Removed streams that have no V2 equivalent (feedback-form-configurations, custom-fields, company-custom-fields, tags, feature-statuses, links, feature-release-assignments, custom-fields-values). Endpoints changed to /v2/*, and entity/note records now nest business fields under a `fields` object. Re-run discovery and refresh downstream tables after upgrading."
+        upgradeDeadline: "2026-08-24"
+    rolloutConfiguration:
+      defaultRolloutMode: autopilot
+      autopilotConfig:
+        autoStart: true
+        autoPromoteStages: true
+        strategy: fast
+      enableProgressiveRollout: true

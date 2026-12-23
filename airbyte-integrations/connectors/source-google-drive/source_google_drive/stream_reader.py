@@ -4,7 +4,6 @@
 
 
 import io
-import json
 import logging
 import os
 from datetime import datetime
@@ -22,7 +21,7 @@ from airbyte_cdk.sources.file_based.exceptions import FileSizeLimitError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
 from airbyte_cdk.sources.file_based.file_record_data import FileRecordData
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
-from source_google_drive.utils import get_folder_id
+from source_google_drive.utils import INVALID_SERVICE_ACCOUNT_INFO_MESSAGE, get_folder_id, parse_service_account_info
 
 from .exceptions import ErrorDownloadingFile, ErrorFetchingMetadata
 from .spec import SourceGoogleDriveSpec
@@ -67,6 +66,18 @@ class GoogleDriveRemoteFile(RemoteFile):
     # Only populated for items in shared drives.
     drive_id: Optional[str] = None
     created_at: datetime
+    # Set during enumeration for Google-native documents in file-transfer mode; None otherwise.
+    export_extension: Optional[str] = None
+
+    @property
+    def source_file_relative_path(self) -> str:
+        """Returns the source path used for file transfer.
+
+        The export extension is appended unconditionally, so `Report.docx` can become
+        `Report.docx.docx`. Different Drive files can resolve to the same path; duplicate
+        handling is tracked in https://github.com/airbytehq/oncall/issues/12872.
+        """
+        return f"{self.uri}{self.export_extension or ''}"
 
     @property
     def url(self) -> str:
@@ -109,10 +120,17 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
             if self.config.credentials.auth_type == "Client":
                 creds = credentials.Credentials.from_authorized_user_info(self.config.credentials.dict())
             else:
-                creds = service_account.Credentials.from_service_account_info(
-                    json.loads(self.config.credentials.service_account_info), scopes=scopes
-                )
+                info = parse_service_account_info(self.config.credentials.service_account_info)
+                try:
+                    creds = service_account.Credentials.from_service_account_info(info, scopes=scopes)
+                except (ValueError, TypeError, KeyError):
+                    raise AirbyteTracedException(
+                        message=INVALID_SERVICE_ACCOUNT_INFO_MESSAGE,
+                        failure_type=FailureType.config_error,
+                    ) from None
             google_service = build(service_name, version, credentials=creds)
+        except AirbyteTracedException:
+            raise
         except Exception as e:
             raise AirbyteTracedException(
                 internal_message=str(e),
@@ -145,8 +163,11 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
             # fetch all files in this folder (1000 is the max page size)
             # supportsAllDrives and includeItemsFromAllDrives are required to access files in shared drives
             # ref https://developers.google.com/workspace/drive/api/reference/rest/v3/files#File
+            q = f"'{folder_id}' in parents"
+            if self.config.exclude_trashed_files:
+                q += " and trashed = false"
             request = service.files().list(
-                q=f"'{folder_id}' in parents",
+                q=q,
                 pageSize=1000,
                 fields="nextPageToken, files(id, name, modifiedTime, mimeType, webViewLink, driveId, createdTime)",
                 supportsAllDrives=True,
@@ -178,8 +199,14 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
                             if self._is_exportable_document(original_mime_type)
                             else original_mime_type
                         )
+                        export_extension = (
+                            DOWNLOADABLE_DOCUMENTS_MIME_TYPES[original_mime_type][DOCUMENT_FILE_EXTENSION_KEY]
+                            if self.use_file_transfer() and self._is_exportable_document(original_mime_type)
+                            else None
+                        )
                         remote_file = GoogleDriveRemoteFile(
                             uri=file_name,
+                            export_extension=export_extension,
                             last_modified=last_modified,
                             created_at=created_at,
                             id=new_file["id"],
@@ -281,18 +308,15 @@ class SourceGoogleDriveStreamReader(AbstractFileBasedStreamReader):
             raise FileSizeLimitError(message=message, internal_message=message, failure_type=FailureType.config_error)
 
         try:
-            file_paths = self._get_file_transfer_paths(source_file_relative_path=file.uri, staging_directory=local_directory)
+            file_paths = self._get_file_transfer_paths(
+                source_file_relative_path=file.source_file_relative_path, staging_directory=local_directory
+            )
             local_file_path = file_paths[self.LOCAL_FILE_PATH]
             file_relative_path = file_paths[self.FILE_RELATIVE_PATH]
             file_name = file_paths[self.FILE_NAME]
 
             if self._is_exportable_document(file.original_mime_type):
                 request = self.google_drive_service.files().export_media(fileId=file.id, mimeType=file.mime_type)
-
-                file_extension = DOWNLOADABLE_DOCUMENTS_MIME_TYPES[file.original_mime_type][DOCUMENT_FILE_EXTENSION_KEY]
-                local_file_path += file_extension
-                file_relative_path += file_extension
-                file_name += file_extension
             else:
                 request = self.google_drive_service.files().get_media(fileId=file.id)
 

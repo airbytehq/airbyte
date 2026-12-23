@@ -16,8 +16,7 @@ import weaviate
 from airbyte_cdk.destinations.vector_db_based.document_processor import METADATA_RECORD_ID_FIELD
 from airbyte_cdk.destinations.vector_db_based.indexer import Indexer
 from airbyte_cdk.destinations.vector_db_based.utils import create_chunks, format_exception
-from airbyte_cdk.models import ConfiguredAirbyteCatalog
-from airbyte_cdk.models.airbyte_protocol import DestinationSyncMode
+from airbyte_cdk.models import ConfiguredAirbyteCatalog, DestinationSyncMode
 from destination_weaviate.config import WeaviateIndexingConfigModel
 
 
@@ -26,6 +25,15 @@ class WeaviatePartialBatchError(Exception):
 
 
 CLOUD_DEPLOYMENT_MODE = "cloud"
+
+
+def _format_error_excerpt(text: str) -> str:
+    max_length = 500
+    excerpt = " ".join(text.split())
+    if len(excerpt) <= max_length:
+        return excerpt
+    truncation_indicator = " [truncated]"
+    return excerpt[: max_length - len(truncation_indicator)].rstrip() + truncation_indicator
 
 
 class WeaviateIndexer(Indexer):
@@ -205,5 +213,5 @@ class WeaviateIndexer(Indexer):
                 all_errors.extend(errors)
 
         if len(all_errors) > 0:
-            error_msg = "Errors while loading: " + ", ".join([str(error) for error in all_errors])
-            raise WeaviatePartialBatchError(error_msg)
+            excerpt = _format_error_excerpt(", ".join(str(error) for error in all_errors))
+            raise WeaviatePartialBatchError(f"Errors while loading: {excerpt}")

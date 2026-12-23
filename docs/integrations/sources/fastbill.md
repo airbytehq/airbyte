@@ -31,7 +31,7 @@ You can find your Project ID and find or create an API key within [Fastbill](htt
 
 ## Supported sync modes
 
-The Fastbill source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Fastbill source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |
@@ -68,6 +68,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                         |
 | :------ | :--------- | :------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 0.3.21 | 2026-12-22 | [88136](https://github.com/airbytehq/airbyte/pull/88136) | Replace custom authenticator with the built-in BasicHttpAuthenticator and upgrade to CDK v7. Credentials are now encoded as UTF-8 (RFC 7617) instead of Latin-1; ASCII credentials are unaffected. |
 | 0.3.20 | 2025-05-10 | [60050](https://github.com/airbytehq/airbyte/pull/60050) | Update dependencies |
 | 0.3.19 | 2025-05-03 | [59385](https://github.com/airbytehq/airbyte/pull/59385) | Update dependencies |
 | 0.3.18 | 2025-04-26 | [58315](https://github.com/airbytehq/airbyte/pull/58315) | Update dependencies |

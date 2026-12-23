@@ -1,3 +1,42 @@
+## Version 1.1.1
+
+[#94555](https://github.com/airbytehq/airbyte/pull/94555) — An SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. Apache MINA, which the tunnel uses for I/O, closes a socket once a pending write has made no progress for 60 seconds. On the loopback socket between the JDBC driver and the tunnel, this happened whenever the connector paused a streaming read, for instance while blocked on output to a busy destination, and the driver reported an EOF. Forwarded sockets now have no write timeout, as on a direct connection, and the database's own timeouts still apply. The connection to the SSH server keeps MINA's defaults.
+
+## Version 1.1.0
+
+[#94480](https://github.com/airbytehq/airbyte/pull/94480) — `JdbcUrlParams.parse` takes a `JdbcUrlParams.Enforcement` that decides what happens on Airbyte Cloud when a name is outside the accepted names: `FAIL` refuses the configuration, as 1.0.9 did; `IGNORE_AND_WARN` ignores those names, so they are not in the returned properties, and logs one warning. The warning counts the names but contains no names or values. A name that repeats with different capitalization, for example `loginTimeout=5&LOGINTIMEOUT=6`, is now refused on and off Airbyte Cloud, whatever the enforcement.
+
+#### Breaking changes
+
+##### `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` → `parse(jdbcUrlParams, allowed, featureFlags, cloudEnforcement)`
+
+To migrate, pass `JdbcUrlParams.Enforcement.FAIL` to keep the 1.0.9 behavior. To roll an allow list out without failing existing configurations on Airbyte Cloud, pass `IGNORE_AND_WARN`, which ignores names outside the list, and switch to `FAIL` in the connector's next major version.
+
+## Version 1.0.9
+
+[#94327](https://github.com/airbytehq/airbyte/pull/94327) — New `JdbcUrlParams.parse(jdbcUrlParams, allowed, featureFlags)` for the `jdbc_url_params` value. One leading `?` is ignored. A pair without `=` or without a name is refused; values are trimmed and URL-decoded and may contain `=`. On Airbyte Cloud (`FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT`) a name outside both `JdbcUrlParams.GLOBAL_ALLOWED` (empty for now) and the connector's `allowed` list, or a non-ASCII name, is refused; elsewhere every name is accepted. No connector calls it yet.
+
+## Version 1.0.8
+
+[#89632](https://github.com/airbytehq/airbyte/pull/89632) — Bump `sshd-mina` 2.13.2 → 2.20.0 (CVE-2026-77185 and twelve further Apache MINA SSHD advisories), `mina-core` 2.0.27 → 2.0.31 (CVE-2026-41409, CVE-2026-41635, CVE-2026-47065) and `bcprov-jdk18on` 1.78.1 → 1.86 (CVE-2026-8763, CVE-2025-14813, CVE-2026-13506), removing the critical findings Docker Scout reports on every Bulk CDK connector image; no behaviour change expected.
+`api` constraints pin `bcpkix-jdk18on` and `bcutil-jdk18on` to 1.86 and `bctls-jdk18on` to 1.86.2 so consumers whose drivers pull the 1.78.x family (snowflake-jdbc) do not end up with bcprov 1.86 next to bcutil 1.78.1, which fails `BouncyCastleProvider` initialisation with `NoSuchFieldError` on `IANAObjectIdentifiers.id_MLDSA44_RSA2048_PSS_SHA256`.
+
+## Version 1.0.7
+
+[#89040](https://github.com/airbytehq/airbyte/pull/89040) — Repo-wide reformat with ktfmt 0.65 (trailing commas on one-per-line parameter and argument lists, blank lines between declarations) and removal of SpotBugs suppressions that 4.10.5 on the K2 compiler no longer needs; no behaviour change.
+
+## Version 1.0.6
+
+[#89031](https://github.com/airbytehq/airbyte/pull/89031) — Kotlin compiler 2.4.21 with K2, KSP 2.3.10, kotlinx-coroutines 1.11.0 and mockk 1.14.11 (lifting the strictly-1.13.13 pin); KSP is now declared per source set (`kspTestFixtures`, `kspIntegrationTest`) because KSP2 no longer applies to every compilation; released alongside extract 1.1.20 and load 1.1.6; no runtime behaviour change.
+
+## Version 1.0.5
+
+[#88992](https://github.com/airbytehq/airbyte/pull/88992) — Bump Micronaut to 4.10.31, Jackson to 2.21.7 (Kotlin runtime 2.1.21), JUnit to 5.14 and SpotBugs to 4.10.5. Remove Dagger and `javax.inject`; the CDK and connectors use `jakarta.inject` only. New `verifyMicronautBeanDefinitions` Gradle task (wired into `check` and before every test task) loads every KSP-generated bean definition so a bean that Micronaut would silently drop fails the build instead.
+
+## Version 1.0.4
+
+Bump Testcontainers to 1.21.4 for Docker API v1.44 negotiation.
+
 ## Version 1.0.3
 
 Use AIRBYTE_EDITION env var instead of DEPLOYMENT_MODE for the AIRBYTE_CLOUD_DEPLOYMENT feature flag, matching the platform's current environment variable.

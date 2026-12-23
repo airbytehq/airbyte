@@ -188,7 +188,9 @@ class MySqlSourceCursorBasedIntegrationTest {
             MySqlContainerFactory.config(dbContainer)
 
         val connectionFactory: JdbcConnectionFactory by lazy {
-            JdbcConnectionFactory(MySqlSourceConfigurationFactory().make(config))
+            JdbcConnectionFactory(
+                MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config),
+            )
         }
 
         fun getConfiguredCatalog(): ConfiguredAirbyteCatalog {
@@ -203,7 +205,7 @@ class MySqlSourceCursorBasedIntegrationTest {
             val stream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(config),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =
@@ -230,13 +232,14 @@ class MySqlSourceCursorBasedIntegrationTest {
                 connection.isReadOnly = false
                 connection.createStatement().use { stmt: Statement ->
                     stmt.execute(
-                        "CREATE TABLE test.$tableName(k bigint unsigned PRIMARY KEY, v VARCHAR(80))"
+                        "CREATE TABLE test.$tableName(k bigint unsigned PRIMARY KEY, v VARCHAR(80))",
                     )
                 }
             }
         }
 
         lateinit var viewName: String
+
         fun provisionView(targetConnectionFactory: JdbcConnectionFactory) {
             viewName = "$tableName-view"
             targetConnectionFactory.get().use { connection: Connection ->
@@ -247,6 +250,7 @@ class MySqlSourceCursorBasedIntegrationTest {
             }
         }
     }
+
     val V1_STATE: String =
         """  
       {

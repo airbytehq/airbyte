@@ -10,7 +10,7 @@ from destination_weaviate.config import NoAuth, TokenAuth, WeaviateIndexingConfi
 from destination_weaviate.indexer import WeaviateIndexer, WeaviatePartialBatchError
 
 from airbyte_cdk.destinations.vector_db_based.document_processor import Chunk
-from airbyte_cdk.models.airbyte_protocol import AirbyteRecordMessage, DestinationSyncMode
+from airbyte_cdk.models import AirbyteRecordMessage, DestinationSyncMode
 
 
 class TestWeaviateIndexer(unittest.TestCase):
@@ -231,6 +231,17 @@ class TestWeaviateIndexer(unittest.TestCase):
         chunk1_call = call({"someField": "some_value", "text": "some_content"}, "Test", "some_id", vector=[1, 2, 3])
         self.assertEqual(mock_client.batch.create_objects.call_count, 1)
         mock_client.batch.add_data_object.assert_has_calls([chunk1_call], any_order=False)
+
+    def test_flush_bounds_batch_response_errors(self) -> None:
+        self.indexer.client = Mock()
+        self.indexer.client.batch.create_objects.return_value = [
+            {"result": {"errors": ["Invalid\r\n\t response " + "x" * 500, "second error"]}}
+        ]
+
+        with self.assertRaises(WeaviatePartialBatchError) as error:
+            self.indexer._flush()
+
+        self.assertEqual(str(error.exception), "Errors while loading: Invalid response " + "x" * 471 + " [truncated]")
 
     def test_index_flushes_batch_and_normalizes(self):
         mock_client = Mock()

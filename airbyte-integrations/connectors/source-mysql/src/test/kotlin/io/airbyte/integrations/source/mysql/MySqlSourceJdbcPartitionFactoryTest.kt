@@ -60,7 +60,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("stream1")
+                        StreamDescriptor().withNamespace("test").withName("stream1"),
                     ),
                 schema = setOf(fieldId),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
@@ -73,7 +73,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("stream2")
+                        StreamDescriptor().withNamespace("test").withName("stream2"),
                     ),
                 schema = setOf(timestampFieldId),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
@@ -89,12 +89,41 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("stream3")
+                        StreamDescriptor().withNamespace("test").withName("stream3"),
                     ),
                 schema = setOf(binaryFieldId),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
                 configuredPrimaryKey = listOf(binaryFieldId),
                 configuredCursor = binaryFieldId,
+            )
+
+        val compositeIdField = EmittedField("id", IntFieldType)
+        val compositeSubField = EmittedField("sub", IntFieldType)
+
+        // CDC stream with a composite primary key (id, sub).
+        val compositePkStream =
+            Stream(
+                id =
+                    StreamIdentifier.from(
+                        StreamDescriptor().withNamespace("test").withName("composite"),
+                    ),
+                schema = setOf(compositeIdField, compositeSubField),
+                configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
+                configuredPrimaryKey = listOf(compositeIdField, compositeSubField),
+                configuredCursor = null,
+            )
+
+        // Cursor-based stream with a composite primary key (id, sub) and cursor `sub`.
+        val compositePkCursorStream =
+            Stream(
+                id =
+                    StreamIdentifier.from(
+                        StreamDescriptor().withNamespace("test").withName("composite_cursor"),
+                    ),
+                schema = setOf(compositeIdField, compositeSubField),
+                configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
+                configuredPrimaryKey = listOf(compositeIdField, compositeSubField),
+                configuredCursor = compositeSubField,
             )
 
         val datetimeFieldId = EmittedField("id4", LocalDateTimeFieldType)
@@ -103,7 +132,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("stream4")
+                        StreamDescriptor().withNamespace("test").withName("stream4"),
                     ),
                 schema = setOf(datetimeFieldId),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
@@ -117,7 +146,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
 
             val configSpec =
                 MySqlSourceConfigurationSpecification().apply {
-                    host = ""
+                    host = "localhost"
                     port = 0
                     username = "foo"
                     password = "bar"
@@ -128,7 +157,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             } else {
                 configSpec.setIncrementalValue(UserDefinedCursor)
             }
-            val configFactory = MySqlSourceConfigurationFactory()
+            val configFactory = MySqlSourceConfigurationFactory(featureFlags = emptySet())
             val configuration = configFactory.make(configSpec)
 
             val mockSelectQuerier = mockk<SelectQuerier>()
@@ -138,13 +167,13 @@ class MySqlSourceJdbcPartitionFactoryTest {
                 mockSelectQuerier,
                 DefaultJdbcConstants(),
                 ConcurrencyResource(configuration),
-                ResourceAcquirer(emptyList())
+                ResourceAcquirer(emptyList()),
             )
         }
 
         private fun streamFeedBootstrap(
             stream: Stream,
-            incumbentStateValue: OpaqueStateValue? = null
+            incumbentStateValue: OpaqueStateValue? = null,
         ) =
             StreamFeedBootstrap(
                 outputConsumer = BufferingOutputConsumer(ClockFactory().fixed()),
@@ -157,14 +186,14 @@ class MySqlSourceJdbcPartitionFactoryTest {
                             timestamp: OffsetDateTime,
                             globalStateValue: OpaqueStateValue?,
                             stream: Stream,
-                            recordData: ObjectNode
+                            recordData: ObjectNode,
                         ) {}
 
                         override fun decorateRecordData(
                             timestamp: OffsetDateTime,
                             globalStateValue: OpaqueStateValue?,
                             stream: Stream,
-                            recordData: NativeRecordPayload
+                            recordData: NativeRecordPayload,
                         ) {
                             // no-op
                         }
@@ -197,7 +226,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             Stream(
                 id =
                     StreamIdentifier.from(
-                        StreamDescriptor().withNamespace("test").withName("stream7")
+                        StreamDescriptor().withNamespace("test").withName("stream7"),
                     ),
                 schema = setOf(fieldId),
                 configuredSyncMode = ConfiguredSyncMode.INCREMENTAL,
@@ -214,18 +243,19 @@ class MySqlSourceJdbcPartitionFactoryTest {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
                 """
-              {
-              "cursor": "2",
-              "version": 2,
-              "state_type": "cursor_based",
-              "stream_name": "stream1",
-              "cursor_field": [
-                "id"
-              ],
-              "stream_namespace": "test",
-              "cursor_record_count": 1 
-              } 
-        """.trimIndent()
+                {
+                "cursor": "2",
+                "version": 2,
+                "state_type": "cursor_based",
+                "stream_name": "stream1",
+                "cursor_field": [
+                  "id"
+                ],
+                "stream_namespace": "test",
+                "cursor_record_count": 1 
+                } 
+                """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
@@ -248,7 +278,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
     )
     fun testResumeFromCompletedCursorBasedReadTimestamp(
         cursorVal: String,
-        expectedLowerBound: String
+        expectedLowerBound: String,
     ) {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
@@ -264,18 +294,19 @@ class MySqlSourceJdbcPartitionFactoryTest {
                   "stream_namespace": "test",
                   "cursor_record_count": 1 
               } 
-        """.trimIndent()
+        """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
             mySqlSourceJdbcPartitionFactory.create(
-                streamFeedBootstrap(timestampStream, incomingStateValue)
+                streamFeedBootstrap(timestampStream, incomingStateValue),
             )
         assertTrue(jdbcPartition is MySqlSourceJdbcCursorIncrementalPartition)
 
         assertEquals(
             Jsons.valueToTree(expectedLowerBound),
-            (jdbcPartition as MySqlSourceJdbcCursorIncrementalPartition).cursorLowerBound
+            (jdbcPartition as MySqlSourceJdbcCursorIncrementalPartition).cursorLowerBound,
         )
     }
 
@@ -284,29 +315,30 @@ class MySqlSourceJdbcPartitionFactoryTest {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
                 """
-              {
-                  "cursor": "2024-11-21T11:59:57.123",
-                  "version": 2,
-                  "state_type": "cursor_based",
-                  "stream_name": "stream4",
-                  "cursor_field": [
-                    "id4"
-                  ],
-                  "stream_namespace": "test",
-                  "cursor_record_count": 1 
-              } 
-        """.trimIndent()
+                {
+                    "cursor": "2024-11-21T11:59:57.123",
+                    "version": 2,
+                    "state_type": "cursor_based",
+                    "stream_name": "stream4",
+                    "cursor_field": [
+                      "id4"
+                    ],
+                    "stream_namespace": "test",
+                    "cursor_record_count": 1 
+                } 
+                """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
             mySqlSourceJdbcPartitionFactory.create(
-                streamFeedBootstrap(datetimeStream, incomingStateValue)
+                streamFeedBootstrap(datetimeStream, incomingStateValue),
             )
         assertTrue(jdbcPartition is MySqlSourceJdbcCursorIncrementalPartition)
 
         assertEquals(
             Jsons.valueToTree("2024-11-21T11:59:57.123000"),
-            (jdbcPartition as MySqlSourceJdbcCursorIncrementalPartition).cursorLowerBound
+            (jdbcPartition as MySqlSourceJdbcCursorIncrementalPartition).cursorLowerBound,
         )
     }
 
@@ -347,14 +379,15 @@ class MySqlSourceJdbcPartitionFactoryTest {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
                 """
-                      {
-                      "pk_val": "9063170",
-                      "pk_name": "id",
-                      "version": 2,
-                      "state_type": "primary_key",
-                      "incremental_state": {}  
-                      }
-        """.trimIndent()
+                {
+                "pk_val": "9063170",
+                "pk_name": "id",
+                "version": 2,
+                "state_type": "primary_key",
+                "incremental_state": {}  
+                }
+                """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
@@ -368,14 +401,15 @@ class MySqlSourceJdbcPartitionFactoryTest {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
                 """
-            {
-            "pk_val": "29999",
-            "pk_name": "id",
-            "version": 2,
-            "state_type": "primary_key",
-            "incremental_state": {}
-            }
-        """.trimIndent()
+                {
+                "pk_val": "29999",
+                "pk_name": "id",
+                "version": 2,
+                "state_type": "primary_key",
+                "incremental_state": {}
+                }
+                """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
@@ -388,12 +422,13 @@ class MySqlSourceJdbcPartitionFactoryTest {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
                 """
-        {
-        "stream_name": "stream1",
-        "cursor_field": [],
-        "stream_namespace": "test"
-        }
-        """.trimIndent()
+                {
+                "stream_name": "stream1",
+                "cursor_field": [],
+                "stream_namespace": "test"
+                }
+                """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
@@ -406,29 +441,30 @@ class MySqlSourceJdbcPartitionFactoryTest {
         val incomingStateValue: OpaqueStateValue =
             Jsons.readTree(
                 """
-              {
-                  "cursor": "OQAAAAAAAAAAAAAAAAAAAA==",
-                  "version": 2,
-                  "state_type": "cursor_based",
-                  "stream_name": "stream3",
-                  "cursor_field": [
-                    "id3"
-                  ],
-                  "stream_namespace": "test",
-                  "cursor_record_count": 1 
-              } 
-        """.trimIndent()
+                {
+                    "cursor": "OQAAAAAAAAAAAAAAAAAAAA==",
+                    "version": 2,
+                    "state_type": "cursor_based",
+                    "stream_name": "stream3",
+                    "cursor_field": [
+                      "id3"
+                    ],
+                    "stream_namespace": "test",
+                    "cursor_record_count": 1 
+                } 
+                """
+                    .trimIndent(),
             )
 
         val jdbcPartition =
             mySqlSourceJdbcPartitionFactory.create(
-                streamFeedBootstrap(binaryStream, incomingStateValue)
+                streamFeedBootstrap(binaryStream, incomingStateValue),
             )
         assertTrue(jdbcPartition is MySqlSourceJdbcCursorIncrementalPartition)
 
         assertEquals(
             Jsons.valueToTree<BinaryNode>(Base64.getDecoder().decode("OQAAAAAAAAAAAAAAAAAAAA==")),
-            (jdbcPartition as MySqlSourceJdbcCursorIncrementalPartition).cursorLowerBound
+            (jdbcPartition as MySqlSourceJdbcCursorIncrementalPartition).cursorLowerBound,
         )
     }
 
@@ -484,6 +520,211 @@ class MySqlSourceJdbcPartitionFactoryTest {
             )
 
         assertEquals(1, result.size)
+    }
+
+    // Concurrent snapshot partitions bound only the FIRST primary key column, so the lower bound
+    // is a strict prefix of the checkpoint columns for composite keys. The first partition must
+    // still include its lower bound, otherwise every row sharing the minimum first-column value
+    // is silently skipped.
+    @Test
+    fun testCdcSplitPartitionCompositePkFirstPartitionIncludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableCdcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mysqlCdcJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1)),
+                upperBound = listOf(Jsons.numberNode(10)),
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testCdcSplitPartitionCompositePkLaterPartitionExcludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableCdcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mysqlCdcJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+                isLowerBoundIncluded = false,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE (`id` > ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testCdcSplitPartitionCompositePkLastPartitionHasNoUpperBound() {
+        val partition =
+            MySqlSourceJdbcSplittableCdcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mysqlCdcJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1)),
+                upperBound = null,
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE `id` >= ?",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    // Single-column primary keys were already correct; make sure they stay that way.
+    @Test
+    fun testCdcSplitPartitionSingleColumnPkFirstPartitionIncludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableCdcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mysqlCdcJdbcPartitionFactory.streamState(streamFeedBootstrap(stream)),
+                primaryKey = listOf(fieldId),
+                lowerBound = listOf(Jsons.numberNode(1)),
+                upperBound = listOf(Jsons.numberNode(10)),
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id` FROM `test`.`stream1` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    // Full refresh (RFR) split partitions, cursor-based and CDC alike, are
+    // MySqlSourceJdbcRfrSnapshotPartition instances. Adjacent splits share their boundary value
+    // and the upper bound is inclusive, so only the first split may include its lower bound;
+    // otherwise every row of the boundary group is read by two partitions.
+    @Test
+    fun testRfrSplitPartitionCompositePkFirstPartitionIncludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1)),
+                upperBound = listOf(Jsons.numberNode(10)),
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testRfrSplitPartitionCompositePkLaterPartitionExcludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+                isLowerBoundIncluded = false,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` WHERE (`id` > ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testRfrSplitPartitionSingleColumnPkLaterPartitionExcludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(stream)),
+                primaryKey = listOf(fieldId),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+                isLowerBoundIncluded = false,
+            )
+        assertEquals(
+            "SELECT `id` FROM `test`.`stream1` WHERE (`id` > ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    // An unsplit RFR partition resuming from a checkpoint keeps its inclusive lower bound.
+    @Test
+    fun testRfrResumedPartitionDefaultsToInclusiveLowerBound() {
+        val partition =
+            MySqlSourceJdbcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(streamFeedBootstrap(stream)),
+                primaryKey = listOf(fieldId),
+                lowerBound = listOf(Jsons.numberNode(10)),
+                upperBound = listOf(Jsons.numberNode(20)),
+            )
+        assertEquals(
+            "SELECT `id` FROM `test`.`stream1` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    // The cursor-based (non-CDC) initial snapshot uses the same split machinery.
+    @Test
+    fun testCursorBasedSplitPartitionCompositePkFirstPartitionIncludesLowerBound() {
+        val partition =
+            MySqlSourceJdbcSplittableSnapshotWithCursorPartition(
+                selectQueryGenerator,
+                mySqlSourceJdbcPartitionFactory.streamState(
+                    streamFeedBootstrap(compositePkCursorStream),
+                ),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1)),
+                upperBound = listOf(Jsons.numberNode(10)),
+                cursor = compositeSubField,
+                cursorUpperBound = Jsons.numberNode(100),
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite_cursor` WHERE (`id` >= ?) AND (`id` <= ?)",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    // When the lower bound covers every checkpoint column (resuming from a checkpoint), the
+    // inclusive comparison applies to the LAST column only, as before.
+    @Test
+    fun testFullCompositeLowerBoundIsInclusiveOnLastColumnOnly() {
+        val partition =
+            MySqlSourceJdbcSplittableCdcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mysqlCdcJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1), Jsons.numberNode(5)),
+                upperBound = null,
+                isLowerBoundIncluded = true,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` " +
+                "WHERE (`id` > ?) OR ((`id` = ?) AND (`sub` >= ?))",
+            partition.nonResumableQuery.sql,
+        )
+    }
+
+    @Test
+    fun testFullCompositeLowerBoundExclusiveWhenNotIncluded() {
+        val partition =
+            MySqlSourceJdbcSplittableCdcRfrSnapshotPartition(
+                selectQueryGenerator,
+                mysqlCdcJdbcPartitionFactory.streamState(streamFeedBootstrap(compositePkStream)),
+                primaryKey = listOf(compositeIdField, compositeSubField),
+                lowerBound = listOf(Jsons.numberNode(1), Jsons.numberNode(5)),
+                upperBound = null,
+                isLowerBoundIncluded = false,
+            )
+        assertEquals(
+            "SELECT `id`, `sub` FROM `test`.`composite` " +
+                "WHERE (`id` > ?) OR ((`id` = ?) AND (`sub` > ?))",
+            partition.nonResumableQuery.sql,
+        )
     }
 
     // Simulates a table where both lower and upper bound are GUIDs

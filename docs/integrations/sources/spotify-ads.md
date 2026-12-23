@@ -20,7 +20,7 @@ Requirements
 
 Spotify Developer application with Partner API access
 OAuth 2.0 credentials (Client ID, Client Secret, Refresh Token)
-Valid Spotify Ad Account ID
+One or more valid Spotify Ad Account IDs
 
 ## Configuration
 
@@ -29,9 +29,17 @@ Valid Spotify Ad Account ID
 | `client_id` | `string` | Client ID. The Client ID of your Spotify Developer application. |  |
 | `client_secret` | `string` | Client Secret. The Client Secret of your Spotify Developer application. |  |
 | `refresh_token` | `string` | Refresh Token. The Refresh Token obtained from the initial OAuth 2.0 authorization flow. |  |
-| `ad_account_id` | `string` | Ad Account ID. The ID of the Spotify Ad Account you want to sync data from. |  |
+| `ad_account_id` | `string` | Ad Account ID. The ID of a single Spotify Ad Account to sync data from. To sync several accounts, use Ad Account IDs instead. Set at least one of the two; if both are set, every listed account is synced. |  |
+| `ad_account_ids` | `array` | Ad Account IDs. The IDs of the Spotify Ad Accounts to sync data from. Every account must be accessible with the credentials above. |  |
 | `start_date` | `string` | Start Date. The date to start syncing data from, in YYYY-MM-DD format. |  |
 | `fields` | `array` | Report Fields. List of fields to include in the campaign performance report. Choose from available metrics. | [IMPRESSIONS, CLICKS, SPEND, CTR, REACH, FREQUENCY, COMPLETION_RATE] |
+
+### Syncing several ad accounts
+
+List the accounts in `ad_account_ids`. If you also set `ad_account_id`, it's added to the list, and an account listed twice is synced once. Records in `campaigns` and `campaign_performance` have an `ad_account_id` field that says which account they came from.
+
+- The connection check reads only the first account. If the credentials can't access another listed account, the sync fails with a `403` error that names that account.
+- If you add an account to an existing connection, its `campaign_performance` history starts from the most recent day the connection has already synced, not from the start date. To load the new account's earlier data, [refresh](https://docs.airbyte.com/platform/operator-guides/refreshes) the `campaign_performance` stream.
 
 ## Streams
 | Stream Name | Primary Key | Pagination | Supports Full Sync | Supports Incremental |
@@ -51,6 +59,22 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
+| 0.1.1 | 2026-12-15 | [94473](https://github.com/airbytehq/airbyte/pull/94473) | Update the Airbyte CDK to 7.51.2 |
+| 0.1.0 | 2026-12-15 | [90128](https://github.com/airbytehq/airbyte/pull/90128) | Support syncing multiple ad accounts in one connection |
+| 0.0.51 | 2026-12-15 | [94343](https://github.com/airbytehq/airbyte/pull/94343) | Declare record schemas for all streams, including the primary key and cursor fields, so typed destinations can create columns and deduplicate |
+| 0.0.50 | 2026-12-09 | [94348](https://github.com/airbytehq/airbyte/pull/94348) | Stop emitting `0` for `campaign_performance` metrics that the report row doesn't return.  |
+| 0.0.49 | 2026-11-10 | [91740](https://github.com/airbytehq/airbyte/pull/91740) | Update dependencies |
+| 0.0.48 | 2026-11-03 | [90767](https://github.com/airbytehq/airbyte/pull/90767) | Update dependencies |
+| 0.0.47 | 2026-10-20 | [89436](https://github.com/airbytehq/airbyte/pull/89436) | Update dependencies |
+| 0.0.46 | 2026-10-13 | [88823](https://github.com/airbytehq/airbyte/pull/88823) | Update dependencies |
+| 0.0.45 | 2026-10-06 | [88081](https://github.com/airbytehq/airbyte/pull/88081) | Update dependencies |
+| 0.0.44 | 2026-09-29 | [87382](https://github.com/airbytehq/airbyte/pull/87382) | Update dependencies |
+| 0.0.43 | 2026-09-22 | [86849](https://github.com/airbytehq/airbyte/pull/86849) | Update dependencies |
+| 0.0.42 | 2026-09-15 | [86246](https://github.com/airbytehq/airbyte/pull/86246) | Update dependencies |
+| 0.0.41 | 2026-09-08 | [85696](https://github.com/airbytehq/airbyte/pull/85696) | Update dependencies |
+| 0.0.40 | 2026-08-18 | [84782](https://github.com/airbytehq/airbyte/pull/84782) | Update dependencies |
+| 0.0.39 | 2026-08-11 | [84135](https://github.com/airbytehq/airbyte/pull/84135) | Update dependencies |
+| 0.0.38 | 2026-08-04 | [83639](https://github.com/airbytehq/airbyte/pull/83639) | Update dependencies |
 | 0.0.37 | 2026-07-28 | [83128](https://github.com/airbytehq/airbyte/pull/83128) | Update dependencies |
 | 0.0.36 | 2026-07-21 | [82593](https://github.com/airbytehq/airbyte/pull/82593) | Update dependencies |
 | 0.0.35 | 2026-07-14 | [81987](https://github.com/airbytehq/airbyte/pull/81987) | Update dependencies |

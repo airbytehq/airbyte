@@ -11,10 +11,12 @@ import pendulum
 import requests
 import vcr
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import FailureType, SyncMode
 from airbyte_cdk.sources.streams.availability_strategy import AvailabilityStrategy
 from airbyte_cdk.sources.streams.core import CheckpointMixin
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.error_handlers import ErrorHandler, ErrorResolution, HttpStatusErrorHandler, ResponseAction
+from airbyte_cdk.sources.streams.http.error_handlers.default_error_mapping import DEFAULT_ERROR_MAPPING
 
 
 cache_file = tempfile.NamedTemporaryFile()
@@ -26,8 +28,9 @@ class SurveymonkeyStream(HttpStream, ABC):
     data_field = "data"
     default_backoff_time: int = 60  # secs
 
-    def __init__(self, start_date: pendulum.datetime, survey_ids: List[str], **kwargs):
-        super().__init__(**kwargs)
+    def __init__(self, start_date: pendulum.datetime, survey_ids: List[str], authenticator=None, **kwargs):
+        super().__init__(authenticator=authenticator, **kwargs)
+        self._authenticator = authenticator
         self._start_date = start_date
         self._survey_ids = survey_ids
 
@@ -64,15 +67,18 @@ class SurveymonkeyStream(HttpStream, ABC):
         We use the "new_episodes" record mode to save and reuse all requests in slices, details, etc..
         """
         with vcr.use_cassette(cache_file.name, record_mode="new_episodes", serializer="json", decode_compressed_response=True):
-            try:
-                yield from super().read_records(
-                    sync_mode=sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state
-                )
-            except requests.exceptions.HTTPError as e:
-                if e.response.status_code == 404:
-                    yield from []
-                else:
-                    raise e
+            yield from super().read_records(
+                sync_mode=sync_mode, cursor_field=cursor_field, stream_slice=stream_slice, stream_state=stream_state
+            )
+
+    def get_error_handler(self) -> Optional[ErrorHandler]:
+        # Since CDK 3 the HTTP client raises its own error on a 404 instead of `requests.HTTPError`.
+        # Ignore 404 responses so that a missing survey gives no records, as before.
+        error_mapping = {
+            **DEFAULT_ERROR_MAPPING,
+            404: ErrorResolution(response_action=ResponseAction.IGNORE, failure_type=FailureType.system_error),
+        }
+        return HttpStatusErrorHandler(logger=self.logger, error_mapping=error_mapping)
 
     def backoff_time(self, response: requests.Response) -> Optional[float]:
         """
@@ -86,6 +92,9 @@ class SurveymonkeyStream(HttpStream, ABC):
         "X-Ratelimit-App-Global-Minute-Limit": "720"
         "X-Ratelimit-App-Global-Day-Limit": "500000"
         """
+        # Since CDK 3 this method also receives the exception of a failed request; use the default backoff for it.
+        if not isinstance(response, requests.Response):
+            return None
         # Stop for 60 secs if less than 1 request remains before we hit minute limit
         minute_limit_remaining = response.headers.get("X-Ratelimit-App-Global-Minute-Remaining", "100")
         if int(minute_limit_remaining) <= 1:
@@ -101,6 +110,8 @@ class SurveymonkeyStream(HttpStream, ABC):
             raise Exception(repr(response_json.get("error")))
 
     def parse_response(self, response: requests.Response, stream_state: Mapping[str, Any], **kwargs) -> Iterable[Mapping]:
+        if response.status_code == 404:
+            return
         response_json = response.json()
         self.raise_error_from_response(response_json=response_json)
 
@@ -177,7 +188,7 @@ class SurveyIDSliceMixin:
         if self._survey_ids:
             yield from [{"survey_id": id} for id in self._survey_ids]
         else:
-            survey_stream = SurveyIds(start_date=self._start_date, survey_ids=self._survey_ids, authenticator=self._session.auth)
+            survey_stream = SurveyIds(start_date=self._start_date, survey_ids=self._survey_ids, authenticator=self._authenticator)
             for survey in survey_stream.read_records(sync_mode=SyncMode.full_refresh, stream_state=stream_state):
                 yield {"survey_id": survey["id"]}
 

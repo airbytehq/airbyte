@@ -35,48 +35,44 @@ data class BigqueryBulkLoadConfiguration(
     ObjectStoragePathConfigurationProvider,
     ObjectStorageFormatConfigurationProvider,
     ObjectStorageUploadConfigurationProvider,
-    S3BucketConfigurationProvider,
-    AWSAccessKeyConfigurationProvider,
-    AWSArnRoleConfigurationProvider,
-    GcsClientConfigurationProvider,
     ObjectStorageCompressionConfigurationProvider<BufferedOutputStream> {
+    private val staging = bigQueryConfiguration.loadingMethod as GcsStagingConfiguration
     override val objectStoragePathConfiguration: ObjectStoragePathConfiguration
     override val objectStorageFormatConfiguration: ObjectStorageFormatConfiguration =
         CSVFormatConfiguration(rootLevelFlattening = !bigQueryConfiguration.legacyRawTablesOnly)
     override val objectStorageUploadConfiguration: ObjectStorageUploadConfiguration =
         ObjectStorageUploadConfiguration()
-    override val s3BucketConfiguration: S3BucketConfiguration
-    override val awsAccessKeyConfiguration: AWSAccessKeyConfiguration
-    override val awsArnRoleConfiguration: AWSArnRoleConfiguration = AWSArnRoleConfiguration(null)
-    override val gcsClientConfiguration: GcsClientConfiguration =
-        (bigQueryConfiguration.loadingMethod as GcsStagingConfiguration).gcsClientConfig
     override val objectStorageCompressionConfiguration =
         ObjectStorageCompressionConfiguration(GZIPProcessor)
 
     init {
-        bigQueryConfiguration.loadingMethod as GcsStagingConfiguration
-        s3BucketConfiguration =
-            S3BucketConfiguration(
-                s3BucketName = bigQueryConfiguration.loadingMethod.gcsClientConfig.gcsBucketName,
-                s3BucketRegion = bigQueryConfiguration.loadingMethod.gcsClientConfig.region,
-                s3Endpoint = GOOGLE_STORAGE_ENDPOINT,
-            )
-        val credentials =
-            bigQueryConfiguration.loadingMethod.gcsClientConfig.credential
-                as GcsHmacKeyConfiguration
-        awsAccessKeyConfiguration =
-            AWSAccessKeyConfiguration(
-                accessKeyId = credentials.accessKeyId,
-                secretAccessKey = credentials.secretAccessKey
-            )
-
         objectStoragePathConfiguration =
             ObjectStoragePathConfiguration(
-                prefix = bigQueryConfiguration.loadingMethod.gcsClientConfig.path,
+                prefix = staging.gcsClientConfig.path,
                 pathPattern =
                     "\${NAMESPACE}/\${STREAM_NAME}/\${YEAR}/\${MONTH}/\${DAY}/\${HOUR}/\${UUID}",
                 fileNamePattern = "{date}_{timestamp}_{part_number}{format_extension}",
-                resolveNamesMethod = { Transformations.toAlphanumericAndUnderscore(it) }
+                resolveNamesMethod = { Transformations.toAlphanumericAndUnderscore(it) },
             )
     }
+}
+
+class BigqueryHmacGcsConfiguration(
+    override val gcsClientConfiguration: GcsClientConfiguration,
+) :
+    S3BucketConfigurationProvider,
+    AWSAccessKeyConfigurationProvider,
+    AWSArnRoleConfigurationProvider,
+    GcsClientConfigurationProvider {
+    override val s3BucketConfiguration =
+        S3BucketConfiguration(
+            s3BucketName = gcsClientConfiguration.gcsBucketName,
+            s3BucketRegion = gcsClientConfiguration.region,
+            s3Endpoint = GOOGLE_STORAGE_ENDPOINT,
+        )
+    override val awsAccessKeyConfiguration =
+        (gcsClientConfiguration.credential as GcsHmacKeyConfiguration).let {
+            AWSAccessKeyConfiguration(it.accessKeyId, it.secretAccessKey)
+        }
+    override val awsArnRoleConfiguration = AWSArnRoleConfiguration(null)
 }

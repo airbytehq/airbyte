@@ -17,6 +17,7 @@ import io.airbyte.cdk.load.schema.model.ColumnSchema
 import io.airbyte.cdk.load.schema.model.StreamTableSchema
 import io.airbyte.cdk.load.schema.model.TableName
 import io.airbyte.cdk.load.table.ColumnNameMapping
+import io.airbyte.integrations.destination.redshift.config.S3StagingConfiguration
 import io.airbyte.integrations.destination.redshift.sql.RedshiftSqlGenerator
 import io.mockk.every
 import io.mockk.impl.annotations.MockK
@@ -70,15 +71,47 @@ internal class RedshiftAirbyteClientTest {
         every { mockPreparedStatement.close() } returns Unit
         every { mockResultSet.close() } returns Unit
 
-        client = RedshiftAirbyteClient(dataSource, sqlGenerator, s3Client)
+        client =
+            RedshiftAirbyteClient(
+                dataSource,
+                sqlGenerator,
+                s3Client,
+                mockk {
+                    every { uploadingMethod } returns
+                        S3StagingConfiguration(
+                            s3BucketName = "bucket",
+                            s3BucketRegion = "us-east-1",
+                            accessKeyId = "AKIA",
+                            secretAccessKey = "secret",
+                        )
+                },
+            )
     }
 
     // ================================================================
     // createNamespace
     // ================================================================
 
+    private fun stubNamespaceExists(exists: Boolean) {
+        every { sqlGenerator.namespaceExists("my_schema") } returns "NAMESPACE EXISTS SQL"
+        every { mockStatement.executeQuery("NAMESPACE EXISTS SQL") } returns mockResultSet
+        every { mockResultSet.next() } returns true
+        every { mockResultSet.getBoolean(1) } returns exists
+    }
+
     @Test
-    fun `createNamespace delegates to sqlGenerator`() = runTest {
+    fun `createNamespace skips CREATE SCHEMA when schema already exists`() = runTest {
+        stubNamespaceExists(exists = true)
+
+        client.createNamespace("my_schema")
+
+        verify(exactly = 0) { sqlGenerator.createNamespace(any()) }
+        verify(exactly = 0) { mockStatement.execute(any()) }
+    }
+
+    @Test
+    fun `createNamespace creates schema when missing`() = runTest {
+        stubNamespaceExists(exists = false)
         every { sqlGenerator.createNamespace("my_schema") } returns "CREATE SCHEMA SQL"
         every { mockStatement.execute("CREATE SCHEMA SQL") } returns true
 
@@ -90,6 +123,7 @@ internal class RedshiftAirbyteClientTest {
 
     @Test
     fun `createNamespace swallows already exists race condition`() = runTest {
+        stubNamespaceExists(exists = false)
         every { sqlGenerator.createNamespace("my_schema") } returns "CREATE SCHEMA SQL"
         every { mockStatement.execute("CREATE SCHEMA SQL") } throws
             SQLException("Schema my_schema already exists")
@@ -99,6 +133,7 @@ internal class RedshiftAirbyteClientTest {
 
     @Test
     fun `createNamespace rethrows non-race-condition errors`() = runTest {
+        stubNamespaceExists(exists = false)
         every { sqlGenerator.createNamespace("my_schema") } returns "CREATE SCHEMA SQL"
         every { mockStatement.execute("CREATE SCHEMA SQL") } throws
             SQLException("permission denied")
@@ -501,7 +536,6 @@ internal class RedshiftAirbyteClientTest {
             sqlGenerator.matchSchemas(
                 tableName = testTable,
                 columnsToAdd = columnsToAdd,
-                columnsToRemove = emptyMap(),
                 columnsToModify = emptyMap(),
             )
         } returns "ALTER TABLE SQL"
@@ -513,7 +547,6 @@ internal class RedshiftAirbyteClientTest {
             sqlGenerator.matchSchemas(
                 tableName = testTable,
                 columnsToAdd = columnsToAdd,
-                columnsToRemove = emptyMap(),
                 columnsToModify = emptyMap(),
             )
         }
@@ -534,7 +567,7 @@ internal class RedshiftAirbyteClientTest {
         client.applyChangeset(stream, columnNameMapping, testTable, emptyMap(), changeset)
 
         // Should not call sqlGenerator.matchSchemas or execute anything
-        verify(exactly = 0) { sqlGenerator.matchSchemas(any(), any(), any(), any()) }
+        verify(exactly = 0) { sqlGenerator.matchSchemas(any(), any(), any()) }
         verify(exactly = 0) { mockStatement.execute(any<String>()) }
     }
 
@@ -562,7 +595,6 @@ internal class RedshiftAirbyteClientTest {
             sqlGenerator.matchSchemas(
                 tableName = testTable,
                 columnsToAdd = emptyMap(),
-                columnsToRemove = emptyMap(),
                 columnsToModify = typeChanges,
             )
         } returns "ALTER TABLE TYPE CHANGE SQL"
@@ -574,7 +606,6 @@ internal class RedshiftAirbyteClientTest {
             sqlGenerator.matchSchemas(
                 tableName = testTable,
                 columnsToAdd = emptyMap(),
-                columnsToRemove = emptyMap(),
                 columnsToModify = typeChanges,
             )
         }
@@ -698,16 +729,12 @@ internal class RedshiftAirbyteClientTest {
 
     @Test
     fun `copyFromS3 delegates to sqlGenerator and suppresses logging`() = runTest {
-        every {
-            sqlGenerator.copyFromS3(testTable, "s3://bucket/key", "AKIA", "secret", "us-east-1")
-        } returns "COPY SQL"
+        every { sqlGenerator.copyFromS3(testTable, "s3://bucket/key") } returns "COPY SQL"
         every { mockStatement.execute("COPY SQL") } returns false
 
-        client.copyFromS3(testTable, "s3://bucket/key", "AKIA", "secret", "us-east-1")
+        client.copyFromS3(testTable, "s3://bucket/key")
 
-        verify {
-            sqlGenerator.copyFromS3(testTable, "s3://bucket/key", "AKIA", "secret", "us-east-1")
-        }
+        verify { sqlGenerator.copyFromS3(testTable, "s3://bucket/key") }
         verify { mockStatement.execute("COPY SQL") }
     }
 
@@ -751,7 +778,7 @@ internal class RedshiftAirbyteClientTest {
         every {
             s3Client.putObject(
                 any<PutObjectRequest>(),
-                any<software.amazon.awssdk.core.sync.RequestBody>()
+                any<software.amazon.awssdk.core.sync.RequestBody>(),
             )
         } returns PutObjectResponse.builder().build()
 
@@ -778,7 +805,7 @@ internal class RedshiftAirbyteClientTest {
 
         verify {
             s3Client.deleteObject(
-                match<DeleteObjectRequest> { it.bucket() == "bucket" && it.key() == "key" }
+                match<DeleteObjectRequest> { it.bucket() == "bucket" && it.key() == "key" },
             )
         }
     }

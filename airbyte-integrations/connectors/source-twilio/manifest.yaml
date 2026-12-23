@@ -33,8 +33,57 @@ definitions:
             - 404
           error_message: >-
             Skipping this slice—data may be available in later slices or for other accounts/subaccounts.
+  rfc2822_to_utc_template: >-
+    {{ format_datetime(format_datetime(record[parameters.rfc2822_field], '%s', '%a, %d %b %Y %H:%M:%S %z') | int, '%Y-%m-%dT%H:%M:%SZ')
+    if record.get(parameters.rfc2822_field) is string and record[parameters.rfc2822_field] | regex_search(parameters.rfc2822_regex)
+    else false }}
+  # Twilio returns some datetimes as RFC2822 ("Fri, 11 Dec 2020 04:28:40 +0000"); rewrite those to UTC ISO8601.
+  # Covers every `format: date-time` field name used by the stream schemas; values that are not RFC2822 pass through.
+  rfc2822_datetime_fields_to_utc:
+    type: AddFields
+    condition: "{{ value }}"
+    fields:
+      - type: AddedFieldDefinition
+        path: [date_created]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: date_created
+      - type: AddedFieldDefinition
+        path: [date_updated]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: date_updated
+      - type: AddedFieldDefinition
+        path: [date_generated]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: date_generated
+      - type: AddedFieldDefinition
+        path: [date_sent]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: date_sent
+      - type: AddedFieldDefinition
+        path: [date_fired]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: date_fired
+      - type: AddedFieldDefinition
+        path: [start_time]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: start_time
+      - type: AddedFieldDefinition
+        path: [end_time]
+        value: "#/definitions/rfc2822_to_utc_template"
+        $parameters:
+          rfc2822_field: end_time
+    $parameters:
+      rfc2822_regex: '(?i)^((Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}:\d{2} ([+-]\d{2}:?\d{2}|Z))$'
   base_stream:
     type: DeclarativeStream
+    transformations:
+      - $ref: "#/definitions/rfc2822_datetime_fields_to_utc"
     primary_key:
       - sid
     retriever:
@@ -48,9 +97,7 @@ definitions:
           type: DpathExtractor
           field_path:
             - "{{ parameters.get('data_field') or parameters['name'] }}"
-        schema_normalization:
-          type: CustomSchemaNormalization
-          class_name: source_declarative_manifest.components.TwilioDateTimeTypeTransformer
+        schema_normalization: Default
       paginator:
         type: DefaultPaginator
         page_token_option:
@@ -147,6 +194,7 @@ definitions:
                     type: RecordFilter
                     condition: "{{ parameters.get('subresource_uri_key') or parameters.get('data_field') or parameters['name'] in record.get('subresource_uris', {}) }}"
               transformations:
+                - $ref: "#/definitions/rfc2822_datetime_fields_to_utc"
                 - type: AddFields
                   fields:
                     - type: AddedFieldDefinition
@@ -185,6 +233,38 @@ definitions:
       - type: CustomStateMigration
         class_name: source_declarative_manifest.components.TwilioStateMigration
 
+  base_pricing_country_stream:
+    $ref: "#/definitions/base_stream"
+    primary_key:
+      - iso_country
+    retriever:
+      $ref: "#/definitions/base_stream/retriever"
+      requester:
+        $ref: "#/definitions/base_requester"
+        url: "{{ parameters['pricing_url'] }}/{{ stream_partition['iso_country'] }}"
+      paginator:
+        type: NoPagination
+      record_selector:
+        $ref: "#/definitions/base_stream/retriever/record_selector"
+        extractor:
+          type: DpathExtractor
+          field_path: []
+        record_filter:
+          type: RecordFilter
+          condition: "{{ record.get('iso_country') is not none }}"
+      partition_router:
+        type: SubstreamPartitionRouter
+        parent_stream_configs:
+          - type: ParentStreamConfig
+            stream:
+              $ref: "#/definitions/base_stream"
+              $parameters:
+                url: "{{ parameters['pricing_url'] }}"
+                name: "{{ parameters['name'] }}_parent"
+                data_field: countries
+            parent_key: iso_country
+            partition_field: iso_country
+
   accounts_stream:
     $ref: "#/definitions/base_stream"
     schema_loader:
@@ -218,20 +298,25 @@ definitions:
     $ref: "#/definitions/base_stream"
     retriever:
       $ref: "#/definitions/base_stream/retriever"
+      request_window_splitting:
+        type: RequestWindowSplitting
+        failure_message: >-
+          The Twilio Alerts API returns at most 10,000 Alert records per request window. Choose a shorter Slice Step Duration so the window can be split further (with 1 Day it can shrink to about 84 seconds). If Slice Step Duration is already 1 Day, deselect the alerts stream.
       requester:
         $ref: "#/definitions/base_requester"
         http_method: GET
         error_handler:
           $ref: "#/definitions/base_requester/error_handler"
           response_filters:
+            # Message match only, on purpose - HttpResponseFilter ORs its conditions, so `http_codes: [400]` here would split every 400.
+            - type: HttpResponseFilter
+              action: SPLIT_REQUEST_WINDOW
+              error_message_contains: "Invalid page and pageSize combination"
             - type: HttpResponseFilter
               action: FAIL
-              failure_type: config_error
               http_codes:
                 - 400
-              error_message_contains: "Invalid page and pageSize combination"
-              error_message: >-
-                Twilio Alerts request exceeds the 10,000-result pagination limit. Decrease Slice Step Duration in the source configuration to sync fewer Alert records per slice.
+              error_message: "Twilio rejected the Alerts request: {{ response.get('message', '') }}"
             - $ref: "#/definitions/base_requester/error_handler/response_filters/0"
             - $ref: "#/definitions/base_requester/error_handler/response_filters/1"
     incremental_sync:
@@ -418,9 +503,7 @@ definitions:
         extractor:
           type: DpathExtractor
           field_path: ["participants"]
-        schema_normalization:
-          type: CustomSchemaNormalization
-          class_name: source_declarative_manifest.components.TwilioDateTimeTypeTransformer
+        schema_normalization: Default
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -438,6 +521,7 @@ definitions:
 
   conversation_messages_stream:
     $ref: "#/definitions/base_stream"
+    transformations: []
     retriever:
       $ref: "#/definitions/base_stream/retriever"
       record_selector:
@@ -445,9 +529,7 @@ definitions:
         extractor:
           type: DpathExtractor
           field_path: ["messages"]
-        schema_normalization:
-          type: CustomSchemaNormalization
-          class_name: source_declarative_manifest.components.TwilioDateTimeTypeTransformer
+        schema_normalization: Default
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -571,6 +653,7 @@ definitions:
                     type: RecordFilter
                     condition: "{{ parameters['subresource_uri_subkey'] in record.get('subresource_uris', {}) and record.get('num_media', '0') != '0' }}"
               transformations:
+                - $ref: "#/definitions/rfc2822_datetime_fields_to_utc"
                 - type: AddFields
                   fields:
                     - type: AddedFieldDefinition
@@ -690,6 +773,7 @@ definitions:
 
   step_stream:
     $ref: "#/definitions/base_stream"
+    transformations: []
     retriever:
       $ref: "#/definitions/base_stream/retriever"
       record_selector:
@@ -697,9 +781,7 @@ definitions:
         extractor:
           type: DpathExtractor
           field_path: ["steps"]
-        schema_normalization:
-          type: CustomSchemaNormalization
-          class_name: source_declarative_manifest.components.TwilioDateTimeTypeTransformer
+        schema_normalization: Default
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -782,6 +864,7 @@ definitions:
 
   user_conversations_stream:
     $ref: "#/definitions/base_stream"
+    transformations: []
     primary_key:
       - account_sid
     retriever:
@@ -791,9 +874,7 @@ definitions:
         extractor:
           type: DpathExtractor
           field_path: ["conversations"]
-        schema_normalization:
-          type: CustomSchemaNormalization
-          class_name: source_declarative_manifest.components.TwilioDateTimeTypeTransformer
+        schema_normalization: Default
       partition_router:
         type: SubstreamPartitionRouter
         parent_stream_configs:
@@ -811,6 +892,8 @@ definitions:
 
   users_stream:
     $ref: "#/definitions/base_stream"
+    # date fields have no format: date-time, so skip the RFC2822 rewrite
+    transformations: []
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -821,6 +904,7 @@ definitions:
 
   verify_services_stream:
     $ref: "#/definitions/base_stream"
+    transformations: []
     retriever:
       $ref: "#/definitions/base_stream/retriever"
       paginator:
@@ -837,6 +921,36 @@ definitions:
       url: https://verify.twilio.com/v2/Services
       name: verify_services
       data_field: services
+
+  voice_pricing_countries_stream:
+    $ref: "#/definitions/base_pricing_country_stream"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/voice_pricing_countries"
+    $parameters:
+      name: voice_pricing_countries
+      pricing_url: https://pricing.twilio.com/v2/Voice/Countries
+
+  messaging_pricing_countries_stream:
+    $ref: "#/definitions/base_pricing_country_stream"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/messaging_pricing_countries"
+    $parameters:
+      name: messaging_pricing_countries
+      pricing_url: https://pricing.twilio.com/v1/Messaging/Countries
+
+  phone_number_pricing_countries_stream:
+    $ref: "#/definitions/base_pricing_country_stream"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/phone_number_pricing_countries"
+    $parameters:
+      name: phone_number_pricing_countries
+      pricing_url: https://pricing.twilio.com/v1/PhoneNumbers/Countries
 
 streams:
   - $ref: "#/definitions/accounts_stream"
@@ -873,6 +987,9 @@ streams:
   - $ref: "#/definitions/user_conversations_stream"
   - $ref: "#/definitions/users_stream"
   - $ref: "#/definitions/verify_services_stream"
+  - $ref: "#/definitions/voice_pricing_countries_stream"
+  - $ref: "#/definitions/messaging_pricing_countries_stream"
+  - $ref: "#/definitions/phone_number_pricing_countries_stream"
 
 concurrency_level:
   type: ConcurrencyLevel
@@ -4281,3 +4398,237 @@ schemas:
             type:
               - "null"
               - string
+  voice_pricing_countries:
+    type: object
+    additionalProperties: true
+    properties:
+      country:
+        description: The country name.
+        type:
+          - "null"
+          - string
+      iso_country:
+        description: The ISO 3166-1 alpha-2 country code.
+        type:
+          - "null"
+          - string
+      url:
+        description: The URL for the country's pricing details.
+        type:
+          - "null"
+          - string
+      price_unit:
+        description: The currency unit for the prices.
+        type:
+          - "null"
+          - string
+      inbound_call_prices:
+        description: Inbound voice call prices by number type.
+        type:
+          - "null"
+          - array
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            base_price:
+              description: The base price.
+              type:
+                - "null"
+                - string
+            current_price:
+              description: The current price.
+              type:
+                - "null"
+                - string
+            number_type:
+              description: The phone number type.
+              type:
+                - "null"
+                - string
+      outbound_prefix_prices:
+        description: Outbound voice prices by destination and origination prefix.
+        type:
+          - "null"
+          - array
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            base_price:
+              description: The base price.
+              type:
+                - "null"
+                - string
+            current_price:
+              description: The current price.
+              type:
+                - "null"
+                - string
+            destination_prefixes:
+              description: Destination dialing prefixes.
+              type:
+                - "null"
+                - array
+              items:
+                type:
+                  - "null"
+                  - string
+            origination_prefixes:
+              description: Origination dialing prefixes.
+              type:
+                - "null"
+                - array
+              items:
+                type:
+                  - "null"
+                  - string
+            friendly_name:
+              description: A description of the pricing destination.
+              type:
+                - "null"
+                - string
+  messaging_pricing_countries:
+    type: object
+    additionalProperties: true
+    properties:
+      country:
+        description: The country name.
+        type:
+          - "null"
+          - string
+      iso_country:
+        description: The ISO 3166-1 alpha-2 country code.
+        type:
+          - "null"
+          - string
+      url:
+        description: The URL for the country's pricing details.
+        type:
+          - "null"
+          - string
+      price_unit:
+        description: The currency unit for the prices.
+        type:
+          - "null"
+          - string
+      inbound_sms_prices:
+        description: Inbound SMS prices by number type.
+        type:
+          - "null"
+          - array
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            base_price:
+              description: The base price.
+              type:
+                - "null"
+                - string
+            current_price:
+              description: The current price.
+              type:
+                - "null"
+                - string
+            number_type:
+              description: The phone number type.
+              type:
+                - "null"
+                - string
+      outbound_sms_prices:
+        description: Outbound SMS prices by carrier.
+        type:
+          - "null"
+          - array
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            carrier:
+              description: The carrier name.
+              type:
+                - "null"
+                - string
+            mcc:
+              description: The mobile country code.
+              type:
+                - "null"
+                - string
+            mnc:
+              description: The mobile network code.
+              type:
+                - "null"
+                - string
+            prices:
+              description: Outbound SMS prices for the carrier.
+              type:
+                - "null"
+                - array
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  base_price:
+                    description: The base price.
+                    type:
+                      - "null"
+                      - string
+                  current_price:
+                    description: The current price.
+                    type:
+                      - "null"
+                      - string
+                  number_type:
+                    description: The phone number type.
+                    type:
+                      - "null"
+                      - string
+  phone_number_pricing_countries:
+    type: object
+    additionalProperties: true
+    properties:
+      country:
+        description: The country name.
+        type:
+          - "null"
+          - string
+      iso_country:
+        description: The ISO 3166-1 alpha-2 country code.
+        type:
+          - "null"
+          - string
+      url:
+        description: The URL for the country's pricing details.
+        type:
+          - "null"
+          - string
+      price_unit:
+        description: The currency unit for the prices.
+        type:
+          - "null"
+          - string
+      phone_number_prices:
+        description: Phone number prices by number type.
+        type:
+          - "null"
+          - array
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            base_price:
+              description: The base price.
+              type:
+                - "null"
+                - string
+            current_price:
+              description: The current price.
+              type:
+                - "null"
+                - string
+            number_type:
+              description: The phone number type.
+              type:
+                - "null"
+                - string

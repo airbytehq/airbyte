@@ -4,14 +4,18 @@
 
 package io.airbyte.integrations.destination.bigquery.spec
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.load.command.DestinationConfiguration
 import io.airbyte.cdk.load.command.DestinationConfigurationFactory
 import io.airbyte.cdk.load.command.gcs.GcsClientConfiguration
+import io.airbyte.cdk.load.command.gcs.GcsHmacKeyConfiguration
 import io.airbyte.cdk.load.write.db.DbConstants
 import jakarta.inject.Singleton
 
 data class BigqueryConfiguration(
     val projectId: String,
+    val jobProjectId: String,
     val datasetLocation: BigqueryRegion,
     val datasetId: String,
     val loadingMethod: LoadingMethodConfiguration,
@@ -33,19 +37,64 @@ data object BatchedStandardInsertConfiguration : LoadingMethodConfiguration
 data class GcsStagingConfiguration(
     val gcsClientConfig: GcsClientConfiguration,
     val filePostProcessing: GcsFilePostProcessing,
+    val useApplicationDefaultCredentials: Boolean = false,
 ) : LoadingMethodConfiguration
 
+internal const val SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE =
+    "The Service Account Key JSON is required on Airbyte-hosted data planes. " +
+        "Keyless authentication is only available on self-managed deployments."
+
 @Singleton
-class BigqueryConfigurationFactory :
+class BigqueryConfigurationFactory(private val featureFlags: Set<FeatureFlag>) :
     DestinationConfigurationFactory<BigquerySpecification, BigqueryConfiguration> {
+
+    constructor() : this(emptySet())
+
     override fun makeWithoutExceptionHandling(pojo: BigquerySpecification): BigqueryConfiguration {
+        val isAirbyteHosted = FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags
+        val credentialsJson =
+            when (val authentication = pojo.authentication) {
+                is BigqueryServiceAccountKeySpecification -> authentication.credentialsJson
+                is BigqueryAdcSpecification -> null
+                null -> pojo.credentialsJson
+            }?.takeUnless(String::isBlank)
+        if (isAirbyteHosted && credentialsJson == null) {
+            throw ConfigErrorException(SERVICE_ACCOUNT_KEY_REQUIRED_MESSAGE)
+        }
+        if (
+            pojo.authentication is BigqueryServiceAccountKeySpecification && credentialsJson == null
+        ) {
+            throw ConfigErrorException(
+                "Enter the Service Account Key JSON or select Default Google Credentials.",
+            )
+        }
         val loadingMethodConfig =
-            when (pojo.loadingMethod) {
+            when (val loadingMethod = pojo.loadingMethod) {
                 is GcsStagingSpecification -> {
-                    val gcsStagingSpec = pojo.loadingMethod as GcsStagingSpecification
+                    val credential = loadingMethod.credential
+                    if (credential is BigqueryGcsAdcSpecification && isAirbyteHosted) {
+                        throw ConfigErrorException(
+                            "Select HMAC Key for GCS staging on Airbyte Cloud. Keyless authentication is only available on self-managed deployments.",
+                        )
+                    }
                     GcsStagingConfiguration(
-                        GcsClientConfiguration(gcsStagingSpec, pojo.datasetLocation.gcsRegion),
-                        gcsStagingSpec.filePostProcessing ?: GcsFilePostProcessing.DELETE,
+                        GcsClientConfiguration(
+                            loadingMethod.gcsBucketName,
+                            loadingMethod.path,
+                            when (credential) {
+                                is BigqueryGcsHmacSpecification ->
+                                    GcsHmacKeyConfiguration(
+                                        credential.accessKeyId,
+                                        credential.secretAccessKey,
+                                    )
+                                // The CDK's GcsBlob requires a config even for the native client.
+                                is BigqueryGcsAdcSpecification -> GcsHmacKeyConfiguration("", "")
+                            },
+                            pojo.datasetLocation.gcsRegion.region,
+                        ),
+                        loadingMethod.filePostProcessing ?: GcsFilePostProcessing.DELETE,
+                        useApplicationDefaultCredentials =
+                            credential is BigqueryGcsAdcSpecification,
                     )
                 }
                 is BatchedStandardInsertSpecification,
@@ -53,18 +102,16 @@ class BigqueryConfigurationFactory :
             }
         return BigqueryConfiguration(
             projectId = pojo.projectId,
+            jobProjectId = pojo.jobProjectId?.takeUnless(String::isBlank) ?: pojo.projectId,
             pojo.datasetLocation,
             datasetId = pojo.datasetId,
             loadingMethodConfig,
-            credentialsJson = pojo.credentialsJson,
+            credentialsJson = credentialsJson,
             // default to hard delete for backwards compatibility.
             cdcDeletionMode = pojo.cdcDeletionMode ?: CdcDeletionMode.HARD_DELETE,
             internalTableDataset =
-                if (pojo.internalTableDataset.isNullOrBlank()) {
-                    DbConstants.DEFAULT_RAW_TABLE_NAMESPACE
-                } else {
-                    pojo.internalTableDataset!!
-                },
+                pojo.internalTableDataset?.takeUnless(String::isBlank)
+                    ?: DbConstants.DEFAULT_RAW_TABLE_NAMESPACE,
             legacyRawTablesOnly = pojo.legacyRawTablesOnly ?: false,
         )
     }

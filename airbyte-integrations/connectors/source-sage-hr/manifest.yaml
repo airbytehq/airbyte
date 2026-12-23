@@ -1,4 +1,4 @@
-version: 5.11.1
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -404,6 +404,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["subdomain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Invalid Sage HR subdomain. Enter only the part before .sage.hr, using letters, digits, and internal hyphens, not the full URL.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
@@ -420,7 +429,13 @@ spec:
       subdomain:
         type: string
         order: 1
-        title: subdomain
+        title: Subdomain
+        description: >-
+          The subdomain of your Sage HR account, i.e. the `<subdomain>` part of
+          `https://<subdomain>.sage.hr`. Enter only the subdomain (for example
+          `mycompany`), not the full URL.
+        examples:
+          - mycompany
     additionalProperties: true
 
 metadata:
