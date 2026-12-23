@@ -293,6 +293,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date | Pull Request | Subject |
 | :------------ | :----------- | :----------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 3.4.2 | 2026-12-23 | [94619](https://github.com/airbytehq/airbyte/pull/94619) | Keep oversized rows in direct-load mode by setting the largest fields to null and recording the changes in `_airbyte_meta.changes`. |
 | 3.4.1 | 2026-12-22 | [94616](https://github.com/airbytehq/airbyte/pull/94616) | Report invalid JSON in **Service Account Key JSON** with a dedicated configuration error message instead of the unsupported credential type message. |
 | 3.4.0 | 2026-12-13 | [94432](https://github.com/airbytehq/airbyte/pull/94432) | Offer Default Google Credentials for BigQuery and GCS staging on self-managed deployments. Keep keys required for Cloud and clean up unfinished keyless staging uploads. |
 | 3.3.0 | 2026-12-09 | [94258](https://github.com/airbytehq/airbyte/pull/94258) | Require **Service Account Key JSON** on Airbyte Cloud. The Cloud connection form marks the field as required, and a configuration without a key is rejected with a configuration error. Self-managed deployments are not affected. |
