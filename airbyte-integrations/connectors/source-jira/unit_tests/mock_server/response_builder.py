@@ -336,6 +336,41 @@ class JiraJqlResponseBuilder:
         return HttpResponse(body=json.dumps(response_body), status_code=self._status_code)
 
 
+class JiraChangelogBulkResponseBuilder:
+    """
+    Builder for POST /changelog/bulkfetch responses (issue_changelogs stream).
+
+    The response groups the changelog entries by issue and uses nextPageToken pagination.
+    """
+
+    def __init__(self):
+        self._issue_changelogs: List[Dict[str, Any]] = []
+        self._next_page_token: Optional[str] = None
+        self._status_code: int = 200
+
+    def with_issue(self, issue_id: str, change_histories: List[Dict[str, Any]]) -> "JiraChangelogBulkResponseBuilder":
+        """Add the changelog entries of one issue."""
+        self._issue_changelogs.append({"issueId": issue_id, "changeHistories": change_histories})
+        return self
+
+    def with_next_page_token(self, next_page_token: Optional[str]) -> "JiraChangelogBulkResponseBuilder":
+        """Set the nextPageToken for pagination."""
+        self._next_page_token = next_page_token
+        return self
+
+    def with_status_code(self, status_code: int) -> "JiraChangelogBulkResponseBuilder":
+        """Set the HTTP status code."""
+        self._status_code = status_code
+        return self
+
+    def build(self) -> HttpResponse:
+        """Build the HTTP response."""
+        response_body: Dict[str, Any] = {"issueChangeLogs": self._issue_changelogs}
+        if self._next_page_token:
+            response_body["nextPageToken"] = self._next_page_token
+        return HttpResponse(body=json.dumps(response_body), status_code=self._status_code)
+
+
 class JiraErrorResponseBuilder:
     """
     Builder for creating Jira error responses.

@@ -6,15 +6,20 @@ import time
 import urllib.parse
 import urllib.request
 from dataclasses import InitVar, dataclass
-from typing import Any, ClassVar, Iterable, List, Mapping, Optional
+from datetime import datetime, timezone
+from typing import Any, ClassVar, Dict, Iterable, List, Mapping, MutableMapping, Optional, Tuple
 
 from requests_cache import Response
 
+from airbyte_cdk.models import FailureType
 from airbyte_cdk.sources.declarative.extractors import DpathExtractor
+from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
+from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.substream_partition_router import SubstreamPartitionRouter
 from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.types import Config, FieldPointer, StreamSlice, StreamState
 from airbyte_cdk.sources.declarative.validators import ValidationStrategy
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 
 # One or more RFC 1123 hostname labels separated by single dots, followed by
@@ -201,6 +206,104 @@ class LabelsRecordExtractor(DpathExtractor):
     def extract_records(self, response: Response) -> List[Mapping[str, Any]]:
         records = super().extract_records(response)
         return [{"label": record} for record in records]
+
+
+@dataclass
+class IssueChangelogsExtractor(RecordExtractor):
+    """
+    Flattens the `POST /changelog/bulkfetch` response into one record per changelog entry.
+
+    The response groups the entries by issue:
+        -> {"issueChangeLogs": [{"issueId": "10001", "changeHistories": [{"id": "1", "created": 1738084154129, ...}]}]}
+        <- [{"id": "1", "created": "2025-01-28T17:09:14.129+0000", ..., "issueId": "10001"}]
+
+    The bulk endpoint returns `created` as epoch milliseconds. `GET /issue/{id}/changelog`, which this
+    stream read before, returns a date-time string, and the schema declares one. The extractor converts
+    the number to a UTC date-time string. It does not change a value that is not an integer.
+
+    `maxResults` counts the rows in `items`, not the entries. When a page is full inside an entry, the next page
+    has the other `items` of that entry, with the same `id`. The extractor holds the entries of a page until it
+    gets the next page of the same group of issues, and joins the `items`. A failed page fails the stream, so the
+    held entries are not lost: the next sync reads the group again.
+    """
+
+    def __post_init__(self) -> None:
+        # Partitions run in parallel and share this extractor, so the key has the page token and the issue IDs.
+        self._held_pages: Dict[Tuple[Optional[str], str], Dict[str, MutableMapping[str, Any]]] = {}
+
+    def extract_records(self, response: Response) -> Iterable[Mapping[str, Any]]:
+        request_body = json.loads(response.request.body)
+        issue_ids = json.dumps(request_body["issueIdsOrKeys"])
+        page_token = request_body.get("nextPageToken")
+        if page_token and (page_token, issue_ids) not in self._held_pages:
+            raise AirbyteTracedException(
+                message="The connector lost a part of the issue changelogs between two pages. The sync stops so that it does not skip changelogs.",
+                internal_message=f"No held page for the nextPageToken of a request with {len(request_body['issueIdsOrKeys'])} issues.",
+                failure_type=FailureType.system_error,
+            )
+        held = self._held_pages.pop((page_token, issue_ids), {})
+
+        # One parse gives the entries and the token. A full page has several MB.
+        body = response.json()
+        page: Dict[str, MutableMapping[str, Any]] = {}
+        for changelog in self._extract_page(body):
+            changelog_id = changelog["id"]
+            first_part = held.pop(changelog_id, None) or page.get(changelog_id)
+            if first_part is not None:
+                first_part["items"] = [*first_part["items"], *changelog["items"]]
+                changelog = first_part
+            # A joined entry moves to this page, because the page after it can have more of its `items`.
+            page[changelog_id] = changelog
+
+        if not page:
+            # The page after an empty page can have the other `items` of a held entry.
+            page, held = held, {}
+        yield from held.values()
+
+        next_page_token = body.get("nextPageToken")
+        if next_page_token:
+            self._held_pages[(next_page_token, issue_ids)] = page
+        else:
+            yield from page.values()
+
+    def _extract_page(self, body: Mapping[str, Any]) -> Iterable[MutableMapping[str, Any]]:
+        for issue in body.get("issueChangeLogs") or []:
+            issue_id = issue.get("issueId")
+            for changelog in issue.get("changeHistories") or []:
+                created = changelog.get("created")
+                if isinstance(created, int) and not isinstance(created, bool):
+                    changelog["created"] = self._epoch_ms_to_datetime_string(created)
+                yield {**changelog, "issueId": issue_id}
+
+    @staticmethod
+    def _epoch_ms_to_datetime_string(epoch_ms: int) -> str:
+        seconds, milliseconds = divmod(epoch_ms, 1000)
+        return f"{datetime.fromtimestamp(seconds, tz=timezone.utc):%Y-%m-%dT%H:%M:%S}.{milliseconds:03d}+0000"
+
+
+class PerIssueToGlobalStateMigration(StateMigration):
+    """
+    Converts a state with one cursor per issue into a state with one global cursor.
+
+    A stream that reads its parent through `GroupingPartitionRouter` keeps one global cursor. A state
+    from a version that read one issue per request has `use_global_cursor: false` and a `states` list
+    with one entry per issue. The CDK reads that flag from the state, so without this migration it
+    keeps one `states` entry per group of issue IDs.
+
+    The migration removes `states` and sets `use_global_cursor`. It keeps the global `state` and
+    `parent_state`. `parent_state` holds the cursor of the `issues` stream, which selects the issues
+    of the next sync, so the stream continues from the same point.
+    """
+
+    def should_migrate(self, stream_state: Mapping[str, Any]) -> bool:
+        if not stream_state or stream_state.get("use_global_cursor") is True:
+            return False
+        return "states" in stream_state or "state" in stream_state
+
+    def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        if not self.should_migrate(stream_state):
+            return stream_state
+        return {**{key: value for key, value in stream_state.items() if key != "states"}, "use_global_cursor": True}
 
 
 class SprintIssuesSubstreamPartitionRouter(SubstreamPartitionRouter):
