@@ -593,8 +593,7 @@ definitions:
             type:
             - string
           status:
-            description: "The current status of the invoice (e.g., pending, paid,
-              voided)."
+            description: "The current status of the invoice: issued, paid, synced or void."
             type:
             - string
           memo:
