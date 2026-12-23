@@ -4,16 +4,19 @@
 
 import logging
 from datetime import datetime, timezone
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
 from botocore.exceptions import ClientError, ConnectTimeoutError, EndpointConnectionError
 from source_s3.v4.availability_strategy import SourceS3AvailabilityStrategy
-from source_s3.v4.config import Config
+from source_s3.v4.config import SECTION_BUCKET, Config
+from source_s3.v4.cursor import Cursor
 from source_s3.v4.source import SourceS3
 from source_s3.v4.stream_reader import SourceS3StreamReader
 
 from airbyte_cdk import AirbyteTracedException, FailureType
+from airbyte_cdk.models import TraceType, Type
 from airbyte_cdk.sources.file_based.exceptions import CheckAvailabilityError, FileBasedSourceError, RecordParseError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import FileReadMode
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
@@ -164,6 +167,47 @@ def test_normalized_bucket_is_used_by_live_check():
     with patch("airbyte_cdk.sources.file_based.file_based_source.FileBasedSource.check_connection", return_value=(True, None)) as check:
         assert source.check_connection(logging.getLogger(), {"bucket": "s3://bucket"}) == (True, None)
     assert check.call_args.args[1]["bucket"] == "bucket"
+
+
+@pytest.mark.parametrize("operation", ["bucket_check", "check", "discover", "read"])
+def test_source_operations_report_missing_cloud_iam_role_bootstrap(monkeypatch, operation):
+    monkeypatch.setenv("AIRBYTE_EDITION", "CLOUD")
+    monkeypatch.delenv("AWS_ASSUME_ROLE_EXTERNAL_ID", raising=False)
+    config = {
+        "bucket": "bucket",
+        "credentials": {"auth_type": "iam_role", "role_arn": "arn:aws:iam::123456789012:role/my-role"},
+        "streams": [{"name": "test", "format": {"filetype": "csv"}, "globs": ["*.csv"], "validation_policy": "Emit Record"}],
+    }
+    catalog = SourceS3.read_catalog(str(Path(__file__).resolve().parent.parent / "sample_files" / "catalog.json"))
+    reader = SourceS3StreamReader()
+    source = SourceS3(
+        stream_reader=reader,
+        availability_strategy=SourceS3AvailabilityStrategy(reader),
+        spec_class=Config,
+        cursor_cls=Cursor,
+        catalog=catalog if operation == "read" else None,
+        config=None,
+        state=None,
+    )
+    logger = logging.getLogger()
+    expected_message = "S3 IAM Role authentication is unavailable"
+    with patch("source_s3.v4.stream_reader.boto3.client") as client:
+        if operation == "read":
+            messages = []
+            with pytest.raises(AirbyteTracedException, match="the following streams did not sync successfully"):
+                messages.extend(source.read(logger, config, catalog))
+            errors = [message.trace.error for message in messages if message.type == Type.TRACE and message.trace.type == TraceType.ERROR]
+            assert len(errors) == 1
+            assert expected_message in errors[0].message
+            assert errors[0].failure_type == FailureType.config_error
+        else:
+            with pytest.raises(AirbyteTracedException, match=expected_message) as raised:
+                if operation == "bucket_check":
+                    source.check_section(logger, SECTION_BUCKET, config)
+                else:
+                    getattr(source, operation)(logger, config)
+            assert raised.value.failure_type == FailureType.config_error
+        client.assert_not_called()
 
 
 def test_wrapped_reader_error_reaches_check():
