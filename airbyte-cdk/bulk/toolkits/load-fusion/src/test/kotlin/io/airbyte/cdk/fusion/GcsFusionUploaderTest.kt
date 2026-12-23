@@ -128,6 +128,107 @@ class GcsFusionUploaderTest {
     }
 
     @Test
+    fun `disabled marker stops uploads even with cached credentials`() {
+        serve { exchange, _ -> exchange.reply(200) }
+        val missingFile = temp.resolve("unused.csv.gz")
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+            writeDisabledMarker()
+            uploader.upload(missingFile, key, emptyMap()).await()
+
+            writeToken("renewed")
+            uploader.upload(missingFile, key, emptyMap()).await()
+            uploader.uploadJson(payload.toByteArray(), "$key/stream_complete.json").await()
+        }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `disabled marker during unauthorized refresh stops uploads without retry`() {
+        serve { exchange, _ ->
+            writeDisabledMarker()
+            exchange.responseHeaders.set("WWW-Authenticate", """Bearer error="invalid_token"""")
+            exchange.reply(401)
+        }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+            uploader.uploadJson(payload.toByteArray(), "$key/stream_complete.json").await()
+        }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `disabled marker during a retryable GCS failure stops the next request`() {
+        serve { exchange, _ ->
+            writeDisabledMarker()
+            exchange.reply(503)
+        }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+        }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `disabled marker after starting a resumable session prevents sending the batch`() {
+        serve { exchange, index ->
+            if (index == 1) {
+                writeDisabledMarker()
+                exchange.responseHeaders.set("Location", "${config.endpoint}/session")
+                exchange.reply(200, "")
+            } else {
+                exchange.reply(200)
+            }
+        }
+        val file = temp.resolve("batch.csv.gz").apply { writeText(payload) }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.upload(file, key, emptyMap()).await()
+            uploader.uploadJson(payload.toByteArray(), "$key/stream_complete.json").await()
+        }
+        assertEquals(1, requests.size)
+        assertTrue(requests.single().query!!.contains("uploadType=resumable"))
+    }
+
+    @Test
+    fun `disabled marker written during a denied request prevents upload failure`() {
+        serve { exchange, _ ->
+            writeDisabledMarker()
+            exchange.reply(403)
+        }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+        }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
+    fun `malformed missing and changed token files still fail without disabling uploads`() {
+        serve { exchange, _ -> exchange.reply(200) }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+            fun assertTokenFailure(message: String) {
+                val failure =
+                    assertThrows(ExecutionException::class.java) {
+                        uploader.uploadJson(payload.toByteArray(), key).await()
+                    }
+                val cause = assertInstanceOf(FusionTokenException::class.java, failure.cause)
+                assertTrue(cause.message!!.contains(message), cause.message)
+            }
+
+            config.tokenFile.writeText("{}")
+            assertTokenFailure("Malformed Fusion GCS token file")
+            Files.delete(config.tokenFile)
+            assertTokenFailure("Fusion GCS token file not found")
+            writeToken(token, objectPrefix = "different/scope/")
+            assertTokenFailure("Fusion GCS token scope changed")
+
+            writeToken(token)
+            uploader.uploadJson(payload.toByteArray(), key).await()
+        }
+        assertEquals(2, requests.size)
+    }
+
+    @Test
     fun `403 fails without retry and redacts service error response`() {
         serve { exchange, _ -> exchange.reply(403) }
         val error = failUpload()
@@ -383,9 +484,13 @@ class GcsFusionUploaderTest {
         if (bytes.isNotEmpty()) responseBody.write(bytes)
     }
 
-    private fun writeToken(value: String) {
+    private fun writeDisabledMarker() {
+        config.tokenFile.writeText("""{"disabled":true,"reason":"not_enabled"}""")
+    }
+
+    private fun writeToken(value: String, objectPrefix: String = config.objectPrefix) {
         config.tokenFile.writeText(
-            """{"access_token":"$value","expires_at":"${Instant.now().plusSeconds(1860)}","bucket":"${config.bucket}","object_prefix":"${config.objectPrefix}"}""",
+            """{"access_token":"$value","expires_at":"${Instant.now().plusSeconds(1860)}","bucket":"${config.bucket}","object_prefix":"$objectPrefix"}""",
         )
     }
 

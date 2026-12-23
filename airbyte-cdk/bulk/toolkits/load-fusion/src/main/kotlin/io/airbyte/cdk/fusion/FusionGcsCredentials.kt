@@ -79,6 +79,10 @@ internal constructor(
         }
     }
 
+    internal fun checkTokenFile() {
+        readScopedToken()
+    }
+
     private fun readScopedToken(): Token {
         val token =
             try {
@@ -86,10 +90,15 @@ internal constructor(
             } catch (_: NoSuchFileException) {
                 throw FusionTokenException("Fusion GCS token file not found at $tokenFile")
             }
-        if (token !is Token || token.bucket != bucket || token.objectPrefix != objectPrefix) {
-            throw FusionTokenException("Fusion GCS token scope changed at $tokenFile")
+        return when (token) {
+            is Disabled -> throw FusionUploadDisabledException(token.reason)
+            is Token -> {
+                if (token.bucket != bucket || token.objectPrefix != objectPrefix) {
+                    throw FusionTokenException("Fusion GCS token scope changed at $tokenFile")
+                }
+                token
+            }
         }
-        return token
     }
 
     private class MaskedCredentials(builder: Builder) : OAuth2CredentialsWithRefresh(builder) {
@@ -156,5 +165,7 @@ internal constructor(
 }
 
 internal class FusionTokenException(message: String) : IOException(message)
+
+class FusionUploadDisabledException(val reason: String) : IOException("Fusion copy is disabled.")
 
 private fun sleepFor(duration: Duration) = Thread.sleep(duration)

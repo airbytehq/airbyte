@@ -27,6 +27,7 @@ import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executors
 import java.util.concurrent.ScheduledThreadPoolExecutor
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.CRC32C
 import org.apache.http.HttpClientConnection
 import org.apache.http.HttpRequest
@@ -42,8 +43,10 @@ internal constructor(
 ) : FusionUploader {
     constructor(config: FusionConfiguration) : this(config, Duration.ofMinutes(2))
 
-    private val credentials =
-        FusionGcsCredentials(config.tokenFile, config.bucket, config.objectPrefix).credentials()
+    private val tokenFile =
+        FusionGcsCredentials(config.tokenFile, config.bucket, config.objectPrefix)
+    private val credentials = tokenFile.credentials()
+    private val disabled = AtomicBoolean(false)
     private val attemptDeadline = ThreadLocal<Long>()
     private val requestTimeouts =
         ScheduledThreadPoolExecutor(1) { runnable ->
@@ -60,6 +63,10 @@ internal constructor(
                             connection: HttpClientConnection,
                             context: HttpContext,
                         ): HttpResponse {
+                            if (disabled.get()) {
+                                throw FusionUploadDisabledException("already_disabled")
+                            }
+                            tokenFile.checkTokenFile()
                             val remaining = attemptDeadline.get() - System.nanoTime()
                             if (remaining <= 0) {
                                 throw SocketTimeoutException("Fusion GCS upload attempt timed out")
@@ -148,47 +155,58 @@ internal constructor(
         path: Path,
         key: String,
         metadata: Map<String, String>,
-    ): CompletableFuture<Unit> =
-        CompletableFuture.supplyAsync(
+    ): CompletableFuture<Unit> = submit {
+        val checksum = CRC32C()
+        Files.newInputStream(path).use { stream ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = stream.read(buffer)
+                if (count < 0) break
+                checksum.update(buffer, 0, count)
+            }
+        }
+        val blob = blob(key, "application/gzip", checksum).setMetadata(metadata).build()
+        write(key) {
+            storage.createFrom(
+                blob,
+                path,
+                Storage.BlobWriteOption.doesNotExist(),
+                Storage.BlobWriteOption.crc32cMatch(),
+            )
+        }
+    }
+
+    override fun uploadJson(bytes: ByteArray, key: String): CompletableFuture<Unit> = submit {
+        val checksum = CRC32C().apply { update(bytes) }
+        val blob = blob(key, "application/json", checksum).build()
+        write(key) {
+            // The byte-array overload always sends its computed CRC32C.
+            storage.create(blob, bytes, Storage.BlobTargetOption.doesNotExist())
+        }
+    }
+
+    private fun submit(upload: () -> Unit): CompletableFuture<Unit> {
+        if (disabled.get()) return CompletableFuture.completedFuture(Unit)
+        return CompletableFuture.supplyAsync(
             {
-                val checksum = CRC32C()
-                Files.newInputStream(path).use { stream ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        val count = stream.read(buffer)
-                        if (count < 0) break
-                        checksum.update(buffer, 0, count)
+                if (!disabled.get()) {
+                    try {
+                        tokenFile.checkTokenFile()
+                        upload()
+                    } catch (e: Exception) {
+                        val revocation =
+                            generateSequence<Throwable>(e) { it.cause }
+                                .filterIsInstance<FusionUploadDisabledException>()
+                                .firstOrNull() ?: throw e
+                        if (disabled.compareAndSet(false, true)) {
+                            log.info("Fusion copy disabled by Platform: {}", revocation.reason)
+                        }
                     }
                 }
-                val blob = blob(key, "application/gzip", checksum).setMetadata(metadata).build()
-                write(key) {
-                    storage.createFrom(
-                        blob,
-                        path,
-                        Storage.BlobWriteOption.doesNotExist(),
-                        Storage.BlobWriteOption.crc32cMatch(),
-                    )
-                }
             },
             pool,
         )
-
-    override fun uploadJson(bytes: ByteArray, key: String): CompletableFuture<Unit> =
-        CompletableFuture.supplyAsync(
-            {
-                val checksum = CRC32C().apply { update(bytes) }
-                val blob = blob(key, "application/json", checksum).build()
-                write(key) {
-                    // The byte-array overload always sends its computed CRC32C.
-                    storage.create(
-                        blob,
-                        bytes,
-                        Storage.BlobTargetOption.doesNotExist(),
-                    )
-                }
-            },
-            pool,
-        )
+    }
 
     private fun blob(key: String, contentType: String, checksum: CRC32C): BlobInfo.Builder =
         BlobInfo.newBuilder(config.bucket, key)
@@ -203,7 +221,9 @@ internal constructor(
         var previousOutcomeUncertain = false
         var retriedUnauthorized = false
         for (attempt in 1..3) {
+            if (disabled.get()) return
             try {
+                tokenFile.checkTokenFile()
                 credentials.getRequestMetadata(null)
                 val now = System.nanoTime()
                 if (now >= deadline) throw SocketTimeoutException("Fusion GCS upload timed out")
@@ -212,7 +232,12 @@ internal constructor(
                 return
             } catch (e: Exception) {
                 val causes = generateSequence<Throwable>(e) { it.cause }.toList()
+                causes.filterIsInstance<FusionUploadDisabledException>().firstOrNull()?.let {
+                    throw it
+                }
                 causes.filterIsInstance<FusionTokenException>().firstOrNull()?.let { throw it }
+                if (disabled.get()) return
+                tokenFile.checkTokenFile()
                 val status = causes.filterIsInstance<StorageException>().firstOrNull()?.code
                 val rootCause = causes.last()
                 when (status) {
