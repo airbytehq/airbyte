@@ -185,7 +185,7 @@ class TestIssueWorklogsStream(TestCase):
     def test_parent_pagination_starts_the_next_page_at_until(self, http_mocker: HttpMocker):
         """
         While `lastPage` is false, the next request sends `until` as `since`. `since` includes equal values, so the
-        next page repeats the last ID. The stream does not remove the repeated ID, and Jira returns that worklog one time.
+        next page repeats the last ID. The request contains that ID one time.
         """
         http_mocker.get(
             _updated_request(_START_MS),
@@ -196,13 +196,49 @@ class TestIssueWorklogsStream(TestCase):
             _updated_response(_JAN_12_MS, [[100002, _JAN_12_MS], [100003, _JAN_14_MS]]),
         )
         http_mocker.post(
-            _list_request([100001, 100002, 100002, 100003]),
+            _list_request([100001, 100002, 100003]),
             _list_response([_worklog(100001, "10001", _JAN_10), _worklog(100002, "10001", _JAN_12), _worklog(100003, "10002", _JAN_14)]),
         )
 
         output = _read(_config().build())
 
         assert sorted(record.record.data["id"] for record in output.records) == ["100001", "100002", "100003"]
+
+    @HttpMocker()
+    def test_worklogs_at_a_page_boundary_are_emitted_one_time(self, http_mocker: HttpMocker):
+        """
+        The first page is full, and its last 3 worklogs have one `updatedTime`. The second page repeats them, after
+        the router sent the first group. The second group does not contain them.
+        """
+        ids = [20000 + index for index in range(1002)]
+        first_page = [[i, _JAN_10_MS] for i in ids[:997]] + [[i, _JAN_12_MS] for i in ids[997:1000]]
+        second_page = [[i, _JAN_12_MS] for i in ids[997:1000]] + [[i, _JAN_14_MS] for i in ids[1000:]]
+        http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, first_page, last_page=False))
+        http_mocker.get(_updated_request(_JAN_12_MS), _updated_response(_JAN_12_MS, second_page))
+        http_mocker.post(_list_request(ids[:1000]), _list_response([_worklog(i, "10001", _JAN_12) for i in ids[997:1000]]))
+        http_mocker.post(_list_request(ids[1000:]), _list_response([_worklog(i, "10002", _JAN_14) for i in ids[1000:]]))
+
+        output = _read(_config().build())
+
+        assert not output.errors
+        assert sorted(record.record.data["id"] for record in output.records) == [str(i) for i in ids[997:]]
+
+    @HttpMocker()
+    def test_two_versions_of_a_worklog_in_one_group_are_requested_one_time(self, http_mocker: HttpMocker):
+        """The API docs say that `ids` has unique items, so the request contains the ID of a changed worklog one time."""
+        http_mocker.get(
+            _updated_request(_START_MS),
+            _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_12_MS], [100001, _JAN_14_MS]]),
+        )
+        http_mocker.post(
+            _list_request([100001, 100002]),
+            _list_response([_worklog(100001, "10001", _JAN_14), _worklog(100002, "10001", _JAN_12)]),
+        )
+
+        output = _read(_config().build())
+
+        assert not output.errors
+        assert sorted(record.record.data["id"] for record in output.records) == ["100001", "100002"]
 
     @HttpMocker()
     def test_page_with_until_equal_to_since_fails_the_sync(self, http_mocker: HttpMocker):
