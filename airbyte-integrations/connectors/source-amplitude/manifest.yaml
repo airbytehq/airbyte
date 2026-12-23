@@ -284,33 +284,39 @@ streams:
         username: "{{ config['api_key'] }}"
         password: "{{ config['secret_key'] }}"
       error_handler:
-        type: DefaultErrorHandler
-        response_filters:
-        - http_codes:
-          - 400
-          action: FAIL
-          failure_type: config_error
-          error_message: "Amplitude rejected the request (HTTP 400): {{ response.error.message
-            ~ (' (' ~ response.error.metadata.details ~ ')' if response.error.metadata is mapping
-            and response.error.metadata.details else '') if response.error is mapping
-            else response.error or 'no error details returned' }}"
-          type: HttpResponseFilter
-        - http_codes:
-          - 403
-          action: FAIL
-          failure_type: config_error
-          error_message: Access denied due to lack of permission or invalid API/Secret
-            key or wrong data region.
-          type: HttpResponseFilter
-        - http_codes:
-          - 404
-          action: IGNORE
-          error_message: No data available for the time range requested.
-          type: HttpResponseFilter
+        type: CompositeErrorHandler
+        error_handlers:
+          - type: CustomErrorHandler
+            class_name: source_declarative_manifest.components.DateRestrictedErrorHandler
+          - type: DefaultErrorHandler
+            response_filters:
+            - http_codes:
+              - 400
+              action: FAIL
+              failure_type: config_error
+              error_message: "Amplitude rejected the request (HTTP 400): {{ response.error.message
+                ~ (' (' ~ response.error.metadata.details ~ ')' if response.error.metadata is mapping
+                and response.error.metadata.details else '') if response.error is mapping
+                else response.error or 'no error details returned' }}"
+              type: HttpResponseFilter
+            - http_codes:
+              - 403
+              action: FAIL
+              failure_type: config_error
+              error_message: Access denied due to lack of permission or invalid API/Secret
+                key or wrong data region.
+              type: HttpResponseFilter
+            - http_codes:
+              - 404
+              action: IGNORE
+              error_message: No data available for the time range requested.
+              type: HttpResponseFilter
       request_parameters:
         start: "{{format_datetime(stream_slice.start_time, '%Y%m%d') }}"
         end: "{{format_datetime(stream_slice.end_time, '%Y%m%d') }}"
       path: "/2/sessions/average"
+    request_window_splitting:
+      type: RequestWindowSplitting
   incremental_sync:
     type: DatetimeBasedCursor
     start_datetime:
@@ -365,29 +371,33 @@ streams:
         username: "{{ config['api_key'] }}"
         password: "{{ config['secret_key'] }}"
       error_handler:
-        type: DefaultErrorHandler
-        response_filters:
-        - http_codes:
-          - 400
-          action: FAIL
-          failure_type: config_error
-          error_message: "Amplitude rejected the request (HTTP 400): {{ response.error.message
-            ~ (' (' ~ response.error.metadata.details ~ ')' if response.error.metadata is mapping
-            and response.error.metadata.details else '') if response.error is mapping
-            else response.error or 'no error details returned' }}"
-          type: HttpResponseFilter
-        - http_codes:
-          - 403
-          action: FAIL
-          failure_type: config_error
-          error_message: Access denied due to lack of permission or invalid API/Secret
-            key or wrong data region.
-          type: HttpResponseFilter
-        - http_codes:
-          - 404
-          action: IGNORE
-          error_message: No data available for the time range requested.
-          type: HttpResponseFilter
+        type: CompositeErrorHandler
+        error_handlers:
+          - type: CustomErrorHandler
+            class_name: source_declarative_manifest.components.DateRestrictedErrorHandler
+          - type: DefaultErrorHandler
+            response_filters:
+            - http_codes:
+              - 400
+              action: FAIL
+              failure_type: config_error
+              error_message: "Amplitude rejected the request (HTTP 400): {{ response.error.message
+                ~ (' (' ~ response.error.metadata.details ~ ')' if response.error.metadata is mapping
+                and response.error.metadata.details else '') if response.error is mapping
+                else response.error or 'no error details returned' }}"
+              type: HttpResponseFilter
+            - http_codes:
+              - 403
+              action: FAIL
+              failure_type: config_error
+              error_message: Access denied due to lack of permission or invalid API/Secret
+                key or wrong data region.
+              type: HttpResponseFilter
+            - http_codes:
+              - 404
+              action: IGNORE
+              error_message: No data available for the time range requested.
+              type: HttpResponseFilter
       request_parameters:
         start: "{{format_datetime(stream_slice.start_time, '%Y%m%d') }}"
         end: "{{format_datetime(stream_slice.end_time, '%Y%m%d') }}"
@@ -395,6 +405,8 @@ streams:
         i: "1"
         g: "{{ 'country' if config['active_users_group_by_country'] else '' }}"
       path: "/2/users"
+    request_window_splitting:
+      type: RequestWindowSplitting
   incremental_sync:
     type: DatetimeBasedCursor
     start_datetime:
