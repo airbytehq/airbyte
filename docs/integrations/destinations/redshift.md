@@ -148,7 +148,7 @@ Navigate to the Airbyte UI to set up Redshift as a destination:
 
 | Field                                                                                                            | Description                                                                                                                                                                            |
 |:-----------------------------------------------------------------------------------------------------------------|:---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| [JDBC URL Params](https://docs.aws.amazon.com/redshift/latest/mgmt/jdbc20-configuration-options.html) (Optional) | Additional properties to pass to the JDBC URL string when connecting to the database, formatted as `key=value` pairs separated by `&`. Example: `key1=value1&key2=value2`              |
+| [JDBC URL Params](https://docs.aws.amazon.com/redshift/latest/mgmt/jdbc20-configuration-options.html) (Optional) | Additional JDBC connection properties, formatted as `name=value` pairs separated by `&`. Example: `socketTimeout=600&ApplicationName=airbyte`. See [JDBC URL Params](#jdbc-url-params) for the accepted names. |
 | [SSH Tunnel Method](#optional-ssh-bastion-host) (Optional)                                                       | Whether to initiate an SSH tunnel before connecting to the database, and if so, which kind of authentication to use.                                                                   |
 | Drop tables and columns with CASCADE (Optional)                                                                  | Whether to use `CASCADE` when dropping tables and columns. **Warning:** This deletes data in all dependent objects (views, etc.), including during schema evolution. Default: `false`. |
 
@@ -164,8 +164,9 @@ On Airbyte Cloud, the connector accepts the following parameter names. Starting 
 | Network | `receiveBufferSize`, `sendBufferSize`, `compression` |
 | Statements and caching | `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB`, `defaultRowFetchSize`, `maxResultBuffer`, `reWriteBatchedInserts`, `reWriteBatchedInsertsSize` |
 | Labels and logging | `ApplicationName`, `queryGroup`, `logServerErrorDetail` |
+| SSL | `ssl`, `sslmode` |
 
-On Airbyte Cloud, the connector's own SSL settings always apply. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, in any capitalization.
+The connector connects with SSL and doesn't verify the server certificate by default. To verify it, set `sslmode=verify-ca` or `sslmode=verify-full`. On self-managed Airbyte, a parameter in **JDBC URL Params** replaces the connector's own setting of the same name, in any capitalization.
 
 ## Output schema
 

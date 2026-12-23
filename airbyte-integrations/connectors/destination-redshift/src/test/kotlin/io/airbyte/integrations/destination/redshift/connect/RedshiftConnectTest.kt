@@ -47,7 +47,7 @@ class RedshiftConnectTest {
 
     @Test
     fun `self managed preserves authentication properties`() {
-        val connect = RedshiftConnect(config(jdbcUrlParams = "Profile=default"))
+        val connect = RedshiftConnect(config(jdbcUrlParams = "Profile=default"), emptySet())
         assertEquals("default", connect.buildConnectionProperties()["Profile"])
     }
 
@@ -76,21 +76,21 @@ class RedshiftConnectTest {
 
     @Test
     fun `resolveEndpoint returns host and port when tunnel is null`() {
-        val connect = RedshiftConnect(config())
+        val connect = RedshiftConnect(config(), emptySet())
 
         assertEquals("my-cluster.redshift.amazonaws.com:5439", connect.resolveEndpoint())
     }
 
     @Test
     fun `resolveEndpoint returns host and port with SshNoTunnelMethod`() {
-        val connect = RedshiftConnect(config(tunnelMethod = SshNoTunnelMethod))
+        val connect = RedshiftConnect(config(tunnelMethod = SshNoTunnelMethod), emptySet())
 
         assertEquals("my-cluster.redshift.amazonaws.com:5439", connect.resolveEndpoint())
     }
 
     @Test
     fun `createDataSource builds clean JDBC URL even with jdbcUrlParams`() {
-        val connect = RedshiftConnect(config(jdbcUrlParams = "ssl=true&timeout=30"))
+        val connect = RedshiftConnect(config(jdbcUrlParams = "ssl=true&timeout=30"), emptySet())
 
         connect.createDataSource().use { ds ->
             // jdbc_url_params are set as data source properties, not appended to the URL
@@ -104,7 +104,10 @@ class RedshiftConnectTest {
     @Test
     fun `createDataSource sets credentials and schema`() {
         val connect =
-            RedshiftConnect(config(username = "etl_user", password = "p@ss", schema = "raw_data"))
+            RedshiftConnect(
+                config(username = "etl_user", password = "p@ss", schema = "raw_data"),
+                emptySet(),
+            )
 
         connect.createDataSource().use { ds ->
             assertEquals("etl_user", ds.username)
@@ -115,7 +118,7 @@ class RedshiftConnectTest {
 
     @Test
     fun `createDataSource sets HikariCP pool configuration`() {
-        val connect = RedshiftConnect(config())
+        val connect = RedshiftConnect(config(), emptySet())
 
         connect.createDataSource().use { ds ->
             assertEquals(120_000L, ds.connectionTimeout) // 2 minutes
@@ -128,7 +131,7 @@ class RedshiftConnectTest {
 
     @Test
     fun `buildConnectionProperties returns default SSL properties when no user params`() {
-        val connect = RedshiftConnect(config())
+        val connect = RedshiftConnect(config(), emptySet())
         val props = connect.buildConnectionProperties()
 
         assertEquals("true", props["ssl"])
@@ -138,7 +141,8 @@ class RedshiftConnectTest {
 
     @Test
     fun `buildConnectionProperties drops sslfactory when user provides sslmode`() {
-        val connect = RedshiftConnect(config(jdbcUrlParams = "ssl=true&sslmode=require"))
+        val connect =
+            RedshiftConnect(config(jdbcUrlParams = "ssl=true&sslmode=require"), emptySet())
         val props = connect.buildConnectionProperties()
 
         assertEquals("true", props["ssl"])
@@ -153,7 +157,10 @@ class RedshiftConnectTest {
     @Test
     fun `buildConnectionProperties allows user to override sslfactory`() {
         val connect =
-            RedshiftConnect(config(jdbcUrlParams = "sslfactory=com.example.CustomFactory"))
+            RedshiftConnect(
+                config(jdbcUrlParams = "sslfactory=com.example.CustomFactory"),
+                emptySet(),
+            )
         val props = connect.buildConnectionProperties()
 
         assertEquals("true", props["ssl"])
@@ -163,7 +170,11 @@ class RedshiftConnectTest {
 
     @Test
     fun `buildConnectionProperties preserves non-SSL user params alongside defaults`() {
-        val connect = RedshiftConnect(config(jdbcUrlParams = "connectTimeout=60&tcpKeepAlive=true"))
+        val connect =
+            RedshiftConnect(
+                config(jdbcUrlParams = "connectTimeout=60&tcpKeepAlive=true"),
+                emptySet(),
+            )
         val props = connect.buildConnectionProperties()
 
         assertEquals("true", props["ssl"])
@@ -199,21 +210,24 @@ class RedshiftConnectTest {
     }
 
     @Test
-    fun `Cloud ignores sslmode and keeps the connector's SSL settings`() {
+    fun `Cloud keeps sslmode and drops the non-validating factory`() {
         val props =
             RedshiftConnect(
-                    config(jdbcUrlParams = "sslmode=disable&ssl=false"),
+                    config(jdbcUrlParams = "sslmode=verify-full&sslfactory=com.example.F"),
                     setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT),
                 )
                 .buildConnectionProperties()
 
-        assertEquals(mapOf("ssl" to "true", "sslfactory" to RedshiftConnect.SSL_FACTORY), props)
+        assertEquals(mapOf("ssl" to "true", "sslmode" to "verify-full"), props)
     }
 
     @Test
     fun `user params replace defaults in any capitalization`() {
         val props =
-            RedshiftConnect(config(jdbcUrlParams = "SSLFactory=com.example.CustomFactory"))
+            RedshiftConnect(
+                    config(jdbcUrlParams = "SSLFactory=com.example.CustomFactory"),
+                    emptySet(),
+                )
                 .buildConnectionProperties()
 
         assertEquals(
@@ -225,7 +239,7 @@ class RedshiftConnectTest {
     @Test
     fun `values are URL-decoded`() {
         val props =
-            RedshiftConnect(config(jdbcUrlParams = "ApplicationName=a%20b"))
+            RedshiftConnect(config(jdbcUrlParams = "ApplicationName=a%20b"), emptySet())
                 .buildConnectionProperties()
 
         assertEquals("a b", props["ApplicationName"])
@@ -247,7 +261,7 @@ class RedshiftConnectTest {
     @Test
     fun `malformed params are refused`() {
         assertThrows<ConfigErrorException> {
-            RedshiftConnect(config(jdbcUrlParams = "socketTimeout=60&tcpKeepAlive"))
+            RedshiftConnect(config(jdbcUrlParams = "socketTimeout=60&tcpKeepAlive"), emptySet())
                 .buildConnectionProperties()
         }
     }

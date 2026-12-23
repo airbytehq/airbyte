@@ -29,7 +29,7 @@ private val log = KotlinLogging.logger {}
 @Singleton
 class RedshiftConnect(
     private val configuration: RedshiftConfiguration,
-    private val featureFlags: Set<FeatureFlag> = emptySet(),
+    private val featureFlags: Set<FeatureFlag>,
 ) {
 
     /**
@@ -181,4 +181,9 @@ internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
         "ApplicationName",
         "queryGroup",
         "logServerErrorDetail",
+        // SSL. sslmode=verify-ca and verify-full turn on certificate verification.
+        // TODO: in the next major version, replace these with an explicit SSL mode config field,
+        // like the other connectors, and remove them from this list.
+        "ssl",
+        "sslmode",
     )
