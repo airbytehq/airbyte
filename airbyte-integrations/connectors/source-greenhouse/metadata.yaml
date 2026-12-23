@@ -128,4 +128,7 @@ data:
     - title: Greenhouse Harvest v3 changelog
       url: https://harvestdocs.greenhouse.io/changelog
       type: api_release_history
+    - title: Harvest API overview
+      url: https://support.greenhouse.io/hc/en-us/articles/360029266032-Harvest-API-overview
+      type: api_deprecations
 metadataSpecVersion: "1.0"
