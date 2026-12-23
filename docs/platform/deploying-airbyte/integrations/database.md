@@ -28,7 +28,11 @@ stringData:
 
 ## Values
 
-Add external database details to your `values.yaml` file. This disables the default internal Postgres database (`airbyte/db`), and configures your external Postgres database. You can override all of the values below by setting them in the airbyte-config-secrets or set them directly in the `values.yaml` file. **The database password is a special case in that it must be set in the [airbyte-config-secrets](#secrets).**
+Add external database details to your `values.yaml` file. This disables the default internal Postgres database (`airbyte/db`) and configures your external Postgres database.
+
+Set `host`, `port`, and `name` in `values.yaml`. The Helm chart builds the database connection URL from these values in a ConfigMap, so a Kubernetes Secret cannot override them.
+
+For credentials, Airbyte recommends creating your own Kubernetes Secret (such as [`airbyte-config-secrets`](#secrets)) and referencing it with `secretName`, `userSecretKey`, and `passwordSecretKey`. If you prefer to let the Helm chart manage the Secret, omit `secretName` and set `global.database.user` and `global.database.password` directly in `values.yaml`; the chart writes them to its own `<release>-airbyte-secrets` Secret.
 
 ```yaml title="values.yaml"
 postgresql:
