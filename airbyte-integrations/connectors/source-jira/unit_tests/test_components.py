@@ -188,14 +188,14 @@ def test_worklog_project_filter_sends_at_most_1000_issue_ids_per_request(compone
 
 
 @pytest.mark.parametrize(
-    "issue_errors, fails",
+    "issue_errors, expected_reason",
     [
-        pytest.param([{"id": "10002", "errorMessage": "Timeout"}], True, id="one_issue_error_fails_the_sync"),
-        pytest.param([], False, id="empty_issue_errors_list"),
-        pytest.param(None, False, id="null_issue_errors"),
+        pytest.param([{"id": "10002", "errorMessage": "Timeout"}], "Jira error: Timeout", id="one_issue_error_fails_the_sync"),
+        pytest.param([], None, id="empty_issue_errors_list"),
+        pytest.param(None, None, id="null_issue_errors"),
     ],
 )
-def test_worklog_project_filter_fails_when_jira_returns_issue_errors(issue_errors, fails, components_module):
+def test_worklog_project_filter_fails_when_jira_returns_issue_errors(issue_errors, expected_reason, components_module):
     response = _projects_response({"10001": "PROJ1"})
     response.json.return_value["issueErrors"] = issue_errors
     requester = MagicMock()
@@ -203,12 +203,14 @@ def test_worklog_project_filter_fails_when_jira_returns_issue_errors(issue_error
     record_filter = components_module.WorklogProjectFilter(config={"projects": ["PROJ1"]}, parameters={}, requester=requester)
     worklogs = [_worklog("1", "10001"), _worklog("2", "10002")]
 
-    if fails:
+    if expected_reason:
         with pytest.raises(AirbyteTracedException) as error:
             list(record_filter.filter_records(iter(worklogs), stream_state={}))
         assert error.value.failure_type == FailureType.transient_error
         assert "could not return the project" in error.value.message
-        assert "10002" in error.value.internal_message
+        assert "Projects field" in error.value.message
+        assert expected_reason in error.value.message
+        assert str(issue_errors[0]) in error.value.internal_message
     else:
         assert [worklog["id"] for worklog in record_filter.filter_records(iter(worklogs), stream_state={})] == ["1"]
 

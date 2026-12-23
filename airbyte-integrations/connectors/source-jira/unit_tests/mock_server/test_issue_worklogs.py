@@ -405,7 +405,7 @@ class TestIssueWorklogsStream(TestCase):
     @HttpMocker()
     def test_issue_errors_on_project_request_fail_the_sync(self, http_mocker: HttpMocker):
         """
-        Jira puts an issue in `issueErrors` when a retriable error prevents its read. The stream fails, so that
+        Jira puts an issue in `issueErrors` when an error prevents its read. The stream fails, so that
         the cursor does not move past the worklogs of that issue.
         """
         http_mocker.get(_updated_request(_START_MS), _updated_response(_START_MS, [[100001, _JAN_10_MS], [100002, _JAN_10_MS]]))

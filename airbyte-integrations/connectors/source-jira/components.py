@@ -223,8 +223,8 @@ class WorklogProjectFilter(RecordFilter):
     does not contain its issue, because the project of that issue is not known. Jira leaves out an issue that
     does not exist or that the user cannot see.
 
-    Jira puts an issue in `issueErrors` when a retriable error prevents the read of that issue. The filter then
-    fails the sync. If it dropped the worklogs of that issue, the cursor would move past them and no later sync
+    Jira puts an issue in `issueErrors` when a retriable error or a payload limit prevents the read of that issue.
+    The filter then fails the sync. If it dropped the worklogs of that issue, the cursor would move past them and no later sync
     would read them.
     """
 
@@ -265,9 +265,13 @@ class WorklogProjectFilter(RecordFilter):
             body = response.json()
             issue_errors = body.get("issueErrors") or []
             if issue_errors:
+                first_error = issue_errors[0]
                 raise AirbyteTracedException(
-                    message="Jira could not return the project of some issues. The sync stops so that it does not skip their worklogs. Run the sync again.",
-                    internal_message=f"issue/bulkfetch returned {len(issue_errors)} issueErrors. First entry: {issue_errors[0]}",
+                    message=(
+                        "Jira could not return the project of some issues. The sync stops so that it does not skip their worklogs. "
+                        f"Run the sync again. If it fails again, clear the Projects field to sync the worklogs of all projects. Jira error: {first_error.get('errorMessage')}"
+                    ),
+                    internal_message=f"issue/bulkfetch returned {len(issue_errors)} issueErrors. First entry: {first_error}",
                     failure_type=FailureType.transient_error,
                 )
             for issue in body.get("issues") or []:
