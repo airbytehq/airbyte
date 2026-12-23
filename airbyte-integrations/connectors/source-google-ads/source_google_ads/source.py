@@ -29,7 +29,7 @@ _CHARACTERS_REFUSED_WITH_A_QUOTE = ("{", "\\")
 # The patterns from spec.json, applied the way JSON Schema applies them (a search).
 _START_DATE_PATTERN = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _END_DATE_PATTERN = re.compile(r"^$|^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
-_QUERY_VALIDATOR_URL = "https://developers.google.com/google-ads/api/fields/v23/query_validator"
+_QUERY_VALIDATOR_URL = "https://developers.google.com/google-ads/api/fields/v26/query_validator"
 
 
 def _config_error(position: str, problem: str) -> AirbyteTracedException:

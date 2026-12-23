@@ -100,7 +100,7 @@ If you are accessing your account through a Google Ads Manager account, you must
 </FieldAnchor>
 
 <FieldAnchor field="customer_status_filter">
-7. (Optional) Enter customer statuses to filter customers. Leaving this field blank will replicate data from all accounts. Check [Google Ads documentation](https://developers.google.com/google-ads/api/reference/rpc/v23/CustomerStatusEnum.CustomerStatus) for more info.
+7. (Optional) Enter customer statuses to filter customers. Leaving this field blank will replicate data from all accounts. Check [Google Ads documentation](https://developers.google.com/google-ads/api/reference/rpc/v26/CustomerStatusEnum.CustomerStatus) for more info.
 </FieldAnchor>
 
 <FieldAnchor field="start_date">
@@ -135,7 +135,7 @@ If you are accessing your account through a Google Ads Manager account, you must
 5. Enter a **Developer Token**. Google ignores this value since September 9, 2026; use your existing token or any non-empty placeholder string.
 6. To authenticate your Google account, enter your Google application's **Client ID**, **Client Secret**, **Refresh Token**, and optionally, the **Access Token**.
 7. (Optional) Enter a comma-separated list of the **Customer ID(s)** for your account. These IDs are 10-digit numbers that uniquely identify your account. To find your Customer ID, please follow [Google's instructions](https://support.google.com/google-ads/answer/1704344). Leaving this field blank will replicate data from all connected accounts. If you access your account through a Google Ads Manager account, you must enter the [**Customer ID**](https://developers.google.com/google-ads/api/docs/concepts/call-structure#cid) of the Manager account.
-8. (Optional) Enter customer statuses to filter customers. Leaving this field blank will replicate data from all accounts. Check [Google Ads documentation](https://developers.google.com/google-ads/api/reference/rpc/v23/CustomerStatusEnum.CustomerStatus) for more info.
+8. (Optional) Enter customer statuses to filter customers. Leaving this field blank will replicate data from all accounts. Check [Google Ads documentation](https://developers.google.com/google-ads/api/reference/rpc/v26/CustomerStatusEnum.CustomerStatus) for more info.
 9. (Optional) Enter a **Start Date** using the provided datepicker, or by programmatically entering the date in YYYY-MM-DD format. The data added on and after this date will be replicated. (Default start date is 2 years ago)
 10. (Optional) Enter an **End Date** in YYYY-MM-DD format. Any data added after this date will not be replicated. Leaving this field blank will replicate all data from the start date onward.
 11. (Optional) You can use the **Custom GAQL Queries** field to enter a custom query using Google Ads Query Language. Click **Add** and enter your query, as well as the desired name of the table for this data in the destination. Multiple queries can be provided. For more information on formulating these queries, refer to our [guide below](#custom-query-understanding-google-ads-query-language).
@@ -159,9 +159,9 @@ The Google Ads source connector supports the following [sync modes](https://docs
 
 List of streams:
 
-- [ad_group_criterion](https://developers.google.com/google-ads/api/fields/v23/ad_group_criterion)
-- [ad_listing_group_criterion](https://developers.google.com/google-ads/api/fields/v23/ad_group_criterion)
-- [campaign_criterion](https://developers.google.com/google-ads/api/fields/v23/campaign_criterion)
+- [ad_group_criterion](https://developers.google.com/google-ads/api/fields/v26/ad_group_criterion)
+- [ad_listing_group_criterion](https://developers.google.com/google-ads/api/fields/v26/ad_group_criterion)
+- [campaign_criterion](https://developers.google.com/google-ads/api/fields/v26/campaign_criterion)
 
 These streams support incremental updates, including deletions, by reading the [Change Status](https://developers.google.com/google-ads/api/docs/change-status) resource. The Google Ads API only returns change history for the past 90 days, so the connector reads changes no older than 90 days regardless of your configured start date.
 
@@ -177,60 +177,60 @@ The Google Ads source connector can sync the following tables. It can also sync 
 
 ### Main Tables
 
-- [customer](https://developers.google.com/google-ads/api/fields/v23/customer)
+- [customer](https://developers.google.com/google-ads/api/fields/v26/customer)
 
 Highlights the setup and configurations of a Google Ads account. It encompasses features like call reporting and conversion tracking, giving a clear picture of the account's operational settings and features.
 
-- [customer_label](https://developers.google.com/google-ads/api/fields/v23/customer_label)
-- [campaign_criterion](https://developers.google.com/google-ads/api/fields/v23/campaign_criterion)
+- [customer_label](https://developers.google.com/google-ads/api/fields/v26/customer_label)
+- [campaign_criterion](https://developers.google.com/google-ads/api/fields/v26/campaign_criterion)
 
 Targeting option for a campaign, such as a keyword, placement, or audience.
 
-- [campaign_bidding_strategy](https://developers.google.com/google-ads/api/fields/v23/campaign)
+- [campaign_bidding_strategy](https://developers.google.com/google-ads/api/fields/v26/campaign)
 
 Represents the bidding strategy at the campaign level.
 
-- [campaign_label](https://developers.google.com/google-ads/api/fields/v23/campaign_label)
-- [label](https://developers.google.com/google-ads/api/fields/v23/label)
+- [campaign_label](https://developers.google.com/google-ads/api/fields/v26/campaign_label)
+- [label](https://developers.google.com/google-ads/api/fields/v26/label)
 
 Represents labels that can be attached to different entities such as campaigns or ads.
 
-- [ad_group_ad](https://developers.google.com/google-ads/api/fields/v23/ad_group_ad)
+- [ad_group_ad](https://developers.google.com/google-ads/api/fields/v26/ad_group_ad)
 
 Different attributes of ads from ad groups segmented by date.
 
-- [ad_performance](https://developers.google.com/google-ads/api/fields/v23/ad_group_ad)
+- [ad_performance](https://developers.google.com/google-ads/api/fields/v26/ad_group_ad)
 
 Ad-level performance report built on the `ad_group_ad` resource. Includes ad identity dimensions plus performance metrics (clicks, impressions, cost, conversions, video and active-view metrics) segmented by date, ad network, and device. Available for non-manager accounts only.
 
-- [ad_group_ad_label](https://developers.google.com/google-ads/api/fields/v23/ad_group_ad_label)
-- [ad_group](https://developers.google.com/google-ads/api/fields/v23/ad_group)
+- [ad_group_ad_label](https://developers.google.com/google-ads/api/fields/v26/ad_group_ad_label)
+- [ad_group](https://developers.google.com/google-ads/api/fields/v26/ad_group)
 
 Represents an ad group within a campaign. Ad groups contain one or more ads which target a shared set of keywords.
 
-- [ad_group_label](https://developers.google.com/google-ads/api/fields/v23/ad_group_label)
-- [ad_group_bidding_strategy](https://developers.google.com/google-ads/api/fields/v23/ad_group)
+- [ad_group_label](https://developers.google.com/google-ads/api/fields/v26/ad_group_label)
+- [ad_group_bidding_strategy](https://developers.google.com/google-ads/api/fields/v26/ad_group)
 
 Represents the bidding strategy at the ad group level.
 
-- [ad_group_criterion](https://developers.google.com/google-ads/api/fields/v23/ad_group_criterion)
+- [ad_group_criterion](https://developers.google.com/google-ads/api/fields/v26/ad_group_criterion)
 
 Represents criteria in an ad group, such as keywords or placements.
 
-- [ad_listing_group_criterion](https://developers.google.com/google-ads/api/fields/v23/ad_group_criterion)
+- [ad_listing_group_criterion](https://developers.google.com/google-ads/api/fields/v26/ad_group_criterion)
 
 Represents criteria for listing group ads.
 
-- [ad_group_criterion_label](https://developers.google.com/google-ads/api/fields/v23/ad_group_criterion_label)
-- [audience](https://developers.google.com/google-ads/api/fields/v23/audience)
+- [ad_group_criterion_label](https://developers.google.com/google-ads/api/fields/v26/ad_group_criterion_label)
+- [audience](https://developers.google.com/google-ads/api/fields/v26/audience)
 
 Represents user lists that are defined by the advertiser to target specific users.
 
-- [user_interest](https://developers.google.com/google-ads/api/fields/v23/user_interest)
+- [user_interest](https://developers.google.com/google-ads/api/fields/v26/user_interest)
 
 A particular interest-based vertical to be targeted.
 
-- [click_view](https://developers.google.com/google-ads/api/reference/rpc/v23/ClickView)
+- [click_view](https://developers.google.com/google-ads/api/reference/rpc/v26/ClickView)
 
 A click view with metrics aggregated at each click level, including both valid and invalid clicks.
 
@@ -238,56 +238,56 @@ Note that `ad_group`, `ad_group_ad`, and `campaign` contain a `labels` field, wh
 
 ### Report Tables
 
-- [account_performance_report](https://developers.google.com/google-ads/api/fields/v23/overview)
+- [account_performance_report](https://developers.google.com/google-ads/api/fields/v26/overview)
 
 Provides in-depth metrics related to ads interactions, including viewability, click-through rates, and conversions. Segments data by various factors, offering a granular look into how ads perform across different contexts.
 
-- [campaign](https://developers.google.com/google-ads/api/fields/v23/campaign)
+- [campaign](https://developers.google.com/google-ads/api/fields/v26/campaign)
 
 Represents a campaign in Google Ads.
 
-- [campaign_budget](https://developers.google.com/google-ads/api/fields/v23/campaign_budget)
+- [campaign_budget](https://developers.google.com/google-ads/api/fields/v26/campaign_budget)
 
 Represents the budget settings of a campaign.
 
-- [geographic_view](https://developers.google.com/google-ads/api/fields/v23/geographic_view)
+- [geographic_view](https://developers.google.com/google-ads/api/fields/v26/geographic_view)
 
 Geographic View provides dimension fields aggregated at the country level, such as country, location type, and ad group. It reports data at either the actual physical location of the user or an area of interest. This stream does not include performance metrics — use `geographic_view_with_metrics` if you need metrics like clicks, impressions, and conversions.
 
-- [geographic_view_with_metrics](https://developers.google.com/google-ads/api/fields/v23/geographic_view)
+- [geographic_view_with_metrics](https://developers.google.com/google-ads/api/fields/v26/geographic_view)
 
 An enhanced version of `geographic_view` that includes performance metrics (clicks, impressions, cost, conversions, CTR, etc.) alongside dimension fields. Use this stream when you need geographic performance data.
 
-- [geo_performance](https://developers.google.com/google-ads/api/fields/v23/geographic_view)
+- [geo_performance](https://developers.google.com/google-ads/api/fields/v26/geographic_view)
 
 Geographic performance report built on the `geographic_view` resource. Adds finer geo-target breakdown segments (region, metro, city, most specific location) along with device and ad network segments and performance metrics. Available for non-manager accounts only. Resolve the `segments.geo_target_*` resource names against the `geo_target_constant` resource to get human-readable location names.
 
-- [user_location_view](https://developers.google.com/google-ads/api/fields/v23/user_location_view)
+- [user_location_view](https://developers.google.com/google-ads/api/fields/v26/user_location_view)
 
 User Location View includes all metrics aggregated at the country level. It reports metrics at the actual physical location of the user by targeted or not targeted location.
 
-- [display_keyword_view](https://developers.google.com/google-ads/api/fields/v23/display_keyword_view)
+- [display_keyword_view](https://developers.google.com/google-ads/api/fields/v26/display_keyword_view)
 
 Metrics for display keywords, which are keywords that are targeted in display campaigns.
 
-- [topic_view](https://developers.google.com/google-ads/api/fields/v23/topic_view)
+- [topic_view](https://developers.google.com/google-ads/api/fields/v26/topic_view)
 
 Reporting view that shows metrics aggregated by topic, which are broad categories of interests that users have.
 
-- [shopping_performance_view](https://developers.google.com/google-ads/api/fields/v23/shopping_performance_view)
+- [shopping_performance_view](https://developers.google.com/google-ads/api/fields/v26/shopping_performance_view)
 
 Provides Shopping campaign statistics aggregated at several product dimension levels. Product dimension values from Merchant Center such as brand, category, custom attributes, product condition and product type will reflect the state of each dimension as of the date and time when the corresponding event was recorded.
 
-- [keyword_view](https://developers.google.com/google-ads/api/fields/v23/keyword_view)
+- [keyword_view](https://developers.google.com/google-ads/api/fields/v26/keyword_view)
 
 Provides metrics related to the performance of keywords in the campaign.
 
-- [ad_group_ad_legacy](https://developers.google.com/google-ads/api/fields/v23/ad_group_ad)
+- [ad_group_ad_legacy](https://developers.google.com/google-ads/api/fields/v26/ad_group_ad)
 
 Metrics and attributes of legacy ads from ad groups.
 
 :::note
-Due to Google Ads API constraints, the `click_view` stream retrieves data one day at a time and can only retrieve data newer than 90 days ago. Also, [metrics](https://developers.google.com/google-ads/api/fields/v23/metrics) cannot be requested for a Google Ads Manager account. Report streams are only available when pulling data from a non-manager account.
+Due to Google Ads API constraints, the `click_view` stream retrieves data one day at a time and can only retrieve data newer than 90 days ago. Also, [metrics](https://developers.google.com/google-ads/api/fields/v26/metrics) cannot be requested for a Google Ads Manager account. Report streams are only available when pulling data from a non-manager account.
 :::
 
 :::warning
@@ -300,7 +300,7 @@ More [info](https://github.com/airbytehq/airbyte/issues/11062) and [Google Discu
 Streams that include metric fields (e.g., clicks, impressions, cost, conversions) may return fewer rows than dimension-only streams for the same resource. This is because the [Google Ads API omits rows where all metrics are zero](https://developers.google.com/google-ads/api/docs/reporting/zero-impressions) when metrics are included in the query. The omitted rows represent entity/segment combinations with no recorded activity.
 :::
 
-For incremental streams, data is synced up to the previous day using your Google Ads account time zone, because Google Ads can filter data only by [date](https://developers.google.com/google-ads/api/fields/v23/ad_group_ad#segments.date) without time. Some reports also can't load data in real time due to [Google Ads limitations](https://support.google.com/google-ads/answer/2544985?hl=en).
+For incremental streams, data is synced up to the previous day using your Google Ads account time zone, because Google Ads can filter data only by [date](https://developers.google.com/google-ads/api/fields/v26/ad_group_ad#segments.date) without time. Some reports also can't load data in real time due to [Google Ads limitations](https://support.google.com/google-ads/answer/2544985?hl=en).
 
 Starting in connector version 6.0.0, report streams and custom queries that use `segments.date` are limited to the 37-month granular data retention window enforced by the [Google Ads Data Retention Policy](https://support.google.com/google-ads/answer/15188209). The connector skips data older than 37 months. If your configured `start_date` is more than 37 months ago, the connector uses 37 months ago as the effective start. If both `start_date` and `end_date` fall outside the 37-month window, the connector emits no records for that historical range. If you're upgrading from version 5.x or earlier, see the [migration guide](/integrations/sources/google-ads-migrations) for guidance on preserving historical destination data.
 
@@ -315,7 +315,7 @@ Primary keys are chosen to uniquely identify records within streams. In this sel
 
 Additional streams for Google Ads can be dynamically created using custom queries.
 
-The Google Ads Query Language queries the Google Ads API. Review the [Google Ads Query Language](https://developers.google.com/google-ads/api/docs/query/overview) and the [query builder](https://developers.google.com/google-ads/api/fields/v23/query_validator) to validate your query. You can then add these as custom queries when configuring the Google Ads source.
+The Google Ads Query Language queries the Google Ads API. Review the [Google Ads Query Language](https://developers.google.com/google-ads/api/docs/query/overview) and the [query builder](https://developers.google.com/google-ads/api/fields/v26/query_validator) to validate your query. You can then add these as custom queries when configuring the Google Ads source.
 
 Example GAQL Custom Query:
 
@@ -335,11 +335,30 @@ Each custom query must follow these rules. The connector checks them before it b
 
 Note that `segments.date` is automatically added to the `WHERE` clause if it's included in the `SELECT` clause. Custom queries that include `segments.date` sync incrementally on `segments.date` in 14-day date windows for each customer account, except for `click_view` queries, which use one-day windows. They re-read the number of days set in **Conversion Window** on each sync. Starting in connector version 6.0.0, these custom queries are limited to the same 37-month granular data retention window as built-in report streams; older report slices are skipped. See the [migration guide](/integrations/sources/google-ads-migrations) for upgrade guidance.
 
-Google Ads doesn't allow [metrics](https://developers.google.com/google-ads/api/fields/v23/metrics) to be requested for a manager account. If the text of a custom query contains `metrics`, the connector runs it only against non-manager accounts. Otherwise, the connector runs it against every customer account it syncs, including manager accounts. Each custom query must be valid for every account it runs against. If Google Ads rejects a custom query with an HTTP 400 error for any account, the sync fails with a configuration error that names the stream and includes Google's error message. For example:
+Google Ads doesn't allow [metrics](https://developers.google.com/google-ads/api/fields/v26/metrics) to be requested for a manager account. If the text of a custom query contains `metrics`, the connector runs it only against non-manager accounts. Otherwise, the connector runs it against every customer account it syncs, including manager accounts. Each custom query must be valid for every account it runs against. If Google Ads rejects a custom query with an HTTP 400 error for any account, the sync fails with a configuration error that names the stream and includes Google's error message. For example:
 
 ```text
 Google Ads rejected the custom query for stream 'my_custom_stream': Unrecognized field in the query: 'asset_group_asset.performance_label'. Correct or remove the invalid field or clause in the custom query configuration.
 ```
+
+Starting in version 6.3.0, the connector uses Google Ads API v26. Google removed these fields and resources between v23 and v26. The connection test and schema discovery don't report a custom query that uses one of them, but its syncs fail with the error above until you edit the query:
+
+| Removed field or resource | Removed in | Replacement |
+|:---|:---|:---|
+| `campaign.video_brand_safety_suitability` | v24 | None for a campaign. `customer.video_brand_safety_suitability` has the setting for the account. |
+| `campaign_lifecycle_goal` | v25 | `campaign_goal_config` |
+| `customer_lifecycle_goal` | v25 | `goal` |
+| `local_services_lead.contact_details.email` | v25 | None |
+| `ad_group_bid_modifier.hotel_advance_booking_window` | v26 | `ad_group_bid_modifier.advance_booking_window` |
+| `ad_group_bid_modifier.hotel_check_in_date_range` | v26 | `ad_group_bid_modifier.start_date_range` |
+| `ad_group_bid_modifier.hotel_check_in_day` | v26 | `ad_group_bid_modifier.start_day_of_week` |
+| `ad_group_bid_modifier.hotel_date_selection_type` | v26 | `ad_group_bid_modifier.user_set_dates` |
+| `ad_group_bid_modifier.hotel_length_of_stay` | v26 | `ad_group_bid_modifier.length_of_booking` |
+| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.enablement_setting` |
+
+The same change applies to these fields under `change_event.old_resource` and `change_event.new_resource`. Google also removed the value `LOYALTY_SIGN_UPS` of `user_list_customer_type.customer_type_category` in v24.
+
+The built-in `campaign` stream still declares the `campaign.video_brand_safety_suitability` field, but records have no value for it.
 
 Follow Google's guidance on [Selectability between segments and metrics](https://developers.google.com/google-ads/api/docs/reporting/segmentation#selectability_between_segments_and_metrics) when editing custom queries or default stream schemas (which will also be turned into GAQL queries by the connector). Fields like `segments.keyword.info.text`, `segments.keyword.info.match_type`, `segments.keyword.ad_group_criterion` in the `SELECT` clause tell the query to only get the rows of data that have keywords and remove any row that is not associated with a keyword. This is often unobvious and undesired behavior and can lead to missing data records. If you need this field in the stream, add a new stream instead of editing the existing ones.
 
@@ -371,7 +390,7 @@ You can then monitor ad performance, update campaigns, and manage other account 
 
 While both types of accounts can access a wide range of resources in the API, the difference lies in their scope and purpose. Manager accounts have a broader oversight, while client accounts delve into the specifics of advertising operations.
 
-For detailed information, refer to the [official documentation.](https://developers.google.com/google-ads/api/fields/v23/overview)
+For detailed information, refer to the [official documentation.](https://developers.google.com/google-ads/api/fields/v26/overview)
 
 ## Note on Conversion Windows
 
@@ -417,6 +436,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.3.0 | 2027-01-05 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Upgrade the Google Ads API from v23 to v26. The `campaign.video_brand_safety_suitability` field of the `campaign` stream no longer has a value, because Google removed it. Custom queries that use a [removed field](#custom-query-understanding-google-ads-query-language) must be edited. |
 | 6.2.3 | 2026-12-16 | [94499](https://github.com/airbytehq/airbyte/pull/94499) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |

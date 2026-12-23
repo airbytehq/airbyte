@@ -1,6 +1,7 @@
 # Copyright (c) 2025 Airbyte, Inc., all rights reserved.
 
 import json
+import logging
 
 import pytest
 
@@ -211,3 +212,34 @@ def test_non_manager_403_ignored(stream_name):
         output = read(source, config=config, catalog=catalog)
 
     assert len(output.records) == 0
+
+
+def test_campaign_query_leaves_out_field_removed_by_google():
+    """Google Ads rejects the whole query when it selects a removed field, so only the schema may name it."""
+    removed_field = "campaign.video_brand_safety_suitability"
+    config = ConfigBuilder().with_start_date("2024-01-01").with_end_date("2024-01-14").build()
+    catalog = CatalogBuilder().with_stream("campaign", SyncMode.incremental).build()
+    source = create_source(config=config, catalog=catalog)
+
+    discovered = source.discover(logging.getLogger("airbyte"), config)
+    schema_fields = list(next(s for s in discovered.streams if s.name == "campaign").json_schema["properties"])
+    assert removed_field in schema_fields
+
+    expected_query = (
+        f"SELECT {', '.join(field for field in schema_fields if field != removed_field)} FROM campaign "
+        "WHERE segments.date BETWEEN '2024-01-01' AND '2024-01-14' ORDER BY segments.date ASC"
+    )
+    with HttpMocker() as http_mocker:
+        setup_incremental_non_manager_parent_mocks(http_mocker)
+        http_mocker.post(
+            HttpRequest(
+                url=f"{API_BASE}/customers/{_CUSTOMER_ID}/googleAds:searchStream",
+                body=json.dumps({"query": expected_query}),
+            ),
+            build_stream_response([_STREAM_RECORDS["campaign"]]),
+        )
+        output = read(source, config=config, catalog=catalog)
+
+    assert not output.errors
+    assert [record.record.data["campaign.id"] for record in output.records] == [700001]
+    assert removed_field not in output.records[0].record.data

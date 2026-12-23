@@ -41,7 +41,7 @@ definitions:
         $ref: "#/schemas"
     authenticator:
       $ref: "#/definitions/authenticator"
-    url_base: "https://googleads.googleapis.com/v23/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
+    url_base: "https://googleads.googleapis.com/v26/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
     http_method: POST
     error_handler:
       $ref: "#/definitions/base_error_handler"
@@ -225,7 +225,7 @@ definitions:
               $ref: "#/schemas"
           authenticator:
             $ref: "#/definitions/authenticator"
-          url_base: "https://googleads.googleapis.com/v23/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
+          url_base: "https://googleads.googleapis.com/v26/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
           http_method: POST
           error_handler:
             $ref: "#/definitions/base_error_handler"
@@ -250,7 +250,7 @@ definitions:
     incremental_stream:
       $ref: "#/definitions/incremental_stream_base"
       $parameters:
-        url_base: "https://googleads.googleapis.com/v23/{{ stream_partition['parent_slice']['customer_id'] }}/googleAds:searchStream"
+        url_base: "https://googleads.googleapis.com/v26/{{ stream_partition['parent_slice']['customer_id'] }}/googleAds:searchStream"
       retriever:
         type: CustomRetriever
         class_name: "source_google_ads.components.CriterionRetriever"
@@ -321,7 +321,7 @@ definitions:
       $ref: "#/definitions/base_retriever"
       requester:
         $ref: "#/definitions/base_requester"
-        url_base: "https://googleads.googleapis.com/v23/customers:listAccessibleCustomers"
+        url_base: "https://googleads.googleapis.com/v26/customers:listAccessibleCustomers"
         http_method: GET
       record_selector:
         type: RecordSelector
@@ -336,7 +336,7 @@ definitions:
       $ref: "#/definitions/base_retriever"
       requester:
         $ref: "#/definitions/base_requester"
-        url_base: "https://googleads.googleapis.com/v23/customers/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
+        url_base: "https://googleads.googleapis.com/v26/customers/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
         http_method: POST
         request_body:
           type: RequestBodyJsonObject
@@ -374,7 +374,7 @@ definitions:
       $ref: "#/definitions/base_retriever"
       requester:
         $ref: "#/definitions/base_requester"
-        url_base: "https://googleads.googleapis.com/v23/customers/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
+        url_base: "https://googleads.googleapis.com/v26/customers/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
         http_method: POST
         request_body:
           type: RequestBodyJsonObject
@@ -432,7 +432,7 @@ definitions:
         name: "custom_requester"
         authenticator:
           $ref: "#/definitions/authenticator"
-        url_base: "https://googleads.googleapis.com/v23/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
+        url_base: "https://googleads.googleapis.com/v26/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
         http_method: POST
         error_handler:
           $ref: "#/definitions/custom_query_error_handler"
@@ -472,7 +472,7 @@ definitions:
       class_name: "source_google_ads.components.CustomGAQuerySchemaLoader"
       requester:
         $ref: "#/definitions/base_requester"
-        url: "https://googleads.googleapis.com/v23/googleAdsFields"
+        url: "https://googleads.googleapis.com/v26/googleAdsFields"
         http_method: GET
         error_handler:
           $ref: "#/definitions/base_error_handler"
@@ -707,7 +707,7 @@ definitions:
             $ref: "#/schemas/click_view"
         authenticator:
           $ref: "#/definitions/authenticator"
-        url_base: "https://googleads.googleapis.com/v23/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
+        url_base: "https://googleads.googleapis.com/v26/{{ stream_partition['customer_id'] }}/googleAds:searchStream"
         http_method: POST
         error_handler:
           $ref: "#/definitions/base_error_handler"
@@ -918,7 +918,7 @@ definitions:
     $ref: "#/definitions/incremental_stream_base"
     name: change_status
     $parameters:
-      url_base: "https://googleads.googleapis.com/v23/{{ stream_partition['customer_id'] }}/googleAds:search"
+      url_base: "https://googleads.googleapis.com/v26/{{ stream_partition['customer_id'] }}/googleAds:search"
     retriever:
       type: SimpleRetriever
       requester:
@@ -2477,7 +2477,8 @@ schemas:
       campaign.video_brand_safety_suitability:
         description:
           The brand safety suitability settings for video ads within the
-          campaign.
+          campaign. Google removed this field in Google Ads API v24, so new
+          records have no value for it.
         type:
           - "null"
           - string

@@ -87,6 +87,11 @@ REPORT_MAPPING = {
     "service_accounts": "customer",
 }
 
+# Schema fields that Google removed from the API. Google Ads rejects the whole query with HTTP 400 if it
+# selects one of them, so built-in queries leave them out. The schemas still declare them, so existing
+# destination columns stay and new records have no value for them.
+REMOVED_API_FIELDS = frozenset({"campaign.video_brand_safety_suitability"})  # removed in v24
+
 DATE_TYPES = ("segments.date", "segments.month", "segments.quarter", "segments.week")
 
 
@@ -400,8 +405,9 @@ class GoogleAdsHttpRequester(HttpRequester):
         fields = [
             field
             for field in schema.keys()
+            if field not in REMOVED_API_FIELDS
             # exclude metrics.* if this is a manager account
-            if not (manager and field.startswith("metrics."))
+            and not (manager and field.startswith("metrics."))
         ]
 
         if "start_time" in stream_slice and "end_time" in stream_slice:
@@ -1084,8 +1090,8 @@ class CustomGAQuerySchemaLoader(SchemaLoader):
         except ValueError:
             raise AirbyteTracedException(
                 failure_type=FailureType.config_error,
-                internal_message=f"The provided query is invalid: {query}. Please refer to the Google Ads API documentation for the correct syntax: https://developers.google.com/google-ads/api/fields/v23/overview and test validate your query using the Google Ads Query Builder: https://developers.google.com/google-ads/api/fields/v23/query_validator",
-                message=f"The provided query is invalid: {query}. Please refer to the Google Ads API documentation for the correct syntax: https://developers.google.com/google-ads/api/fields/v23/overview and test validate your query using the Google Ads Query Builder: https://developers.google.com/google-ads/api/fields/v23/query_validator",
+                internal_message=f"The provided query is invalid: {query}. Please refer to the Google Ads API documentation for the correct syntax: https://developers.google.com/google-ads/api/fields/v26/overview and test validate your query using the Google Ads Query Builder: https://developers.google.com/google-ads/api/fields/v26/query_validator",
+                message=f"The provided query is invalid: {query}. Please refer to the Google Ads API documentation for the correct syntax: https://developers.google.com/google-ads/api/fields/v26/overview and test validate your query using the Google Ads Query Builder: https://developers.google.com/google-ads/api/fields/v26/query_validator",
             )
 
 

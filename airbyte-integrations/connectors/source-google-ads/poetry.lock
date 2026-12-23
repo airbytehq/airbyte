@@ -706,45 +706,34 @@ files = [
 
 [[package]]
 name = "google-ads"
-version = "29.1.0"
+version = "35.2.0"
 description = "Client library for the Google Ads API"
 optional = false
-python-versions = "<3.15,>=3.9"
+python-versions = "<3.15,>=3.10"
 groups = ["main"]
 files = [
-    {file = "google_ads-29.1.0-py3-none-any.whl", hash = "sha256:afef285f93db10606595afc811ee4f0fda739047dab38341207eb128acd8c7c6"},
-    {file = "google_ads-29.1.0.tar.gz", hash = "sha256:7301c88d2f72e0e9fdfd6c86818781bd242a30ed11fce1230ba1f929e7131c9a"},
+    {file = "google_ads-35.2.0-py3-none-any.whl", hash = "sha256:c089104f95d806ef26860bff38be73e0da386f52afda2fd1f97e04e2c5187e28"},
+    {file = "google_ads-35.2.0.tar.gz", hash = "sha256:60af31624b826989c1d30b67c412551728f106c4aa784e3fb53902ef58787c43"},
 ]
 
 [package.dependencies]
-google-api-core = [
-    {version = ">=2.13.0,<=3.0.0", markers = "python_version < \"3.13\""},
-    {version = ">=2.22.0,<=3.0.0", markers = "python_version >= \"3.13\""},
-]
+google-api-core = ">=2.41.0,<=3.0.0"
 google-auth-oauthlib = ">=1.0.0,<2.0.0"
-googleapis-common-protos = [
-    {version = ">=1.56.3,<2.0.0"},
-    {version = ">=1.63.2,<2.0.0", markers = "python_version >= \"3.13\""},
-]
+googleapis-common-protos = ">=1.69.2,<2.0.0"
 grpcio = [
-    {version = ">=1.59.0,<2.0.0"},
+    {version = ">=1.59.0,<2.0.0", markers = "python_version < \"3.13\""},
     {version = ">=1.66.2,<2.0.0", markers = "python_version >= \"3.13\""},
 ]
 grpcio-status = [
     {version = ">=1.59.0,<2.0.0"},
     {version = ">=1.66.2,<2.0.0", markers = "python_version >= \"3.13\""},
 ]
-proto-plus = [
-    {version = ">=1.22.3,<2.0.0"},
-    {version = ">=1.25.0,<2.0.0", markers = "python_version >= \"3.13\""},
-]
-protobuf = [
-    {version = ">=4.25.0,<7.0.0"},
-    {version = ">=5.26.1,<7.0.0", markers = "python_version >= \"3.13\""},
-]
+proto-plus = ">=1.26.1,<2.0.0"
+protobuf = ">=6.33.5,<8.0.0"
 PyYAML = ">=5.1,<7.0"
 
 [package.extras]
+async-rest = ["google-api-core[async-rest] (>=2.41.0,<=3.0.0)", "google-auth[aiohttp] (>=2.60.0,<3.0.0)"]
 tests = ["nox (>=2025.2.9)"]
 
 [[package]]
@@ -3245,4 +3234,4 @@ files = [
 [metadata]
 lock-version = "2.1"
 python-versions = "^3.11,<3.14"
-content-hash = "aec50273327f4f8459cd42c8e487fd0ff9d57cd3aa0d7024aebd01c2e0ccaa90"
+content-hash = "18a30ca5b45ecaec809d93757f18a1838d706feb3f0a7d1b00d5dbc2bc56291e"
