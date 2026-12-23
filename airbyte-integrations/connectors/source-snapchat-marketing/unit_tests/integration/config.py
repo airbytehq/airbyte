@@ -75,5 +75,9 @@ class ConfigBuilder:
         self._config["view_attribution_window"] = window
         return self
 
+    def with_stats_lookback_window_days(self, days: int) -> "ConfigBuilder":
+        self._config["stats_lookback_window_days"] = days
+        return self
+
     def build(self) -> MutableMapping[str, Any]:
         return self._config

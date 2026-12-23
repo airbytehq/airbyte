@@ -638,7 +638,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1W
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -750,7 +750,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1M
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -931,7 +931,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1W
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -1377,7 +1377,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1M
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -2285,7 +2285,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1W
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -2731,7 +2731,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1M
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -3639,7 +3639,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1W
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -4085,7 +4085,7 @@ definitions:
         type: DatetimeBasedCursor
         step: P1M
         cursor_field: start_time
-        lookback_window: P2D
+        lookback_window: "P{{ config.get('stats_lookback_window_days', 2) }}D"
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ config.get('end_date', day_delta(1, format='%Y-%m-%d')) }}"
@@ -5080,6 +5080,20 @@ spec:
         description: Ad Account IDs of the ad accounts to retrieve
         order: 9
         title: Ad Account IDs
+      stats_lookback_window_days:
+        type: integer
+        description: >-
+          How many days before the last synced stats day each incremental sync of
+          the hourly and daily stats streams re-reads. When Action Report Time is
+          `impression`, Snapchat keeps attributing conversions to a stats day
+          until the attribution windows close, so set this to at least the longer
+          of the Swipe Up Attribution Window and the View Attribution Window, plus
+          2 days (30 or more for a `28_DAY` swipe-up window).
+        order: 10
+        title: Stats Lookback Window (Days)
+        default: 2
+        minimum: 2
+        maximum: 90
     additionalProperties: true
   advanced_auth:
     auth_flow_type: "oauth2.0"
