@@ -1,3 +1,11 @@
+## Version 1.1.2
+
+[#94577](https://github.com/airbytehq/airbyte/pull/94577) — When an operation fails to start, in other words when Micronaut fails to create the operation or one of the beans it depends on, such as the connector configuration, `AirbyteConnectorRunnable` now reports the connector's own error on every operation. If the failure contains a `ConfigErrorException`, a `TransientErrorException` or a `SystemErrorException`, the outermost one is reported with its message, its failure type and its stack trace. A failure with none of them is still reported as the configuration error `Failed to initialize connector operation`. Check is unchanged. The full failure, dependency injection errors included, is still logged once.
+
+#### Behavior changes
+
+On spec, discover, read and write, an error raised while the operation is created used to be reported as a configuration error with the message `Failed to initialize connector operation`, whatever its type. It is now reported with its own message and failure type, so transient and system errors are no longer reported as configuration errors. Exception classifiers that a connector orders ahead of the default one now apply to the connector's error and its causes, not to the dependency injection errors around it. Connectors get this when their core moves to this base.
+
 ## Version 1.1.1
 
 [#94555](https://github.com/airbytehq/airbyte/pull/94555) — An SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. Apache MINA, which the tunnel uses for I/O, closes a socket once a pending write has made no progress for 60 seconds. On the loopback socket between the JDBC driver and the tunnel, this happened whenever the connector paused a streaming read, for instance while blocked on output to a busy destination, and the driver reported an EOF. Forwarded sockets now have no write timeout, as on a direct connection, and the database's own timeouts still apply. The connection to the SSH server keeps MINA's defaults.

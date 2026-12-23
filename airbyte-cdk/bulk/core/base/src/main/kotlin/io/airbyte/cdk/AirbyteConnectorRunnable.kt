@@ -2,6 +2,7 @@
 package io.airbyte.cdk
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings
+import io.airbyte.cdk.output.ExceptionClassifier
 import io.airbyte.cdk.output.ExceptionHandler
 import io.airbyte.cdk.output.OutputConsumer
 import io.github.oshai.kotlinlogging.KotlinLogging
@@ -25,24 +26,24 @@ class AirbyteConnectorRunnable : Runnable {
     @Inject lateinit var exceptionHandler: ExceptionHandler
 
     override fun run() {
-        var operation: Operation? = null
         try {
-            try {
-                operation = operationProvider.get()!!
-            } catch (e: Throwable) {
-                throw ConfigErrorException("Failed to initialize connector operation", e)
-            }
-            log.info { "Executing ${operation::class} operation." }
-            operation.execute()
-        } catch (e: Throwable) {
-            log.error(e) {
-                if (operation == null) {
-                    "Failed connector operation initialization."
-                } else {
-                    "Failed ${operation::class} operation execution."
+            val operation: Operation =
+                try {
+                    operationProvider.get()!!
+                } catch (e: Throwable) {
+                    // Logged here in full, dependency injection errors included, because what
+                    // gets reported may be only the connector error that they wrap.
+                    log.error(e) { "Failed connector operation initialization." }
+                    handleInitializationException(e)
+                    return
                 }
+            log.info { "Executing ${operation::class} operation." }
+            try {
+                operation.execute()
+            } catch (e: Throwable) {
+                log.error(e) { "Failed ${operation::class} operation execution." }
+                handleOperationException(e)
             }
-            handleOperationException(e)
         } finally {
             log.info { "Flushing output consumer prior to shutdown." }
             outputConsumer.close()
@@ -50,14 +51,37 @@ class AirbyteConnectorRunnable : Runnable {
         }
     }
 
+    /**
+     * Handles a failure to create the operation, in other words a failure of Micronaut to create
+     * one of the beans that the operation depends on, such as the connector configuration.
+     *
+     * Micronaut wraps what the bean threw in its own exceptions. When a [ConnectorErrorException]
+     * is in there, it is what the connector has to say about the failure, so it gets reported as it
+     * is: the same message and the same failure type as when the operation throws it while
+     * executing. The outermost one is picked, as [io.airbyte.cdk.output.DefaultExceptionClassifier]
+     * does. Any other failure is reported as a generic configuration error, because the message of
+     * a dependency injection error is of no use to a user.
+     */
+    private fun handleInitializationException(e: Throwable) {
+        if (operationName == "check") {
+            // A check hands the failure to the exception handler as it is, injection errors
+            // included, which is what it did before the other operations got the rule above.
+            handleOperationException(e)
+            return
+        }
+        val connectorError: Throwable? =
+            ExceptionClassifier.unwind(e) { it is ConnectorErrorException }
+        handleOperationException(
+            connectorError ?: ConfigErrorException("Failed to initialize connector operation", e),
+        )
+    }
+
     private fun handleOperationException(e: Throwable) {
         if (operationName == "check") {
             // During check, we don't fail the command on uncaught error. We assume the check as
             // failed and return a trace + a connection status message.
-            val exception: Throwable? =
-                if (e.message == "Failed to initialize connector operation") e.cause else e
             val (errorTraceMessage, connectionStatusMessage) =
-                exceptionHandler.handleCheckFailure(exception ?: e)
+                exceptionHandler.handleCheckFailure(e)
             outputConsumer.accept(errorTraceMessage)
             outputConsumer.accept(connectionStatusMessage)
         } else {
