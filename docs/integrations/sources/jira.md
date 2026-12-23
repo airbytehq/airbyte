@@ -39,6 +39,7 @@ Choose how you want Airbyte to authenticate to Jira.
 6. Enter the **Domain** for your Jira site, for example `airbyteio.atlassian.net`. Don't include `https://` or a path.
 7. Enter the list of **Projects (Optional)** to replicate data for, or leave it empty to replicate data for all projects the authenticated user can access.
 8. Enter the **Start Date (Optional)** from which you'd like to replicate Jira data in the format `YYYY-MM-DDTHH:MM:SSZ`. The connector uses this value only for these streams: Board Issues, Issue Changelogs, Issue Comments, Issue Worklogs, Issues, and Sprint Issues. Other streams always sync all available records.
+9. In **Issues expand (Optional)**, select the extra data that the `issues` stream requests for each issue. The default selects all three options. To make the `issues` stream faster, remove the options that you don't need. For details, see [Issues stream expands](#issues-stream-expands).
 
 <!-- /env:cloud -->
 
@@ -53,6 +54,7 @@ Choose how you want Airbyte to authenticate to Jira.
 6. Enter the **Domain** for your Jira site, for example `airbyteio.atlassian.net`. Don't include `https://` or a path.
 7. Enter the list of **Projects (Optional)** to replicate data for, or leave it empty to replicate data for all projects the authenticated user can access.
 8. Enter the **Start Date (Optional)** from which you'd like to replicate Jira data in the format `YYYY-MM-DDTHH:MM:SSZ`. The connector uses this value only for these streams: Board Issues, Issue Changelogs, Issue Comments, Issue Worklogs, Issues, and Sprint Issues. Other streams always sync all available records.
+9. In **Issues expand (Optional)**, select the extra data that the `issues` stream requests for each issue. The default selects all three options. To make the `issues` stream faster, remove the options that you don't need. For details, see [Issues stream expands](#issues-stream-expands).
 
 <!-- /env:oss -->
 
@@ -196,6 +198,22 @@ The `workflows` stream uses Jira's [`GET /rest/api/3/workflows/search`](https://
 
 If you sync the `workflows` stream and upgrade from a version earlier than `5.0.0`, refresh the source schema and clear the `workflows` stream before syncing again. For details, see the [Jira migration guide](/integrations/sources/jira-migrations#upgrading-to-500).
 
+### Issues stream expands
+
+The `issues` stream sends the Jira `expand` parameter to get more data for each issue. Use **Issues expand** (`issues_expand`) to select the options:
+
+| Option | Field in `issues` records | Data |
+| :--- | :--- | :--- |
+| `renderedFields` | `renderedFields` | The issue fields in HTML format. |
+| `transitions` | `transitions` | The transitions that are available from the current status of the issue. The `issue_transitions` stream syncs the same data. |
+| `changelog` | `changelog` | Only the most recent changelog entries of the issue (40 entries in a test on a Jira Cloud site). Use the `issue_changelogs` stream for the full history. |
+
+The default selects all three options, which is the same as the connector versions before `6.2.0`. Each option makes the `issues` stream slower, and `transitions` has the largest effect. In a test on a Jira Cloud site, the `issues` stream with all three options took about four times longer than with no options, and `transitions` caused about 80% of the difference.
+
+On a source that has no saved value for this field, **Issues expand** shows no selected option until you save a value. The connector requests all three options in that case. When you change the field for the first time, select each option that you want to keep. To request no options, select an option, clear it, and save the source.
+
+When you remove an option, the `issues` records do not contain the related field. The other fields and streams do not change, with one exception: the `expand` text field of each record does not contain the word `transitions` when `transitions` is not selected. If you remove an option from an existing connection, the destination keeps the old values of the field for the issues that the connector does not sync again.
+
 ### Streams on I/O Usage
 
 In the list above, a subset of streams makes one HTTP request per issue. These streams can significantly slow down a sync when you have many issues. If you use one or more of these streams and experience slowness, filter the issue list using the **Projects** configuration field, or remove these streams from the sync.
@@ -234,6 +252,8 @@ Jira can time out when it lists the updated worklogs of a very large site and th
 
 See [Streams on I/O usage](#streams-on-io-usage). Those streams make one request per issue, so their runtime scales with your issue count.
 
+The `issues` stream also gets slower with each option in **Issues expand**. If you don't need the `transitions`, `renderedFields`, or `changelog` fields of the `issues` records, remove those options. For details, see [Issues stream expands](#issues-stream-expands).
+
 For other problems, search the [Airbyte forum](https://github.com/airbytehq/airbyte/discussions) or [create an issue](https://github.com/airbytehq/airbyte/issues/new/choose).
 
 ## Rate Limiting & Performance
@@ -264,6 +284,7 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 | `start_date` | No | UTC date and time in the format `YYYY-MM-DDTHH:MM:SSZ`. Applies to the Board Issues, Issue Changelogs, Issue Comments, Issue Worklogs, Issues, and Sprint Issues streams. If you leave it empty, those streams start 730 days (two years) before the first sync. |
 | `lookback_window_minutes` | No | Number of minutes to re-read on each incremental sync. Defaults to `0`. |
 | `num_workers` | No | Number of concurrent threads to use for the sync. Valid values are `1` through `40`. Defaults to `5`. |
+| `issues_expand` | No | List of extra data that the `issues` stream requests. Valid values are `renderedFields`, `transitions`, and `changelog`. If you omit the field, the connector requests all three. An empty list requests none. |
 
 ## Changelog
 
@@ -272,6 +293,7 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                                                                |
 |:-----------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.0 | 2026-12-23 | [94346](https://github.com/airbytehq/airbyte/pull/94346) | Add the optional `issues_expand` field to select the expands of the `issues` stream. The default keeps the current behavior |
 | 6.2.0 | 2026-12-23 | [94351](https://github.com/airbytehq/airbyte/pull/94351) | `issue_worklogs` reads the IDs of updated worklogs from `GET /worklog/updated` and up to 1,000 worklogs per request from `POST /worklog/list`, and no longer sends one request per issue. The connector converts the saved state, so no reset is necessary. The records don't change. The stream now fails on HTTP 400, and when 1,000 or more worklogs have the same update time. |
 | 6.2.0 | 2026-12-23 | [94349](https://github.com/airbytehq/airbyte/pull/94349) | `issue_changelogs` reads the changelogs of up to 1,000 issues per request through `POST /changelog/bulkfetch`. The connector converts the saved state, so no reset is necessary. The `created` and `updated` values are now in UTC (`+0000`) and no longer in the time zone of the authenticating user; the field types don't change. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is now absent and no longer `null`. The stream now fails on HTTP 400. |
 | 6.1.1 | 2026-11-10 | [91822](https://github.com/airbytehq/airbyte/pull/91822) | Update to source-declarative-manifest 7.47.0 base image |
