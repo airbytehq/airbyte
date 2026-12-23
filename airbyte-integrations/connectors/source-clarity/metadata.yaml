@@ -15,7 +15,7 @@ data:
     baseImage: docker.io/airbyte/source-declarative-manifest:7.27.0@sha256:b68768a6ef880500de7b3b228f60045126e45b0f336e0bc6ff8a361d95162f69
   connectorSubtype: api
   connectorType: source
-  definitionId: 8beb7e3d-759e-4aef-8d25-e0dee6bd9e1a
+  definitionId: 60cf77c7-ef0c-4f70-8ce1-eaad8043b853
   dockerImageTag: 0.0.1
   dockerRepository: airbyte/source-clarity
   githubIssueLabel: source-clarity
