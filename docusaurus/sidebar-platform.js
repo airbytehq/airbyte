@@ -523,7 +523,6 @@ module.exports = {
           items: [
             "enterprise-flex/getting-started",
             "enterprise-flex/data-plane",
-            "enterprise-flex/data-plane-util",
             "enterprise-flex/log-collection",
             "enterprise-flex/support-and-upgrade-policy",
           ],

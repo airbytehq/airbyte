@@ -5,7 +5,6 @@
 Airbyte('s)?
 [Cc]loud
 abctl
-Airbox
 PyAirbyte
 [Nn]amespace
 Automation Builder

@@ -1,12 +1,12 @@
 ---
 products: enterprise-flex
-sidebar_label: Deploy a data plane with Helm
+sidebar_label: Deploy a data plane
 ---
 
 import Tabs from '@theme/Tabs';
 import TabItem from '@theme/TabItem';
 
-# Deploy a data plane with Helm in Enterprise Flex
+# Deploy a data plane for Enterprise Flex
 
 Airbyte Enterprise Flex customers can use Airbyte's public API to define regions and create independent data planes that operate in those regions. This ensures you're satisfying your data residency and governance requirements with a single Airbyte Cloud deployment, and it can help you reduce data egress costs with cloud providers.
 
