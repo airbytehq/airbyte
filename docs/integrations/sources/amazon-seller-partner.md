@@ -180,6 +180,8 @@ The `GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL` and `GET_FLAT_FILE_ALL
 - [Open Listings Report](https://developer-docs.amazon.com/sp-api/docs/report-type-values-inventory) \(incremental\)
 - [Orders](https://developer-docs.amazon.com/sp-api/docs/orders-api-v0-reference) \(incremental\)
 - [Order Items](https://developer-docs.amazon.com/sp-api/docs/orders-api-v0-reference#getorderitems) \(incremental\)
+- [Non-Amazon Orders](https://developer-docs.amazon.com/sp-api/docs/orders-api-v0-reference) \(incremental\) — see [Non-Amazon orders](#non-amazon-orders)
+- [Non-Amazon Order Items](https://developer-docs.amazon.com/sp-api/docs/orders-api-v0-reference#getorderitems) \(incremental\) — see [Non-Amazon orders](#non-amazon-orders)
 - [Sales and Traffic Report By Date](https://developer-docs.amazon.com/sp-api/docs/report-type-values-analytics#seller-retail-analytics-reports) \(incremental\)
 - [Restock Inventory Report](https://developer-docs.amazon.com/sp-api/docs/report-type-values-fba#fba-inventory-reports) \(incremental\)
 - [Scheduled XML Order Report (Shipping)](https://developer-docs.amazon.com/sp-api/docs/report-type-values-order#order-reports) \(incremental\)
@@ -214,6 +216,7 @@ The connector automatically shows only the streams compatible with your configur
 
 - Orders
 - Order Items
+- Non-Amazon Orders and Non-Amazon Order Items, when the source syncs the US marketplace
 - Financial Events
 - Financial Event Groups
 - Fulfillment Inbound Shipments
@@ -239,6 +242,17 @@ The connector automatically shows only the streams compatible with your configur
 If you previously had streams from the wrong account type configured, they will be automatically removed from your connection's catalog after upgrading to version 5.7.10 or later. You may see a schema change notification prompting you to accept the updated catalog.
 
 For more information about Amazon SP-API roles and permissions, see the [Amazon SP-API Role Mappings documentation](https://developer-docs.amazon.com/sp-api/docs/role-mappings).
+
+### Non-Amazon orders
+
+Amazon assigns the orders it fulfils for your other sales channels through Multi-Channel Fulfillment to a separate Non-Amazon marketplace. Amazon [names](https://developer.amazonservices.com/amazon-multi-channel-fulfillment-mcf-api) `A2ZV50J4W1RKNI` as the Non-Amazon marketplace of the US, and it doesn't appear in Amazon's [marketplace list](https://developer-docs.amazon.com/sp-api/docs/marketplace-ids). The `Orders` stream requests the Amazon marketplaces of the source, so it doesn't return these orders.
+
+From version 7.2.0, the `NonAmazonOrders` and `NonAmazonOrderItems` streams read them. They have the same fields, primary keys, and cursors as `Orders` and `OrderItems`, so you can combine the tables in the destination. Every record has the `MarketplaceId` `A2ZV50J4W1RKNI`.
+
+- **Select the streams to sync them.** They're separate streams with their own state. `Orders` and `OrderItems` don't change.
+- **Seller accounts with the US marketplace only.** The streams are available when **AWS Region** or **Additional Marketplaces** contains US. Amazon doesn't publish the Non-Amazon marketplaces of other countries.
+- **Same rate limits as Orders.** The streams read the Orders API and share its rate limits with `Orders` and `OrderItems`. The **Include PII** setting applies to them too.
+- **Depends on the Orders v0 API.** Amazon [deprecated](https://developer-docs.amazon.com/sp-api/docs/sp-api-deprecations) Orders v0, which these streams read, and plans to remove it on March 27, 2027. Developers [report](https://github.com/amzn/selling-partner-api-models/issues/5295) that the replacement `searchOrders` operation rejects the Non-Amazon marketplace, so these streams may stop returning data when Amazon removes Orders v0.
 
 ### Finances v0 deprecation
 
@@ -317,6 +331,7 @@ Every stream that the connector requests for a marketplace has a field with that
 | :--- | :--- | :--- |
 | `Orders` | `MarketplaceId`, which Amazon returns with each order | One request returns the orders of all marketplaces. |
 | `OrderItems` | `MarketplaceId` of the order the item belongs to | Follows `Orders`. |
+| `NonAmazonOrders`, `NonAmazonOrderItems` | `MarketplaceId`, always the [Non-Amazon marketplace](#non-amazon-orders) | No change. |
 | Report streams, except the Flat File V2 Settlement Report | `marketplaceId`, the marketplace the report was requested for | The connector requests one report per marketplace and keeps a separate cursor per marketplace. |
 | `FbaInboundShipments` | `marketplaceId`, the marketplace the shipments were requested for | The connector requests the shipments once per marketplace. |
 | `FbaInboundShipmentItems` | `marketplaceId` of the shipment the item belongs to | Follows `FbaInboundShipments`. |
@@ -591,6 +606,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 7.2.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the `NonAmazonOrders` and `NonAmazonOrderItems` streams for orders of the Non-Amazon marketplace of the US, such as Multi-Channel Fulfillment orders. See [Non-Amazon orders](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#non-amazon-orders). |
 | 7.1.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the optional **Additional Marketplaces** setting to sync several marketplaces of the same Selling Partner API endpoint from one source. Add the marketplace of a record to every stream that is requested for a marketplace: `marketplaceId` in the report and Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. Refresh the source schema to add the new columns. See [Multiple marketplaces](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#multiple-marketplaces). |
 | 7.0.6 | 2026-12-21 | [94537](https://github.com/airbytehq/airbyte/pull/94537) | Add `afn-fc-transfer-quantity`, `afn-onhand-buyable-quantity`, `store`, and the European `afn-fulfillable-quantity-local` and `afn-fulfillable-quantity-remote` columns to the `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA` schema, and `Store` to the `GET_LEDGER_DETAIL_VIEW_DATA` and `GET_LEDGER_SUMMARY_VIEW_DATA` schemas. |
 | 7.0.5 | 2026-11-17 | [90445](https://github.com/airbytehq/airbyte/pull/90445) | Update dependencies |

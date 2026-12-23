@@ -53,7 +53,7 @@ SG = "A19VAU5U5O7RUS"
 
 SETTLEMENT_STREAM = "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2"
 # Amazon returns `MarketplaceId` with an order, and an order item takes it over from its order.
-STREAMS_WITH_AMAZON_MARKETPLACE_ID = ["Orders", "OrderItems"]
+STREAMS_WITH_AMAZON_MARKETPLACE_ID = ["Orders", "OrderItems", "NonAmazonOrders", "NonAmazonOrderItems"]
 # Amazon takes no marketplace in the request of these streams and returns none with their records.
 STREAMS_WITHOUT_MARKETPLACE = {
     "Seller": ["GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2", "ListFinancialEventGroups", "ListFinancialEvents"],
@@ -76,6 +76,8 @@ PRIMARY_KEYS_THAT_NEVER_CHANGE = {
     "FbaInboundShipments": ["ShipmentId"],
     "FbaInboundShipmentItems": ["ShipmentId", "SellerSKU"],
     "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL": ["AmazonOrderID"],
+    "NonAmazonOrders": ["AmazonOrderId"],
+    "NonAmazonOrderItems": ["OrderItemId"],
 }
 
 ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/orders/v0/orders"
