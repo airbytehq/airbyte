@@ -165,9 +165,19 @@ class JiraRequestBuilder:
         return cls(domain, f"issue/{issue_id_or_key}/watchers", api_version="v3")
 
     @classmethod
-    def issue_worklogs_endpoint(cls, domain: str, issue_id_or_key: str) -> "JiraRequestBuilder":
-        """Create a request builder for the /issue/{issueIdOrKey}/worklog endpoint."""
-        return cls(domain, f"issue/{issue_id_or_key}/worklog", api_version="v3")
+    def updated_worklog_ids_endpoint(cls, domain: str) -> "JiraRequestBuilder":
+        """Create a request builder for the /worklog/updated endpoint."""
+        return cls(domain, "worklog/updated", api_version="v3")
+
+    @classmethod
+    def issue_worklogs_endpoint(cls, domain: str) -> "JiraRequestBuilder":
+        """Create a request builder for the POST /worklog/list endpoint."""
+        return cls(domain, "worklog/list", api_version="v3")
+
+    @classmethod
+    def issue_bulkfetch_endpoint(cls, domain: str) -> "JiraRequestBuilder":
+        """Create a request builder for the POST /issue/bulkfetch endpoint."""
+        return cls(domain, "issue/bulkfetch", api_version="v3")
 
     @classmethod
     def jira_settings_endpoint(cls, domain: str) -> "JiraRequestBuilder":

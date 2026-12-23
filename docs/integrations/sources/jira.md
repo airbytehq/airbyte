@@ -184,7 +184,7 @@ This connector outputs the following incremental streams:
 - [Board issues](https://developer.atlassian.com/cloud/jira/software/rest/api-group-board/#api-rest-software-1-0-board-boardid-issue-get)
 - [Issue changelogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-changelog-bulkfetch-post)
 - [Issue comments](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-comments/#api-rest-api-3-issue-issueidorkey-comment-get)
-- [Issue worklogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/#api-rest-api-3-issue-issueidorkey-worklog-get)
+- [Issue worklogs](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-worklogs/#api-rest-api-3-worklog-list-post)
 - [Issues](https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issue-search/#api-rest-api-3-search-get)
 - [Sprint issues](https://developer.atlassian.com/cloud/jira/software/rest/api-group-sprint/#api-rest-software-1-0-sprint-sprintid-issue-get)
 
@@ -206,7 +206,8 @@ In the list above, a subset of streams makes one HTTP request per issue. These s
 * Issue transitions
 * Issue votes
 * Issue watchers
-* Issue worklogs
+
+The Issue worklogs stream reads up to 1,000 worklogs per request, so it isn't in this list. It reads the worklogs that changed since the last sync for the whole site. If you set the **Projects** field, the stream sends one more request per 1,000 worklogs to keep only the worklogs of issues in those projects. Jira doesn't return a worklog that changed in the minute before the request, so the stream reads that worklog in the next sync.
 
 The Issue changelogs stream reads the changelogs of up to 1,000 issues per request, so it isn't in this list. Its `created` and `updated` values are in UTC. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is absent, and the items of one entry can be in a different sequence than in the Jira UI. If an issue changes during the sync, the stream reads its changelog again and emits its entries two times. A sync mode with deduplication removes these repeats; other sync modes keep them.
 
@@ -219,11 +220,15 @@ The Issue changelogs stream reads the changelogs of up to 1,000 issues per reque
 
 Jira returns only the records the authenticating user or service account can see, so a missing stream is usually a permissions problem rather than a connector problem. Check that the account has Jira app access, the project permissions for the projects you sync, and, for the full `workflows` stream, the **Administer Jira** global permission.
 
-The connector also skips any request that Jira answers with HTTP 400 instead of failing the sync. Jira returns 400 for requests it considers invalid, such as a stream that queries a Jira feature your site doesn't have enabled, so a stream can finish successfully with no records. Check the sync logs for 400 responses if a stream returns less data than you expect. `board_issues` and `issue_changelogs` are the exceptions. `board_issues` fails the sync on HTTP 400, except for boards that Jira reports as having no columns with a mapped status, which it skips. `issue_changelogs` fails the sync on HTTP 400, because one request covers up to 1,000 issues.
+The connector also skips any request that Jira answers with HTTP 400 instead of failing the sync. Jira returns 400 for requests it considers invalid, such as a stream that queries a Jira feature your site doesn't have enabled, so a stream can finish successfully with no records. Check the sync logs for 400 responses if a stream returns less data than you expect. `board_issues`, `issue_changelogs`, and `issue_worklogs` are the exceptions. `board_issues` fails the sync on HTTP 400, except for boards that Jira reports as having no columns with a mapped status, which it skips. `issue_changelogs` fails the sync on HTTP 400, because one request covers up to 1,000 issues. `issue_worklogs` fails the sync on HTTP 400, because one skipped request would drop up to 1,000 worklogs. If you set the **Projects** field, the stream also fails when Jira reports an error for the project of an issue. Run the sync again in that case. If it fails again, clear the **Projects** field to sync the worklogs of all projects. The stream also fails when 1,000 or more worklogs have the same update time, because the Jira API has no way to read past them.
 
 ### Recently updated issues are late or missing in `issues`, `board_issues`, or `sprint_issues`
 
 The `issues`, `board_issues`, and `sprint_issues` streams read from Jira's issue search, which is [eventually consistent](https://developer.atlassian.com/cloud/jira/platform/search-and-reconcile/): most changes become searchable within seconds, but bulk edits can take minutes. With **Lookback window** (`lookback_window_minutes`) set to `0`, a change that isn't searchable yet when the connector queries a board, a sprint, or the issue search arrives one sync later. If a later change from the same board, sprint, or search was already synced, the earlier change is skipped until the issue is updated again. Set **Lookback window** to a few minutes, for example `5`, so each incremental sync re-reads recent changes. Records in that window are emitted again.
+
+### `issue_worklogs` fails with HTTP 500 on a very large site
+
+Jira can time out when it lists the updated worklogs of a very large site and the authenticating user can see only a small part of them ([JRACLOUD-82342](https://jira.atlassian.com/browse/JRACLOUD-82342)). The sync then fails and doesn't skip worklogs. Set a later **Start Date**, or use an account that can see more of the worklogs.
 
 ### The sync is slow
 
@@ -267,6 +272,7 @@ The connector uses these configuration fields for programmatic setup with PyAirb
 
 | Version    | Date       | Pull Request                                               | Subject                                                                                                                                                                |
 |:-----------|:-----------|:-----------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 6.2.0 | 2026-12-23 | [94351](https://github.com/airbytehq/airbyte/pull/94351) | `issue_worklogs` reads the IDs of updated worklogs from `GET /worklog/updated` and up to 1,000 worklogs per request from `POST /worklog/list`, and no longer sends one request per issue. The connector converts the saved state, so no reset is necessary. The records don't change. The stream now fails on HTTP 400, and when 1,000 or more worklogs have the same update time. |
 | 6.2.0 | 2026-12-23 | [94349](https://github.com/airbytehq/airbyte/pull/94349) | `issue_changelogs` reads the changelogs of up to 1,000 issues per request through `POST /changelog/bulkfetch`. The connector converts the saved state, so no reset is necessary. The `created` and `updated` values are now in UTC (`+0000`) and no longer in the time zone of the authenticating user; the field types don't change. In `items`, a key without a value (`from`, `fromString`, `to`, `toString`) is now absent and no longer `null`. The stream now fails on HTTP 400. |
 | 6.1.1 | 2026-11-10 | [91822](https://github.com/airbytehq/airbyte/pull/91822) | Update to source-declarative-manifest 7.47.0 base image |
 | 6.1.0 | 2026-10-20 | [80198](https://github.com/airbytehq/airbyte/pull/80198) | Migrate `board_issues` and `sprint_issues` from the deprecated `/rest/agile/1.0/` issue endpoints to `/rest/software/1.0/` before Atlassian removes them after 2026-11-01. `board_issues` now retries HTTP 500 errors instead of skipping the board; boards with no columns with a mapped status are still skipped |
