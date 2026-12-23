@@ -24,6 +24,7 @@ import javax.sql.DataSource
 
 private const val SOCKET_TIMEOUT_SECONDS = 3600
 private const val TEMPORARILY_UNAVAILABLE_RETRY_TIMEOUT_SECONDS = 300
+private const val HTTP_TIMEOUT_SECONDS = 60
 
 @Factory
 class DatabricksBeanFactory {
@@ -97,23 +98,22 @@ class DatabricksBeanFactory {
     }
 
     @Singleton
-    fun workspaceClient(config: DatabricksConfiguration): WorkspaceClient {
-        val databricksConfig =
-            when (config.authType) {
-                is PersonalAccessTokenConfiguration -> {
-                    DatabricksConfig()
-                        .setAuthType("pat")
-                        .setHost("https://${config.hostname}")
-                        .setToken(config.authType.personalAccessToken)
-                }
-                is OAuthConfiguration -> {
-                    DatabricksConfig()
-                        .setAuthType("oauth-m2m")
-                        .setHost("https://${config.hostname}")
-                        .setClientId(config.authType.clientId)
-                        .setClientSecret(config.authType.secret)
-                }
-            }
-        return WorkspaceClient(databricksConfig)
+    fun workspaceClient(config: DatabricksConfiguration): WorkspaceClient =
+        WorkspaceClient(workspaceClientConfig(config))
+
+    internal fun workspaceClientConfig(config: DatabricksConfiguration): DatabricksConfig {
+        val clientConfig =
+            DatabricksConfig()
+                .setHost("https://${config.hostname}")
+                .setHttpTimeoutSeconds(HTTP_TIMEOUT_SECONDS)
+        return when (val auth = config.authType) {
+            is PersonalAccessTokenConfiguration ->
+                clientConfig.setAuthType("pat").setToken(auth.personalAccessToken)
+            is OAuthConfiguration ->
+                clientConfig
+                    .setAuthType("oauth-m2m")
+                    .setClientId(auth.clientId)
+                    .setClientSecret(auth.secret)
+        }
     }
 }

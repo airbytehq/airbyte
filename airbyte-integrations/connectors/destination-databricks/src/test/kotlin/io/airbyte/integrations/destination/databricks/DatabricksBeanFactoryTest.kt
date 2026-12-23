@@ -42,6 +42,15 @@ class DatabricksBeanFactoryTest {
         assertEquals("1", dataSource.property("auth_flow"))
     }
 
+    @Test
+    fun `workspace HTTP timeout applies to both authentication methods`() {
+        val pat = config(PersonalAccessTokenConfiguration("test-token"))
+        val oauth = config(OAuthConfiguration("test-client-id", "test-secret"))
+
+        assertEquals(60, beanFactory.workspaceClientConfig(pat).httpTimeoutSeconds)
+        assertEquals(60, beanFactory.workspaceClientConfig(oauth).httpTimeoutSeconds)
+    }
+
     private fun DataSource.property(vararg names: String): Any =
         properties.entries
             .first { entry -> names.any { it.equals(entry.key.toString(), ignoreCase = true) } }
