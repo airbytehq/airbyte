@@ -170,6 +170,38 @@ class GcsFusionUploaderTest {
     }
 
     @Test
+    fun `disabled marker after starting a resumable session prevents sending the batch`() {
+        serve { exchange, index ->
+            if (index == 1) {
+                writeDisabledMarker()
+                exchange.responseHeaders.set("Location", "${config.endpoint}/session")
+                exchange.reply(200, "")
+            } else {
+                exchange.reply(200)
+            }
+        }
+        val file = temp.resolve("batch.csv.gz").apply { writeText(payload) }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.upload(file, key, emptyMap()).await()
+            uploader.uploadJson(payload.toByteArray(), "$key/stream_complete.json").await()
+        }
+        assertEquals(1, requests.size)
+        assertTrue(requests.single().query!!.contains("uploadType=resumable"))
+    }
+
+    @Test
+    fun `disabled marker written during a denied request prevents upload failure`() {
+        serve { exchange, _ ->
+            writeDisabledMarker()
+            exchange.reply(403)
+        }
+        GcsFusionUploader(config).use { uploader ->
+            uploader.uploadJson(payload.toByteArray(), key).await()
+        }
+        assertEquals(1, requests.size)
+    }
+
+    @Test
     fun `malformed missing and changed token files still fail without disabling uploads`() {
         serve { exchange, _ -> exchange.reply(200) }
         GcsFusionUploader(config).use { uploader ->

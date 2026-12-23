@@ -63,6 +63,10 @@ internal constructor(
                             connection: HttpClientConnection,
                             context: HttpContext,
                         ): HttpResponse {
+                            if (disabled.get()) {
+                                throw FusionUploadDisabledException("already_disabled")
+                            }
+                            tokenFile.checkTokenFile()
                             val remaining = attemptDeadline.get() - System.nanoTime()
                             if (remaining <= 0) {
                                 throw SocketTimeoutException("Fusion GCS upload attempt timed out")
@@ -232,6 +236,8 @@ internal constructor(
                     throw it
                 }
                 causes.filterIsInstance<FusionTokenException>().firstOrNull()?.let { throw it }
+                if (disabled.get()) return
+                tokenFile.checkTokenFile()
                 val status = causes.filterIsInstance<StorageException>().firstOrNull()?.code
                 val rootCause = causes.last()
                 when (status) {
