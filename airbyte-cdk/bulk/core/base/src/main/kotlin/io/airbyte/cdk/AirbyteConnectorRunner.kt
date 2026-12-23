@@ -4,6 +4,7 @@ package io.airbyte.cdk
 import io.airbyte.cdk.command.ConnectorCommandLinePropertySource
 import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.MetadataYamlPropertySource
+import io.airbyte.cdk.ssh.closeSshTunnelsBeforeExit
 import io.micronaut.configuration.picocli.MicronautFactory
 import io.micronaut.context.ApplicationContext
 import io.micronaut.context.RuntimeBeanDefinition
@@ -134,6 +135,9 @@ sealed class AirbyteConnectorRunner(
             picocliCommandLineFactory.build<AirbyteConnectorRunnable>(picocliFactory)
         val exitCode: Int = picocliCommandLine.execute(*args)
         if (!isTest) {
+            // The JVM shutdown hook would close the SSH tunnels as well, but it runs next to the
+            // hook that stops the logging: closing them here keeps their log lines.
+            closeSshTunnelsBeforeExit()
             // Required by the platform, otherwise syncs may hang.
             exitProcess(exitCode)
         }

@@ -87,11 +87,32 @@
             },
             "ssh_key": {
               "type": "string",
-              "description": "OS-level user account ssh key credentials in RSA PEM format ( created with ssh-keygen -t rsa -m PEM -f myuser_rsa )",
+              "description": "Private key of the OS-level user on the jump server host. The connector reads RSA, ECDSA, and Ed25519 keys in the OpenSSH, PEM, and PKCS#8 formats. A key protected by a passphrase also needs SSH Private Key Passphrase.",
               "title": "SSH Private Key",
               "order": 4,
               "multiline": true,
               "airbyte_secret": true
+            },
+            "ssh_key_passphrase": {
+              "type": "string",
+              "description": "Passphrase that protects the SSH private key. Leave empty if the key has no passphrase.",
+              "title": "SSH Private Key Passphrase",
+              "order": 5,
+              "airbyte_secret": true
+            },
+            "trusted_host_keys": {
+              "type": "string",
+              "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. Every key listed is trusted for this jump server, whatever host name its line carries. When empty, the connector accepts any host key and logs its fingerprint.",
+              "title": "Trusted Host Keys",
+              "order": 6,
+              "multiline": true
+            },
+            "trusted_host_ca_keys": {
+              "type": "string",
+              "description": "Public key or keys of the certificate authority that signs the SSH host certificate of the jump server, one per line. When set, the connector accepts a jump server that presents a valid host certificate signed by one of these keys.",
+              "title": "Trusted Host CA Keys",
+              "order": 7,
+              "multiline": true
             }
           },
           "required": [
@@ -140,6 +161,20 @@
               "title": "Password",
               "order": 4,
               "airbyte_secret": true
+            },
+            "trusted_host_keys": {
+              "type": "string",
+              "description": "Public host key or keys of the jump server, one per line, as printed by ssh-keyscan or as found in a known_hosts file. When set, the connector connects only if the jump server presents one of these keys. Every key listed is trusted for this jump server, whatever host name its line carries. When empty, the connector accepts any host key and logs its fingerprint.",
+              "title": "Trusted Host Keys",
+              "order": 5,
+              "multiline": true
+            },
+            "trusted_host_ca_keys": {
+              "type": "string",
+              "description": "Public key or keys of the certificate authority that signs the SSH host certificate of the jump server, one per line. When set, the connector accepts a jump server that presents a valid host certificate signed by one of these keys.",
+              "title": "Trusted Host CA Keys",
+              "order": 6,
+              "multiline": true
             }
           },
           "required": [

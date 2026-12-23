@@ -88,7 +88,11 @@ object ValidatedJsonUtils {
         try {
             Jsons.treeToValue(jsonNode, klazz)
         } catch (e: Exception) {
-            throw ConfigErrorException("failed to map valid json to $klazz ", e)
+            // A setting that refuses what it is given says what to change: that is the message,
+            // and not the wrapper that the JSON library puts around it.
+            throw generateSequence<Throwable>(e) { it.cause }
+                .filterIsInstance<ConfigErrorException>()
+                .firstOrNull() ?: ConfigErrorException("failed to map valid json to $klazz ", e)
         }
 
     val generatorConfig: JsonSchemaConfig =

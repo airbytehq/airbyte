@@ -15,13 +15,17 @@ import org.apache.sshd.mina.MinaSession
 import org.junit.jupiter.api.Test
 
 class TunnelSessionTest {
+    /** Read first: the fixture redirects `~/.ssh` before any class of the SSH library is used. */
+    private val connectionOptions: SshConnectionOptions = SshTestFixture.options
+
     @Test
     fun testForwardedSocketsHaveNoWriteTimeout() {
         // MINA's default, which closes a forwarded socket the connector stops reading for 60s.
         assertEquals(60, acceptedSocketWriteTimeout(SshClient.setUpDefaultClient()))
-        // The client that the tunnel uses.
-        val connectionOptions = SshConnectionOptions.fromAdditionalProperties(emptyMap())
-        assertEquals(0, acceptedSocketWriteTimeout(createClient(connectionOptions)))
+        // The client that the tunnel uses: every connection of SshTunnelConnector builds it here.
+        val client: SshClient =
+            createClient(connectionOptions, SshTunnelConnector.DEFAULT_SILENT_AFTER)
+        assertEquals(0, acceptedSocketWriteTimeout(client))
     }
 
     /**

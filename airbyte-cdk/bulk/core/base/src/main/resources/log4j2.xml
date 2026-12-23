@@ -8,8 +8,24 @@
       <!-- this will ensure that we stay below 32768 characters-->
       <JsonTemplateLayout eventTemplateUri="classpath:AirbyteLogMessageTemplate.json" maxStringLength="16000"/>
     </Console>
+    <!-- The lines of the SSH library are written by a thread of this appender, so that the thread that logs does not wait. -->
+    <!-- A connector logs to its standard output, and a write to it does not return while nobody reads that output. The SSH -->
+    <!-- library logs on the threads that close a failed session: a log call that waits there keeps a lost tunnel down. -->
+    <!-- blocking="false": with bufferSize lines waiting to be written, a further line is dropped. No errorRef: the thread -->
+    <!-- that logs would write to it. includeLocation="true": the layout prints the class, method and line of the caller, -->
+    <!-- as for every other line. shutdownTimeout: at exit, lines that still wait get at most this many milliseconds. -->
+    <Async name="SshLibraryNonBlockingAppender" blocking="false" bufferSize="4096" includeLocation="true" shutdownTimeout="2000">
+      <AppenderRef ref="ConsoleJSONAppender"/>
+    </Async>
   </Appenders>
   <Loggers>
+    <!-- No level on these two: they take the level of the root logger. Every other logger writes as before. -->
+    <Logger name="org.apache.sshd" additivity="false">
+      <AppenderRef ref="SshLibraryNonBlockingAppender"/>
+    </Logger>
+    <Logger name="org.apache.mina" additivity="false">
+      <AppenderRef ref="SshLibraryNonBlockingAppender"/>
+    </Logger>
     <Root level="${sys:LOG_LEVEL:-${env:LOG_LEVEL:-INFO}}" additivity="false">
       <AppenderRef ref="ConsoleJSONAppender"/>
     </Root>

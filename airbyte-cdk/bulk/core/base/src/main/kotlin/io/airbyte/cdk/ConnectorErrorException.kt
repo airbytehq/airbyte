@@ -12,14 +12,24 @@ sealed class ConnectorErrorException(
     exception: Throwable?,
 ) : RuntimeException(displayMessage, exception)
 
-/** See [io.airbyte.cdk.output.ConfigError]. */
-class ConfigErrorException(
+/**
+ * See [io.airbyte.cdk.output.ConfigError].
+ *
+ * Open so that the CDK can tell its own errors apart by type, see
+ * [io.airbyte.cdk.ssh.SshTunnelError]. A connector throws this type itself.
+ */
+open class ConfigErrorException(
     displayMessage: String,
     exception: Throwable? = null,
 ) : ConnectorErrorException(displayMessage, exception)
 
-/** See [io.airbyte.cdk.output.TransientError]. */
-class TransientErrorException(
+/**
+ * See [io.airbyte.cdk.output.TransientError].
+ *
+ * Open so that the CDK can tell its own errors apart by type, see
+ * [io.airbyte.cdk.ssh.SshTunnelError]. A connector throws this type itself.
+ */
+open class TransientErrorException(
     displayMessage: String,
     exception: Throwable? = null,
 ) : ConnectorErrorException(displayMessage, exception)
