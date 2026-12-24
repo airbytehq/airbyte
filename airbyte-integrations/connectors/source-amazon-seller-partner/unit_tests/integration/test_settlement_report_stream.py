@@ -194,6 +194,7 @@ def _mock_report_chain(
     report_document_id: str,
     url: str,
     compressed: bool = False,
+    download_response: HttpResponse | None = None,
 ) -> tuple[HttpRequest, HttpRequest, HttpRequest]:
     """
     Mocks the per-report chain: `getReport` (used for both the job creation and polling requests),
@@ -205,7 +206,7 @@ def _mock_report_chain(
     download_request = RequestBuilder.download_document_endpoint(url).build()
     http_mocker.get(report_request, build_response(_report(report_id, "DONE", report_document_id), status_code=HTTPStatus.OK))
     http_mocker.get(document_request, _document_response(report_document_id, url, compressed=compressed))
-    http_mocker.get(download_request, _download_response(compressed=compressed))
+    http_mocker.get(download_request, download_response if download_response is not None else _download_response(compressed=compressed))
     return report_request, document_request, download_request
 
 
@@ -269,6 +270,42 @@ def test_given_done_settlement_reports_when_read_then_documents_downloaded_and_r
     for request in (first_document, first_download, second_document, second_download):
         http_mocker.assert_number_of_calls(request, 1)
     assert not [url for url in _requested_urls(http_mocker) if _CANCELLED_REPORT_ID in url or _FATAL_REPORT_ID in url]
+
+
+@freezegun.freeze_time(NOW.isoformat())
+@HttpMocker()
+def test_given_dotted_settlement_dates_when_read_then_all_dates_are_normalized(http_mocker: HttpMocker) -> None:
+    http_mocker.clear_all_matchers()
+    mock_auth(http_mocker)
+    http_mocker.get(
+        _list_reports_request(),
+        _list_reports_response([_report(_DONE_REPORT_ID, "DONE", _DONE_REPORT_DOCUMENT_ID)]),
+    )
+    body = (
+        "settlement-id\tsettlement-start-date\tsettlement-end-date\tdeposit-date\tposted-date\tposted-date-time\n"
+        "12345678901\t01.01.2023 00:00:00 UTC\t15.01.2023 00:00:00 UTC\t17.01.2023 00:00:00 UTC\t\t\n"
+        "12345678901\t\t\t\t03.01.2023\t03.01.2023 10:00:00 UTC\n"
+    )
+    _mock_report_chain(
+        http_mocker,
+        _DONE_REPORT_ID,
+        _DONE_REPORT_DOCUMENT_ID,
+        _DONE_DOWNLOAD_URL,
+        download_response=HttpResponse(body=body, status_code=HTTPStatus.OK),
+    )
+
+    output = read_output(config_builder=_config(), stream_name=_STREAM_NAME, sync_mode=SyncMode.incremental)
+
+    assert not output.errors
+    assert len(output.records) == 2
+    summary, item = [record.record.data for record in output.records]
+    assert summary["settlement-start-date"] == "2023-01-01T00:00:00Z"
+    assert summary["settlement-end-date"] == "2023-01-15T00:00:00Z"
+    assert summary["deposit-date"] == "2023-01-17T00:00:00Z"
+    assert summary.get("posted-date") is None
+    assert summary.get("posted-date-time") is None
+    assert item["posted-date"] == "2023-01-03"
+    assert item["posted-date-time"] == "2023-01-03T10:00:00Z"
 
 
 @freezegun.freeze_time(NOW.isoformat())
