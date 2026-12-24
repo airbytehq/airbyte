@@ -13,9 +13,10 @@ Google turns off Google Ads API v23 in February 2027. Connector versions earlier
 ### Who is affected
 
 - You sync the `campaign` stream and use its `campaign.video_brand_safety_suitability` field.
-- You have a custom query that uses an item in the [table of removed items](#items-that-google-removed).
+- You have a custom query that uses an item in the [table of removed items](#items-that-google-removed). Its syncs fail until you edit it.
+- You have a custom query that selects `change_event.old_resource`, `change_event.new_resource` or `local_services_lead.contact_details`. Its syncs still succeed, but these objects no longer contain the fields that Google removed.
 
-If neither applies to you, you don't need to do anything. Stream names, primary keys, cursors, field types and the state format don't change.
+If none of these applies to you, you don't need to do anything. Stream names, primary keys, cursors, field types and the state format don't change.
 
 ### Change in the `campaign` stream
 
@@ -33,16 +34,16 @@ A custom query that uses one of these items fails with a configuration error. Th
 | `segments.click_type` in a query on `ad_group_asset`, `campaign_asset` or `customer_asset` | v24 | None |
 | `segments.ad_sub_network_type` in a query on `campaign_budget` | v24 | None |
 | Value `LOYALTY_SIGN_UPS` of `user_list_customer_type.customer_type_category` in a `WHERE` clause | v24 | None |
-| `campaign_lifecycle_goal` | v25 | `campaign_goal_config` |
-| `customer_lifecycle_goal` | v25 | `goal` |
+| `campaign_lifecycle_goal` | v25 | Fields under `campaign_goal_config.campaign_new_customer_acquisition_settings`. The field names and enum values are different. |
+| `customer_lifecycle_goal` | v25 | Fields under `goal.new_customer_acquisition_goal_settings`. The field names are different. |
 | `ad_group_bid_modifier.hotel_advance_booking_window.min_days`, `.max_days` | v26 | `ad_group_bid_modifier.advance_booking_window.min_days`, `.max_days` |
 | `ad_group_bid_modifier.hotel_check_in_date_range.start_date`, `.end_date` | v26 | `ad_group_bid_modifier.start_date_range.start_date`, `.end_date` |
 | `ad_group_bid_modifier.hotel_check_in_day.day_of_week` | v26 | `ad_group_bid_modifier.start_day_of_week.day_of_week` |
 | `ad_group_bid_modifier.hotel_date_selection_type.type` | v26 | `ad_group_bid_modifier.user_set_dates.type` |
 | `ad_group_bid_modifier.hotel_length_of_stay.min_nights`, `.max_nights` | v26 | `ad_group_bid_modifier.length_of_booking.min_days`, `.max_days` |
-| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.enablement_setting` |
+| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.effective_enablement_setting`. The value is `ON` or `OFF` instead of `true` or `false`. Don't use `enablement_setting` if a manager account controls the setting, because it can be empty. |
 
-Custom queries that select `change_event.old_resource`, `change_event.new_resource` or `local_services_lead.contact_details` still work, but these objects no longer contain the removed fields. For `local_services_lead.contact_details`, Google removed `email` in v25.
+For `local_services_lead.contact_details`, Google removed `email` in v25. The objects `change_event.old_resource` and `change_event.new_resource` contain copies of other resources, so they lose the fields that Google removed from those resources.
 
 ### Action required
 
