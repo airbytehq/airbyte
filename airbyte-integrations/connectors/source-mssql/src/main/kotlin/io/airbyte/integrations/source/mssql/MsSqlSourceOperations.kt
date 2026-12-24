@@ -8,17 +8,22 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import com.microsoft.sqlserver.jdbc.Geography
 import com.microsoft.sqlserver.jdbc.Geometry
+import io.airbyte.cdk.StreamIdentifier
 import io.airbyte.cdk.command.OpaqueStateValue
+import io.airbyte.cdk.command.SourceConfiguration
+import io.airbyte.cdk.data.CdcOffsetDateTimeCodec
 import io.airbyte.cdk.data.FloatCodec
 import io.airbyte.cdk.data.JsonEncoder
 import io.airbyte.cdk.data.LeafAirbyteSchemaType
 import io.airbyte.cdk.data.LocalDateTimeCodec
+import io.airbyte.cdk.data.LongCodec
 import io.airbyte.cdk.data.TextCodec
 import io.airbyte.cdk.discover.CdcIntegerMetaFieldType
 import io.airbyte.cdk.discover.CdcOffsetDateTimeMetaFieldType
 import io.airbyte.cdk.discover.CdcStringMetaFieldType
 import io.airbyte.cdk.discover.CommonMetaField
 import io.airbyte.cdk.discover.DataField
+import io.airbyte.cdk.discover.DiscoveredStream
 import io.airbyte.cdk.discover.FieldType
 import io.airbyte.cdk.discover.JdbcAirbyteStreamFactory
 import io.airbyte.cdk.discover.JdbcMetadataQuerier
@@ -28,13 +33,18 @@ import io.airbyte.cdk.jdbc.*
 import io.airbyte.cdk.jdbc.LosslessJdbcFieldType
 import io.airbyte.cdk.output.sockets.FieldValueEncoder
 import io.airbyte.cdk.output.sockets.NativeRecordPayload
+import io.airbyte.cdk.output.sockets.toJson
 import io.airbyte.cdk.read.*
 import io.airbyte.cdk.read.SelectQueryGenerator
 import io.airbyte.cdk.read.Stream
 import io.airbyte.cdk.util.Jsons
+import io.airbyte.protocol.models.v0.AirbyteStream
+import io.airbyte.protocol.models.v0.SyncMode
 import io.github.oshai.kotlinlogging.KotlinLogging
 import io.micronaut.context.annotation.Primary
+import jakarta.inject.Provider
 import jakarta.inject.Singleton
+import java.sql.Connection
 import java.sql.JDBCType
 import java.sql.PreparedStatement
 import java.sql.ResultSet
@@ -44,10 +54,21 @@ import java.time.OffsetDateTime
 
 private val log = KotlinLogging.logger {}
 
+/**
+ * [configuration] is a [Provider] because CHECK creates this object before it validates the
+ * configuration, and must report an invalid one itself. It is null in tests which do not need it.
+ */
 @Singleton
 @Primary
-class MsSqlSourceOperations :
-    JdbcMetadataQuerier.FieldTypeMapper, SelectQueryGenerator, JdbcAirbyteStreamFactory {
+class MsSqlSourceOperations(
+    private val configuration: Provider<MsSqlServerSourceConfiguration>? = null,
+    val snapshotVersions: MsSqlServerSnapshotVersions = MsSqlServerSnapshotVersions(),
+) : JdbcMetadataQuerier.FieldTypeMapper, SelectQueryGenerator, JdbcAirbyteStreamFactory {
+    val isChangeTracking: Boolean by lazy {
+        configuration?.get()?.incrementalReplicationConfiguration is
+            ChangeTrackingIncrementalConfiguration
+    }
+
     override fun toFieldType(c: JdbcMetadataQuerier.ColumnMetadata): FieldType {
         when (val type = c.type) {
             is SystemType -> {
@@ -324,13 +345,6 @@ class MsSqlSourceOperations :
             is SelectColumnMaxValue -> column.id.quoted()
         }
 
-    /**
-     * Quotes an identifier for SQL Server using square brackets. If the identifier contains a
-     * closing bracket ']', it will be escaped as ']]'. This protects against reserved keywords and
-     * special characters in identifier names.
-     */
-    fun String.quoted(): String = "[${this.replace("]", "]]")}]"
-
     fun DataField.sql(): String =
         if (type is MsSqlServerHierarchyFieldType) "${id.quoted()}.ToString()" else id.quoted()
 
@@ -414,13 +428,58 @@ class MsSqlSourceOperations :
         }
 
     override val globalCursor: MetaField = MsSqlServerCdcMetaFields.CDC_CURSOR
-    override val globalMetaFields: Set<MetaField> =
-        setOf(
-            CommonMetaField.CDC_UPDATED_AT,
-            CommonMetaField.CDC_DELETED_AT,
-            MsSqlServerCdcMetaFields.CDC_CURSOR,
-            MsSqlServerCdcMetaFields.CDC_EVENT_SERIAL_NO,
-            MsSqlServerCdcMetaFields.CDC_LSN,
+    override val globalMetaFields: Set<MetaField>
+        get() = if (isChangeTracking) CHANGE_TRACKING_META_FIELDS else CDC_META_FIELDS
+
+    /** Null unless the replication method is Change Tracking. */
+    private val changeTrackingCatalog: ChangeTrackingCatalog? by lazy {
+        if (!isChangeTracking) return@lazy null
+        JdbcConnectionFactory(configuration!!.get()).get().use { conn: Connection ->
+            ChangeTrackingCatalog(queryChangeTrackedTables(conn).keys, queryViews(conn))
+        }
+    }
+
+    private class ChangeTrackingCatalog(
+        val trackedTables: Set<StreamIdentifier>,
+        val views: Set<StreamIdentifier>,
+    )
+
+    /**
+     * Without CDC the default implementation gives every stream its user-defined cursor shape.
+     * Under Change Tracking this is also right for the tables which are not tracked.
+     */
+    override fun create(
+        config: SourceConfiguration,
+        discoveredStream: DiscoveredStream,
+    ): AirbyteStream {
+        val stream: AirbyteStream = super.create(config, discoveredStream)
+        val catalog: ChangeTrackingCatalog = changeTrackingCatalog ?: return stream
+        if (discoveredStream.id in catalog.views) {
+            stream.supportedSyncModes = listOf(SyncMode.FULL_REFRESH)
+        } else if (
+            discoveredStream.id in catalog.trackedTables && hasValidPrimaryKey(discoveredStream)
+        ) {
+            decorateAirbyteStream(stream)
+            stream.supportedSyncModes = listOf(SyncMode.FULL_REFRESH, SyncMode.INCREMENTAL)
+            stream.sourceDefinedCursor = true
+        }
+        return stream
+    }
+
+    /**
+     * The meta fields of a snapshot row under Change Tracking. All three must be present, the null
+     * included: in STDIO mode a field without a default is dropped from the change rows.
+     */
+    private fun changeTrackingMetaValues(
+        timestamp: OffsetDateTime,
+        stream: Stream,
+    ): NativeRecordPayload =
+        mutableMapOf(
+            MsSqlServerCdcMetaFields.CDC_CURSOR.id to
+                FieldValueEncoder(snapshotVersions[stream.id], LongCodec),
+            CommonMetaField.CDC_UPDATED_AT.id to
+                FieldValueEncoder(timestamp, CdcOffsetDateTimeCodec),
+            CommonMetaField.CDC_DELETED_AT.id to FieldValueEncoder(null, CdcOffsetDateTimeCodec),
         )
 
     override fun decorateRecordData(
@@ -429,6 +488,10 @@ class MsSqlSourceOperations :
         stream: Stream,
         recordData: ObjectNode,
     ) {
+        if (isChangeTracking) {
+            changeTrackingMetaValues(timestamp, stream).toJson(recordData)
+            return
+        }
         recordData.set<JsonNode>(
             CommonMetaField.CDC_UPDATED_AT.id,
             CdcOffsetDateTimeMetaFieldType.jsonEncoder.encode(timestamp),
@@ -472,6 +535,10 @@ class MsSqlSourceOperations :
         stream: Stream,
         recordData: NativeRecordPayload,
     ) {
+        if (isChangeTracking) {
+            recordData.putAll(changeTrackingMetaValues(timestamp, stream))
+            return
+        }
         // Add CDC_UPDATED_AT field
         recordData[CommonMetaField.CDC_UPDATED_AT.id] =
             FieldValueEncoder(
@@ -519,4 +586,28 @@ class MsSqlSourceOperations :
         override val id: String
             get() = MetaField.META_PREFIX + name.lowercase()
     }
+
+    companion object {
+        private val CHANGE_TRACKING_META_FIELDS: Set<MetaField> =
+            setOf(
+                CommonMetaField.CDC_UPDATED_AT,
+                CommonMetaField.CDC_DELETED_AT,
+                MsSqlServerCdcMetaFields.CDC_CURSOR,
+            )
+        private val CDC_META_FIELDS: Set<MetaField> =
+            setOf(
+                CommonMetaField.CDC_UPDATED_AT,
+                CommonMetaField.CDC_DELETED_AT,
+                MsSqlServerCdcMetaFields.CDC_CURSOR,
+                MsSqlServerCdcMetaFields.CDC_EVENT_SERIAL_NO,
+                MsSqlServerCdcMetaFields.CDC_LSN,
+            )
+    }
 }
+
+/**
+ * Quotes an identifier for SQL Server using square brackets. If the identifier contains a closing
+ * bracket ']', it will be escaped as ']]'. This protects against reserved keywords and special
+ * characters in identifier names.
+ */
+fun String.quoted(): String = "[${this.replace("]", "]]")}]"

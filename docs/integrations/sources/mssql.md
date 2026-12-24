@@ -4,7 +4,8 @@ Airbyte's certified MSSQL connector offers the following features:
 
 - Multiple methods of keeping your data fresh, including
   [Change Data Capture (CDC)](https://docs.airbyte.com/understanding-airbyte/cdc) using
-  [SQL Server's CDC feature](https://docs.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-data-capture-sql-server).
+  [SQL Server's CDC feature](https://docs.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-data-capture-sql-server),
+  and [Change Tracking](#change-tracking).
 - Incremental as well as Full Refresh
   [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode), providing
   flexibility in how data is delivered to your destination.
@@ -22,6 +23,7 @@ Airbyte's certified MSSQL connector offers the following features:
 | Incremental Sync - Append     | Yes       |                    |
 | Replicate Incremental Deletes | Yes       |                    |
 | CDC \(Change Data Capture\)   | Yes       |                    |
+| Change Tracking               | Yes       |                    |
 | SSL Support                   | Yes       |                    |
 | SSH Tunnel Connection         | Yes       |                    |
 | Microsoft Entra ID Auth       | Yes       | Service principal  |
@@ -41,6 +43,7 @@ for more details.
 2. Create a dedicated read-only Airbyte user with access to all tables needed for replication
 3. If you want to use CDC, please see [the relevant section below](mssql.md#change-data-capture-cdc)
    for further setup requirements
+4. If you want to use Change Tracking, see [Change Tracking](#change-tracking) for the setup
 
 #### 1. Make sure your database is accessible from the machine running Airbyte
 
@@ -378,6 +381,185 @@ GO
 
 - If you see something other than 'Running.' please follow the [Microsoft docs](https://docs.microsoft.com/en-us/sql/ssms/agent/start-stop-or-pause-the-sql-server-agent-service?view=sql-server-ver15) to start the service.
 
+### Change Tracking
+
+[Change Tracking](https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/about-change-tracking-sql-server)
+is a SQL Server feature which records which rows of a table changed. Airbyte uses it to sync inserts,
+updates, and deletes without a cursor column. It's lighter than CDC: it doesn't need the SQL Server Agent,
+and it works on all editions of SQL Server.
+
+#### Choose a method
+
+|                                      | Cursor column                     | Change Tracking                         | CDC                                       |
+| :----------------------------------- | :-------------------------------- | :-------------------------------------- | :---------------------------------------- |
+| Inserts and updates                  | Yes, if the cursor always changes | Yes                                     | Yes                                       |
+| Deletes                              | No                                | Yes                                     | Yes                                       |
+| More than one change of a row between two syncs | Latest row only   | Latest row only                         | Every change                              |
+| Time of the change                   | -                                 | No, Airbyte records the time of the sync | Yes                                      |
+| Primary key                          | Not needed                        | Needed                                  | Needed                                    |
+| Setup in the database                | None                              | On the database and on each table       | On the database and on each table         |
+| SQL Server Agent                     | Not needed                        | Not needed                              | Needed                                    |
+
+Choose Change Tracking if you need deletes, but not every change in between or the time of each change.
+
+#### Set up Change Tracking
+
+##### 1. Turn it on for the database
+
+```sql
+ALTER DATABASE {database name}
+  SET CHANGE_TRACKING = ON (CHANGE_RETENTION = 7 DAYS, AUTO_CLEANUP = ON);
+```
+
+SQL Server deletes the record of a change after the retention period, which is 2 days by default. The
+period must be longer than the time between two syncs, and longer than the first sync of your largest table.
+Airbyte recommends at least 7 days.
+
+To change the period later, state both options again. If you leave one out, SQL Server sets it back to its
+default:
+
+```sql
+ALTER DATABASE {database name}
+  SET CHANGE_TRACKING (CHANGE_RETENTION = 14 DAYS, AUTO_CLEANUP = ON);
+```
+
+##### 2. Turn it on for each table
+
+The table needs a primary key.
+
+```sql
+ALTER TABLE {schema name}.{table name} ENABLE CHANGE_TRACKING;
+```
+
+##### 3. Grant permissions
+
+The Airbyte user needs `SELECT` and `VIEW CHANGE TRACKING` on each table. Grant them for a whole schema:
+
+```sql
+GRANT SELECT ON SCHEMA::{schema name} TO {user name};
+GRANT VIEW CHANGE TRACKING ON SCHEMA::{schema name} TO {user name};
+```
+
+Or grant them for one table:
+
+```sql
+GRANT SELECT ON {schema name}.{table name} TO {user name};
+GRANT VIEW CHANGE TRACKING ON {schema name}.{table name} TO {user name};
+```
+
+The `db_datareader` role doesn't include `VIEW CHANGE TRACKING`.
+
+##### 4. Turn on `READ_COMMITTED_SNAPSHOT` (recommended)
+
+Without this setting, a sync waits for apps that write to the same tables. In a test, reading 5 changes
+took 51 seconds during a burst of writes, and 0.2 seconds with the setting on. See
+[Reduce waiting on busy databases](#reduce-waiting-on-busy-databases).
+
+##### 5. Configure the source
+
+In the source settings, set **Update Method** to **Read Changes using Change Tracking**.
+
+If you change the method of an existing source:
+
+- **From a cursor column:** refresh the source schema of each connection. Then refresh the tracked streams and
+  remove their existing records. Until you refresh the schema, tables keep syncing with their cursor column,
+  without deletes.
+- **From CDC:** clear the data of each connection, then sync again.
+
+#### What you get
+
+- **Tracked tables** sync incrementally without a cursor column. Airbyte adds these columns:
+  - `_ab_cdc_cursor`: the SQL Server change version of the row.
+  - `_ab_cdc_updated_at`: the time of the sync, not the time of the change.
+  - `_ab_cdc_deleted_at`: for a deleted row, the time of the sync which found it. Otherwise it's empty.
+- **Tables without Change Tracking, or without a primary key,** can sync incrementally with a cursor column
+  that you choose. Deletes aren't synced for them.
+- **A deleted row** arrives with its primary key only. All other columns are empty. A row which is inserted
+  and deleted between two syncs arrives as a delete.
+
+#### When SQL Server no longer has all changes
+
+Airbyte can't continue from the last sync if the changes since then are gone. This happens when the
+retention period is over, when someone turns Change Tracking off and on again, or when a table is truncated
+or created again. **Invalid Change Version Behavior** sets what Airbyte does then:
+
+- **Fail sync** (default): the sync fails, and the error tells you what happened. Refresh the stream and
+  remove its existing records.
+- **Re-sync data**: the sync reads the whole table again. Rows which were deleted in the meantime stay in the
+  destination, including all rows of a truncated table which aren't there anymore.
+
+:::caution
+
+Remove the existing records when you refresh a stream. If you keep them, rows which were deleted in the
+source stay in the destination. In the **Append** sync mode, this also removes the history that the
+destination has kept.
+
+:::
+
+#### Change Tracking limitations
+
+- **Replicas:** Airbyte must connect to the primary. SQL Server doesn't offer Change Tracking on read-only
+  replicas.
+- **Restored databases:** after you restore a database from a backup, or after a failover with data loss,
+  refresh the streams and remove their existing records. Airbyte can't always detect this.
+- **New, renamed, or retyped columns:** after you refresh the source schema, Airbyte reads the whole table
+  again, because Change Tracking doesn't record these changes. Some type changes don't need this, for example
+  `INT` to `BIGINT`.
+- **Dropped or renamed columns, before the source schema is refreshed:** the table doesn't sync until you
+  refresh the source schema, although the sync can show as succeeded. Refresh it before the retention period
+  is over.
+- **Changes which Airbyte can't see:** a column whose type changes and changes back between two syncs, a data
+  mask which is removed, and a change of a column's collation. Refresh the stream after such a change.
+- **Renamed primary key columns:** refresh the stream and remove its existing records. Otherwise, the
+  destination keeps the rows with the old key column.
+- **Truncated tables:** Airbyte can miss a `TRUNCATE TABLE` if nothing in the database changed between the time
+  you turned on Change Tracking for the table and the last sync.
+- **Primary key values:** avoid updating them. If only upper and lower case or trailing spaces change, the
+  destination can keep a row with the old value.
+- **Switching a stream from full refresh to incremental:** rows deleted since the last full refresh stay in
+  the destination. Refresh the stream and remove its existing records.
+- **A crash in the first minute of a first sync:** if the destination stops before Airbyte saves the first
+  progress, rows deleted at that time can stay in the destination. This also applies to CDC. Refresh the
+  stream and remove its existing records.
+- **An interrupted sync** reads all changes of the table since the last completed sync again.
+- **Switching to another method:** clear the data of the connection, then sync again.
+
+## Reduce waiting on busy databases
+
+By default, SQL Server makes a reader wait while another transaction changes the rows it needs. If
+applications write to your tables during a sync, the sync can be slow, or SQL Server can stop one of its
+queries to end a deadlock. The sync then has to try again.
+
+To avoid this, turn on `READ_COMMITTED_SNAPSHOT`. Readers then get the last committed version of a row and
+don't wait for writers. This setting is optional: it affects how long a sync waits, not which rows are
+correct. It's off by default in SQL Server and on by default in Azure SQL Database. Each database has its
+own setting, so check yours, also on a managed service such as Amazon RDS or Google Cloud SQL.
+
+To check the setting:
+
+```sql
+SELECT name, is_read_committed_snapshot_on FROM sys.databases WHERE name = '{database name}';
+```
+
+To turn it on:
+
+```sql
+ALTER DATABASE {database name} SET READ_COMMITTED_SNAPSHOT ON;
+```
+
+Before you change it, talk to your database administrator:
+
+- The statement waits until there are no other connections to the database. Run it in a maintenance
+  window.
+- It changes how every app on this database reads, not only Airbyte.
+- SQL Server keeps old row versions, by default in `tempdb`, which needs extra space.
+- Memory-optimized tables created with `DURABILITY = SCHEMA_ONLY` lose their data when you change this
+  setting.
+
+This isn't the same setting as `ALLOW_SNAPSHOT_ISOLATION`. For details, see
+[ALTER DATABASE SET options](https://learn.microsoft.com/en-us/sql/t-sql/statements/alter-database-transact-sql-set-options)
+in the SQL Server documentation.
+
 ## Host and JDBC URL parameters
 
 ### Host
@@ -640,6 +822,7 @@ Cloud without an [SSH tunnel](#connection-to-mssql-via-an-ssh-tunnel); Airbyte C
 
 | Version     | Date       | Pull Request                                                                                                      | Subject                                                                                                                                                 |
 |:------------|:-----------|:------------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.2.0       | 2026-12-23 | [94638](https://github.com/airbytehq/airbyte/pull/94638)                                                        | Add Change Tracking as an update method. It syncs inserts, updates, and deletes without a cursor column or the SQL Server Agent. |
 | 5.1.8       | 2026-12-08 | [94232](https://github.com/airbytehq/airbyte/pull/94232)                                                          | Validate **Host** and **Database** before connecting. Accept IPv6 addresses in **Host**. Accept only supported Microsoft JDBC driver properties in **JDBC URL Params**, and apply them the same way to regular reads and CDC. See [Host and JDBC URL parameters](#host-and-jdbc-url-parameters). |
 | 5.1.7       | 2026-12-02 | [85246](https://github.com/airbytehq/airbyte/pull/85246)                                                  | Update base image to java-connector-base 2.0.6. Keep the TLS cipher suites and handshake signature algorithms the connector accepted on the previous base. |
 | 5.1.6 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |

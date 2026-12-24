@@ -127,6 +127,19 @@ airbyte:
               Schemas settings (schema names are case sensitive).
             reference-links: https://docs.airbyte.com/integrations/sources/mssql#2-create-a-dedicated-read-only-user-with-access-to-the-relevant-tables-recommended-but-optional
 
+          # Error 229, which is about any permission. The permissions of a tracked table are checked
+          # before it is read, so this one was revoked in the meantime.
+          - pattern: (?i).*the view change tracking permission was denied.*
+            input-example: >-
+              com.microsoft.sqlserver.jdbc.SQLServerException: The VIEW CHANGE TRACKING permission was denied
+              on the object 'test_table', database 'testdb', schema 'dbo'.
+            error: config
+            group: SQL Server Change Tracking Error
+            output: >-
+              The user does not have the VIEW CHANGE TRACKING permission on a table to sync.
+              Run `GRANT VIEW CHANGE TRACKING ON {schema name}.{table name} TO {user name}`.
+            reference-links: https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/work-with-change-tracking-sql-server
+
           - pattern: (?i).*invalid object name.*
             input-example: >-
               com.microsoft.sqlserver.jdbc.SQLServerException: Invalid object name 'dbo.test_table'.
@@ -195,6 +208,32 @@ airbyte:
               Please verify your table/view names and schema configuration.
             group: SQL Server Object Error
             reference-links: https://docs.microsoft.com/en-us/sql/relational-databases/errors-events/mssqlserver-208-database-engine-error
+
+          - code: 207
+            error: config
+            output: >-
+              SQL Server cannot find a column of a table or view to sync. If the column was dropped or
+              renamed, refresh the source schema, then sync again. If a view still uses the old name,
+              correct the view.
+            group: SQL Server Object Error
+            reference-links: https://learn.microsoft.com/en-us/sql/relational-databases/errors-events/mssqlserver-207-database-engine-error
+
+          - code: 22105
+            error: config
+            output: >-
+              Change Tracking was disabled on a table while it was being synced. Run `ALTER TABLE
+              {schema name}.{table name} ENABLE CHANGE_TRACKING`, then refresh the stream and
+              remove its existing records, because the changes made in the meantime were not recorded.
+            group: SQL Server Change Tracking Error
+            reference-links: https://learn.microsoft.com/en-us/sql/relational-databases/track-changes/enable-and-disable-change-tracking-sql-server
+
+          - code: 22117
+            error: config
+            output: >-
+              Change Tracking cannot be read from a secondary replica. Set Host to the address of the
+              primary replica, and remove `applicationIntent=ReadOnly` from JDBC URL Params if it is there.
+            group: SQL Server Change Tracking Error
+            reference-links: https://learn.microsoft.com/en-us/sql/relational-databases/errors-events/database-engine-events-and-errors
 
           - code: 2
             error: transient

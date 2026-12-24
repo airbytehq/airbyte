@@ -18,6 +18,7 @@ import io.micronaut.context.annotation.Value
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import org.apache.commons.lang3.RandomStringUtils
@@ -30,7 +31,9 @@ class MsSqlServerSourceConfiguration(
     override val sshTunnel: SshTunnelMethodConfiguration?,
     override val sshConnectionOptions: SshConnectionOptions,
     override val jdbcUrlFmt: String,
-    override val jdbcProperties: Map<String, String>,
+    override val connectorJdbcProperties: Map<String, String>,
+    override val jdbcUrlParams: String?,
+    override val featureFlags: Set<FeatureFlag>,
     override val namespaces: Set<String>,
     override val maxConcurrency: Int,
     override val resourceAcquisitionHeartbeat: Duration = Duration.ofMillis(100L),
@@ -41,6 +44,10 @@ class MsSqlServerSourceConfiguration(
     val databaseName: String,
     val authentication: MsSqlServerAuthentication,
 ) : JdbcSourceConfiguration, CdcSourceConfiguration {
+    override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
+    // TODO: change to FAIL on next major release
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN
+
     override val global = incrementalReplicationConfiguration is CdcIncrementalConfiguration
     override val maxSnapshotReadDuration: Duration? =
         (incrementalReplicationConfiguration as? CdcIncrementalConfiguration)?.initialLoadTimeout
@@ -60,6 +67,20 @@ class MsSqlServerSourceConfiguration(
         ): MsSqlServerSourceConfiguration = factory.make(supplier.get())
     }
 }
+
+/** `jdbc_url_params` names accepted on Airbyte Cloud. */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        // Timeouts.
+        "loginTimeout",
+        "queryTimeout",
+        "socketTimeout",
+        "lockTimeout",
+        // Network.
+        "packetSize",
+        // Labels.
+        "applicationName",
+    )
 
 sealed interface IncrementalConfiguration
 
@@ -156,6 +177,15 @@ enum class InvalidCdcCursorPositionBehavior {
     RESET_SYNC,
 }
 
+data class ChangeTrackingIncrementalConfiguration(
+    val invalidChangeVersionBehavior: InvalidChangeVersionBehavior,
+) : IncrementalConfiguration
+
+enum class InvalidChangeVersionBehavior {
+    FAIL_SYNC,
+    RESET_SYNC,
+}
+
 @Singleton
 class MsSqlServerSourceConfigurationFactory
 @Inject
@@ -179,7 +209,7 @@ constructor(
         val endpoint = MssqlConnectionValidation.endpoint(pojo.host)
         val host = endpoint.host
         MssqlConnectionValidation.database(pojo.database)
-        val jdbcProperties = mutableMapOf<String, String>()
+        val userJdbcProperties = mutableMapOf<String, String>()
 
         // Parse URL parameters from jdbcUrlParams
         val pattern = "^([^=]+)=(.*)$".toRegex()
@@ -211,9 +241,9 @@ constructor(
                     "portNumber" -> MssqlConnectionValidation.portNumber(value, pojo.port)
                     "databaseName" -> MssqlConnectionValidation.databaseName(value, pojo.database)
                     "keyStoreAuthentication" ->
-                        jdbcProperties[key] =
+                        userJdbcProperties[key] =
                             MssqlConnectionValidation.keyStoreAuthentication(value)
-                    else -> jdbcProperties[key] = value
+                    else -> userJdbcProperties[key] = value
                 }
             }
         }
@@ -269,6 +299,14 @@ constructor(
                         maxIterationTransactions,
                     )
                 }
+                is ChangeTracking ->
+                    ChangeTrackingIncrementalConfiguration(
+                        if (incrementalSpec.invalidChangeVersionBehavior == "Re-sync data") {
+                            InvalidChangeVersionBehavior.RESET_SYNC
+                        } else {
+                            InvalidChangeVersionBehavior.FAIL_SYNC
+                        },
+                    )
             }
 
         val sshTunnel: SshTunnelMethodConfiguration? = pojo.getTunnelMethodValue()
@@ -382,11 +420,18 @@ constructor(
                 }
             }
 
-        jdbcProperties.putAll(resolvedAuth.toJdbcProperties())
-        jdbcProperties.putAll(jdbcEncryption)
-        jdbcProperties["databaseName"] = pojo.database
-        // `host\instance` in Host: the driver reads the instance from its own property.
-        endpoint.instanceName?.let { jdbcProperties.putIfAbsent("instanceName", it) }
+        val connectorJdbcProperties: Map<String, String> =
+            resolvedAuth.toJdbcProperties() + jdbcEncryption + ("databaseName" to pojo.database)
+        // The CDK lets a user pair replace a connector property, so the ones that must not are left
+        // out here. `host\instance` in Host is only a default for the driver's own property.
+        val jdbcUrlParams: String =
+            (userJdbcProperties - connectorJdbcProperties.keys)
+                .map { (name, value) ->
+                    "$name=${URLEncoder.encode(value, StandardCharsets.UTF_8)}"
+                }
+                .joinToString("&")
+        val instanceProperties: Map<String, String> =
+            endpoint.instanceName?.let { mapOf("instanceName" to it) } ?: emptyMap()
 
         // Validate and process configuration values
         val checkpointTargetInterval: Duration =
@@ -421,7 +466,9 @@ constructor(
             checkpointTargetInterval = checkpointTargetInterval,
             jdbcUrlFmt = "jdbc:sqlserver://;serverName=%s;portNumber=%d",
             namespaces = pojo.schemas?.takeIf { it.isNotEmpty() }?.toSet() ?: emptySet(),
-            jdbcProperties = jdbcProperties,
+            connectorJdbcProperties = connectorJdbcProperties + instanceProperties,
+            jdbcUrlParams = jdbcUrlParams,
+            featureFlags = featureFlags,
             maxConcurrency = maxConcurrency,
             checkPrivileges = pojo.checkPrivileges ?: true,
             debeziumHeartbeatInterval =

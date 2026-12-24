@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.airbyte.cdk.StreamIdentifier
 import io.airbyte.cdk.command.OpaqueStateValue
+import io.airbyte.cdk.discover.DataOrMetaField
 import io.airbyte.cdk.discover.EmittedField
 import io.airbyte.cdk.discover.MetaFieldDecorator
 import io.airbyte.cdk.output.DataChannelFormat
@@ -99,6 +100,29 @@ sealed class FeedBootstrap<T : Feed>(
         }
 
     /**
+     * Is this an incremental stream which reads changes by the [MetaFieldDecorator.globalCursor]
+     * but without a [Global] feed? If so, its records need to be decorated all the same.
+     *
+     * Ideally we should check this in the source connector configuration, but we don't have that
+     * information here, so this is just a hacky solution based on the configured catalog. There, a
+     * source-defined cursor may be left out of `cursor_field`, in which case what counts is whether
+     * the stream has the column. It doesn't for other kinds of source-defined cursors, like `xmin`
+     * in Postgres.
+     */
+    private fun isTriggerBasedCdc(stream: Stream, precedingGlobalFeed: Global?): Boolean {
+        val globalCursorID: String = metaFieldDecorator.globalCursor?.id ?: return false
+        val isCursorConfigured: Boolean =
+            when (val configuredCursor: DataOrMetaField? = stream.configuredCursor) {
+                null -> stream.configuredMetaFields.any { it.id == globalCursorID }
+                else -> configuredCursor.id == globalCursorID
+            }
+        return precedingGlobalFeed == null &&
+            isCursorConfigured &&
+            stream.schema.none { it.id == globalCursorID } &&
+            stream.configuredSyncMode == ConfiguredSyncMode.INCREMENTAL
+    }
+
+    /**
      * Efficient implementation of [StreamRecordConsumer].
      *
      * It's efficient because it re-uses the same Airbyte protocol message instance from one record
@@ -108,6 +132,8 @@ sealed class FeedBootstrap<T : Feed>(
     open inner class EfficientStreamRecordConsumer(
         override val stream: Stream,
         val outputDataChannel: OutputConsumer = outputConsumer,
+        /** The fields which are in every record, with a null value by default. */
+        recordFields: Set<DataOrMetaField> = stream.schema,
     ) : StreamRecordConsumer {
 
         override fun close() {
@@ -159,18 +185,11 @@ sealed class FeedBootstrap<T : Feed>(
                 it.streams.contains(stream)
             }
 
-        // Ideally we should check if sync is trigger-based CDC by checking source connector
-        // configuration. But we don't have that information here. So this is just a hacky solution
-        private val isTriggerBasedCdc: Boolean =
-            precedingGlobalFeed == null &&
-                metaFieldDecorator.globalCursor != null &&
-                stream.schema.none { it.id == metaFieldDecorator.globalCursor?.id } &&
-                stream.configuredCursor?.id == metaFieldDecorator.globalCursor?.id &&
-                stream.configuredSyncMode == ConfiguredSyncMode.INCREMENTAL
+        private val isTriggerBasedCdc: Boolean = isTriggerBasedCdc(stream, precedingGlobalFeed)
 
         private val defaultRecordData: ObjectNode =
             Jsons.objectNode().also { recordData: ObjectNode ->
-                stream.schema.forEach { recordData.putNull(it.id) }
+                recordFields.forEach { recordData.putNull(it.id) }
                 if (feed is Stream && precedingGlobalFeed != null || isTriggerBasedCdc) {
                     metaFieldDecorator.decorateRecordData(
                         timestamp = outputDataChannel.recordEmittedAt.atOffset(ZoneOffset.UTC),
@@ -213,9 +232,9 @@ sealed class FeedBootstrap<T : Feed>(
     }
 
     // JsonSocketEfficientStreamRecordConsumer is an EfficientStreamRecordConsumer created with a
-    // socket data channel resource
+    // socket data channel resource. Its records have the same fields as in protobuf.
     inner class JsonSocketEfficientStreamRecordConsumer(stream: Stream, outputer: OutputConsumer) :
-        EfficientStreamRecordConsumer(stream, outputer)
+        EfficientStreamRecordConsumer(stream, outputer, stream.socketRecordFields)
 
     // ProtoEfficientStreamRecordConsumer is an optimizing record consumer emitting protobuf
     // messages to the underlying output consumer
@@ -229,6 +248,11 @@ sealed class FeedBootstrap<T : Feed>(
 
         val valueVBuilder = AirbyteValueProtobuf.newBuilder()!!
 
+        /**
+         * [toProtobuf] and [defaultRecordData] must use the same fields: these determine positions.
+         */
+        private val recordFields: Set<DataOrMetaField> = stream.socketRecordFields
+
         override fun accept(
             recordData: NativeRecordPayload,
             changes: Map<EmittedField, FieldValueChange>?,
@@ -240,7 +264,7 @@ sealed class FeedBootstrap<T : Feed>(
             defaultRecordData.clearData().addAllData(defaultDataValues).clearMeta()
             if (changes.isNullOrEmpty()) {
                 acceptWithoutChanges(
-                    recordData.toProtobuf(stream.schema, defaultRecordData, valueVBuilder),
+                    recordData.toProtobuf(recordFields, defaultRecordData, valueVBuilder),
                 )
             } else {
                 val rm = AirbyteRecordMessageMetaOuterClass.AirbyteRecordMessageMeta.newBuilder()
@@ -254,7 +278,7 @@ sealed class FeedBootstrap<T : Feed>(
                     rm.addChanges(c)
                 }
                 acceptWithChanges(
-                    recordData.toProtobuf(stream.schema, defaultRecordData, valueVBuilder),
+                    recordData.toProtobuf(recordFields, defaultRecordData, valueVBuilder),
                     rm,
                 )
             }
@@ -287,14 +311,7 @@ sealed class FeedBootstrap<T : Feed>(
                 it.streams.contains(stream)
             }
 
-        // Ideally we should check if sync is trigger-based CDC by checking source connector
-        // configuration. But we don't have that information here. So this is just a hacky solution
-        private val isTriggerBasedCdc: Boolean =
-            precedingGlobalFeed == null &&
-                metaFieldDecorator.globalCursor != null &&
-                stream.schema.none { it.id == metaFieldDecorator.globalCursor?.id } &&
-                stream.configuredCursor?.id == metaFieldDecorator.globalCursor?.id &&
-                stream.configuredSyncMode == ConfiguredSyncMode.INCREMENTAL
+        private val isTriggerBasedCdc: Boolean = isTriggerBasedCdc(stream, precedingGlobalFeed)
 
         private val defaultRecordData: AirbyteRecordMessageProtobuf.Builder =
             AirbyteRecordMessageProtobuf.newBuilder()
@@ -330,7 +347,7 @@ sealed class FeedBootstrap<T : Feed>(
                     // the sorted order of fields is used to determine the field position on the
                     // other side.
                     val encoder = AirbyteValueProtobufEncoder()
-                    stream.schema
+                    recordFields
                         .sortedBy { it.id }
                         .forEach { field ->
                             val decodedValueForProto =

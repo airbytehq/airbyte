@@ -220,11 +220,13 @@ class MsSqlServerJdbcPartitionTest {
 
         private fun streamState(
             incumbentStateValue: OpaqueStateValue? = null,
-        ): DefaultJdbcStreamState {
+        ): MsSqlServerJdbcStreamState {
             val shared = sharedState()
-            return DefaultJdbcStreamState(
-                shared,
-                streamFeedBootstrap(datetimeStream, incumbentStateValue),
+            return MsSqlServerJdbcStreamState(
+                DefaultJdbcStreamState(
+                    shared,
+                    streamFeedBootstrap(datetimeStream, incumbentStateValue),
+                ),
             )
         }
     }

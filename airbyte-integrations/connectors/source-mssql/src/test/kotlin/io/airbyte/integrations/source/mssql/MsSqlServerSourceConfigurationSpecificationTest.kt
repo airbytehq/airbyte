@@ -97,6 +97,40 @@ class MsSqlServerSourceConfigurationSpecificationTest {
         Assertions.assertTrue(replicationMethod is Cdc, replicationMethod::class.toString())
     }
 
+    @Test
+    @Property(name = "airbyte.connector.config.json", value = CONFIG_JSON_CHANGE_TRACKING)
+    fun testChangeTrackingFailsSyncByDefault() {
+        assertChangeTracking(InvalidChangeVersionBehavior.FAIL_SYNC)
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.json", value = CONFIG_JSON_CHANGE_TRACKING_FAIL)
+    fun testChangeTrackingFailSync() {
+        assertChangeTracking(InvalidChangeVersionBehavior.FAIL_SYNC)
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.json", value = CONFIG_JSON_CHANGE_TRACKING_RESYNC)
+    fun testChangeTrackingResyncData() {
+        assertChangeTracking(InvalidChangeVersionBehavior.RESET_SYNC)
+    }
+
+    private fun assertChangeTracking(behavior: InvalidChangeVersionBehavior) {
+        val config = MsSqlServerSourceConfigurationFactory().make(supplier.get())
+        Assertions.assertEquals(
+            ChangeTrackingIncrementalConfiguration(behavior),
+            config.incrementalReplicationConfiguration,
+        )
+        Assertions.assertFalse(config.global)
+        Assertions.assertNull(config.maxSnapshotReadDuration)
+    }
+
+    @Test
+    @Property(name = "airbyte.connector.config.json", value = CONFIG_JSON_CHANGE_TRACKING_INVALID)
+    fun testChangeTrackingFailsSyncOnUnknownBehavior() {
+        assertChangeTracking(InvalidChangeVersionBehavior.FAIL_SYNC)
+    }
+
     /**
      * Verifies that empty schemas array defaults to empty set, which will trigger discovery of all
      * schemas (legacy connector behavior).
@@ -291,6 +325,32 @@ class MsSqlServerSourceConfigurationSpecificationTest {
   }
 }
 """
+
+        private const val CONFIG_JSON_CHANGE_TRACKING_PREFIX: String =
+            """
+{
+  "host": "localhost",
+  "port": 1433,
+  "username": "sa",
+  "password": "Password123!",
+  "database": "master",
+  "replication_method": {
+    "method": "CHANGE_TRACKING"
+"""
+
+        const val CONFIG_JSON_CHANGE_TRACKING: String = "$CONFIG_JSON_CHANGE_TRACKING_PREFIX}}"
+
+        const val CONFIG_JSON_CHANGE_TRACKING_FAIL: String =
+            CONFIG_JSON_CHANGE_TRACKING_PREFIX +
+                """, "invalid_change_version_behavior": "Fail sync"}}"""
+
+        const val CONFIG_JSON_CHANGE_TRACKING_RESYNC: String =
+            CONFIG_JSON_CHANGE_TRACKING_PREFIX +
+                """, "invalid_change_version_behavior": "Re-sync data"}}"""
+
+        const val CONFIG_JSON_CHANGE_TRACKING_INVALID: String =
+            CONFIG_JSON_CHANGE_TRACKING_PREFIX +
+                """, "invalid_change_version_behavior": "Ignore"}}"""
 
         const val CONFIG_JSON_EMPTY_SCHEMAS: String =
             """

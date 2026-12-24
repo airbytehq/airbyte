@@ -12,7 +12,6 @@ import io.airbyte.cdk.data.OffsetDateTimeCodec
 import io.airbyte.cdk.discover.EmittedField
 import io.airbyte.cdk.output.sockets.toJson
 import io.airbyte.cdk.read.And
-import io.airbyte.cdk.read.DefaultJdbcStreamState
 import io.airbyte.cdk.read.Equal
 import io.airbyte.cdk.read.From
 import io.airbyte.cdk.read.FromSample
@@ -164,8 +163,8 @@ fun stateValueToJsonNode(field: EmittedField, stateValue: String?): JsonNode {
  */
 sealed class MsSqlServerJdbcPartition(
     val selectQueryGenerator: SelectQueryGenerator,
-    override val streamState: DefaultJdbcStreamState,
-) : JdbcPartition<DefaultJdbcStreamState> {
+    override val streamState: MsSqlServerJdbcStreamState,
+) : JdbcPartition<MsSqlServerJdbcStreamState> {
     val stream: Stream = streamState.stream
     val from = From(stream.name, stream.namespace)
 
@@ -188,7 +187,7 @@ sealed class MsSqlServerJdbcPartition(
 
 class MsSqlServerJdbcNonResumableSnapshotPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
 ) : MsSqlServerJdbcPartition(selectQueryGenerator, streamState) {
 
     override val completeState: OpaqueStateValue = MsSqlServerJdbcStreamStateValue.snapshotCompleted
@@ -196,12 +195,12 @@ class MsSqlServerJdbcNonResumableSnapshotPartition(
 
 class MsSqlServerJdbcNonResumableSnapshotWithCursorPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     val cursor: EmittedField,
     val cursorCutoffTime: JsonNode? = null,
 ) :
     MsSqlServerJdbcPartition(selectQueryGenerator, streamState),
-    JdbcCursorPartition<DefaultJdbcStreamState> {
+    JdbcCursorPartition<MsSqlServerJdbcStreamState> {
 
     override val completeState: OpaqueStateValue
         get() =
@@ -250,14 +249,14 @@ class MsSqlServerJdbcNonResumableSnapshotWithCursorPartition(
  */
 class MsSqlServerJdbcNonResumableCursorIncrementalPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     val cursor: EmittedField,
     val cursorLowerBound: JsonNode,
     val isLowerBoundIncluded: Boolean, // always false
     val cursorCutoffTime: JsonNode? = null,
 ) :
     MsSqlServerJdbcPartition(selectQueryGenerator, streamState),
-    JdbcCursorPartition<DefaultJdbcStreamState> {
+    JdbcCursorPartition<MsSqlServerJdbcStreamState> {
 
     override val completeState: OpaqueStateValue
         get() =
@@ -314,11 +313,11 @@ class MsSqlServerJdbcNonResumableCursorIncrementalPartition(
  */
 sealed class MsSqlServerJdbcResumablePartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     val checkpointColumns: List<EmittedField>,
 ) :
     MsSqlServerJdbcPartition(selectQueryGenerator, streamState),
-    JdbcSplittablePartition<DefaultJdbcStreamState> {
+    JdbcSplittablePartition<MsSqlServerJdbcStreamState> {
     abstract val lowerBound: List<JsonNode>?
     abstract val upperBound: List<JsonNode>?
 
@@ -407,7 +406,7 @@ sealed class MsSqlServerJdbcResumablePartition(
 /** RFR for cursor based read. */
 class MsSqlServerJdbcRfrSnapshotPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     primaryKey: List<EmittedField>,
     override val lowerBound: List<JsonNode>?,
     override val upperBound: List<JsonNode>?,
@@ -437,7 +436,7 @@ class MsSqlServerJdbcRfrSnapshotPartition(
 /** RFR for CDC. */
 class MsSqlServerJdbcCdcRfrSnapshotPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     primaryKey: List<EmittedField>,
     override val lowerBound: List<JsonNode>?,
     override val upperBound: List<JsonNode>?,
@@ -467,7 +466,7 @@ class MsSqlServerJdbcCdcRfrSnapshotPartition(
  */
 class MsSqlServerJdbcCdcSnapshotPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     primaryKey: List<EmittedField>,
     override val lowerBound: List<JsonNode>?,
 ) : MsSqlServerJdbcResumablePartition(selectQueryGenerator, streamState, primaryKey) {
@@ -493,14 +492,14 @@ class MsSqlServerJdbcCdcSnapshotPartition(
  */
 sealed class MsSqlServerJdbcCursorPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     checkpointColumns: List<EmittedField>,
     val cursor: EmittedField,
     private val explicitCursorUpperBound: JsonNode?,
     val cursorCutoffTime: JsonNode? = null,
 ) :
     MsSqlServerJdbcResumablePartition(selectQueryGenerator, streamState, checkpointColumns),
-    JdbcCursorPartition<DefaultJdbcStreamState> {
+    JdbcCursorPartition<MsSqlServerJdbcStreamState> {
 
     val cursorUpperBound: JsonNode?
         get() = explicitCursorUpperBound ?: streamState.cursorUpperBound
@@ -546,7 +545,7 @@ sealed class MsSqlServerJdbcCursorPartition(
 
 class MsSqlServerJdbcSnapshotWithCursorPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     primaryKey: List<EmittedField>,
     override val lowerBound: List<JsonNode>?,
     cursor: EmittedField,
@@ -582,7 +581,7 @@ class MsSqlServerJdbcSnapshotWithCursorPartition(
 
 class MsSqlServerJdbcSplittableSnapshotWithCursorPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     primaryKey: List<EmittedField>,
     override val lowerBound: List<JsonNode>?,
     override val upperBound: List<JsonNode>?,
@@ -633,7 +632,7 @@ class MsSqlServerJdbcSplittableSnapshotWithCursorPartition(
  */
 class MsSqlServerJdbcCursorIncrementalPartition(
     selectQueryGenerator: SelectQueryGenerator,
-    streamState: DefaultJdbcStreamState,
+    streamState: MsSqlServerJdbcStreamState,
     cursor: EmittedField,
     val cursorLowerBound: JsonNode,
     override val isLowerBoundIncluded: Boolean,
