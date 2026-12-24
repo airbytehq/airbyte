@@ -9,10 +9,12 @@ import io.airbyte.integrations.source.mssql.SocketTestSync.Record
 import io.airbyte.protocol.models.v0.AirbyteMessage
 import io.airbyte.protocol.models.v0.AirbyteStateMessage
 import io.airbyte.protocol.models.v0.AirbyteStream
+import io.airbyte.protocol.models.v0.AirbyteStreamStatusTraceMessage.AirbyteStreamStatus
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteStream
 import io.airbyte.protocol.models.v0.SyncMode
 import java.math.BigDecimal
+import java.time.Duration
 import java.time.OffsetDateTime
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
@@ -42,6 +44,7 @@ class MsSqlServerChangeTrackingSocketIntegrationTest {
         fun sync(
             streams: Collection<ConfiguredAirbyteStream>,
             customize: MsSqlServerSourceConfigurationSpecification.() -> Unit = {},
+            connectAfter: Duration? = null,
             onRecord: (SocketTestSync, Record) -> Unit = { _, _ -> },
         ): SocketTestSync {
             val sync =
@@ -56,6 +59,7 @@ class MsSqlServerChangeTrackingSocketIntegrationTest {
                     numSockets,
                     jvmArguments,
                     onRecord,
+                    connectAfter,
                 )
             states = states + sync.committed()
             return sync
@@ -243,6 +247,36 @@ class MsSqlServerChangeTrackingSocketIntegrationTest {
     }
 
     /** What the platform sends when the user deselects a column. */
+    /** The destination takes longer to connect than the source needs to find out that. */
+    @ParameterizedTest
+    @CsvSource("JSONL,1", "PROTOBUF,4")
+    fun testNothingToRead(format: String, numSockets: Int) {
+        val db = ChangeTrackingTestDatabase("ct_socket_nothing_$format")
+        val tables = Tables(db, format)
+        tables.numSockets = numSockets
+        for (table in listOf("a", "b")) {
+            db.createTable("dbo.$table", "id INT PRIMARY KEY, v INT")
+            db.execute("INSERT INTO dbo.$table VALUES (1, 1), (2, 2)")
+        }
+        val streams: List<ConfiguredAirbyteStream> =
+            tables.discover().values.map { it.configured() }
+        assertEquals(4, tables.sync(streams).records.size)
+        val states: Map<String, AirbyteStateMessage> = tables.states
+
+        val sync: SocketTestSync = tables.sync(streams, connectAfter = Duration.ofSeconds(5))
+
+        assertEquals(emptyList<String>(), sync.errors)
+        assertEquals(emptyList<Record>(), sync.records)
+        assertEquals(states, tables.states)
+        val completed: List<String> =
+            sync.messages
+                .filterIsInstance<AirbyteMessage>()
+                .mapNotNull { it.trace?.streamStatus }
+                .filter { it.status == AirbyteStreamStatus.COMPLETE }
+                .map { it.streamDescriptor.name }
+        assertEquals(listOf("a", "b"), completed.sorted())
+    }
+
     private fun ConfiguredAirbyteStream.without(vararg columns: String): ConfiguredAirbyteStream {
         val properties = stream.jsonSchema["properties"] as ObjectNode
         for (column in columns) assertNotNull(properties.remove(column), column)
