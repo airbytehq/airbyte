@@ -5,10 +5,12 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 ## Upgrading to 7.0.0
 
 :::danger Risk of permanent data loss
-If you use the values of `campaign.video_brand_safety_suitability` in the `campaign` stream, copy them before you upgrade. Google no longer returns this field, so a new sync can't restore the values.
+If you use the values of `campaign.video_brand_safety_suitability` in the `campaign` stream, copy them before you upgrade, and before January 29, 2027 at the latest. Google no longer returns this field, so a new sync can't restore the values.
 :::
 
 Google turns off Google Ads API v23 in February 2027. Connector versions earlier than 7.0.0 stop working then. Version 7.0.0 upgrades the API from v23 to v26, and Google removed some fields and resources between these versions.
+
+On Airbyte Cloud, connections that still use an earlier version on January 29, 2027 are upgraded automatically. Upgrade and complete the steps in [Action required](#action-required) before that date.
 
 ### Who is affected
 
@@ -29,7 +31,7 @@ Google has no replacement for a single campaign. The field `customer.video_brand
 A custom query that uses one of these items fails with a configuration error. The connection test and schema discovery don't report the problem.
 
 | Removed item | Removed in | Replacement |
-|:---|:---|:---|
+| :--- | :--- | :--- |
 | `campaign.video_brand_safety_suitability` | v24 | None for a campaign. `customer.video_brand_safety_suitability` has the setting for the account. |
 | `segments.click_type` in a query on `ad_group_asset`, `campaign_asset` or `customer_asset` | v24 | None |
 | `segments.ad_sub_network_type` in a query on `campaign_budget` | v24 | None |
@@ -48,7 +50,7 @@ For `local_services_lead.contact_details`, Google removed `email` in v25. The ob
 ### Action required
 
 1. Before you upgrade, copy the values of `campaign.video_brand_safety_suitability` if you need them.
-2. Compare your custom queries with the table. Remove each removed item, or use its replacement. Most replacements exist only in v26, so edit the query immediately after you upgrade. You can use the [query validator](https://developers.google.com/google-ads/api/fields/v26/query_validator) to check it.
+2. Compare your custom queries with the table. Remove each removed item, or use its replacement. Most replacements exist only in v26, so edit the query immediately after the upgrade. You can use the [query validator](https://developers.google.com/google-ads/api/fields/v26/query_validator) to check it.
 3. Refresh the source schema if you sync the `campaign` stream or if you changed the fields of a custom query.
 4. Update the downstream models and dashboards that use a removed or replaced field.
 
