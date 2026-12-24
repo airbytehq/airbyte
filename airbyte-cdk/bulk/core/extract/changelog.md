@@ -7,6 +7,10 @@ The Extract CDK provides functionality for source connectors including schema di
 <details>
   <summary>Expand to review</summary>
 
+### 1.4.2 — 2026-12-23
+
+[#PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) — Over sockets, the records of a stream without a global feed now have the `_ab_cdc_*` meta columns which its configured catalog lists, as nulls or with the values from the `MetaFieldDecorator`. Before, they were left out, and with protobuf the destination read the values of the other columns from the wrong positions. The error for a `GLOBAL` input state under a method with per-stream state now names the cause and the way out. No API change for connectors.
+
 ### 1.4.1 — 2026-12-21
 
 [#94556](https://github.com/airbytehq/airbyte/pull/94556) — Pick up `bulk-cdk-core-base` 1.1.1: an SSH tunnel no longer closes a forwarded connection after the connector stops reading it for 60 seconds. No API change.
