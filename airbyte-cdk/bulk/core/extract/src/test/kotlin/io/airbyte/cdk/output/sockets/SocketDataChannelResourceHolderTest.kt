@@ -12,13 +12,6 @@ import io.micronaut.test.extensions.junit5.annotation.MicronautTest
 import jakarta.inject.Inject
 import jakarta.inject.Singleton
 import java.io.OutputStream
-import java.net.UnixDomainSocketAddress
-import java.nio.channels.SocketChannel
-import java.nio.file.Files
-import java.nio.file.Path
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.Duration.Companion.seconds
-import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Test
@@ -87,29 +80,5 @@ class SocketDataChannelResourceHolderTest() {
         m.innerStatus = SOCKET_READY
         m.innerBound = true
         Assertions.assertNull(socketDataChannelResourceHolder.acquireSocketDataChannel())
-    }
-
-    @Test
-    fun testAwaitConnections() {
-        val dir: Path = Files.createTempDirectory(Path.of("/tmp"), "holder")
-        val paths: List<Path> = List(2) { dir.resolve("s$it") }
-        val holder =
-            SocketDataChannelResourceHolder(
-                paths.map { it.toString() },
-                DefaultSocketDataChannelFactory(byteArrayOf()),
-            )
-        fun connect(path: Path) = SocketChannel.open(UnixDomainSocketAddress.of(path))
-        try {
-            connect(paths[0]).use {
-                Assertions.assertFalse(runBlocking { holder.awaitConnections(200.milliseconds) })
-                connect(paths[1]).use {
-                    Assertions.assertTrue(runBlocking { holder.awaitConnections(10.seconds) })
-                }
-            }
-            // It doesn't matter that the listeners are gone now.
-            Assertions.assertTrue(runBlocking { holder.awaitConnections(10.seconds) })
-        } finally {
-            dir.toFile().deleteRecursively()
-        }
     }
 }

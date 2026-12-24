@@ -21,7 +21,6 @@ import java.nio.channels.ServerSocketChannel
 import java.nio.channels.SocketChannel
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.coroutineScope
@@ -39,9 +38,6 @@ interface SocketDataChannel {
     }
 
     suspend fun initialize()
-
-    /** Suspends until a listener has connected, also when it has disconnected again since then. */
-    suspend fun awaitConnection() {}
 
     fun shutdown()
 
@@ -70,7 +66,6 @@ class UnixDomainSocketDataChannel(
 
     private var socketStatus = AtomicReference(SOCKET_CLOSED)
     private var socketBound = AtomicBoolean(false)
-    private val connected = CompletableDeferred<Unit>()
 
     override var outputStream: OutputStream? = null
     override val status: SocketDataChannel.SocketStatus
@@ -134,13 +129,10 @@ class UnixDomainSocketDataChannel(
             serverSocketChannel.close()
             socketStatus.set(SOCKET_READY)
             outputStream = Channels.newOutputStream(socketChannel)
-            connected.complete(Unit)
             logger.info { "Connected to server socket" }
         }
         Unit
     }
-
-    override suspend fun awaitConnection() = connected.await()
 
     override fun shutdown() {
         socketStatus.set(SOCKET_CLOSED)

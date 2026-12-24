@@ -7,9 +7,7 @@ package io.airbyte.cdk.output.sockets
 import io.micronaut.context.annotation.Requires
 import io.micronaut.context.annotation.Value
 import jakarta.inject.Singleton
-import kotlin.time.Duration
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeoutOrNull
 
 const val DATA_CHANNEL_PROPERTY_PREFIX = "airbyte.connector.data-channel"
 const val MEDIUM_PROPERTY = "$DATA_CHANNEL_PROPERTY_PREFIX.medium"
@@ -35,13 +33,6 @@ class SocketDataChannelResourceHolder(
         sockets = List(socketPaths.size) { socketFactory.makeSocket(socketPaths[it]) }
         runBlocking { sockets.forEach { socket -> socket.initialize() } }
     }
-
-    /**
-     * Suspends until the destination has connected to every socket. Returns false if it hasn't
-     * within the [timeout].
-     */
-    suspend fun awaitConnections(timeout: Duration): Boolean =
-        withTimeoutOrNull(timeout) { sockets.forEach { it.awaitConnection() } } != null
 
     @Synchronized
     fun acquireSocketDataChannel(): SocketDataChannel? =

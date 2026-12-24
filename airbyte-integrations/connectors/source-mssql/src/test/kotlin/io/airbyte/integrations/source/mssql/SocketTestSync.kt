@@ -18,7 +18,6 @@ import java.nio.channels.Channels
 import java.nio.channels.SocketChannel
 import java.nio.file.Files
 import java.nio.file.Path
-import java.time.Duration
 import java.time.LocalDateTime
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.TimeUnit
@@ -46,8 +45,6 @@ class SocketTestSync(
     jvmArguments: List<String> = emptyList(),
     /** The source is held up as soon as the buffers are full for as long as this takes. */
     private val onRecord: (SocketTestSync, Record) -> Unit = { _, _ -> },
-    /** When set, connects once and only this long after a socket is there, like a destination. */
-    private val connectAfter: Duration? = null,
 ) {
     data class Record(val stream: String, val partitionId: String, val data: Map<String, Any?>) {
         val cursor: Long?
@@ -167,13 +164,6 @@ class SocketTestSync(
 
     /** Null when the source stops before it opens its sockets. */
     private fun connect(path: Path): SocketChannel? {
-        while (connectAfter != null && process.isAlive) {
-            if (Files.exists(path)) {
-                Thread.sleep(connectAfter.toMillis())
-                return SocketChannel.open(UnixDomainSocketAddress.of(path))
-            }
-            Thread.sleep(10)
-        }
         while (process.isAlive) {
             try {
                 return SocketChannel.open(UnixDomainSocketAddress.of(path))

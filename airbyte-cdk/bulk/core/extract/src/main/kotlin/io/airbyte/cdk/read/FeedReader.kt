@@ -8,7 +8,6 @@ import io.airbyte.cdk.output.DataChannelMedium
 import io.airbyte.cdk.output.DataChannelMedium.SOCKET
 import io.airbyte.cdk.output.DataChannelMedium.STDIO
 import io.airbyte.cdk.output.OutputMessageRouter
-import io.airbyte.cdk.output.sockets.SocketDataChannelResourceHolder
 import io.airbyte.cdk.util.ThreadRenamingCoroutineName
 import io.airbyte.protocol.models.v0.AirbyteStateMessage
 import io.airbyte.protocol.models.v0.AirbyteStreamStatusTraceMessage
@@ -16,7 +15,6 @@ import io.github.oshai.kotlinlogging.KotlinLogging
 import java.time.Clock
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.coroutines.CoroutineContext
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.toKotlinDuration
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -51,9 +49,6 @@ class FeedReader(
     // Global state ID is unique for each state emitted regardless of the feed it originates from.
     companion object {
         private val globalStateId: AtomicInteger = AtomicInteger(1)
-
-        /** As long as the destination waits for the socket files. */
-        private val SOCKET_CONNECTION_TIMEOUT = 15.minutes
     }
 
     private val feedBootstrap: FeedBootstrap<*> =
@@ -78,8 +73,6 @@ class FeedReader(
                 log.info {
                     "no more partitions to read for '${feed.label}' in round $partitionsCreatorID"
                 }
-                // Without a connection there is nothing to publish to.
-                awaitSocketConnections()
                 // Publish stream completion.
                 root.streamStatusManager.notifyComplete(feed)
                 // Publish a checkpoint if applicable.
@@ -414,21 +407,6 @@ class FeedReader(
         currentCoroutineContext() +
             ThreadRenamingCoroutineName("${feed.label}-$nameSuffix") +
             Dispatchers.IO
-
-    /**
-     * A feed with nothing to read can get here before the destination has connected. If the process
-     * ended then, the destination would find the socket files but nobody listening, and fail.
-     */
-    private suspend fun awaitSocketConnections() {
-        if (dataChannelMedium != SOCKET) return
-        val socketResource: SocketResource =
-            resourceAcquirer.acquierers.filterIsInstance<SocketResource>().firstOrNull() ?: return
-        val holder: SocketDataChannelResourceHolder =
-            socketResource.socketDataChannelResourceHolder ?: return
-        if (!holder.awaitConnections(SOCKET_CONNECTION_TIMEOUT)) {
-            log.warn { "The destination did not connect to all sockets." }
-        }
-    }
 
     // Acquires resources for the OutputMessageRouter and executes the provided action with it
     private fun attemptWithMessageRouter(doWithRouter: (OutputMessageRouter) -> Unit) {
