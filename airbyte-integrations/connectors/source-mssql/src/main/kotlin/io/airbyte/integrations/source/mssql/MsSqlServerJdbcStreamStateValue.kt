@@ -111,4 +111,11 @@ data class MsSqlServerJdbcStreamStateValue(
 enum class StateType(val stateType: String) {
     PRIMARY_KEY("primary_key"),
     CURSOR_BASED("cursor_based"),
+    CHANGE_TRACKING("change_tracking");
+
+    companion object {
+        /** Including the type which the old CDK's connector used instead of [PRIMARY_KEY]. */
+        fun isKnown(stateType: String): Boolean =
+            stateType == "ordered_column" || entries.any { it.stateType == stateType }
+    }
 }

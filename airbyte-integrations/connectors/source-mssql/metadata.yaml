@@ -9,7 +9,7 @@ data:
   connectorSubtype: database
   connectorType: source
   definitionId: b5ea17b1-f170-46dc-bc31-cc744ca984c1
-  dockerImageTag: 5.1.8
+  dockerImageTag: 5.2.0
   dockerRepository: airbyte/source-mssql
   documentationUrl: https://docs.airbyte.com/integrations/sources/mssql
   githubIssueLabel: source-mssql
@@ -19,11 +19,14 @@ data:
   name: Microsoft SQL Server (MSSQL)
   connectorBuildOptions:
     baseImage: docker.io/airbyte/java-connector-base:2.0.6@sha256:9cee8a7a66b4a8240c0a33f9666c82704fded89b33bbe8fa462a3a2ade25f667
-  connectorIPCOptions:
-    dataChannel:
-      version: "0.0.2"
-      supportedSerialization: ["JSONL", "PROTOBUF"]
-      supportedTransport: ["SOCKET", "STDIO"]
+  # TEMPORARY, do not merge without this block: sockets need a Bulk CDK which sends the _ab_cdc_*
+  # columns of streams with per-stream state. Without it, Change Tracking records arrive with their
+  # values in the wrong columns.
+  # connectorIPCOptions:
+  #   dataChannel:
+  #     version: "0.0.2"
+  #     supportedSerialization: ["JSONL", "PROTOBUF"]
+  #     supportedTransport: ["SOCKET", "STDIO"]
   registryOverrides:
     cloud:
       enabled: true

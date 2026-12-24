@@ -39,6 +39,65 @@ class MsSqlSourceMetadataQuerier(
             checkSqlServerAgentRunning()
             checkDatabaseCdcEnabled()
         }
+        val config = base.config as MsSqlServerSourceConfiguration
+        if (config.incrementalReplicationConfiguration is ChangeTrackingIncrementalConfiguration) {
+            checkChangeTracking()
+        }
+    }
+
+    private fun checkChangeTracking() {
+        val database: ChangeTrackingDatabase = queryChangeTrackingDatabase(base.conn)
+        val databaseName: String = database.name.quoted()
+        val userName: String = database.userName.quoted()
+        // First, because a secondary replica can reject Change Tracking queries (error 22117).
+        if (database.isReadOnly) {
+            throw ConfigErrorException(
+                "Change Tracking cannot be read from database $databaseName because it is " +
+                    "read-only on this connection, as on a secondary replica. Set Host to the " +
+                    "address of the primary replica, and remove `applicationIntent=ReadOnly` " +
+                    "from JDBC URL Params if it is there.",
+            )
+        }
+        if (queryChangeTrackingCurrentVersion(base.conn) == null) {
+            throw ConfigErrorException(database.disabledMessage())
+        }
+        val discovered: Set<StreamIdentifier> = streamNamespaces().flatMap(::streamNames).toSet()
+        // Discovery also lists tables on which the user has other permissions than SELECT.
+        val readableTables: Map<StreamIdentifier, ChangeTrackedTable> =
+            memoizedChangeTrackedTables.filter { (id, table) ->
+                id in discovered && table.canSelect
+            }
+        if (readableTables.isEmpty()) {
+            throw ConfigErrorException(
+                "User $userName cannot read any table with Change Tracking enabled in the " +
+                    "selected schemas of database $databaseName. For each table to sync, run " +
+                    "`ALTER TABLE <schema>.<table> ENABLE CHANGE_TRACKING` (the table needs a " +
+                    "primary key) and `GRANT SELECT, VIEW CHANGE TRACKING ON <schema>.<table> " +
+                    "TO $userName`.",
+            )
+        }
+        val denied: List<StreamIdentifier> =
+            readableTables.filterValues { !it.canViewChanges }.keys.sortedBy { it.toString() }
+        if (denied.isNotEmpty()) {
+            val names: List<String> = denied.map { it.quoted() }
+            val more: String =
+                if (names.size > MAX_LISTED_TABLES) " and ${names.size - MAX_LISTED_TABLES} more"
+                else ""
+            throw ConfigErrorException(
+                "User $userName does not have the VIEW CHANGE TRACKING permission on " +
+                    names.take(MAX_LISTED_TABLES).joinToString() +
+                    "$more. Run `GRANT VIEW CHANGE TRACKING ON ${names.first()} TO $userName` " +
+                    "for each table, or `GRANT VIEW CHANGE TRACKING ON " +
+                    "SCHEMA::${denied.first().namespace!!.quoted()} TO $userName` for all tables " +
+                    "of a schema.",
+            )
+        }
+        database.warnings().forEach { log.warn { it } }
+    }
+
+    val memoizedChangeTrackedTables: Map<StreamIdentifier, ChangeTrackedTable> by lazy {
+        log.info { "Querying SQL Server system tables for all tables with Change Tracking." }
+        queryChangeTrackedTables(base.conn)
     }
 
     private fun checkSqlServerAgentRunning() {
@@ -510,6 +569,7 @@ class MsSqlSourceMetadataQuerier(
     )
 
     companion object {
+        private const val MAX_LISTED_TABLES = 20
 
         /**
          * SQL Server system schemas that should be excluded from auto-discovery. These schemas

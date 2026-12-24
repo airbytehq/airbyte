@@ -316,6 +316,7 @@ class MicronautPropertiesFriendlyEncryptionSpecification {
 @JsonSubTypes(
     JsonSubTypes.Type(value = UserDefinedCursor::class, name = "STANDARD"),
     JsonSubTypes.Type(value = Cdc::class, name = "CDC"),
+    JsonSubTypes.Type(value = ChangeTracking::class, name = "CHANGE_TRACKING"),
 )
 @JsonSchemaTitle("Update Method")
 @JsonSchemaDescription("Configures how data is extracted from the database.")
@@ -395,6 +396,26 @@ class Cdc : IncrementalConfigurationSpecification {
         MsSqlServerSourceConfigurationSpecification.DEFAULT_MAX_ITERATION_TRANSACTIONS
 }
 
+@JsonSchemaTitle("Read Changes using Change Tracking")
+@JsonSchemaDescription(
+    "Incrementally reads new inserts, updates, and deletes using SQL Server's <a href=" +
+        "\"https://docs.airbyte.com/integrations/sources/mssql/#change-tracking\"" +
+        ">Change Tracking feature</a>. This must be enabled on your database and on each table " +
+        "to read this way. Tables without it can use a cursor column.",
+)
+class ChangeTracking : IncrementalConfigurationSpecification {
+    @JsonProperty("invalid_change_version_behavior")
+    @JsonSchemaTitle("Invalid Change Version Behavior (Advanced)")
+    @JsonPropertyDescription(
+        "Determines whether Airbyte should fail or re-sync a table when SQL Server no longer has all of its changes since the last sync, for example because they are older than the retention period. If 'Fail sync' is chosen, a user will have to manually refresh the stream and remove its existing records before being able to continue syncing data. If 'Re-sync data' is chosen, Airbyte will automatically read the table again, which could lead to higher cloud costs, and rows deleted in the meantime will remain in the destination.",
+    )
+    @JsonSchemaDefault("Fail sync")
+    @JsonSchemaInject(
+        json = """{"order":1,"always_show":true, "enum": ["Fail sync","Re-sync data"]}""",
+    )
+    var invalidChangeVersionBehavior: String? = "Fail sync"
+}
+
 @ConfigurationProperties("$CONNECTOR_CONFIG_PREFIX.replication_method")
 class MicronautPropertiesFriendlyIncrementalConfigurationSpecification {
     var method: String = "STANDARD"
@@ -403,6 +424,7 @@ class MicronautPropertiesFriendlyIncrementalConfigurationSpecification {
         when (method) {
             "STANDARD" -> UserDefinedCursor()
             "CDC" -> Cdc()
+            "CHANGE_TRACKING" -> ChangeTracking()
             else -> throw ConfigErrorException("invalid value $method")
         }
 }

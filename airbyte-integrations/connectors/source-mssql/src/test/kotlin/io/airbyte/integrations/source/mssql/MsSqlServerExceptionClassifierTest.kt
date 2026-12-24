@@ -16,6 +16,8 @@ import java.net.UnknownHostException
 import java.sql.SQLException
 import org.junit.jupiter.api.Assertions
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 /**
  * Exercises the regex rules in `src/main/resources/application.yml`, both directly through the
@@ -102,6 +104,48 @@ class MsSqlServerExceptionClassifierTest {
             displayMessage.contains("firewall"),
             "Authentication errors must not get the unreachable-host guidance: $displayMessage",
         )
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        "22105, Change tracking is not enabled on table 'dbo.t'., ENABLE CHANGE_TRACKING",
+        "22117, 'For databases that are members of a secondary availability replica, change " +
+            "tracking is not supported.', primary replica",
+        "229, 'The VIEW CHANGE TRACKING permission was denied on the object ''t'', database " +
+            "''db'', schema ''dbo''.', GRANT VIEW CHANGE TRACKING",
+    )
+    fun testChangeTrackingErrorsAreConfigErrors(code: Int, message: String, expected: String) {
+        val trace: AirbyteErrorTraceMessage = handler.handle(SQLException(message, "S0001", code))
+        Assertions.assertEquals(
+            AirbyteErrorTraceMessage.FailureType.CONFIG_ERROR,
+            trace.failureType,
+        )
+        Assertions.assertTrue(trace.message.contains(expected), trace.message)
+    }
+
+    /** Which every other replication method can get as well. */
+    @Test
+    fun testOtherDeniedPermissionsAreNotAboutChangeTracking() {
+        val message = "The SELECT permission was denied on the object 't', database 'db'."
+        val trace: AirbyteErrorTraceMessage = handler.handle(SQLException(message, "S0001", 229))
+        Assertions.assertEquals(
+            AirbyteErrorTraceMessage.FailureType.SYSTEM_ERROR,
+            trace.failureType,
+        )
+    }
+
+    /** CDC keeps its own message for whatever Debezium fails with. */
+    @Test
+    fun testMissingColumnInChangeEventProducer() {
+        val trace: AirbyteErrorTraceMessage =
+            handler.handle(
+                RuntimeException(
+                    "An exception occurred in the change event producer. This connector will be " +
+                        "stopped.",
+                    SQLException("Invalid column name 'c'.", "S0001", 207),
+                ),
+            )
+        Assertions.assertTrue("change event producer" in trace.message, trace.message)
     }
 
     @Test

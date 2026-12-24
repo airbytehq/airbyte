@@ -26,6 +26,17 @@ A cold CDC start reads `sys.fn_cdc_get_max_lsn()` as its starting point. For war
 
 **Why this matters:** The cold-start position and capture-instance checks define whether CDC can safely resume. Do not conflate missing permissions or capture instances with an expired LSN and automatically reset state.
 
+## 5. Change Tracking has per-stream state and reads changes from the table as it is now
+
+The `CHANGE_TRACKING` method has no global feed. Each tracked table has a state of its own with `state_type: change_tracking` and the change version to continue from. `CHANGETABLE` returns the keys of changed rows, and the connector joins them to the table: a row that is there is an upsert, a row that isn't is a delete, whatever `SYS_CHANGE_OPERATION` says. The rules that keep this from losing changes:
+
+- The version is saved before the first row of a snapshot is sent.
+- The change version is read alone, and nothing that depends on it is read for 100 ms. With `READ_COMMITTED_SNAPSHOT`, SQL Server can return a version up to 150 microseconds before the rows of its transaction can be read.
+- The changes have no upper bound. The emitted cursor is capped at the version which the sync saves.
+- An expired version raises no error in SQL Server, so the connector compares versions before and after each read.
+
+**Why this matters:** Each of these prevents a silent loss which tests with a quiet database don't show. Don't use snapshot isolation or `SYS_CHANGE_OPERATION` as a replacement for them.
+
 ## Reproducing bugs and testing
 
 See [CONTRIBUTING.md](CONTRIBUTING.md#reproducing-bugs-locally) for the merged local harness, troubleshooting, and comparison-mode guidance. The harness skills are

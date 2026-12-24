@@ -156,6 +156,15 @@ enum class InvalidCdcCursorPositionBehavior {
     RESET_SYNC,
 }
 
+data class ChangeTrackingIncrementalConfiguration(
+    val invalidChangeVersionBehavior: InvalidChangeVersionBehavior,
+) : IncrementalConfiguration
+
+enum class InvalidChangeVersionBehavior {
+    FAIL_SYNC,
+    RESET_SYNC,
+}
+
 @Singleton
 class MsSqlServerSourceConfigurationFactory
 @Inject
@@ -269,6 +278,14 @@ constructor(
                         maxIterationTransactions,
                     )
                 }
+                is ChangeTracking ->
+                    ChangeTrackingIncrementalConfiguration(
+                        if (incrementalSpec.invalidChangeVersionBehavior == "Re-sync data") {
+                            InvalidChangeVersionBehavior.RESET_SYNC
+                        } else {
+                            InvalidChangeVersionBehavior.FAIL_SYNC
+                        },
+                    )
             }
 
         val sshTunnel: SshTunnelMethodConfiguration? = pojo.getTunnelMethodValue()
