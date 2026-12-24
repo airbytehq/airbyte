@@ -86,7 +86,9 @@ spec:
           ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK) or Far East (AU, JP, SG). The
           connection check fails for a marketplace of another endpoint; set up a separate
           source for it. Orders are then requested for all these marketplaces, and reports and
-          Fulfillment Inbound shipments once per marketplace.
+          Fulfillment Inbound shipments once per marketplace. Add only marketplaces in which the
+          account sells: for a marketplace without data, the report streams request its whole
+          period again on every sync.
         type: array
         items:
           type: string
@@ -4175,6 +4177,19 @@ streams:
     streams:
       - $ref: "#/definitions/streams/get_xml_browse_tree_data"
         primary_key: ["browseNodeId", "marketplaceId"]
+        # Amazon takes the store of this report from the `MarketplaceId` report option, not from `marketplaceIds`, and
+        # returns the seller's default store without it:
+        # https://developer-docs.amazon.com/sp-api/docs/report-type-values-browse-tree
+        # So with several marketplaces each report names the marketplace of its slice. With a single marketplace the
+        # request stays as it was, without `reportOptions`.
+        retriever:
+          $ref: "#/definitions/streams/get_xml_browse_tree_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_xml_browse_tree_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_xml_browse_tree_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                MarketplaceId: '{{ stream_slice.get("marketplace_id", config["marketplace_id"]) }}'
   - $ref: "#/definitions/streams/get_xml_all_orders_data_by_order_date_general"
   - type: ConditionalStreams
     condition: "{{ config['marketplace_ids'] | length < 2 }}"

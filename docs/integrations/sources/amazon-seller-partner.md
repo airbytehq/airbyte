@@ -328,9 +328,10 @@ If **Additional Marketplaces** contains a marketplace of a different endpoint th
 Add only marketplaces in which the account is registered and sells.
 
 - **A marketplace Amazon refuses.** Amazon [answers with an error](https://developer-docs.amazon.com/sp-api/docs/authorization-errors) when the selling partner isn't registered in the marketplace of a request. `Orders` sends all marketplaces in one request, so one refused marketplace fails `Orders`, `OrderItems`, and the connection check. A refused marketplace may also stop a report stream for every marketplace, because the connector treats the refusal as a configuration error. For a Vendor account the connection check doesn't test the additional marketplaces.
-- **A marketplace without data.** Amazon [cancels](https://developer-docs.amazon.com/sp-api/docs/reports-faq) a report when it finds no data for it, and the connector skips cancelled reports. The cursor of that marketplace then doesn't move, so every sync may request its whole period again, at one report per minute.
+- **A marketplace without data.** The cursor of a marketplace moves only when a report returns rows. Amazon [cancels](https://developer-docs.amazon.com/sp-api/docs/reports-faq) a report when it finds no data for it, the connector skips cancelled reports, and a report that finishes without rows doesn't move the cursor either. For a marketplace without data, every sync therefore requests the whole period again, from your **Start Date** or from two years back at most. The [daily report streams](#daily-report-windows) request one report per day: `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_DATE`, and for Vendor accounts `GET_VENDOR_SALES_REPORT`, `GET_VENDOR_INVENTORY_REPORT`, `GET_VENDOR_TRAFFIC_REPORT`, `GET_VENDOR_NET_PURE_PRODUCT_MARGIN_REPORT`, and `GET_VENDOR_REAL_TIME_INVENTORY_REPORT`. For each of these streams that is up to 730 reports in every sync. The connector creates one report per minute, so one such stream alone can take more than 12 hours, and the other report streams wait, because they share that limit. The same applies to a source with a single marketplace.
 - **Reports with a request limit.** Amazon accepts some reports only a limited number of times in a period and [cancels](https://developer-docs.amazon.com/sp-api/docs/reports-faq) the requests above the limit. For example, it [accepts](https://developer-docs.amazon.com/sp-api/docs/report-type-values-fba) `GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA` once per day per seller and `GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL` 12 times every 8 hours per selling partner account. The connector requests each report once per marketplace and skips cancelled reports without an error, so the data of a marketplace may be missing for these reports.
-- **Reports that cover the whole account.** Amazon [says](https://developer-docs.amazon.com/sp-api/docs/reports-api-v2021-06-30-reference) a report contains the data of the requested marketplaces "unless the report type indicates otherwise". If a report type ignores the marketplace, its rows repeat once per marketplace, each time with another `marketplaceId`. Amazon doesn't list which report types these are.
+- **Reports Amazon doesn't offer in every marketplace.** Amazon's [report type pages](https://developer-docs.amazon.com/sp-api/docs/report-type-values) name the stores in which some reports are available. For example, `GET_FBA_INVENTORY_PLANNING_DATA` isn't available in NL, PL, SE, and BE. Amazon doesn't document how it answers a request for another store, so for an added marketplace such a stream may fail or stay empty.
+- **Reports that cover the whole account.** Amazon [says](https://developer-docs.amazon.com/sp-api/docs/reports-api-v2021-06-30-reference) a report contains the data of the requested marketplaces "unless the report type indicates otherwise", and doesn't list the report types that differ. If a report type ignores the marketplace, its rows repeat once per marketplace, each time with another `marketplaceId`. To check a report, compare `marketplaceId` with the column in which the report itself names the country or store of a row: `Country` and `Store` in `GET_LEDGER_DETAIL_VIEW_DATA`, `Store` in `GET_LEDGER_SUMMARY_VIEW_DATA`, `country` in `GET_AFN_INVENTORY_DATA_BY_COUNTRY`, `marketplace` in `GET_FBA_INVENTORY_PLANNING_DATA`, `country_code` in `GET_FBA_STORAGE_FEE_CHARGES_DATA`, `Country` in `GET_RESTOCK_INVENTORY_RECOMMENDATIONS_REPORT`, and `store` in `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA`. For `GET_XML_BROWSE_TREE_DATA`, see [Marketplace of a record](#marketplace-of-a-record).
 
 ### Marketplace of a record
 
@@ -345,24 +346,26 @@ Every stream that the connector requests for a marketplace has a field with that
 | `FbaInboundShipments` | `marketplaceId`, the marketplace the shipments were requested for | The connector requests the shipments once per marketplace. |
 | `FbaInboundShipmentItems` | `marketplaceId` of the shipment the item belongs to | Follows `FbaInboundShipments`. |
 
-These streams have no marketplace field, because Amazon takes no marketplace in the request and returns none with the record:
+Amazon takes the store of `GET_XML_BROWSE_TREE_DATA` from the `MarketplaceId` [report option](https://developer-docs.amazon.com/sp-api/docs/report-type-values-browse-tree), not from the requested marketplace. With additional marketplaces, the connector sends that option for each marketplace. With a single marketplace, the request is the same as before version 8.0.0 and has no such option, so Amazon returns the browse tree of the seller's default store, and `marketplaceId` is the marketplace selected in **Marketplace**.
+
+The connector adds no marketplace field to these streams, because Amazon takes no marketplace in their requests:
 
 - `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2`. The connector lists the settlement reports Amazon generated for the account instead of requesting a report for a marketplace. Amazon's rows name the marketplace in `marketplace-name`.
-- `ListFinancialEvents` and `ListFinancialEventGroups`.
+- `ListFinancialEvents` and `ListFinancialEventGroups`. The nested events of `ListFinancialEvents` name their marketplace where Amazon returns it, for example `MarketplaceName` in `ShipmentEventList` and `MarketplaceId` in `ServiceProviderCreditEventList`.
 - `VendorOrders`, `VendorOrdersStatus`, and `VendorDirectFulfillmentShipping`.
 
 `MarketplaceId` in `OrderItems` and `marketplaceId` in the report and Fulfillment Inbound streams are new in version 8.0.0. Only `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` had `marketplaceId` before. After you upgrade, refresh the source schema of a connection to add the new columns to the destination. Primary keys, cursors, and state don't change.
 
 ### Adding and removing marketplaces
 
-You can change **Additional Marketplaces** on a source that is already syncing. The connection keeps syncing without further steps:
+You can change **Additional Marketplaces** on a source that is already syncing. The connection keeps syncing, and only the five streams named under **Primary keys** need a step from you.
 
 - **Cursors.** When you add marketplaces, `Orders` and the report streams continue from their existing cursor for every marketplace. When you remove all additional marketplaces again, the report streams continue from the cursor of the marketplace selected in **Marketplace**.
 - **History of an added marketplace.** Because the streams continue from their cursor, an added marketplace is synced from that point on, not from your **Start Date**. To load its history, clear the streams you need it for. Clearing deletes the data of these streams from the destination, and the next sync reads every marketplace from the **Start Date**.
 - **Primary keys.** `listing-id` and `browseNodeId` identify a row within one marketplace. With additional marketplaces, the primary key of `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, and `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` is `listing-id` and `marketplaceId`, and the primary key of `GET_XML_BROWSE_TREE_DATA` is `browseNodeId` and `marketplaceId`. If you sync one of these five streams with a sync mode that deduplicates, refresh the source schema and clear that stream after you add the first additional marketplace or remove the last one. The primary keys of all other streams never change.
 - **More requests.** The number of report and Fulfillment Inbound requests is multiplied by the number of marketplaces, and all of them count toward the same Amazon rate limits. Expect report streams to take longer. See [Rate Limit issue for Report Streams](#rate-limit-issue-for-report-streams).
-- **Report options apply to every marketplace.** The connector sends the same [report options](#report-options) for each marketplace.
-- **Downgrades.** Versions before 8.0.0 can't read the per-marketplace state of the report streams and read them again from your **Start Date**. Before you downgrade a connector that has additional marketplaces, remove them and run one sync.
+- **Report options apply to every marketplace.** The connector sends the [report options](#report-options) you configure for each marketplace.
+- **Downgrades.** Versions before 8.0.0 can't read the per-marketplace state of the report streams and read them again from your **Start Date**. Before you downgrade a connector that has additional marketplaces, remove them and run one sync. If you upgrade again while they're still set, the report streams continue from the per-marketplace cursors they had before the downgrade and load again what the older version loaded after them.
 
 ## Report options
 
@@ -401,6 +404,7 @@ Some streams send report options that you don't configure. Anything you enter in
 | `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` | `dateGranularity: MONTH` and `asinGranularity` |
 | `GET_VENDOR_FORECASTING_FRESH_REPORT` | `sellingProgram: FRESH` |
 | `GET_VENDOR_FORECASTING_RETAIL_REPORT` | `sellingProgram: RETAIL` |
+| `GET_XML_BROWSE_TREE_DATA` | `MarketplaceId`, only with [additional marketplaces](#marketplace-of-a-record) |
 
 Both Vendor Forecasting streams read Amazon's single `GET_VENDOR_FORECASTING_REPORT` report type and differ only in the `sellingProgram` option they send.
 
@@ -441,8 +445,8 @@ From version 8.0.0, a report is reused only if it was created for exactly the re
 
 - **In-progress reports** (IN_QUEUE, IN_PROGRESS) are always reused regardless of age.
 - **Completed reports** (DONE) are reused only if `max_done_report_age_hours` is greater than 0 and the report was created within that time window. With the default value of `0`, a fresh report is always created.
-- **Cancelled reports** (CANCELLED) are reused and silently skipped. The connector does not retry cancelled reports — the sync continues with the next date slice and the cursor state is not advanced, so the same period will be retried on the next sync.
-- **Failed reports** (FATAL) are reused and handled by the connector's retry logic.
+- **Cancelled reports** (CANCELLED) are never reused. The connector creates a new report, in case data is available now. A report that is cancelled while the connector waits for it is skipped without a retry — the sync continues with the next date slice and the cursor state is not advanced, so the same period will be retried on the next sync.
+- **Failed reports** (FATAL) are never reused. The connector creates a new report, and a report that fails while the connector waits for it is handled by the connector's retry logic. See [Reports failing with FATAL status](#reports-failing-with-fatal-status).
 
 If the pre-check fails for any reason (network error, API error), the connector falls back to creating a new report normally.
 
@@ -454,7 +458,7 @@ According to the [Amazon SP-API documentation](https://developer-docs.amazon.com
 2. **Manual cancellation** — A user or application explicitly cancels a report via the [cancelReport](https://developer-docs.amazon.com/sp-api/reference/cancelreport) API before processing completes.
 
 :::caution
-**If a report is manually cancelled, data for that time period will be skipped.** The connector treats all CANCELLED reports the same way — it skips the report without retrying or fetching records. If you or another application cancels a report that was being processed by the connector, the data for that report's date range will not be synced. The cursor state is not advanced, so the connector will attempt to create a new report for the same period on the next sync, but if the cancelled report is still the most recent match, it will be skipped again until it ages out of the report list.
+**If a report is manually cancelled, data for that time period will be skipped.** The connector treats all CANCELLED reports the same way — it skips the report without retrying or fetching records. If you or another application cancels a report that was being processed by the connector, the data for that report's date range will not be synced. The cursor state is not advanced, so the connector creates a new report for the same period on the next sync.
 
 To avoid data loss, do not manually cancel reports that are being used by Airbyte syncs.
 :::

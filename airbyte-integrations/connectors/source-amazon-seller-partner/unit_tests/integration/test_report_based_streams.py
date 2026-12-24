@@ -2422,6 +2422,13 @@ class TestAdditionalMarketplaces:
     cursor_field = "dataEndTime"
     us_marketplace_id = MARKETPLACE_ID
     ca_marketplace_id = "A2EUQ1WTGCTBG2"
+    # A GET_XML_BROWSE_TREE_DATA report with two browse nodes.
+    browse_tree_document = (
+        "<Result>"
+        "<Node><browseNodeId>1000</browseNodeId><browseNodeName>Books</browseNodeName><hasChildren>false</hasChildren></Node>"
+        "<Node><browseNodeId>2000</browseNodeId><browseNodeName>Music</browseNodeName><hasChildren>false</hasChildren></Node>"
+        "</Result>"
+    )
 
     @staticmethod
     def _read(
@@ -2442,11 +2449,18 @@ class TestAdditionalMarketplaces:
 
     @staticmethod
     def _mock_report(
-        http_mocker: HttpMocker, stream_name: str, create_report_request_body: dict, data_format: str = "csv", report_suffix: str = ""
+        http_mocker: HttpMocker,
+        stream_name: str,
+        create_report_request_body: dict,
+        data_format: str = "csv",
+        report_suffix: str = "",
+        processing_status: ReportProcessingStatus = ReportProcessingStatus.DONE,
+        document: Optional[str] = None,
     ) -> None:
         """
         Mocks a report from its creation to its download. The report is identified by the marketplace it is requested for,
-        and by `report_suffix` when a test requests more than one report for a marketplace.
+        and by `report_suffix` when a test requests more than one report for a marketplace. A report that is not DONE has
+        no document to download. `document` is the content of the report, by default the response template of the stream.
         """
         marketplace = create_report_request_body["marketplaceIds"][0].lower() + report_suffix
         report_id = f"report-{marketplace}"
@@ -2456,6 +2470,12 @@ class TestAdditionalMarketplaces:
             _create_report_request(stream_name).with_body(create_report_request_body).build(),
             _create_report_response(report_id),
         )
+        if processing_status != ReportProcessingStatus.DONE:
+            http_mocker.get(
+                _check_report_status_request(report_id).build(),
+                _check_report_status_response(stream_name, processing_status=processing_status),
+            )
+            return
         http_mocker.get(
             _check_report_status_request(report_id).build(),
             _check_report_status_response(stream_name, report_document_id=report_document_id),
@@ -2464,10 +2484,11 @@ class TestAdditionalMarketplaces:
             _get_document_download_url_request(report_document_id).build(),
             _get_document_download_url_response(document_download_url, report_document_id),
         )
-        http_mocker.get(
-            _download_document_request(document_download_url).build(),
-            _download_document_response(stream_name, data_format=data_format),
-        )
+        if document is None:
+            document_response = _download_document_response(stream_name, data_format=data_format)
+        else:
+            document_response = HttpResponse(body=document, status_code=HTTPStatus.OK)
+        http_mocker.get(_download_document_request(document_download_url).build(), document_response)
 
     @staticmethod
     def _mock_auth_and_report_lookup(http_mocker: HttpMocker) -> None:
@@ -2790,3 +2811,119 @@ class TestAdditionalMarketplaces:
             self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
             self.ca_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
         }
+
+    @pytest.mark.parametrize(
+        "report_without_data",
+        [
+            pytest.param({"processing_status": ReportProcessingStatus.CANCELLED}, id="cancelled_report"),
+            pytest.param({"document": "amazon-order-id\tsku\n"}, id="done_report_without_rows"),
+        ],
+    )
+    @HttpMocker()
+    def test_given_marketplace_without_data_when_read_then_its_cursor_does_not_move(
+        self, report_without_data: dict, http_mocker: HttpMocker
+    ) -> None:
+        """
+        Amazon cancels a report it has no data for, or finishes it without rows. Neither is an error, and the marketplace
+        that has data is read. But the marketplace without data keeps its cursor at the start date, so the next sync
+        requests its whole period again.
+        """
+        http_mocker.clear_all_matchers()
+        self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.us_marketplace_id))
+        self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.ca_marketplace_id), **report_without_data)
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
+
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS}
+        assert len(output.errors) == 0
+        cursors = self._cursors_per_marketplace(output)
+        assert pendulum.parse(cursors[self.us_marketplace_id][self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+        assert pendulum.parse(cursors[self.ca_marketplace_id][self.cursor_field]) == pendulum.parse(CONFIG_START_DATE)
+
+    @HttpMocker()
+    def test_given_additional_marketplaces_when_read_seller_feedback_then_dates_are_read_in_the_format_of_each_marketplace(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        Amazon writes the dates of this report in the format of the marketplace: month first for the US, day first for
+        Canada. Neither date below can be read in the format of the other marketplace.
+        """
+        stream_name = "GET_SELLER_FEEDBACK_DATA"
+        header = "Date\tRating\tComments\tYour Response\tOrder ID\tRater Email\n"
+        documents = {
+            self.us_marketplace_id: header + "01/20/23\t5\tGreat\t\torder-us\t\n",
+            self.ca_marketplace_id: header + "20/01/23\t4\tGood\t\torder-ca\t\n",
+        }
+        http_mocker.clear_all_matchers()
+        for marketplace_id, document in documents.items():
+            create_report_request_body = {**self._create_report_request_body(marketplace_id), "reportType": stream_name}
+            self._mock_report(http_mocker, stream_name, create_report_request_body, document=document)
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(stream_name, config().with_additional_marketplaces(["CA"]))
+
+        records = [record.record.data for record in output.records]
+        assert len(records) == 2
+        dates = {(record["marketplaceId"], record["order_id"]): record["date"] for record in records}
+        assert dates == {(self.us_marketplace_id, "order-us"): "2023-01-20", (self.ca_marketplace_id, "order-ca"): "2023-01-20"}
+
+    @HttpMocker()
+    def test_given_additional_marketplaces_when_read_browse_tree_then_each_report_names_the_store_of_its_marketplace(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        Amazon takes the store of this report from the `MarketplaceId` report option, not from `marketplaceIds`, so each
+        report has to name its marketplace there. A browse node id identifies a node within one marketplace, so with
+        several marketplaces the primary key of the stream includes the marketplace.
+        """
+        stream_name = "GET_XML_BROWSE_TREE_DATA"
+        marketplace_ids = (self.us_marketplace_id, self.ca_marketplace_id)
+        http_mocker.clear_all_matchers()
+        for marketplace_id in marketplace_ids:
+            create_report_request_body = {
+                **self._create_report_request_body(marketplace_id),
+                "reportType": stream_name,
+                "reportOptions": {"MarketplaceId": marketplace_id},
+            }
+            self._mock_report(http_mocker, stream_name, create_report_request_body, document=self.browse_tree_document)
+        self._mock_auth_and_report_lookup(http_mocker)
+        config_builder = config().with_additional_marketplaces(["CA"])
+
+        output = self._read(stream_name, config_builder)
+
+        # Both marketplaces have the same browse node ids, which only the marketplace tells apart.
+        browse_nodes = sorted((record.record.data["browseNodeId"], record.record.data["marketplaceId"]) for record in output.records)
+        assert browse_nodes == sorted((node_id, marketplace_id) for node_id in ("1000", "2000") for marketplace_id in marketplace_ids)
+        stream = get_stream_by_name(stream_name, config_builder.build())
+        assert stream.as_airbyte_stream().source_defined_primary_key == [["browseNodeId"], ["marketplaceId"]]
+
+    @HttpMocker()
+    def test_given_single_marketplace_when_read_browse_tree_then_request_body_is_unchanged(self, http_mocker: HttpMocker) -> None:
+        """
+        With a single marketplace the request for the browse tree is what it was before `additional_marketplaces` existed.
+        The request builder mocks the body as a string, which is compared byte for byte and has no `reportOptions`.
+        """
+        stream_name = "GET_XML_BROWSE_TREE_DATA"
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+        http_mocker.post(_create_report_request(stream_name).build(), _create_report_response(_REPORT_ID))
+        http_mocker.get(
+            _check_report_status_request(_REPORT_ID).build(),
+            _check_report_status_response(stream_name, report_document_id=_REPORT_DOCUMENT_ID),
+        )
+        http_mocker.get(
+            _get_document_download_url_request(_REPORT_DOCUMENT_ID).build(),
+            _get_document_download_url_response(_DOCUMENT_DOWNLOAD_URL, _REPORT_DOCUMENT_ID),
+        )
+        http_mocker.get(
+            _download_document_request(_DOCUMENT_DOWNLOAD_URL).build(),
+            HttpResponse(body=self.browse_tree_document, status_code=HTTPStatus.OK),
+        )
+
+        output = self._read(stream_name, config())
+
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: 2}
+        stream = get_stream_by_name(stream_name, config().build())
+        assert stream.as_airbyte_stream().source_defined_primary_key == [["browseNodeId"]]

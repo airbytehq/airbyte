@@ -86,6 +86,7 @@ PRIMARY_KEYS_THAT_NEVER_CHANGE = {
 
 ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/orders/v0/orders"
 ORDER_ITEMS_URL = re.compile(r"https://sellingpartnerapi-na\.amazon\.com/orders/v0/orders/[^/?]+/orderItems", re.IGNORECASE)
+VENDOR_ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/vendor/orders/v1/purchaseOrders"
 
 
 def _config_builder(region: str = "US", additional_marketplaces: Optional[List[str]] = None, account_type: str = "Seller") -> ConfigBuilder:
@@ -264,6 +265,50 @@ class TestConfig:
     @pytest.mark.parametrize("marketplace_ids", [[], [US], ["not-a-marketplace"], None, US])
     def test_a_single_marketplace_is_never_rejected(self, marketplace_ids):
         ValidateMarketplacesShareEndpoint().validate(marketplace_ids)
+
+
+class TestVendorConnectionCheck:
+    """
+    The connection check of a Vendor account reads VendorOrders, which takes no marketplace. So the check validates the
+    additional marketplaces, but does not request anything for them.
+    """
+
+    @pytest.mark.parametrize(
+        "additional_marketplaces",
+        [
+            pytest.param(None, id="option_not_set"),
+            pytest.param(["CA", "MX"], id="additional_marketplaces"),
+        ],
+    )
+    @freeze_time(NOW.isoformat())
+    def test_given_vendor_account_when_check_then_only_vendor_orders_are_requested(self, requests_mock, additional_marketplaces):
+        requests_mock.register_uri(
+            "POST",
+            "https://api.amazon.com/auth/o2/token",
+            status_code=200,
+            json={"access_token": "access_token", "expires_in": "3600"},
+        )
+        # Any other request, such as a report of an additional marketplace, has no mock and would fail the check.
+        vendor_orders_mock = requests_mock.register_uri(
+            "GET", VENDOR_ORDERS_URL, status_code=200, json={"payload": {"orders": [{"purchaseOrderNumber": "PO-1"}]}}
+        )
+        source = get_source(_config("US", additional_marketplaces, account_type="Vendor"))
+
+        result = source.check(logger, source._config)
+
+        assert result.status == Status.SUCCEEDED
+        assert vendor_orders_mock.called
+        for request in vendor_orders_mock.request_history:
+            assert sorted(parse_qs(urlparse(request.url).query)) == ["changedAfter", "changedBefore"]
+
+    def test_given_vendor_account_with_marketplaces_of_another_endpoint_when_check_then_config_error(self):
+        source = get_source(_config("US", ["DE"], account_type="Vendor"))
+
+        with pytest.raises(AirbyteTracedException) as error:
+            source.check(logger, source._config)
+
+        assert error.value.failure_type == FailureType.config_error
+        assert f"DE ({DE}) is served by the Europe endpoint" in error.value.message
 
 
 def _mock_orders_api(requests_mock):

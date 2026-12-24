@@ -4,7 +4,7 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 ## Upgrading to 8.0.0
 
-Version 8.0.0 lets one source sync several marketplaces and adds the marketplace to the records. **You don't need to do anything for your syncs to continue.** For an existing connection the requests, the state, the primary keys, and the connection check stay as they are, and no stream has to be cleared.
+Version 8.0.0 lets one source sync several marketplaces and adds the marketplace to the records. **You don't need to do anything for your syncs to continue.** For an existing connection the requests, the state, the primary keys, and the connection check stay as they are, and no stream has to be cleared. The requests have one exception: a report that another client created for several marketplaces at once is no longer [reused](/integrations/sources/amazon-seller-partner#report-reuse), so the connector creates a report of its own.
 
 This is a major version because it brings several additions at once. None of them changes the data, the state, or the primary keys of an existing connection.
 
@@ -17,7 +17,7 @@ This is a major version because it brings several additions at once. None of the
 
 ### Who is affected
 
-- **Every connection** can get the new columns. They're added to the destination after you refresh the source schema. If you don't refresh it, the connection keeps syncing the columns it had.
+- **Every connection** gets the new columns. They're added to the destination after you refresh the source schema, or without a refresh if the connection [propagates schema changes](/platform/using-airbyte/schema-change-management). Until then, the connection keeps syncing the columns it had. Rows loaded before the upgrade keep an empty marketplace column.
 - **Connections that set Additional Marketplaces** and sync `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` and `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates. `listing-id` and `browseNodeId` identify a row within one marketplace, so with more than one marketplace the primary key of these five streams also includes `marketplaceId`.
 
 ### Steps to upgrade
@@ -27,13 +27,13 @@ This is a major version because it brings several additions at once. None of the
 
 Only if you add marketplaces in **Additional Marketplaces**, now or later:
 
-1. Add only marketplaces in which the account is registered. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
+1. Add only marketplaces in which the account is registered and sells. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
 2. If the connection syncs one of the five streams above with a sync mode that deduplicates, refresh the source schema again and clear that stream. Do the same if you later remove the last additional marketplace. Clearing a stream deletes its data in the destination before the next sync loads it again.
 3. An added marketplace is synced from the current cursor of each stream. To load its history, clear the streams you need it for.
 
 ### Downgrading
 
-A connector downgraded below 8.0.0 while **Additional Marketplaces** is set can't read the per-marketplace state of the report streams and reads them again from your **Start Date**. Remove the additional marketplaces and run one sync before you downgrade.
+A connector downgraded below 8.0.0 while **Additional Marketplaces** is set can't read the per-marketplace state of the report streams and reads them again from your **Start Date**. Remove the additional marketplaces and run one sync before you downgrade. If you upgrade again while they're still set, the report streams continue from the per-marketplace cursors they had before the downgrade and load again what the older version loaded after them.
 
 ## Upgrading to 7.0.0
 
