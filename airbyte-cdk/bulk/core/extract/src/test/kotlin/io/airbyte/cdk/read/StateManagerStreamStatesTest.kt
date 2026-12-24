@@ -2,6 +2,7 @@
 package io.airbyte.cdk.read
 
 import com.fasterxml.jackson.databind.JsonNode
+import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.StreamIdentifier
 import io.airbyte.cdk.command.InputState
 import io.airbyte.cdk.command.SourceConfiguration
@@ -197,6 +198,70 @@ class StateManagerStreamStatesTest {
             checkpoint.map { Jsons.valueToTree<JsonNode>(it) },
         )
         Assertions.assertEquals(emptyList<AirbyteStateMessage>(), stateManager.checkpoint())
+    }
+
+    @Test
+    @Property(
+        name = "airbyte.connector.catalog.json",
+        value =
+            """
+{"streams": [{
+    "stream": $STREAM,
+    "sync_mode": "incremental",
+    "cursor_field": ["TS"],
+    "primary_key": [["ID"]],
+    "destination_sync_mode": "overwrite"
+}]}""",
+    )
+    @Property(
+        name = "airbyte.connector.state.json",
+        value =
+            """
+{"type": "GLOBAL", "global": {
+    "shared_state": { "cdc": "starting" },
+    "stream_states": [{
+        "stream_descriptor": { "name": "EVENTS", "namespace": "PUBLIC" },
+        "stream_state": { "primary_key": {} }
+}]}}""",
+    )
+    fun testGlobalStateThrows() {
+        assertGlobalStateThrows()
+    }
+
+    /** A CDC connection has GLOBAL state even when all of its streams are in full refresh. */
+    @Test
+    @Property(
+        name = "airbyte.connector.catalog.json",
+        value =
+            """
+{"streams": [{
+    "stream": $STREAM,
+    "sync_mode": "full_refresh",
+    "primary_key": [["ID"]],
+    "destination_sync_mode": "overwrite"
+}]}""",
+    )
+    @Property(
+        name = "airbyte.connector.state.json",
+        value =
+            """
+{"type": "GLOBAL", "global": {
+    "shared_state": { "cdc": "starting" },
+    "stream_states": [{
+        "stream_descriptor": { "name": "EVENTS", "namespace": "PUBLIC" },
+        "stream_state": { "full_refresh": "ongoing" }
+}]}}""",
+    )
+    fun testGlobalStateOfFullRefreshThrows() {
+        assertGlobalStateThrows()
+    }
+
+    private fun assertGlobalStateThrows() {
+        val exception = Assertions.assertThrows(ConfigErrorException::class.java) { stateManager }
+        val message: String = exception.message!!
+        Assertions.assertTrue(message.contains("not configured to use global state"), message)
+        Assertions.assertTrue(message.contains("replication method was changed from CDC"), message)
+        Assertions.assertTrue(message.contains("Clear the connection's data"), message)
     }
 
     private fun prelude(
