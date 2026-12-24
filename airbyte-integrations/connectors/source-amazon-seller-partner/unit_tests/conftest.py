@@ -78,6 +78,10 @@ def no_requests_cache(mocker) -> None:
     cache that can outlive a test. A cached response never reaches the HTTP mock, so a test that looks at the requests
     of such a stream would not see a request an earlier test has already sent.
 
+    The cache also uses one SQLite connection for all threads of a read, and the CDK version the unit tests are pinned
+    to reads from it without a lock. A test that reads such a stream in several threads at once, as FbaInboundShipments
+    with one partition per marketplace, could fail or crash the test process.
+
     The session of the CDK inherits from `requests_cache.CacheMixin` and not from `requests_cache.CachedSession`, so the
     mixin is what is patched.
     """

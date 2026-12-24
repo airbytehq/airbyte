@@ -596,14 +596,25 @@ class TestPartitionsAndState:
         assert with_migration == expected
         assert with_migration
 
-    def test_every_stream_requested_per_marketplace_takes_the_marketplace_from_its_slice(self, listed_streams):
+    @pytest.mark.parametrize(
+        "marketplace_ids, partition, expected_marketplace_id",
+        [
+            pytest.param([US, CA], {"marketplace_id": CA}, CA, id="slice_of_an_additional_marketplace"),
+            pytest.param([US], {}, US, id="slice_of_a_single_marketplace"),
+        ],
+    )
+    def test_every_stream_requested_per_marketplace_takes_the_marketplace_from_its_slice_or_else_from_region(
+        self, listed_streams, marketplace_ids, partition, expected_marketplace_id
+    ):
         """
         Every stream repeats the expressions for the marketplace of its request and of its records. Each of them is
         evaluated here for the slice of an additional marketplace. A stream that took the marketplace from the config
-        instead would request and label the marketplace of `region` once per marketplace, without any error.
+        instead would request and label the marketplace of `region` once per marketplace, without any error. Each of them
+        is evaluated again for a source with a single marketplace, whose slice has no marketplace: there a stream has to
+        take the marketplace of `region`, as it did before the option existed.
         """
-        config = {"marketplace_id": US, "marketplace_ids": [US, CA]}
-        stream_slice = StreamSlice(partition={"marketplace_id": CA}, cursor_slice={})
+        config = {"marketplace_id": US, "marketplace_ids": marketplace_ids}
+        stream_slice = StreamSlice(partition=partition, cursor_slice={})
 
         def evaluate(expression: str) -> Any:
             return InterpolatedString.create(expression, parameters={}).eval(config, stream_slice=stream_slice)
@@ -614,13 +625,13 @@ class TestPartitionsAndState:
             name, retriever = stream["name"], stream["retriever"]
             if "creation_requester" in retriever:
                 body = retriever["creation_requester"]["request_body_json"]
-                assert evaluate(body["marketplaceIds"]) == [CA], name
+                assert evaluate(body["marketplaceIds"]) == [expected_marketplace_id], name
                 report_options = body.get("reportOptions")
                 if isinstance(report_options, dict) and "MarketplaceId" in report_options:
-                    assert evaluate(report_options["MarketplaceId"]) == CA, name
+                    assert evaluate(report_options["MarketplaceId"]) == expected_marketplace_id, name
                     with_marketplace_report_option.append(name)
             else:
-                assert evaluate(retriever["requester"]["request_parameters"]["MarketplaceId"]) == CA, name
+                assert evaluate(retriever["requester"]["request_parameters"]["MarketplaceId"]) == expected_marketplace_id, name
             added_marketplaces = [
                 evaluate(added_field["value"])
                 for transformation in stream.get("transformations", [])
@@ -628,7 +639,7 @@ class TestPartitionsAndState:
                 for added_field in transformation["fields"]
                 if added_field["path"] == ["marketplaceId"]
             ]
-            assert added_marketplaces == [CA], name
+            assert added_marketplaces == [expected_marketplace_id], name
 
         names = [stream["name"] for stream in streams]
         assert "FbaInboundShipments" in names and "GET_VENDOR_SALES_REPORT" in names

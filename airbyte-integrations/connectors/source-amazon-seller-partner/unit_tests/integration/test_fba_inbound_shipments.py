@@ -7,6 +7,7 @@ from typing import Optional
 
 import freezegun
 import pendulum
+import pytest
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
@@ -202,6 +203,7 @@ class TestFbaInboundShipments:
         assert len(output.records) == 1
         assert output.records[0].record.data["marketplaceId"] == MARKETPLACE_ID
 
+    @pytest.mark.usefixtures("no_requests_cache")
     @HttpMocker()
     def test_given_additional_marketplaces_when_read_then_request_shipments_of_each_marketplace(self, http_mocker: HttpMocker) -> None:
         mock_auth(http_mocker)
