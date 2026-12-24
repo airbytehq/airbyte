@@ -1,5 +1,20 @@
 # Klaus API
 
+:::warning
+
+## Deprecation Notice
+
+The Klaus API source connector is archived. It is no longer available in the Airbyte Cloud and Open Source connector catalogs.
+
+Klaus is now Zendesk QA. The API host that this connector uses, `kibbles.klausapp.com`, redirects all requests to the Zendesk website. Existing connections cannot sync data, and new credentials do not fix this.
+
+### Recommended Actions
+
+- Disable your existing Klaus API connections.
+- To sync this data, build a custom connector for the [Zendesk QA Export API](https://developer.zendesk.com/api-reference/qa/export/) with the [Connector Builder](https://docs.airbyte.com/platform/connector-development/connector-builder-ui/overview). The Zendesk QA Export API uses different paths and needs your Zendesk subdomain.
+
+:::
+
 ## Sync overview
 
 The Klaus API source supports both Full Refresh only.
@@ -38,6 +53,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                        |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------- |
+| 0.2.15 | 2027-01-04 | [94642](https://github.com/airbytehq/airbyte/pull/94642) | Archive the connector because the Klaus API host is retired |
 | 0.2.14 | 2026-12-21 | [91394](https://github.com/airbytehq/airbyte/pull/91394) | Update to source-declarative-manifest base image 7.52.0 (airbyte-cdk 7.x) |
 | 0.2.13 | 2025-05-24 | [60703](https://github.com/airbytehq/airbyte/pull/60703) | Update dependencies |
 | 0.2.12 | 2025-05-10 | [59813](https://github.com/airbytehq/airbyte/pull/59813) | Update dependencies |
