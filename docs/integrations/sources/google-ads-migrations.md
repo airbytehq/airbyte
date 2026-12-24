@@ -2,6 +2,60 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 # Google Ads Migration Guide
 
+## Upgrading to 7.0.0
+
+:::danger Risk of permanent data loss
+If you use the values of `campaign.video_brand_safety_suitability` in the `campaign` stream, copy them before you upgrade, and before January 29, 2027 at the latest. Google no longer returns this field, so a new sync can't restore the values.
+:::
+
+Google turns off Google Ads API v23 in February 2027. Connector versions earlier than 7.0.0 stop working then. Version 7.0.0 upgrades the API from v23 to v26, and Google removed some fields and resources between these versions.
+
+On Airbyte Cloud, connections that still use an earlier version on January 29, 2027 are upgraded automatically. Upgrade and complete the steps in [Action required](#action-required) before that date.
+
+### Who is affected
+
+- You sync the `campaign` stream and use its `campaign.video_brand_safety_suitability` field.
+- You have a custom query that uses an item in the [table of removed items](#items-that-google-removed). Its syncs fail until you edit it.
+- You have a custom query that selects `change_event.old_resource`, `change_event.new_resource` or `local_services_lead.contact_details`. Its syncs still succeed, but these objects no longer contain the fields that Google removed.
+
+If none of these applies to you, you don't need to do anything. Stream names, primary keys, cursors, field types and the state format don't change.
+
+### Change in the `campaign` stream
+
+The `campaign` stream no longer has the `campaign.video_brand_safety_suitability` field. New records don't contain it. After you refresh the source schema, your destination can remove the column and its existing values.
+
+Google has no replacement for a single campaign. The field `customer.video_brand_safety_suitability` has the setting for the whole account. The built-in `customer` stream doesn't have this field, but you can select it in a custom query.
+
+### Items that Google removed
+
+A custom query that uses one of these items fails with a configuration error. The connection test and schema discovery don't report the problem.
+
+| Removed item | Removed in | Replacement |
+| :--- | :--- | :--- |
+| `campaign.video_brand_safety_suitability` | v24 | None for a campaign. `customer.video_brand_safety_suitability` has the setting for the account. |
+| `segments.click_type` in a query on `ad_group_asset`, `campaign_asset` or `customer_asset` | v24 | None |
+| `segments.ad_sub_network_type` in a query on `campaign_budget` | v24 | None |
+| Value `LOYALTY_SIGN_UPS` of `user_list_customer_type.customer_type_category` in a `WHERE` clause | v24 | None |
+| `campaign_lifecycle_goal` | v25 | Fields under `campaign_goal_config.campaign_new_customer_acquisition_settings`. The field names and enum values are different. |
+| `customer_lifecycle_goal` | v25 | Fields under `goal.new_customer_acquisition_goal_settings`. The field names are different. |
+| `ad_group_bid_modifier.hotel_advance_booking_window.min_days`, `.max_days` | v26 | `ad_group_bid_modifier.advance_booking_window.min_days`, `.max_days` |
+| `ad_group_bid_modifier.hotel_check_in_date_range.start_date`, `.end_date` | v26 | `ad_group_bid_modifier.start_date_range.start_date`, `.end_date` |
+| `ad_group_bid_modifier.hotel_check_in_day.day_of_week` | v26 | `ad_group_bid_modifier.start_day_of_week.day_of_week` |
+| `ad_group_bid_modifier.hotel_date_selection_type.type` | v26 | `ad_group_bid_modifier.user_set_dates.type` |
+| `ad_group_bid_modifier.hotel_length_of_stay.min_nights`, `.max_nights` | v26 | `ad_group_bid_modifier.length_of_booking.min_days`, `.max_days` |
+| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.effective_enablement_setting`. The value is `ON` or `OFF` instead of `true` or `false`. Don't use `enablement_setting`, because it can be empty when the setting is on. |
+
+For `local_services_lead.contact_details`, Google removed `email` in v25. The objects `change_event.old_resource` and `change_event.new_resource` contain copies of other resources, so they lose the fields that Google removed from those resources.
+
+### Action required
+
+1. Before you upgrade, copy the values of `campaign.video_brand_safety_suitability` if you need them.
+2. Compare your custom queries with the table. Remove each removed item, or use its replacement. Most replacements exist only in v26, so edit the query immediately after the upgrade. You can use the [query validator](https://developers.google.com/google-ads/api/fields/v26/query_validator) to check it.
+3. Refresh the source schema if you sync the `campaign` stream or if you changed the fields of a custom query.
+4. Update the downstream models and dashboards that use a removed or replaced field.
+
+For the general upgrade steps, see the [connector upgrade guide](#connector-upgrade-guide). Skip its step to clear data: this version doesn't need it, and if you clear the `campaign` stream, you lose the existing values of the removed field.
+
 ## Upgrading to 6.0.0
 
 :::danger Risk of permanent data loss
@@ -39,7 +93,7 @@ You don't need to refresh the source schema or reset affected streams for this c
 - **Full Refresh | Overwrite sync mode**: destination data is rebuilt from the connector's current output. After this update, records older than 37 months are no longer emitted and can be overwritten or removed from the destination. Store any historical data older than 37 months before upgrading if you need to keep it.
 - **Incremental | Append or Incremental | Append + Deduped sync modes**: existing deduplicated destination records older than 37 months are not overwritten by this connector change because the sync mode preserves prior records. This preservation is due to the selected sync mode; after upgrading, the connector can no longer sync those older records.
 
-<MigrationGuide />
+For the general upgrade steps, see the [connector upgrade guide](#connector-upgrade-guide).
 
 ## Upgrading to 5.0.0
 
@@ -113,7 +167,7 @@ Users syncing the `campaign_bidding_strategy` or `ad_group_bidding_strategy` str
 
 After upgrading, refresh the source schema and clear data for the affected streams to ensure uninterrupted syncs.
 
-<MigrationGuide />
+For the general upgrade steps, see the [connector upgrade guide](#connector-upgrade-guide).
 
 ## Upgrading to 4.0.0
 
@@ -219,3 +273,7 @@ Users should:
 ## Upgrading to 1.0.0
 
 This release introduced fixes to the creation of custom query schemas. For instance, the field ad_group_ad.ad.final_urls in the custom query has had its type changed from `{"type": "string"}` to `{"type": ["null", "array"], "items": {"type": "string"}}`. Users should refresh the source schema and reset affected streams after upgrading to ensure uninterrupted syncs.
+
+## Connector upgrade guide
+
+<MigrationGuide />

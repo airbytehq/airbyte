@@ -10,7 +10,7 @@ from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 
 
 MANIFEST_PATH = Path(__file__).parent.parent.parent / "source_google_ads" / "manifest.yaml"
-API_BASE = "https://googleads.googleapis.com/v23"
+API_BASE = "https://googleads.googleapis.com/v26"
 OAUTH_URL = "https://www.googleapis.com/oauth2/v3/token"
 
 REPORT_MAPPING = {
@@ -104,7 +104,7 @@ def build_google_ads_query_error_response(query_error: str, message: str, wrap_i
             "status": "INVALID_ARGUMENT",
             "details": [
                 {
-                    "@type": "type.googleapis.com/google.ads.googleads.v23.errors.GoogleAdsFailure",
+                    "@type": "type.googleapis.com/google.ads.googleads.v26.errors.GoogleAdsFailure",
                     "errors": [{"errorCode": {"queryError": query_error}, "message": message}],
                     "requestId": "test-request-id",
                 }

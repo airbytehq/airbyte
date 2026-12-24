@@ -24,6 +24,12 @@ Custom GAQL queries become streams through the `ConfigComponentsResolver` in `cu
 - **Cursor values are pasted as text.** The custom query cursor mappings paste `conversion_window_days`, `start_date` and `end_date` into the cursor definition. `_validate_cursor_values` repeats the spec's rules for them (the two date patterns from `spec.json`, and a number for the conversion window), so a change to those spec patterns needs the same change there.
 - **The validation runs in `SourceGoogleAds.streams()` and `SourceGoogleAds.check()`.** `streams()` runs it before `super().streams()` and reads `self._config`, because `ConcurrentDeclarativeSource.streams()` builds the streams from the source's own config, not from its `config` argument. `check()` runs the same two validators before `super().check()` and returns the config error's own message: raised while the streams are built, the error would reach the connection test wrapped in `CheckStream`'s message for a failure to discover streams. If the `streams()` override is removed, the validation must move with it so that it still runs before any custom query stream is built.
 
+## Fields that Google removed from the API
+
+The built-in queries select every field that the schema of the stream declares, and Google Ads rejects a whole query with HTTP 400 if it selects one unknown field. When you change the API version, remove each field that Google removed from the schemas in `manifest.yaml`. That is a breaking change. `unit_tests/test_google_ads.py::test_built_in_queries_select_only_fields_that_the_api_version_has` compares every schema field with the library's `GoogleAdsRow` and fails if a schema still declares a removed field.
+
+That test compares field names only. Google can also keep a field but forbid it in a query on one resource, for example `segments.click_type` on `campaign_asset` since v24. Read every built-in stream live after an API upgrade.
+
 ## Incremental Stream Considerations
 
 The Google Ads API supports date-based segmentation in GAQL queries. The 19 incremental report streams share `incremental_stream_base` in the manifest (12 of them through `incremental_non_manager_stream_base`): a `DatetimeBasedCursor` on `segments.date` with `datetime_format: "%Y-%m-%d"`, `cursor_granularity: P1D` and `step: P14D` (`click_view` steps `P1D`), partitioned per customer account by a `SubstreamPartitionRouter` over `customer_client` (`customer_client_non_manager` for the non-manager base), so each customer keeps its own cursor.
