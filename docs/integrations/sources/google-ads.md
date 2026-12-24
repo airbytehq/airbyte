@@ -341,26 +341,9 @@ Google Ads doesn't allow [metrics](https://developers.google.com/google-ads/api/
 Google Ads rejected the custom query for stream 'my_custom_stream': Unrecognized field in the query: 'asset_group_asset.performance_label'. Correct or remove the invalid field or clause in the custom query configuration.
 ```
 
-Starting in version 6.3.0, the connector uses Google Ads API v26. Google removed these items between v23 and v26. The connection test and schema discovery don't report a custom query that uses one of them, but its syncs fail with the error above until you edit the query:
+Starting in version 7.0.0, the connector uses Google Ads API v26. Google removed some fields, resources and combinations between v23 and v26. The connection test and schema discovery don't report a custom query that uses one of them, but its syncs fail with the error above until you edit the query. The [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700) lists the removed items and their replacements.
 
-| Removed item | Removed in | Replacement |
-|:---|:---|:---|
-| `campaign.video_brand_safety_suitability` | v24 | None for a campaign. `customer.video_brand_safety_suitability` has the setting for the account. |
-| `segments.click_type` in a query on `ad_group_asset`, `campaign_asset` or `customer_asset` | v24 | None |
-| `segments.ad_sub_network_type` in a query on `campaign_budget` | v24 | None |
-| Value `LOYALTY_SIGN_UPS` of `user_list_customer_type.customer_type_category` in a `WHERE` clause | v24 | None |
-| `campaign_lifecycle_goal` | v25 | `campaign_goal_config` |
-| `customer_lifecycle_goal` | v25 | `goal` |
-| `ad_group_bid_modifier.hotel_advance_booking_window.min_days`, `.max_days` | v26 | `ad_group_bid_modifier.advance_booking_window.min_days`, `.max_days` |
-| `ad_group_bid_modifier.hotel_check_in_date_range.start_date`, `.end_date` | v26 | `ad_group_bid_modifier.start_date_range.start_date`, `.end_date` |
-| `ad_group_bid_modifier.hotel_check_in_day.day_of_week` | v26 | `ad_group_bid_modifier.start_day_of_week.day_of_week` |
-| `ad_group_bid_modifier.hotel_date_selection_type.type` | v26 | `ad_group_bid_modifier.user_set_dates.type` |
-| `ad_group_bid_modifier.hotel_length_of_stay.min_nights`, `.max_nights` | v26 | `ad_group_bid_modifier.length_of_booking.min_days`, `.max_days` |
-| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.enablement_setting` |
-
-Custom queries that select `change_event.old_resource`, `change_event.new_resource` or `local_services_lead.contact_details` still work, but these objects no longer contain the removed fields. For `local_services_lead.contact_details`, Google removed `email` in v25.
-
-The built-in `campaign` stream still declares the `campaign.video_brand_safety_suitability` field, but records have no value for it.
+The built-in `campaign` stream still declares the `campaign.video_brand_safety_suitability` field, but new records have no value for it.
 
 Follow Google's guidance on [Selectability between segments and metrics](https://developers.google.com/google-ads/api/docs/reporting/segmentation#selectability_between_segments_and_metrics) when editing custom queries or default stream schemas (which will also be turned into GAQL queries by the connector). Fields like `segments.keyword.info.text`, `segments.keyword.info.match_type`, `segments.keyword.ad_group_criterion` in the `SELECT` clause tell the query to only get the rows of data that have keywords and remove any row that is not associated with a keyword. This is often unobvious and undesired behavior and can lead to missing data records. If you need this field in the stream, add a new stream instead of editing the existing ones.
 
@@ -438,7 +421,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 6.3.0 | 2027-01-05 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Upgrade the Google Ads API from v23 to v26. The `campaign.video_brand_safety_suitability` field of the `campaign` stream no longer has a value, because Google removed it. Custom queries that use a [removed field](#custom-query-understanding-google-ads-query-language) must be edited. |
+| 7.0.0 | 2027-01-05 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Upgrade the Google Ads API from v23 to v26. The `campaign.video_brand_safety_suitability` field of the `campaign` stream no longer has a value, because Google removed it. Custom queries that use an item that Google removed must be edited. See the [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700). |
 | 6.2.3 | 2026-12-16 | [94499](https://github.com/airbytehq/airbyte/pull/94499) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
