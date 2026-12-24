@@ -13,9 +13,12 @@ import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.StreamInputState
 import io.airbyte.cdk.data.AirbyteSchemaType
 import io.airbyte.cdk.data.ArrayAirbyteSchemaType
+import io.airbyte.cdk.data.JsonEncoder
 import io.airbyte.cdk.data.LeafAirbyteSchemaType
+import io.airbyte.cdk.data.NullCodec
 import io.airbyte.cdk.discover.DataOrMetaField
 import io.airbyte.cdk.discover.EmittedField
+import io.airbyte.cdk.discover.FieldType
 import io.airbyte.cdk.discover.MetaField
 import io.airbyte.cdk.discover.MetaFieldDecorator
 import io.airbyte.cdk.discover.MetadataQuerier
@@ -122,7 +125,12 @@ class StateManagerFactory(
         } else {
             when (inputState) {
                 is GlobalInputState ->
-                    throw ConfigErrorException("input state unexpectedly of type GLOBAL")
+                    throw ConfigErrorException(
+                        "Input state is of type GLOBAL but the connector is not configured to use " +
+                            "global state (CDC). This usually means the replication method was " +
+                            "changed from CDC to another one. Clear the connection's data to " +
+                            "reset its state and retry.",
+                    )
                 is StreamInputState -> forStream(allStreams, inputState)
                 is EmptyInputState -> forStream(allStreams)
             }
@@ -317,13 +325,40 @@ class StateManagerFactory(
                     }
                 else -> ConfiguredSyncMode.FULL_REFRESH
             }
+        // Unlike for data columns, the type in the catalog isn't checked against the actual one.
+        // The connector's own field takes precedence, because its type is what the values which the
+        // connector generates can be encoded with.
+        val configuredMetaFields: Set<DataOrMetaField> =
+            expectedSchema
+                .filterKeys(MetaField::isMetaFieldID)
+                .map { (id: String, type: AirbyteSchemaType) ->
+                    metaFieldDecorator.globalMetaFields.find { it.id == id }
+                        ?: UnknownMetaField(id, UnknownMetaFieldType(type))
+                }
+                .toSet()
         return Stream(
             streamID,
             streamFields.toSet(),
             configuredSyncMode,
             configuredPrimaryKey,
             configuredCursor,
+            configuredMetaFields,
         )
+    }
+
+    /**
+     * A meta column which is in the configured catalog but which the connector doesn't generate:
+     * its only use is to hold a null in its position.
+     */
+    private data class UnknownMetaField(
+        override val id: String,
+        override val type: FieldType,
+    ) : MetaField
+
+    private data class UnknownMetaFieldType(
+        override val airbyteSchemaType: AirbyteSchemaType,
+    ) : FieldType {
+        override val jsonEncoder: JsonEncoder<*> = NullCodec
     }
 
     /**

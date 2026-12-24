@@ -34,6 +34,12 @@ data class Stream(
     val configuredSyncMode: ConfiguredSyncMode,
     val configuredPrimaryKey: List<EmittedField>?,
     val configuredCursor: DataOrMetaField?,
+    /**
+     * The meta columns listed in the configured catalog of this stream, in either sync mode. They
+     * are not columns of the table, hence not in [schema], unless [StateManagerFactory] adds them
+     * there for a [Global] feed.
+     */
+    val configuredMetaFields: Set<DataOrMetaField> = emptySet(),
 ) : Feed {
     val name: String
         get() = id.name
@@ -46,6 +52,19 @@ data class Stream(
 
     val fields: List<EmittedField>
         get() = schema.filterIsInstance<EmittedField>()
+
+    /**
+     * The fields of every record sent over a socket: [schema] and whichever [configuredMetaFields]
+     * it lacks. This has to match the configured catalog, because the destination finds the values
+     * of a protobuf record by their position in the sorted list of the catalog's columns.
+     *
+     * This is computed on every call: call it once per consumer, not once per record.
+     */
+    internal val socketRecordFields: Set<DataOrMetaField>
+        get() {
+            val schemaIDs: Set<String> = schema.map { it.id }.toSet()
+            return schema + configuredMetaFields.filterNot { it.id in schemaIDs }
+        }
 }
 
 /** List of [Stream]s this [Feed] emits records for. */
