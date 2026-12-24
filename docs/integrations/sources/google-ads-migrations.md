@@ -41,7 +41,7 @@ A custom query that uses one of these items fails with a configuration error. Th
 | `ad_group_bid_modifier.hotel_check_in_day.day_of_week` | v26 | `ad_group_bid_modifier.start_day_of_week.day_of_week` |
 | `ad_group_bid_modifier.hotel_date_selection_type.type` | v26 | `ad_group_bid_modifier.user_set_dates.type` |
 | `ad_group_bid_modifier.hotel_length_of_stay.min_nights`, `.max_nights` | v26 | `ad_group_bid_modifier.length_of_booking.min_days`, `.max_days` |
-| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.effective_enablement_setting`. The value is `ON` or `OFF` instead of `true` or `false`. Don't use `enablement_setting` if a manager account controls the setting, because it can be empty. |
+| `customer.conversion_tracking_setting.enhanced_conversions_for_leads_enabled` | v26 | `customer.conversion_tracking_setting.effective_enablement_setting`. The value is `ON` or `OFF` instead of `true` or `false`. Don't use `enablement_setting`, because it can be empty when the setting is on. |
 
 For `local_services_lead.contact_details`, Google removed `email` in v25. The objects `change_event.old_resource` and `change_event.new_resource` contain copies of other resources, so they lose the fields that Google removed from those resources.
 
