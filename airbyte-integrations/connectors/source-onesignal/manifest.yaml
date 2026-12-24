@@ -253,7 +253,7 @@ definitions:
           $ref: "#/schemas/outcomes"
   base_requester:
     type: HttpRequester
-    url_base: https://onesignal.com/api/v1/
+    url_base: https://api.onesignal.com/
 
 streams:
   - $ref: "#/definitions/streams/apps"
