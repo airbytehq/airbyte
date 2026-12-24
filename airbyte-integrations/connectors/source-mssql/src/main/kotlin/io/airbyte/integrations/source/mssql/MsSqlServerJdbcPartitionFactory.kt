@@ -8,6 +8,7 @@ import com.fasterxml.jackson.databind.JsonNode
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.StreamIdentifier
 import io.airbyte.cdk.command.OpaqueStateValue
+import io.airbyte.cdk.discover.CommonMetaField
 import io.airbyte.cdk.discover.EmittedField
 import io.airbyte.cdk.jdbc.JdbcConnectionFactory
 import io.airbyte.cdk.jdbc.JdbcFieldType
@@ -524,6 +525,7 @@ open class MsSqlServerJdbcPartitionFactory(
             )
         var table: TrackedTable? = trackedTables[stream.id]
         if (table == null) {
+            validateMetaColumns(stream)
             table = queryTrackedTable(stream, state)
             trackedTables[stream.id] = table
             if (table.ignoreInitialState) state = null
@@ -588,6 +590,30 @@ open class MsSqlServerJdbcPartitionFactory(
             // The changes come first because a snapshot doesn't have the deletes.
             if (isRefreshNeeded) startAt(table.changeVersion)
             else state.copy(changeVersion = table.changeVersion, schema = table.schema),
+        )
+    }
+
+    /**
+     * Unlike with CDC, a delete has no values but the key, and would empty the other columns if it
+     * were taken for an update.
+     */
+    private fun validateMetaColumns(stream: Stream) {
+        val missing: List<String> =
+            listOf(
+                    MsSqlSourceOperations.MsSqlServerCdcMetaFields.CDC_CURSOR.id to
+                        "The destination needs it to keep the latest version of each row.",
+                    CommonMetaField.CDC_DELETED_AT.id to
+                        "Without it, deletes can't be told apart from updates.",
+                )
+                .filter { (column, _) -> stream.configuredMetaFields.none { it.id == column } }
+                .map { (column, reason) ->
+                    "Column '$column' of table ${stream.id.quoted()} is not selected. $reason"
+                }
+        if (missing.isEmpty()) return
+        throw ConfigErrorException(
+            missing.joinToString(" ") +
+                " Select ${if (missing.size == 1) "it" else "them"} again in the schema of the " +
+                "connection.",
         )
     }
 

@@ -191,7 +191,7 @@ class MsSqlServerStateMismatchIntegrationTest {
             read(ChangeTracking(), emptyList()).results.states().last()
         for ((method, state, expected) in
             listOf(
-                Triple(ChangeTracking(), fromCdc, "GLOBAL"),
+                Triple(ChangeTracking(), fromCdc, "changed from CDC to another one"),
                 Triple(Cdc(), fromChangeTracking, "Clear the connection's data"),
             )) {
             val cli: CliRunnable = read(method, listOf(state))

@@ -1160,6 +1160,7 @@ class MsSqlServerChangeTrackingReadIntegrationTest {
                 ConfiguredSyncMode.INCREMENTAL,
                 listOf(id),
                 MsSqlSourceOperations.MsSqlServerCdcMetaFields.CDC_CURSOR,
+                operations.globalMetaFields,
             )
         val bootstrap =
             StreamFeedBootstrap(
