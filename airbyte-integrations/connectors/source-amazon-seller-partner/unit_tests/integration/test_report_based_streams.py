@@ -2441,9 +2441,14 @@ class TestAdditionalMarketplaces:
         }
 
     @staticmethod
-    def _mock_report(http_mocker: HttpMocker, stream_name: str, create_report_request_body: dict, data_format: str = "csv") -> None:
-        """Mocks a report from its creation to its download. The report is identified by the marketplace it is requested for."""
-        marketplace = create_report_request_body["marketplaceIds"][0].lower()
+    def _mock_report(
+        http_mocker: HttpMocker, stream_name: str, create_report_request_body: dict, data_format: str = "csv", report_suffix: str = ""
+    ) -> None:
+        """
+        Mocks a report from its creation to its download. The report is identified by the marketplace it is requested for,
+        and by `report_suffix` when a test requests more than one report for a marketplace.
+        """
+        marketplace = create_report_request_body["marketplaceIds"][0].lower() + report_suffix
         report_id = f"report-{marketplace}"
         report_document_id = f"document-{marketplace}"
         document_download_url = f"https://test.com/download/{marketplace}"
@@ -2465,6 +2470,18 @@ class TestAdditionalMarketplaces:
         )
 
     @staticmethod
+    def _mock_auth_and_report_lookup(http_mocker: HttpMocker) -> None:
+        """
+        Mocks the token request and the lookup of existing reports. Call it after every report is mocked.
+
+        The reports are mocked with a dict as request body, and to compare a request with a dict the HTTP mocker parses the
+        body of the request as JSON. Mocks are tried from the last one registered, so the form-encoded token request has to
+        meet its own mock before it meets the mock of a report.
+        """
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().build(), _get_reports_response())
+
+    @staticmethod
     def _records_per_marketplace(output: EntrypointOutput) -> dict:
         records_per_marketplace: dict = {}
         for record in output.records:
@@ -2480,11 +2497,10 @@ class TestAdditionalMarketplaces:
     @HttpMocker()
     def test_given_additional_marketplaces_when_read_then_report_requested_for_each_marketplace(self, http_mocker: HttpMocker) -> None:
         http_mocker.clear_all_matchers()
-        mock_auth(http_mocker)
-        http_mocker.get(_get_reports_request().build(), _get_reports_response())
         # The HTTP mocker fails the test unless every mocked request is sent, so both marketplaces must be requested.
         self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.us_marketplace_id))
         self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.ca_marketplace_id))
+        self._mock_auth_and_report_lookup(http_mocker)
 
         output = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
 
@@ -2510,9 +2526,8 @@ class TestAdditionalMarketplaces:
         self, additional_marketplaces: Optional[List[str]], http_mocker: HttpMocker
     ) -> None:
         http_mocker.clear_all_matchers()
-        mock_auth(http_mocker)
-        http_mocker.get(_get_reports_request().build(), _get_reports_response())
         self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(self.us_marketplace_id))
+        self._mock_auth_and_report_lookup(http_mocker)
         config_builder = config()
         if additional_marketplaces is not None:
             config_builder = config_builder.with_additional_marketplaces(additional_marketplaces)
@@ -2537,12 +2552,11 @@ class TestAdditionalMarketplaces:
         state_cursor_value = "2023-01-15T00:00:00Z"
         initial_state = StateBuilder().with_stream_state(self.stream_name, {self.cursor_field: state_cursor_value}).build()
         http_mocker.clear_all_matchers()
-        mock_auth(http_mocker)
-        http_mocker.get(_get_reports_request().build(), _get_reports_response())
         for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
             self._mock_report(
                 http_mocker, self.stream_name, self._create_report_request_body(marketplace_id, data_start_time=state_cursor_value)
             )
+        self._mock_auth_and_report_lookup(http_mocker)
 
         output = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]), state=initial_state)
 
@@ -2579,11 +2593,10 @@ class TestAdditionalMarketplaces:
         }
         initial_state = StateBuilder().with_stream_state(self.stream_name, per_marketplace_state).build()
         http_mocker.clear_all_matchers()
-        mock_auth(http_mocker)
-        http_mocker.get(_get_reports_request().build(), _get_reports_response())
         self._mock_report(
             http_mocker, self.stream_name, self._create_report_request_body(marketplace_id, data_start_time=expected_data_start_time)
         )
+        self._mock_auth_and_report_lookup(http_mocker)
         config_builder = config()
         config_builder.build()["region"] = region
 
@@ -2596,14 +2609,140 @@ class TestAdditionalMarketplaces:
             assert per_partition_state_key not in state
 
     @HttpMocker()
+    def test_given_state_of_several_marketplaces_when_marketplace_added_then_it_starts_from_the_shared_cursor(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        A marketplace added to a stream that already has a cursor per marketplace starts from the cursor the state shares
+        between the marketplaces. The marketplaces that were there before continue from their own cursor.
+        """
+        mx_marketplace_id = "A1AM78C64UM0Y8"
+        own_cursors = {self.us_marketplace_id: "2023-01-15T00:00:00Z", self.ca_marketplace_id: "2023-01-18T00:00:00Z"}
+        shared_cursor = "2023-01-20T00:00:00Z"
+        per_marketplace_state = {
+            "use_global_cursor": False,
+            "states": [
+                {"partition": {"marketplace_id": marketplace_id}, "cursor": {self.cursor_field: cursor}}
+                for marketplace_id, cursor in own_cursors.items()
+            ],
+            "state": {self.cursor_field: shared_cursor},
+            "lookback_window": 0,
+        }
+        initial_state = StateBuilder().with_stream_state(self.stream_name, per_marketplace_state).build()
+        http_mocker.clear_all_matchers()
+        for marketplace_id, data_start_time in {**own_cursors, mx_marketplace_id: shared_cursor}.items():
+            self._mock_report(
+                http_mocker, self.stream_name, self._create_report_request_body(marketplace_id, data_start_time=data_start_time)
+            )
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(self.stream_name, config().with_additional_marketplaces(["CA", "MX"]), state=initial_state)
+
+        marketplace_ids = [self.us_marketplace_id, self.ca_marketplace_id, mx_marketplace_id]
+        assert self._records_per_marketplace(output) == dict.fromkeys(marketplace_ids, DEFAULT_EXPECTED_NUMBER_OF_RECORDS)
+        assert sorted(self._cursors_per_marketplace(output)) == sorted(marketplace_ids)
+
+    @HttpMocker()
+    def test_given_state_of_first_sync_when_read_again_then_every_marketplace_continues_from_its_cursor(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """The state a sync with several marketplaces emits is read by the next sync, so no marketplace starts over."""
+        second_sync_end_date = "2023-02-15T00:00:00Z"
+        marketplace_ids = (self.us_marketplace_id, self.ca_marketplace_id)
+        http_mocker.clear_all_matchers()
+        for marketplace_id in marketplace_ids:
+            self._mock_report(http_mocker, self.stream_name, self._create_report_request_body(marketplace_id))
+            second_sync_request_body = {
+                **self._create_report_request_body(marketplace_id, data_start_time=CONFIG_END_DATE),
+                "dataEndTime": second_sync_end_date,
+            }
+            self._mock_report(http_mocker, self.stream_name, second_sync_request_body, report_suffix="-second-sync")
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        first_sync = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
+        state_of_first_sync = (
+            StateBuilder().with_stream_state(self.stream_name, first_sync.most_recent_state.stream_state.__dict__).build()
+        )
+        second_sync = self._read(
+            self.stream_name,
+            config().with_end_date(pendulum.parse(second_sync_end_date)).with_additional_marketplaces(["CA"]),
+            state=state_of_first_sync,
+        )
+
+        assert self._records_per_marketplace(second_sync) == dict.fromkeys(marketplace_ids, DEFAULT_EXPECTED_NUMBER_OF_RECORDS)
+        cursors = self._cursors_per_marketplace(second_sync)
+        assert sorted(cursors) == sorted(marketplace_ids)
+        for cursor in cursors.values():
+            assert pendulum.parse(cursor[self.cursor_field]) == pendulum.parse(second_sync_end_date)
+
+    @freezegun.freeze_time(NOW.isoformat(), tick=True)
+    @HttpMocker()
+    def test_given_report_of_one_marketplace_is_fatal_when_read_then_the_other_marketplace_is_synced(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        A report Amazon could not produce fails its own marketplace only. The other marketplace is read and keeps its
+        progress, and the cursor of the failed marketplace does not move, so the next sync requests the same period again.
+        """
+        attempts = 3  # the CDK creates a failed report again until it reaches _DEFAULT_MAX_JOB_RETRY
+        us_document_url = "https://test.com/download/us"
+        http_mocker.clear_all_matchers()
+        # tick=True moves the clock during the read, so the requests are mocked without the x-amz-date header.
+        http_mocker.post(
+            _create_report_request(self.stream_name)
+            .with_body(self._create_report_request_body(self.us_marketplace_id))
+            .without_amz_date()
+            .build(),
+            _create_report_response("report-us"),
+        )
+        http_mocker.get(
+            _check_report_status_request("report-us").without_amz_date().build(),
+            _check_report_status_response(self.stream_name, report_document_id="document-us"),
+        )
+        http_mocker.get(
+            _get_document_download_url_request("document-us").without_amz_date().build(),
+            _get_document_download_url_response(us_document_url, "document-us"),
+        )
+        http_mocker.get(_download_document_request(us_document_url).build(), _download_document_response(self.stream_name))
+        http_mocker.post(
+            _create_report_request(self.stream_name)
+            .with_body(self._create_report_request_body(self.ca_marketplace_id))
+            .without_amz_date()
+            .build(),
+            [_create_report_response("report-ca")] * attempts,
+        )
+        http_mocker.get(
+            _check_report_status_request("report-ca").without_amz_date().build(),
+            [_check_report_status_response(self.stream_name, processing_status=ReportProcessingStatus.FATAL)] * attempts,
+        )
+        # After the reports, for the reason given in `_mock_auth_and_report_lookup`.
+        mock_auth(http_mocker)
+        http_mocker.get(_get_reports_request().without_amz_date().build(), _get_reports_response())
+
+        output = read_output(
+            config_builder=config().with_additional_marketplaces(["CA"]).with_failed_retry_wait_time_in_seconds(1),
+            stream_name=self.stream_name,
+            sync_mode=SyncMode.incremental,
+            expecting_exception=True,
+        )
+
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS}
+        assert any(
+            error.trace.error.message == "One or more async jobs failed after exhausting all retry attempts." for error in output.errors
+        )
+        cursors = self._cursors_per_marketplace(output)
+        assert pendulum.parse(cursors[self.us_marketplace_id][self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+        # A marketplace that has read nothing has no cursor or the start date as its cursor.
+        cursor_of_failed_marketplace = cursors.get(self.ca_marketplace_id, {}).get(self.cursor_field, CONFIG_START_DATE)
+        assert pendulum.parse(cursor_of_failed_marketplace) == pendulum.parse(CONFIG_START_DATE)
+
+    @HttpMocker()
     def test_given_additional_marketplaces_when_read_sales_and_traffic_then_marketplace_id_is_the_requested_marketplace(
         self, http_mocker: HttpMocker
     ) -> None:
         """This stream had `marketplaceId` before report streams could be requested per marketplace."""
         stream_name = "GET_SALES_AND_TRAFFIC_REPORT"
         http_mocker.clear_all_matchers()
-        mock_auth(http_mocker)
-        http_mocker.get(_get_reports_request().build(), _get_reports_response())
         for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
             create_report_request_body = {
                 "reportType": stream_name,
@@ -2613,6 +2752,7 @@ class TestAdditionalMarketplaces:
                 "reportOptions": {"asinGranularity": "PARENT"},
             }
             self._mock_report(http_mocker, stream_name, create_report_request_body, data_format="json")
+        self._mock_auth_and_report_lookup(http_mocker)
 
         output = self._read(
             stream_name,
@@ -2631,8 +2771,6 @@ class TestAdditionalMarketplaces:
     ) -> None:
         stream_name = "GET_VENDOR_FORECASTING_RETAIL_REPORT"
         http_mocker.clear_all_matchers()
-        mock_auth(http_mocker)
-        http_mocker.get(_get_reports_request().build(), _get_reports_response())
         for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
             create_report_request_body = {
                 "reportType": "GET_VENDOR_FORECASTING_REPORT",
@@ -2640,6 +2778,7 @@ class TestAdditionalMarketplaces:
                 "reportOptions": {"sellingProgram": "RETAIL"},
             }
             self._mock_report(http_mocker, stream_name, create_report_request_body, data_format="json")
+        self._mock_auth_and_report_lookup(http_mocker)
 
         output = self._read(
             stream_name,

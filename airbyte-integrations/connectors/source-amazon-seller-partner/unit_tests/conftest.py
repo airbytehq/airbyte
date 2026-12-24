@@ -5,6 +5,7 @@ from pathlib import Path
 from typing import Any, Mapping
 
 import pytest
+import requests
 from pytest_mock import mocker
 
 from airbyte_cdk import NoAuth, Stream, YamlDeclarativeSource
@@ -66,6 +67,21 @@ def http_mocker() -> None:
 @pytest.fixture(autouse=True)
 def time_mocker(mocker) -> None:
     mocker.patch("time.sleep", lambda x: None)
+
+
+@pytest.fixture
+def no_requests_cache(mocker) -> None:
+    """
+    Sends the requests of a test without the requests cache.
+
+    The CDK caches the requests of a stream that is the parent of another stream, such as Orders, in a shared in-memory
+    cache that can outlive a test. A cached response never reaches the HTTP mock, so a test that looks at the requests
+    of such a stream would not see a request an earlier test has already sent.
+
+    The session of the CDK inherits from `requests_cache.CacheMixin` and not from `requests_cache.CachedSession`, so the
+    mixin is what is patched.
+    """
+    mocker.patch("requests_cache.CacheMixin.send", lambda self, request, **kwargs: requests.Session.send(self, request, **kwargs))
 
 
 @pytest.fixture(autouse=True)

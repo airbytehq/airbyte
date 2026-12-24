@@ -247,9 +247,9 @@ For more information about Amazon SP-API roles and permissions, see the [Amazon 
 
 Amazon assigns the orders it fulfils for your other sales channels through Multi-Channel Fulfillment to a separate Non-Amazon marketplace. Amazon [names](https://developer.amazonservices.com/amazon-multi-channel-fulfillment-mcf-api) `A2ZV50J4W1RKNI` as the Non-Amazon marketplace of the US, and it doesn't appear in Amazon's [marketplace list](https://developer-docs.amazon.com/sp-api/docs/marketplace-ids). The `Orders` stream requests the Amazon marketplaces of the source, so it doesn't return these orders.
 
-From version 7.2.0, the `NonAmazonOrders` and `NonAmazonOrderItems` streams read them. They have the same fields, primary keys, and cursors as `Orders` and `OrderItems`, so you can combine the tables in the destination. Every record has the `MarketplaceId` `A2ZV50J4W1RKNI`.
+From version 8.0.0, the `NonAmazonOrders` and `NonAmazonOrderItems` streams read them. They have the same fields, primary keys, and cursors as `Orders` and `OrderItems`, so you can combine the tables in the destination. Every record has the `MarketplaceId` `A2ZV50J4W1RKNI`.
 
-- **Select the streams to sync them.** They're separate streams with their own state. `Orders` and `OrderItems` don't change.
+- **Select the streams to sync them, and only if the account has such orders.** They're separate streams with their own state, and `Orders` and `OrderItems` don't change. How Amazon answers for an account without Non-Amazon orders hasn't been tested.
 - **Seller accounts with the US marketplace only.** The streams are available when **Marketplace** or **Additional Marketplaces** contains US. Amazon doesn't publish the Non-Amazon marketplaces of other countries.
 - **Same rate limits as Orders.** The streams read the Orders API and share its rate limits with `Orders` and `OrderItems`. The **Include PII** setting applies to them too.
 - **Depends on the Orders v0 API.** Amazon [deprecated](https://developer-docs.amazon.com/sp-api/docs/sp-api-deprecations) Orders v0, which these streams read, and plans to remove it on March 27, 2027. Developers [report](https://github.com/amzn/selling-partner-api-models/issues/5295) that the replacement `searchOrders` operation rejects the Non-Amazon marketplace, so these streams may stop returning data when Amazon removes Orders v0.
@@ -311,7 +311,7 @@ Before 6.0.4, every sync of the Vendor Sales, Vendor Traffic, and Net Pure Produ
 
 ## Multiple marketplaces
 
-A source syncs the marketplace you select in **Marketplace**. From version 7.1.0, you can list other marketplaces of the same selling partner account in **Additional Marketplaces** to sync them from the same source, for example CA and MX next to US.
+A source syncs the marketplace you select in **Marketplace**. From version 8.0.0, you can list other marketplaces of the same selling partner account in **Additional Marketplaces** to sync them from the same source, for example CA and MX next to US.
 
 All marketplaces of a source must be served by the same Selling Partner API endpoint. The source sends every request to the endpoint of the marketplace selected in **Marketplace**, and an authorization is valid for the marketplaces of that endpoint only.
 
@@ -321,7 +321,16 @@ All marketplaces of a source must be served by the same Selling Partner API endp
 | Europe | AE, BE, DE, EG, ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK |
 | Far East | AU, JP, SG |
 
-If **Additional Marketplaces** contains a marketplace of a different endpoint than the one selected in **Marketplace**, the connection check fails with a configuration error that names those marketplaces. Set up one source per endpoint. A marketplace that you list twice, or that you already selected in **Marketplace**, is synced once.
+If **Additional Marketplaces** contains a marketplace of a different endpoint than the one selected in **Marketplace**, the connection check fails with a configuration error that names those marketplaces. Set up one source per endpoint. If you add the marketplace that is already selected in **Marketplace**, or both GB and UK, it is synced once.
+
+### Before you add a marketplace
+
+Add only marketplaces in which the account is registered and sells.
+
+- **A marketplace Amazon refuses.** Amazon [answers with an error](https://developer-docs.amazon.com/sp-api/docs/authorization-errors) when the selling partner isn't registered in the marketplace of a request. `Orders` sends all marketplaces in one request, so one refused marketplace fails `Orders`, `OrderItems`, and the connection check. A refused marketplace may also stop a report stream for every marketplace, because the connector treats the refusal as a configuration error. For a Vendor account the connection check doesn't test the additional marketplaces.
+- **A marketplace without data.** Amazon [cancels](https://developer-docs.amazon.com/sp-api/docs/reports-faq) a report when it finds no data for it, and the connector skips cancelled reports. The cursor of that marketplace then doesn't move, so every sync may request its whole period again, at one report per minute.
+- **Reports with a request limit.** Amazon accepts some reports only a limited number of times in a period and [cancels](https://developer-docs.amazon.com/sp-api/docs/reports-faq) the requests above the limit. For example, it [accepts](https://developer-docs.amazon.com/sp-api/docs/report-type-values-fba) `GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA` once per day per seller and `GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL` 12 times every 8 hours per selling partner account. The connector requests each report once per marketplace and skips cancelled reports without an error, so the data of a marketplace may be missing for these reports.
+- **Reports that cover the whole account.** Amazon [says](https://developer-docs.amazon.com/sp-api/docs/reports-api-v2021-06-30-reference) a report contains the data of the requested marketplaces "unless the report type indicates otherwise". If a report type ignores the marketplace, its rows repeat once per marketplace, each time with another `marketplaceId`. Amazon doesn't list which report types these are.
 
 ### Marketplace of a record
 
@@ -342,7 +351,7 @@ These streams have no marketplace field, because Amazon takes no marketplace in 
 - `ListFinancialEvents` and `ListFinancialEventGroups`.
 - `VendorOrders`, `VendorOrdersStatus`, and `VendorDirectFulfillmentShipping`.
 
-`MarketplaceId` in `OrderItems` and `marketplaceId` in the report and Fulfillment Inbound streams are new in version 7.1.0. Only `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` had `marketplaceId` before. After you upgrade, refresh the source schema of a connection to add the new columns to the destination. Primary keys, cursors, and state don't change.
+`MarketplaceId` in `OrderItems` and `marketplaceId` in the report and Fulfillment Inbound streams are new in version 8.0.0. Only `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` had `marketplaceId` before. After you upgrade, refresh the source schema of a connection to add the new columns to the destination. Primary keys, cursors, and state don't change.
 
 ### Adding and removing marketplaces
 
@@ -353,7 +362,7 @@ You can change **Additional Marketplaces** on a source that is already syncing. 
 - **Primary keys.** `listing-id` and `browseNodeId` identify a row within one marketplace. With additional marketplaces, the primary key of `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, and `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` is `listing-id` and `marketplaceId`, and the primary key of `GET_XML_BROWSE_TREE_DATA` is `browseNodeId` and `marketplaceId`. If you sync one of these five streams with a sync mode that deduplicates, refresh the source schema and clear that stream after you add the first additional marketplace or remove the last one. The primary keys of all other streams never change.
 - **More requests.** The number of report and Fulfillment Inbound requests is multiplied by the number of marketplaces, and all of them count toward the same Amazon rate limits. Expect report streams to take longer. See [Rate Limit issue for Report Streams](#rate-limit-issue-for-report-streams).
 - **Report options apply to every marketplace.** The connector sends the same [report options](#report-options) for each marketplace.
-- **Downgrades.** Versions before 7.1.0 can't read the per-marketplace state of the report streams and read them again from your **Start Date**. Before you downgrade a connector that has additional marketplaces, remove them and run one sync.
+- **Downgrades.** Versions before 8.0.0 can't read the per-marketplace state of the report streams and read them again from your **Start Date**. Before you downgrade a connector that has additional marketplaces, remove them and run one sync.
 
 ## Report options
 
@@ -427,6 +436,8 @@ Some report types carry their own limits on top of the API-wide ones. For exampl
 ### Report reuse
 
 Before creating a new report, the connector checks the Amazon SP-API for an existing report that matches the same report type, date range, and marketplace IDs. If a matching report is found, it is reused instead of calling `createReport`, which reduces API calls and helps avoid 429 rate limit errors.
+
+From version 8.0.0, a report is reused only if it was created for exactly the requested marketplaces. Amazon's lookup also returns reports that were created for more marketplaces than requested, and such a report contains the rows of all of them.
 
 - **In-progress reports** (IN_QUEUE, IN_PROGRESS) are always reused regardless of age.
 - **Completed reports** (DONE) are reused only if `max_done_report_age_hours` is greater than 0 and the report was created within that time window. With the default value of `0`, a fresh report is always created.
@@ -585,7 +596,7 @@ You may also combine this with a smaller **Financial Events Step Size** (e.g., 1
 
 ### Date format in the Flat File Feedback Report
 
-Amazon writes the `date` column of the Flat File Feedback Report (`GET_SELLER_FEEDBACK_DATA`) in the local date format of each marketplace, for example `MM/DD/YY` for the US, `DD.MM.YY` for Germany, and `YY/MM/DD` for Japan. The connector converts these values to `YYYY-MM-DD` based on the marketplace for the region you selected. With [additional marketplaces](#multiple-marketplaces), it uses the format of the marketplace each report was requested for. From 7.0.4, the connector accepts both two-digit and four-digit years, so a UK value of `16/09/2026` becomes `2026-09-16`. Before 7.0.4, four-digit years caused the sync to fail.
+Amazon writes the `date` column of the Flat File Feedback Report (`GET_SELLER_FEEDBACK_DATA`) in the local date format of each marketplace, for example `MM/DD/YY` for the US, `DD.MM.YY` for Germany, and `YY/MM/DD` for Japan. The connector converts these values to `YYYY-MM-DD` based on the marketplace you selected. With [additional marketplaces](#multiple-marketplaces), it uses the format of the marketplace each report was requested for. From 7.0.4, the connector accepts both two-digit and four-digit years, so a UK value of `16/09/2026` becomes `2026-09-16`. Before 7.0.4, four-digit years caused the sync to fail.
 
 If Amazon returns a date the connector can't parse, the sync fails with an error like `Could not parse the 'date' value '...' in the GET_SELLER_FEEDBACK_DATA report for marketplace ...`. Disable the Flat File Feedback Report stream to keep other streams syncing, and report the value and marketplace to Airbyte.
 
@@ -606,8 +617,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :----------- | :----------- | :---------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| 7.2.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the `NonAmazonOrders` and `NonAmazonOrderItems` streams for orders of the Non-Amazon marketplace of the US, such as Multi-Channel Fulfillment orders. See [Non-Amazon orders](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#non-amazon-orders). |
-| 7.1.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the optional **Additional Marketplaces** setting to sync several marketplaces of the same Selling Partner API endpoint from one source. Add the marketplace of a record to every stream that is requested for a marketplace: `marketplaceId` in the report and Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. Refresh the source schema to add the new columns. Rename the label of the `region` setting from **AWS Region** to **Marketplace**; the setting and its values are unchanged ([85252](https://github.com/airbytehq/airbyte/pull/85252)). See [Multiple marketplaces](https://docs.airbyte.com/integrations/sources/amazon-seller-partner#multiple-marketplaces). |
+| 8.0.0 | 2026-12-23 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Add the marketplace of a record to every stream that is requested for a marketplace: `marketplaceId` in the report and Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. Add the optional **Additional Marketplaces** setting to sync several marketplaces of the same Selling Partner API endpoint from one source. Add the `NonAmazonOrders` and `NonAmazonOrderItems` streams for orders of the Non-Amazon marketplace of the US, such as Multi-Channel Fulfillment orders. Rename the label of the `region` setting from **AWS Region** to **Marketplace**; the setting and its values are unchanged ([85252](https://github.com/airbytehq/airbyte/pull/85252)). Existing connections keep syncing without any action; refresh the source schema to add the new columns. See the [migration guide](https://docs.airbyte.com/integrations/sources/amazon-seller-partner-migrations#upgrading-to-800). |
 | 7.0.6 | 2026-12-21 | [94537](https://github.com/airbytehq/airbyte/pull/94537) | Add `afn-fc-transfer-quantity`, `afn-onhand-buyable-quantity`, `store`, and the European `afn-fulfillable-quantity-local` and `afn-fulfillable-quantity-remote` columns to the `GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA` schema, and `Store` to the `GET_LEDGER_DETAIL_VIEW_DATA` and `GET_LEDGER_SUMMARY_VIEW_DATA` schemas. |
 | 7.0.5 | 2026-11-17 | [90445](https://github.com/airbytehq/airbyte/pull/90445) | Update dependencies |
 | 7.0.4 | 2026-11-16 | [92536](https://github.com/airbytehq/airbyte/pull/92536) | Fix date parsing for the Seller Feedback report when Amazon returns 4-digit years. |

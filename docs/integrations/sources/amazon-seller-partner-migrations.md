@@ -2,6 +2,39 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 # Amazon Seller Partner Migration Guide
 
+## Upgrading to 8.0.0
+
+Version 8.0.0 lets one source sync several marketplaces and adds the marketplace to the records. **You don't need to do anything for your syncs to continue.** For an existing connection the requests, the state, the primary keys, and the connection check stay as they are, and no stream has to be cleared.
+
+This is a major version because it brings several additions at once. None of them changes the data, the state, or the primary keys of an existing connection.
+
+### What's new
+
+- **Marketplace of each record.** Every stream that the connector requests for a marketplace has a column with that marketplace: `marketplaceId` in the report streams and the Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. `Orders` already had `MarketplaceId`, and `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` already had `marketplaceId`.
+- **Additional Marketplaces.** A new optional setting to sync several marketplaces of the same Selling Partner API endpoint from one source. See [Multiple marketplaces](/integrations/sources/amazon-seller-partner#multiple-marketplaces).
+- **Non-Amazon orders.** The new `NonAmazonOrders` and `NonAmazonOrderItems` streams, for US Seller accounts. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
+- **Marketplace label.** The setting that was shown as **AWS Region** is now shown as **Marketplace**. Its value and your saved configuration don't change.
+
+### Who is affected
+
+- **Every connection** can get the new columns. They're added to the destination after you refresh the source schema. If you don't refresh it, the connection keeps syncing the columns it had.
+- **Connections that set Additional Marketplaces** and sync `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` and `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates. `listing-id` and `browseNodeId` identify a row within one marketplace, so with more than one marketplace the primary key of these five streams also includes `marketplaceId`.
+
+### Steps to upgrade
+
+1. Select **Connections** in the main navbar, then select a connection that uses this source.
+2. Select the **Schema** tab, then select **Refresh source schema** and save. This adds the new columns.
+
+Only if you add marketplaces in **Additional Marketplaces**, now or later:
+
+1. Add only marketplaces in which the account is registered. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
+2. If the connection syncs one of the five streams above with a sync mode that deduplicates, refresh the source schema again and clear that stream. Do the same if you later remove the last additional marketplace. Clearing a stream deletes its data in the destination before the next sync loads it again.
+3. An added marketplace is synced from the current cursor of each stream. To load its history, clear the streams you need it for.
+
+### Downgrading
+
+A connector downgraded below 8.0.0 while **Additional Marketplaces** is set can't read the per-marketplace state of the report streams and reads them again from your **Start Date**. Remove the additional marketplaces and run one sync before you downgrade.
+
 ## Upgrading to 7.0.0
 
 Amazon [deprecated](https://developer-docs.amazon.com/sp-api/docs/sp-api-deprecations) the Flat File Settlement Report (`GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE`) on March 17, 2025 and [removes it on November 11, 2026](https://developer-docs.amazon.com/sp-api/changelog/update-removal-of-xml-settlement-report-and-flat-file-settlement-report-date-changed-to-november-11-2026). This version removes the `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE` stream and adds its replacement, `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2` (Flat File V2 Settlement Report).

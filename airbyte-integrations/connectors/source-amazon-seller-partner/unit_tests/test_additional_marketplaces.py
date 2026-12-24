@@ -10,6 +10,8 @@ streams read per marketplace are in `integration/test_report_based_streams.py` a
 `integration/test_fba_inbound_shipments.py`.
 """
 
+import copy
+import json
 import logging
 import re
 from pathlib import Path
@@ -27,8 +29,10 @@ from components import (
 )
 from freezegun import freeze_time
 
+from airbyte_cdk.entrypoint import AirbyteEntrypoint
 from airbyte_cdk.models import FailureType, Status, SyncMode
 from airbyte_cdk.sources.declarative.incremental.concurrent_partition_cursor import ConcurrentPerPartitionCursor
+from airbyte_cdk.sources.declarative.parsers.manifest_reference_resolver import ManifestReferenceResolver
 from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
@@ -115,6 +119,28 @@ def manifest() -> Dict[str, Any]:
     return yaml.safe_load(MANIFEST_PATH.read_text())
 
 
+@pytest.fixture(scope="module")
+def stream_definitions(manifest) -> List[Dict[str, Any]]:
+    """Every stream definition of the manifest, with its references resolved."""
+    return list(ManifestReferenceResolver().preprocess_manifest(manifest)["definitions"]["streams"].values())
+
+
+def _properties(stream_definition: Dict[str, Any]) -> Dict[str, Any]:
+    """The properties a stream definition declares in its schema."""
+    return stream_definition["schema_loader"]["schema"]["properties"]
+
+
+def _number_of_times_added(stream_definition: Dict[str, Any], field: str) -> int:
+    """How many `AddFields` transformations of a stream definition add `field` to its records."""
+    return sum(
+        1
+        for transformation in stream_definition.get("transformations", [])
+        if transformation["type"] == "AddFields"
+        for added_field in transformation["fields"]
+        if added_field["path"] == [field]
+    )
+
+
 def _remap_field(manifest: Dict[str, Any], field: str) -> Dict[str, str]:
     transformations = manifest["spec"]["config_normalization_rules"]["transformations"]
     return next(t for t in transformations if t["type"] == "ConfigRemapField" and t["field_path"] == [field])["map"]
@@ -151,9 +177,10 @@ class TestConfig:
             pytest.param("US", [], [US], id="no_additional_marketplaces"),
             pytest.param("US", ["CA", "MX"], [US, CA, MX], id="north_america"),
             pytest.param("JP", ["AU", "SG"], [JP, AU, SG], id="far_east"),
-            pytest.param("US", ["US", "CA", "CA"], [US, CA], id="marketplaces_listed_twice_are_used_once"),
+            pytest.param("US", ["US", "CA"], [US, CA], id="region_listed_again_is_used_once"),
             pytest.param("US", ["US"], [US], id="only_the_region_listed_again"),
             pytest.param("UK", ["GB", "DE"], [UK, DE], id="uk_and_gb_are_the_same_marketplace"),
+            pytest.param("DE", ["GB", "UK"], [DE, UK], id="gb_and_uk_listed_together_are_used_once"),
         ],
     )
     def test_marketplace_ids_are_the_region_followed_by_the_additional_marketplaces(
@@ -201,6 +228,21 @@ class TestConfig:
         assert "Additional Marketplaces must be served by the same Selling Partner API endpoint" in error.value.message
         for expected_message in expected_messages:
             assert expected_message in error.value.message
+
+    def test_given_marketplaces_of_another_endpoint_when_check_command_then_connection_status_is_failed(self, tmp_path):
+        """The entrypoint of the connector turns the configuration error into a FAILED connection status with the same text."""
+        config = _config("US", ["DE"])
+        config_path = tmp_path / "config.json"
+        config_path.write_text(json.dumps(config))
+        entrypoint = AirbyteEntrypoint(get_source(config))
+
+        arguments = AirbyteEntrypoint.parse_args(["check", "--config", str(config_path)])
+        messages = [json.loads(message) for message in entrypoint.run(arguments)]
+
+        connection_statuses = [message["connectionStatus"] for message in messages if message["type"] == "CONNECTION_STATUS"]
+        assert [connection_status["status"] for connection_status in connection_statuses] == ["FAILED"]
+        assert "Additional Marketplaces must be served by the same Selling Partner API endpoint" in connection_statuses[0]["message"]
+        assert f"DE ({DE}) is served by the Europe endpoint" in connection_statuses[0]["message"]
 
     def test_given_marketplaces_of_another_endpoint_then_marketplaces_of_the_same_endpoint_are_not_reported(self):
         source = get_source(_config("US", ["CA", "DE"]))
@@ -262,6 +304,7 @@ def _state(output: EntrypointOutput) -> Dict[str, Any]:
     return output.most_recent_state.stream_state.__dict__
 
 
+@pytest.mark.usefixtures("no_requests_cache")
 class TestOrders:
     @pytest.mark.parametrize(
         "additional_marketplaces, expected_marketplace_ids",
@@ -358,6 +401,23 @@ class TestMarketplaceField:
             name for name in STREAMS_WITH_AMAZON_MARKETPLACE_ID if name in schemas
         )
 
+    def test_a_stream_declares_marketplace_id_exactly_when_it_adds_it(self, stream_definitions):
+        """A stream that declared the field without adding it would have an empty column, and the reverse an undeclared one."""
+        declares_it = [definition["name"] for definition in stream_definitions if "marketplaceId" in _properties(definition)]
+        adds_it = [definition["name"] for definition in stream_definitions if _number_of_times_added(definition, "marketplaceId") > 0]
+
+        assert declares_it == adds_it
+        assert declares_it
+        assert all(_number_of_times_added(definition, "marketplaceId") <= 1 for definition in stream_definitions)
+
+    def test_order_item_streams_take_marketplace_id_from_their_order(self, stream_definitions):
+        declares_it = sorted(definition["name"] for definition in stream_definitions if "MarketplaceId" in _properties(definition))
+        adds_it = sorted(definition["name"] for definition in stream_definitions if _number_of_times_added(definition, "MarketplaceId") > 0)
+
+        # Amazon returns the field with an order, so only the order item streams have to add it.
+        assert declares_it == sorted(STREAMS_WITH_AMAZON_MARKETPLACE_ID)
+        assert adds_it == ["NonAmazonOrderItems", "OrderItems"]
+
     @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
     def test_additional_marketplaces_do_not_change_any_schema(self, account_type):
         assert _schemas(_config("US", ["CA", "MX"], account_type)) == _schemas(_config("US", account_type=account_type))
@@ -420,6 +480,53 @@ class TestPartitionsAndState:
         # The CDK chooses the cursor, and with it the state format, from the type of the partition router.
         assert isinstance(router, SinglePartitionRouter) == (len(marketplace_ids) == 1)
 
+    def test_partition_router_built_with_positional_arguments(self):
+        single = MarketplacePartitionRouter([US], "marketplace_id", {}, {})
+        several = MarketplacePartitionRouter("{{ config['marketplace_ids'] }}", "marketplace_id", {"marketplace_ids": [US, CA]}, {})
+
+        assert isinstance(single, SinglePartitionRouter)
+        assert [dict(stream_slice.partition) for stream_slice in several.stream_slices()] == [
+            {"marketplace_id": US},
+            {"marketplace_id": CA},
+        ]
+
+    @pytest.mark.parametrize("copy_function", [copy.copy, copy.deepcopy])
+    def test_a_copy_of_the_partition_router_keeps_every_marketplace(self, copy_function):
+        """A copy is created without the arguments of the router, which must not turn it into a router without partitions."""
+        router = MarketplacePartitionRouter(values=[US, CA], cursor_field="marketplace_id", config={}, parameters={})
+
+        router_copy = copy_function(router)
+
+        assert type(router_copy) is MarketplacePartitionRouter
+        assert [dict(stream_slice.partition) for stream_slice in router_copy.stream_slices()] == [
+            {"marketplace_id": US},
+            {"marketplace_id": CA},
+        ]
+
+    def test_state_migration_is_on_every_stream_requested_per_marketplace_that_has_a_cursor(self, stream_definitions):
+        """
+        Without the migration a stream would start again from the start date when the additional marketplaces are removed.
+        On a stream that is not requested per marketplace it would rewrite a state that is not a per-marketplace state.
+        """
+        component = "source_declarative_manifest.components."
+        with_migration = []
+        expected = []
+        for definition in stream_definitions:
+            partition_router = definition["retriever"].get("partition_router")
+            per_marketplace = (
+                isinstance(partition_router, dict) and partition_router.get("class_name") == f"{component}MarketplacePartitionRouter"
+            )
+            if per_marketplace and "incremental_sync" in definition:
+                expected.append(definition["name"])
+            if "state_migrations" in definition:
+                assert [migration["class_name"] for migration in definition["state_migrations"]] == [
+                    f"{component}SingleMarketplaceStateMigration"
+                ], definition["name"]
+                with_migration.append(definition["name"])
+
+        assert with_migration == expected
+        assert with_migration
+
     @pytest.mark.parametrize(
         "additional_marketplaces, expected_per_partition_cursor",
         [
@@ -478,6 +585,19 @@ class TestPartitionsAndState:
                 id="state_with_a_shared_cursor_only",
             ),
             pytest.param([US], {"use_global_cursor": False, "states": []}, {}, id="per_marketplace_state_without_cursors"),
+            pytest.param(
+                [US],
+                {
+                    "use_global_cursor": False,
+                    "states": [{"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}}],
+                    "state": {"dataEndTime": "2023-01-15"},
+                    "lookback_window": 60,
+                    # A connector version without the option keeps the keys above and adds its own cursor.
+                    "dataEndTime": "2023-02-20",
+                },
+                {"dataEndTime": "2023-02-20"},
+                id="plain_cursor_written_after_the_per_marketplace_state",
+            ),
         ],
     )
     def test_given_single_marketplace_then_per_marketplace_state_becomes_plain_state(self, marketplace_ids, state, expected_state):

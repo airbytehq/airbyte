@@ -900,6 +900,9 @@ class ReportCreationRequester(HttpRequester):
         Find an existing report matching the given reportType, date range, and marketplaceIds.
         Returns a synthetic Response wrapping the first matching report if found, or None.
 
+        The marketplaceIds filter of the API is not exact, so the marketplaces of each report are
+        compared with the requested ones as well (see `_marketplaces_match`).
+
         The API returns reports sorted by createdTime descending (newest first), and we
         filter by reportType and marketplaceIds in the query params, so the first match
         in the iteration is the most recently created matching report.
@@ -920,6 +923,9 @@ class ReportCreationRequester(HttpRequester):
 
         for report in reports:
             if not self._date_ranges_match(requested_start, requested_end, report):
+                continue
+
+            if not self._marketplaces_match(requested_marketplace_ids, report):
                 continue
 
             if not self._is_report_fresh(report, report_type):
@@ -951,6 +957,21 @@ class ReportCreationRequester(HttpRequester):
             return self._build_synthetic_response(report, get_response)
 
         return None
+
+    @staticmethod
+    def _marketplaces_match(requested_marketplace_ids: List[str], report: Dict[str, Any]) -> bool:
+        """
+        Check that an existing report was created for exactly the requested marketplaces.
+
+        GET /reports returns every report that matches at least one of the marketplaces in the filter, so a report
+        created for more marketplaces than requested is returned as well. Its document has the rows of all its
+        marketplaces, which must not be attributed to the requested one. A report without `marketplaceIds` cannot be
+        checked and is accepted, as it was before this check existed.
+        """
+        report_marketplace_ids = report.get("marketplaceIds")
+        if not report_marketplace_ids or not requested_marketplace_ids:
+            return True
+        return set(report_marketplace_ids) == set(requested_marketplace_ids)
 
     def _is_report_fresh(
         self,
@@ -1530,8 +1551,14 @@ class MarketplacePartitionRouter(ListPartitionRouter):
     """
 
     def __new__(cls, *args: Any, **kwargs: Any) -> PartitionRouter:
-        if len(_marketplace_ids(kwargs.get("values"), kwargs.get("config") or {})) < 2:
-            return SinglePartitionRouter(parameters={})
+        # `values` and `config` are the first and the third field of `ListPartitionRouter`.
+        values_given = "values" in kwargs or len(args) > 0
+        if values_given:
+            values = kwargs["values"] if "values" in kwargs else args[0]
+            config = kwargs["config"] if "config" in kwargs else (args[2] if len(args) > 2 else None)
+            if len(_marketplace_ids(values, config or {})) < 2:
+                return SinglePartitionRouter(parameters={})
+        # Without `values` the object is not being built from the manifest but copied or unpickled, and it keeps its class.
         return super().__new__(cls)
 
     def __post_init__(self, parameters: Optional[Mapping[str, Any]]) -> None:
@@ -1549,9 +1576,15 @@ class SingleMarketplaceStateMigration(StateMigration):
     a source with a single marketplace this migration turns such a state back into the plain format: it keeps the cursor
     of that marketplace or, when the marketplace has none, the cursor the per-partition state shares between partitions.
 
+    A plain cursor can sit next to the per-marketplace keys: a connector version without this option keeps the keys it
+    does not know and adds its own cursor to them. That cursor was written after the per-marketplace ones, so it wins.
+
     Nothing is migrated in the other direction, because the per-partition cursor reads a plain state as the starting
     point of every marketplace.
     """
+
+    # The keys of the per-partition state format of the CDK. Any other key is the cursor of a stream without partitions.
+    _PER_PARTITION_STATE_KEYS = frozenset({"states", "state", "use_global_cursor", "lookback_window", "parent_state"})
 
     config: Config
 
@@ -1561,6 +1594,9 @@ class SingleMarketplaceStateMigration(StateMigration):
         return "states" in stream_state or "state" in stream_state
 
     def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        plain_state = {key: value for key, value in stream_state.items() if key not in self._PER_PARTITION_STATE_KEYS}
+        if plain_state:
+            return plain_state
         marketplace_id = self.config.get("marketplace_id")
         for partition_state in stream_state.get("states") or []:
             if (partition_state.get("partition") or {}).get("marketplace_id") == marketplace_id:

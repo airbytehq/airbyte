@@ -133,6 +133,7 @@ class TestAvailability:
         assert stream.supported_sync_modes == source_stream.supported_sync_modes
 
 
+@pytest.mark.usefixtures("no_requests_cache")
 class TestRead:
     @pytest.mark.parametrize("additional_marketplaces", [None, ["CA"]])
     @freeze_time(NOW.isoformat())

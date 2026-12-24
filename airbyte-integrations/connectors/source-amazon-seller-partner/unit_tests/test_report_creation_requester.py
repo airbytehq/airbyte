@@ -215,6 +215,85 @@ class TestFindExistingReport:
         assert result is not None
         assert result.json()["reportId"] == "rpt-match"
 
+    def test_skips_report_created_for_more_marketplaces_than_requested(self):
+        """
+        GET /reports returns every report that matches at least one marketplace of the filter. A report created for two
+        marketplaces has the rows of both, so it must not be reused for one of them.
+        """
+        requester = _make_requester()
+        report_of_two_marketplaces = _make_report(
+            report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
+        )
+        report_of_the_requested_marketplace = _make_report(report_id="rpt-us", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER"])
+        get_response = _make_get_reports_response([report_of_two_marketplaces, report_of_the_requested_marketplace])
+        requester._http_client.send_request.return_value = (None, get_response)
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-us"
+
+    def test_returns_none_when_only_reports_of_other_marketplaces_exist(self):
+        requester = _make_requester()
+        report_of_two_marketplaces = _make_report(
+            report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
+        )
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report_of_two_marketplaces]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["A2EUQ1WTGCTBG2"],
+        )
+
+        assert result is None
+
+    def test_reuses_report_of_the_same_marketplaces_in_another_order(self):
+        requester = _make_requester()
+        report = _make_report(report_id="rpt-ca-and-us", status="IN_PROGRESS", marketplace_ids=["A2EUQ1WTGCTBG2", "ATVPDKIKX0DER"])
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-ca-and-us"
+
+    def test_reuses_report_without_marketplace_ids(self):
+        """A report that does not name its marketplaces cannot be compared and is reused as before."""
+        requester = _make_requester()
+        report = _make_report(report_id="rpt-without-marketplaces", status="IN_PROGRESS")
+        del report["marketplaceIds"]
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-without-marketplaces"
+
     def test_skips_cancelled_report(self):
         """CANCELLED reports should be skipped so a new report is created to retry."""
         requester = _make_requester()
