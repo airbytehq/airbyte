@@ -631,12 +631,13 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
 
 
 class FlatFileSettlementV2ReportsTypeTransformer(TypeTransformer):
-    """
-    The V2 settlement report writes timestamps as `2026-09-14 22:51:31 UTC`; they are converted to
-    ISO 8601 (`2026-09-14T22:51:31+00:00`), the format the V1 report used. Empty dates become null.
-    """
-
-    UTC_DATETIME_FORMAT = "%Y-%m-%d %H:%M:%S UTC"
+    DATE_FORMATS = {
+        "date": (("%d.%m.%Y", "%Y-%m-%d"),),
+        "date-time": (
+            ("%Y-%m-%d %H:%M:%S UTC", "%Y-%m-%dT%H:%M:%S+00:00"),
+            ("%d.%m.%Y %H:%M:%S UTC", "%Y-%m-%dT%H:%M:%SZ"),
+        ),
+    }
 
     def __init__(self, *args, **kwargs):
         config = TransformConfig.DefaultSchemaNormalization | TransformConfig.CustomSchemaNormalization
@@ -646,14 +647,16 @@ class FlatFileSettlementV2ReportsTypeTransformer(TypeTransformer):
     @classmethod
     def get_transform_function(cls):
         def transform_function(original_value: Any, field_schema: Dict[str, Any]) -> Any:
-            value_format = field_schema.get("format")
-            if original_value == "" and value_format in ("date", "date-time"):
+            formats = cls.DATE_FORMATS.get(field_schema.get("format", ""))
+            if not formats or not isinstance(original_value, str):
+                return original_value
+            if not original_value:
                 return None
-            if isinstance(original_value, str) and value_format == "date-time":
+            for input_format, output_format in formats:
                 try:
-                    return dt.strptime(original_value, cls.UTC_DATETIME_FORMAT).strftime("%Y-%m-%dT%H:%M:%S+00:00")
+                    return dt.strptime(original_value, input_format).strftime(output_format)
                 except ValueError:
-                    pass
+                    continue
             return original_value
 
         return transform_function
