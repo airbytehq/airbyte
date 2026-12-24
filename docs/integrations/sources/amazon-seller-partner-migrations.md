@@ -4,7 +4,7 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 ## Upgrading to 8.0.0
 
-Version 8.0.0 lets one source sync several marketplaces and adds the marketplace to the records. **You don't need to do anything for your syncs to continue.** For an existing connection the requests, the state, the primary keys, and the connection check stay as they are, and no stream has to be cleared. The requests have one exception: a report that another client created for several marketplaces at once is no longer [reused](/integrations/sources/amazon-seller-partner#report-reuse), so the connector creates a report of its own.
+Version 8.0.0 lets one source sync several marketplaces and adds the marketplace to the records. **You don't need to do anything for your syncs to continue**, unless a connection uses one of the schema change settings named under "Who is affected". Apart from those settings, the requests, the state, the primary keys, and the connection check of an existing connection stay as they are, and no stream has to be cleared. The requests have one exception: a report that another client created for several marketplaces at once is no longer [reused](/integrations/sources/amazon-seller-partner#report-reuse), so the connector creates a report of its own.
 
 This is a major version because it brings several additions at once. None of them changes the data, the state, or the primary keys of an existing connection.
 
@@ -17,7 +17,11 @@ This is a major version because it brings several additions at once. None of the
 
 ### Who is affected
 
-- **Every connection** gets the new columns. They're added to the destination after you refresh the source schema, or without a refresh if the connection [propagates schema changes](/platform/using-airbyte/schema-change-management). Until then, the connection keeps syncing the columns it had. Rows loaded before the upgrade keep an empty marketplace column.
+- **Every connection** gets the new columns. They're added to the destination after you refresh the source schema, or without a refresh if the connection is set to **Propagate field changes only** or **Propagate all field and stream changes**. Until then, the connection keeps syncing the columns it had. Rows loaded before the upgrade keep an empty marketplace column.
+- **Connections with one of these [schema change settings](/platform/using-airbyte/schema-change-management)**, which act on the new columns and streams by themselves:
+  - **Backfill new or renamed columns**: when a sync detects the new columns, Airbyte syncs every stream that has one again in full, and almost every stream of this connector gets one. For the report streams that means all reports from your **Start Date** again. Turn the setting off before you upgrade to avoid that.
+  - **Propagate all field and stream changes**: `NonAmazonOrders` and `NonAmazonOrderItems` are added to the connections of a US Seller source and synced. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
+  - **Stop future syncs**: the connection is paused as soon as the new columns are detected, and you have to enable it again.
 - **Connections that set Additional Marketplaces** and sync `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` and `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates. `listing-id` and `browseNodeId` identify a row within one marketplace, so with more than one marketplace the primary key of these five streams also includes `marketplaceId`.
 
 ### Steps to upgrade
@@ -29,7 +33,7 @@ Only if you add marketplaces in **Additional Marketplaces**, now or later:
 
 1. Add only marketplaces in which the account is registered and sells. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
 2. If the connection syncs one of the five streams above with a sync mode that deduplicates, refresh the source schema again and clear that stream. Do the same if you later remove the last additional marketplace. Clearing a stream deletes its data in the destination before the next sync loads it again.
-3. An added marketplace is synced from the current cursor of each stream. To load its history, clear the streams you need it for.
+3. A marketplace added to a source that had a single one is synced from the current cursor of each stream. A marketplace added later can start earlier, see [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces). To load the whole history of an added marketplace, clear the streams you need it for.
 
 ### Downgrading
 

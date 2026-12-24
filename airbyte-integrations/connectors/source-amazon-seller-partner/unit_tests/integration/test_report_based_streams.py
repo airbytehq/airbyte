@@ -2681,9 +2681,7 @@ class TestAdditionalMarketplaces:
         self._mock_auth_and_report_lookup(http_mocker)
 
         first_sync = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
-        state_of_first_sync = (
-            StateBuilder().with_stream_state(self.stream_name, first_sync.most_recent_state.stream_state.__dict__).build()
-        )
+        state_of_first_sync = StateBuilder().with_stream_state(self.stream_name, first_sync.most_recent_state.stream_state.__dict__).build()
         second_sync = self._read(
             self.stream_name,
             config().with_end_date(pendulum.parse(second_sync_end_date)).with_additional_marketplaces(["CA"]),
@@ -2698,9 +2696,7 @@ class TestAdditionalMarketplaces:
 
     @freezegun.freeze_time(NOW.isoformat(), tick=True)
     @HttpMocker()
-    def test_given_report_of_one_marketplace_is_fatal_when_read_then_the_other_marketplace_is_synced(
-        self, http_mocker: HttpMocker
-    ) -> None:
+    def test_given_report_of_one_marketplace_is_fatal_when_read_then_the_other_marketplace_is_synced(self, http_mocker: HttpMocker) -> None:
         """
         A report Amazon could not produce fails its own marketplace only. The other marketplace is read and keeps its
         progress, and the cursor of the failed marketplace does not move, so the next sync requests the same period again.

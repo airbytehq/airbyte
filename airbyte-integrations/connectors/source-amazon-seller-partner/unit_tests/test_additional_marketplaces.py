@@ -32,8 +32,10 @@ from freezegun import freeze_time
 from airbyte_cdk.entrypoint import AirbyteEntrypoint
 from airbyte_cdk.models import FailureType, Status, SyncMode
 from airbyte_cdk.sources.declarative.incremental.concurrent_partition_cursor import ConcurrentPerPartitionCursor
+from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.parsers.manifest_reference_resolver import ManifestReferenceResolver
 from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
+from airbyte_cdk.sources.types import StreamSlice
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
@@ -121,9 +123,24 @@ def manifest() -> Dict[str, Any]:
 
 
 @pytest.fixture(scope="module")
-def stream_definitions(manifest) -> List[Dict[str, Any]]:
+def resolved_manifest(manifest) -> Dict[str, Any]:
+    """The manifest with its references resolved."""
+    return ManifestReferenceResolver().preprocess_manifest(manifest)
+
+
+@pytest.fixture(scope="module")
+def stream_definitions(resolved_manifest) -> List[Dict[str, Any]]:
     """Every stream definition of the manifest, with its references resolved."""
-    return list(ManifestReferenceResolver().preprocess_manifest(manifest)["definitions"]["streams"].values())
+    return list(resolved_manifest["definitions"]["streams"].values())
+
+
+@pytest.fixture(scope="module")
+def listed_streams(resolved_manifest) -> List[Dict[str, Any]]:
+    """Every stream the source can list for some config: the entries of `streams` and of the `ConditionalStreams` among them."""
+    streams: List[Dict[str, Any]] = []
+    for entry in resolved_manifest["streams"]:
+        streams.extend(entry["streams"] if entry.get("type") == "ConditionalStreams" else [entry])
+    return streams
 
 
 def _properties(stream_definition: Dict[str, Any]) -> Dict[str, Any]:
@@ -139,6 +156,15 @@ def _number_of_times_added(stream_definition: Dict[str, Any], field: str) -> int
         if transformation["type"] == "AddFields"
         for added_field in transformation["fields"]
         if added_field["path"] == [field]
+    )
+
+
+def _is_requested_per_marketplace(stream_definition: Dict[str, Any]) -> bool:
+    """Whether a stream gets one partition per marketplace when the source syncs several marketplaces."""
+    partition_router = stream_definition["retriever"].get("partition_router")
+    return (
+        isinstance(partition_router, dict)
+        and partition_router.get("class_name") == "source_declarative_manifest.components.MarketplacePartitionRouter"
     )
 
 
@@ -217,9 +243,7 @@ class TestConfig:
             ),
         ],
     )
-    def test_given_marketplaces_of_another_endpoint_when_check_then_config_error(
-        self, region, additional_marketplaces, expected_messages
-    ):
+    def test_given_marketplaces_of_another_endpoint_when_check_then_config_error(self, region, additional_marketplaces, expected_messages):
         source = get_source(_config(region, additional_marketplaces))
 
         with pytest.raises(AirbyteTracedException) as error:
@@ -571,6 +595,45 @@ class TestPartitionsAndState:
 
         assert with_migration == expected
         assert with_migration
+
+    def test_every_stream_requested_per_marketplace_takes_the_marketplace_from_its_slice(self, listed_streams):
+        """
+        Every stream repeats the expressions for the marketplace of its request and of its records. Each of them is
+        evaluated here for the slice of an additional marketplace. A stream that took the marketplace from the config
+        instead would request and label the marketplace of `region` once per marketplace, without any error.
+        """
+        config = {"marketplace_id": US, "marketplace_ids": [US, CA]}
+        stream_slice = StreamSlice(partition={"marketplace_id": CA}, cursor_slice={})
+
+        def evaluate(expression: str) -> Any:
+            return InterpolatedString.create(expression, parameters={}).eval(config, stream_slice=stream_slice)
+
+        streams = [stream for stream in listed_streams if _is_requested_per_marketplace(stream)]
+        with_marketplace_report_option = []
+        for stream in streams:
+            name, retriever = stream["name"], stream["retriever"]
+            if "creation_requester" in retriever:
+                body = retriever["creation_requester"]["request_body_json"]
+                assert evaluate(body["marketplaceIds"]) == [CA], name
+                report_options = body.get("reportOptions")
+                if isinstance(report_options, dict) and "MarketplaceId" in report_options:
+                    assert evaluate(report_options["MarketplaceId"]) == CA, name
+                    with_marketplace_report_option.append(name)
+            else:
+                assert evaluate(retriever["requester"]["request_parameters"]["MarketplaceId"]) == CA, name
+            added_marketplaces = [
+                evaluate(added_field["value"])
+                for transformation in stream.get("transformations", [])
+                if transformation["type"] == "AddFields"
+                for added_field in transformation["fields"]
+                if added_field["path"] == ["marketplaceId"]
+            ]
+            assert added_marketplaces == [CA], name
+
+        names = [stream["name"] for stream in streams]
+        assert "FbaInboundShipments" in names and "GET_VENDOR_SALES_REPORT" in names
+        # With several marketplaces, Amazon takes the store of the browse tree report from this report option.
+        assert with_marketplace_report_option == ["GET_XML_BROWSE_TREE_DATA"]
 
     @pytest.mark.parametrize(
         "additional_marketplaces, expected_per_partition_cursor",
