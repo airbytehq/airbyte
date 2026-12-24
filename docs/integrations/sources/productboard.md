@@ -41,7 +41,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                   |
 |---------|------------|----------------------------------------------------------|-------------------------------------------------------------------------------------------|
-| 1.0.0 | 2027-01-05 | [82735](https://github.com/airbytehq/airbyte/pull/82735) | Migrate to Productboard API v2, remove eight streams, add the `subfeatures` stream, and fix the `notes` cursor |
+| 1.0.0 | 2027-01-05 | [94641](https://github.com/airbytehq/airbyte/pull/94641) | Migrate to Productboard API v2, remove eight streams, add the `subfeatures` stream, and fix the `notes` cursor |
 | 0.0.79 | 2026-11-17 | [93328](https://github.com/airbytehq/airbyte/pull/93328) | Update dependencies |
 | 0.0.78 | 2026-11-10 | [91683](https://github.com/airbytehq/airbyte/pull/91683) | Update dependencies |
 | 0.0.77 | 2026-11-03 | [90347](https://github.com/airbytehq/airbyte/pull/90347) | Replace single-child `CompositeErrorHandler` blocks with their `DefaultErrorHandler` (no behavior change) |
