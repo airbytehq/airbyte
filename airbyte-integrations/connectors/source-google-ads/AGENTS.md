@@ -26,12 +26,9 @@ Custom GAQL queries become streams through the `ConfigComponentsResolver` in `cu
 
 ## Fields that Google removed from the API
 
-Google Ads rejects a whole query with HTTP 400 if it selects one unknown field. `REMOVED_API_FIELDS` in `components.py` lists the fields that the built-in schemas still declare but `GoogleAdsHttpRequester` leaves out of the query. The declared property keeps the destination column, and new records have no value for it. When you change the API version, `unit_tests/test_google_ads.py::test_built_in_queries_select_only_fields_that_the_api_version_has` compares every schema field with the library's `GoogleAdsRow` and fails if this list is not complete.
+The built-in queries select every field that the schema of the stream declares, and Google Ads rejects a whole query with HTTP 400 if it selects one unknown field. When you change the API version, remove each field that Google removed from the schemas in `manifest.yaml`. That is a breaking change. `unit_tests/test_google_ads.py::test_built_in_queries_select_only_fields_that_the_api_version_has` compares every schema field with the library's `GoogleAdsRow` and fails if a schema still declares a removed field.
 
-Two cases need a manual check, because that test compares field names only:
-
-- `REMOVED_API_FIELDS` has no effect on `click_view`, the change status streams or the criterion streams, because their requesters build their own field lists. If Google removes a field of one of these streams, exclude it in that requester too.
-- Google can keep a field but forbid it in a query on one resource, for example `segments.click_type` on `campaign_asset` since v24. Read every built-in stream live after an API upgrade.
+That test compares field names only. Google can also keep a field but forbid it in a query on one resource, for example `segments.click_type` on `campaign_asset` since v24. Read every built-in stream live after an API upgrade.
 
 ## Incremental Stream Considerations
 

@@ -87,11 +87,6 @@ REPORT_MAPPING = {
     "service_accounts": "customer",
 }
 
-# Schema fields that Google removed from the API. Google Ads rejects the whole query with HTTP 400 if it
-# selects one of them, so built-in queries leave them out. The schemas still declare them, so existing
-# destination columns stay and new records have no value for them.
-REMOVED_API_FIELDS = frozenset({"campaign.video_brand_safety_suitability"})  # removed in v24
-
 DATE_TYPES = ("segments.date", "segments.month", "segments.quarter", "segments.week")
 
 
@@ -405,9 +400,8 @@ class GoogleAdsHttpRequester(HttpRequester):
         fields = [
             field
             for field in schema.keys()
-            if field not in REMOVED_API_FIELDS
             # exclude metrics.* if this is a manager account
-            and not (manager and field.startswith("metrics."))
+            if not (manager and field.startswith("metrics."))
         ]
 
         if "start_time" in stream_slice and "end_time" in stream_slice:

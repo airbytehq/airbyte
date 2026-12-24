@@ -2474,14 +2474,6 @@ schemas:
         type:
           - "null"
           - string
-      campaign.video_brand_safety_suitability:
-        description:
-          The brand safety suitability settings for video ads within the
-          campaign. Google removed this field in Google Ads API v24, so new
-          records have no value for it.
-        type:
-          - "null"
-          - string
       metrics.clicks:
         description: Total number of clicks in the campaign.
         type:

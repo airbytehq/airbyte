@@ -13,7 +13,6 @@ import pytest
 import yaml
 from google.ads.googleads.v26.services.types.google_ads_service import GoogleAdsRow
 from google.auth import exceptions
-from source_google_ads.components import REMOVED_API_FIELDS
 from source_google_ads.google_ads import API_VERSION, GoogleAds
 from source_google_ads.streams import chunk_date_range
 
@@ -319,11 +318,11 @@ def _exists_in_api(field: str) -> bool:
 
 
 def test_built_in_queries_select_only_fields_that_the_api_version_has():
-    """Google Ads rejects a whole query for one unknown field, so an API upgrade must list every removed field."""
+    """Google Ads rejects a whole query for one unknown field, so the schemas must not declare a removed field."""
     manifest = yaml.safe_load(MANIFEST_PATH.read_text())
     # These two fields come from the connector's transformations, not from Google Ads.
     connector_fields = {"deleted_at", "change_status.last_change_date_time"}
     schema_fields = {field for schema in manifest["schemas"].values() for field in schema["properties"]} - connector_fields
     assert len(schema_fields) > 500
 
-    assert {field for field in schema_fields if not _exists_in_api(field)} == REMOVED_API_FIELDS
+    assert {field for field in schema_fields if not _exists_in_api(field)} == set()

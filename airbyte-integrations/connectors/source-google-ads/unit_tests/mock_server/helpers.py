@@ -33,14 +33,10 @@ def _load_manifest() -> dict:
     return _manifest_cache
 
 
-# Declared in the schemas, but removed by Google from the API version that the connector uses.
-REMOVED_API_FIELDS = {"campaign.video_brand_safety_suitability"}
-
-
 def get_schema_fields(stream_name: str) -> List[str]:
     manifest = _load_manifest()
     schema = manifest["schemas"][stream_name]
-    return [field for field in schema["properties"] if field not in REMOVED_API_FIELDS]
+    return list(schema["properties"].keys())
 
 
 def get_customer_client_query() -> str:

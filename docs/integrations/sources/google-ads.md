@@ -343,8 +343,6 @@ Google Ads rejected the custom query for stream 'my_custom_stream': Unrecognized
 
 Starting in version 7.0.0, the connector uses Google Ads API v26. Google removed some fields, resources and combinations between v23 and v26. The connection test and schema discovery don't report a custom query that uses one of them, but its syncs fail with the error above until you edit the query. The [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700) lists the removed items and their replacements.
 
-The built-in `campaign` stream still declares the `campaign.video_brand_safety_suitability` field, but new records have no value for it.
-
 Follow Google's guidance on [Selectability between segments and metrics](https://developers.google.com/google-ads/api/docs/reporting/segmentation#selectability_between_segments_and_metrics) when editing custom queries or default stream schemas (which will also be turned into GAQL queries by the connector). Fields like `segments.keyword.info.text`, `segments.keyword.info.match_type`, `segments.keyword.ad_group_criterion` in the `SELECT` clause tell the query to only get the rows of data that have keywords and remove any row that is not associated with a keyword. This is often unobvious and undesired behavior and can lead to missing data records. If you need this field in the stream, add a new stream instead of editing the existing ones.
 
 :::info
@@ -421,7 +419,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 7.0.0 | 2027-01-05 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Upgrade the Google Ads API from v23 to v26. The `campaign.video_brand_safety_suitability` field of the `campaign` stream no longer has a value, because Google removed it. Custom queries that use an item that Google removed must be edited. See the [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700). |
+| 7.0.0 | 2027-01-05 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Upgrade the Google Ads API from v23 to v26. Remove the `campaign.video_brand_safety_suitability` field from the `campaign` stream, because Google removed it. Custom queries that use an item that Google removed must be edited. See the [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700). |
 | 6.2.3 | 2026-12-16 | [94499](https://github.com/airbytehq/airbyte/pull/94499) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |

@@ -19,7 +19,7 @@ If neither applies to you, you don't need to do anything. Stream names, primary 
 
 ### Change in the `campaign` stream
 
-New records of the `campaign` stream have no value for `campaign.video_brand_safety_suitability`. The field stays in the schema. If a sync overwrites or updates an existing record, that record loses its value.
+The `campaign` stream no longer has the `campaign.video_brand_safety_suitability` field. New records don't contain it. After you refresh the source schema, your destination can remove the column and its existing values.
 
 Google has no replacement for a single campaign. The field `customer.video_brand_safety_suitability` has the setting for the whole account. The built-in `customer` stream doesn't have this field, but you can select it in a custom query.
 
@@ -48,7 +48,7 @@ Custom queries that select `change_event.old_resource`, `change_event.new_resour
 
 1. Before you upgrade, copy the values of `campaign.video_brand_safety_suitability` if you need them.
 2. Compare your custom queries with the table. Remove each removed item, or use its replacement. Most replacements exist only in v26, so edit the query immediately after you upgrade. You can use the [query validator](https://developers.google.com/google-ads/api/fields/v26/query_validator) to check it.
-3. If you changed the fields of a custom query, refresh the source schema.
+3. Refresh the source schema if you sync the `campaign` stream or if you changed the fields of a custom query.
 4. Update the downstream models and dashboards that use a removed or replaced field.
 
 For the general upgrade steps, see the [connector upgrade guide](#connector-upgrade-guide). Skip its step to clear data: this version doesn't need it, and if you clear the `campaign` stream, you lose the existing values of the removed field.
