@@ -15,7 +15,12 @@ def _manifest_dir() -> Path:
 
 
 @pytest.fixture(scope="session")
-def streams():
+def manifest_path() -> str:
+    return str(_manifest_dir() / "manifest.yaml")
+
+
+@pytest.fixture(scope="session")
+def streams(manifest_path):
     config = {"access_token": "test-token", "start_date": "2023-01-01T00:00:00Z"}
-    source = YamlDeclarativeSource(path_to_yaml=str(_manifest_dir() / "manifest.yaml"), config=config)
+    source = YamlDeclarativeSource(path_to_yaml=manifest_path, config=config)
     return {stream.name: stream for stream in source.streams(config)}

@@ -11,23 +11,15 @@ from airbyte_cdk.sources.streams.http.error_handlers.response_models import Resp
 STREAM_NAMES = (
     "products",
     "features",
+    "subfeatures",
     "components",
-    "feature-statuses",
     "notes",
-    "tags",
-    "links",
-    "feedback-form-configurations",
     "companies",
-    "company-custom-fields",
     "users",
-    "custom-fields",
-    "custom-fields-values",
     "release-groups",
     "releases",
-    "feature-release-assignments",
     "objectives",
 )
-CONSTANT_BACKOFF_STREAMS = tuple(name for name in STREAM_NAMES if name not in {"notes", "companies"})
 
 
 def _error_handler(stream):
@@ -48,10 +40,12 @@ def test_default_error_handler(streams, stream_name):
 def test_rate_limited_response(streams, stream_name):
     response = requests.Response()
     response.status_code = 429
-    assert _error_handler(streams[stream_name]).interpret_response(response).response_action == ResponseAction.RATE_LIMITED
+    resolution = _error_handler(streams[stream_name]).interpret_response(response)
+    assert resolution.response_action == ResponseAction.RATE_LIMITED
+    assert resolution.error_message == "There is a rate limit of 50 requests per second."
 
 
-@pytest.mark.parametrize("stream_name", CONSTANT_BACKOFF_STREAMS)
+@pytest.mark.parametrize("stream_name", STREAM_NAMES)
 def test_constant_backoff_preserved(streams, stream_name):
     strategies = _error_handler(streams[stream_name]).backoff_strategies
     assert len(strategies) == 1

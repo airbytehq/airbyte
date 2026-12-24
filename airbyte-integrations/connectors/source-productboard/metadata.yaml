@@ -17,7 +17,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: 43ae66ee-e3df-4fb7-bff5-9625d25cdc14
-  dockerImageTag: 0.0.79
+  dockerImageTag: 1.0.0
   dockerRepository: airbyte/source-productboard
   githubIssueLabel: source-productboard
   icon: icon.svg
@@ -41,6 +41,19 @@ data:
       url: https://developer.productboard.com/#section/Authentication
       type: authentication_guide
   releases:
+    breakingChanges:
+      1.0.0:
+        upgradeDeadline: "2027-01-20"
+        deadlineAction: disable
+        message: >-
+          Productboard retired API v1 on July 8, 2026, so every stream fails on earlier versions. Version 1.0.0 reads API v2.
+          It removes eight streams: company-custom-fields, custom-fields, custom-fields-values, feature-release-assignments,
+          feature-statuses, feedback-form-configurations, links and tags. In the other nine streams (companies, components,
+          features, notes, objectives, products, release-groups, releases and users), most fields move under the fields object and
+          links between records move to the relationships object. Subfeatures move from features to a new subfeatures stream.
+          Before you upgrade, back up the tables that you want to keep and turn off the eight removed streams. After you upgrade,
+          refresh the source schema and clear the remaining streams. The connector no longer syncs the removed streams, so their
+          tables can't be synced again. See https://docs.airbyte.com/integrations/sources/productboard-migrations#upgrading-to-100.
     rolloutConfiguration:
       defaultRolloutMode: autopilot
       autopilotConfig:
