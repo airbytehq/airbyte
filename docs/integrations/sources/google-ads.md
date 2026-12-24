@@ -419,7 +419,7 @@ Due to a limitation in the Google Ads API which does not allow getting performan
 
 | Version | Date | Pull Request | Subject |
 |:------------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 7.0.0 | 2027-01-05 | [00000](https://github.com/airbytehq/airbyte/pull/00000) | Upgrade the Google Ads API from v23 to v26. Remove the `campaign.video_brand_safety_suitability` field from the `campaign` stream, because Google removed it. Custom queries that use an item that Google removed must be edited. See the [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700). |
+| 7.0.0 | 2027-01-05 | [94643](https://github.com/airbytehq/airbyte/pull/94643) | Upgrade the Google Ads API from v23 to v26. Remove the `campaign.video_brand_safety_suitability` field from the `campaign` stream, because Google removed it. Custom queries that use an item that Google removed must be edited. See the [migration guide](/integrations/sources/google-ads-migrations#upgrading-to-700). |
 | 6.2.3 | 2026-12-16 | [94499](https://github.com/airbytehq/airbyte/pull/94499) | Update the CDK to `7.51.3`, which replaces `orjson` with its patched fork `meteorjson` ([VU#691395](https://www.kb.cert.org/vuls/id/691395)). |
 | 6.2.2 | 2026-12-08 | [94241](https://github.com/airbytehq/airbyte/pull/94241) | Pass only supported credential fields to the Google Ads client. |
 | 6.2.1 | 2026-12-02 | [94140](https://github.com/airbytehq/airbyte/pull/94140) | Re-enable PyPI publishing |
