@@ -53,7 +53,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                        |
 | :------ | :--------- | :------------------------------------------------------- | :----------------------------- |
-| 0.2.15 | 2027-01-04 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Archive the connector because the Klaus API host is retired |
+| 0.2.15 | 2027-01-04 | [94642](https://github.com/airbytehq/airbyte/pull/94642) | Archive the connector because the Klaus API host is retired |
 | 0.2.14 | 2026-12-21 | [91394](https://github.com/airbytehq/airbyte/pull/91394) | Update to source-declarative-manifest base image 7.52.0 (airbyte-cdk 7.x) |
 | 0.2.13 | 2025-05-24 | [60703](https://github.com/airbytehq/airbyte/pull/60703) | Update dependencies |
 | 0.2.12 | 2025-05-10 | [59813](https://github.com/airbytehq/airbyte/pull/59813) | Update dependencies |
