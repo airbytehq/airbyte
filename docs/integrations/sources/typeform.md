@@ -52,7 +52,8 @@ Skip this step. Airbyte Cloud uses OAuth to authenticate with Typeform.
 4. Click **Authenticate your Typeform account** and complete the OAuth flow.
 5. **Start date** (Optional) - The date from which you want to replicate data for the Responses stream, in the format `YYYY-MM-DDT00:00:00Z`. If not set, the connector fetches response data from one year before the current date.
 6. **Form IDs** (Optional) - IDs of specific forms to sync. If not specified, the connector syncs all forms in your account. You can find form IDs in your form URLs on the **Share** panel. For example, in the URL `https://mysite.typeform.com/to/u6nXL7`, the form ID is `u6nXL7`.
-7. Click **Set up source**.
+7. **Response Types** (Optional) - The response types to sync for the Responses stream: `started`, `partial`, and/or `completed`. By default, only `completed` responses are synced. Add `started` and/or `partial` to also sync responses that were started but not completed, for example when Partial Submit Points are enabled on your forms.
+8. Click **Set up source**.
 
 <!-- /env:cloud -->
 
@@ -66,7 +67,8 @@ Skip this step. Airbyte Cloud uses OAuth to authenticate with Typeform.
 4. Under **Authorization Method**, select **Private Token** and enter your personal access token in the **Private Token** field.
 5. **Start date** (Optional) - The date from which you want to replicate data for the Responses stream, in the format `YYYY-MM-DDT00:00:00Z`. If not set, the connector fetches response data from one year before the current date.
 6. **Form IDs** (Optional) - IDs of specific forms to sync. If not specified, the connector syncs all forms in your account. You can find form IDs in your form URLs on the **Share** panel. For example, in the URL `https://mysite.typeform.com/to/u6nXL7`, the form ID is `u6nXL7`.
-7. Click **Set up source**.
+7. **Response Types** (Optional) - The response types to sync for the Responses stream: `started`, `partial`, and/or `completed`. By default, only `completed` responses are synced. Add `started` and/or `partial` to also sync responses that were started but not completed, for example when Partial Submit Points are enabled on your forms.
+8. Click **Set up source**.
 
 <!-- /env:oss -->
 
@@ -112,6 +114,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                         |
 |:--------|:-----------|:---------------------------------------------------------|:------------------------------------------------------------------------------------------------|
+| 1.5.0 | 2026-12-25 | [94644](https://github.com/airbytehq/airbyte/pull/94644) | Add `response_types` configuration option to filter Responses by response type (default `completed`) |
 | 1.4.12 | 2026-10-13 | [88058](https://github.com/airbytehq/airbyte/pull/88058) | Update dependencies |
 | 1.4.11 | 2026-09-29 | [87395](https://github.com/airbytehq/airbyte/pull/87395) | Update dependencies |
 | 1.4.10 | 2026-09-22 | [86844](https://github.com/airbytehq/airbyte/pull/86844) | Update dependencies |

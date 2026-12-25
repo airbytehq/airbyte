@@ -994,6 +994,7 @@ streams:
         http_method: GET
         request_parameters:
           sort: "{{ 'submitted_at,asc' if not next_page_token else '' }}"
+          response_type: "{{ ','.join(config.get('response_types') or ['completed']) }}"
         request_headers: {}
         error_handler:
           type: CompositeErrorHandler
@@ -1897,6 +1898,20 @@ spec:
           type: string
         uniqueItems: true
         order: 3
+      response_types:
+        title: Response Types
+        description: The response types to replicate for the Responses stream. By default, only completed responses are replicated. Add started and/or partial to also replicate responses that were started but not completed, for example when Partial Submit Points are enabled on your forms.
+        type: array
+        items:
+          type: string
+          enum:
+            - started
+            - partial
+            - completed
+        default:
+          - completed
+        uniqueItems: true
+        order: 4
   advanced_auth:
     auth_flow_type: oauth2.0
     predicate_key:
