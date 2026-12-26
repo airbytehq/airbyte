@@ -1,0 +1,317 @@
+# SearchApi source: Airbyte low-code (declarative) manifest.
+#
+# Reads Google web results (engine=google) and Google News results
+# (engine=google_news) from SearchApi (https://www.searchapi.io/docs/google)
+# for a list of queries, one request per query and page. Authentication is the
+# API key as a Bearer token.
+#
+# Error semantics:
+#   * 401/403                      -> FAIL the sync (config_error: the key was refused)
+#   * 400                          -> FAIL (config_error: a refused parameter, with
+#                                     SearchApi's own sentence, e.g. an unsupported gl)
+#   * 429 / 5xx / timeouts         -> retry (Retry-After, else exponential)
+#   * 200 with `error` other than  -> FAIL (a failed search is never "no results")
+#     "Google didn't return any results."
+#   * 200 with that sentence       -> zero records (Google had nothing for the query)
+#
+# The connection check reads /api/v1/me (account usage), so it costs no search.
+# Google rows carry `favicon` and `thumbnail` as inline base64 images; both are
+# removed from every record, they are not data anyone wants in a warehouse.
+
+version: 7.53.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - account
+
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 2
+  max_concurrency: 4
+
+definitions:
+  authenticator:
+    type: BearerAuthenticator
+    api_token: "{{ config['api_key'] }}"
+
+  retry_strategies:
+    - type: WaitTimeFromHeader
+      header: Retry-After
+    - type: ExponentialBackoffStrategy
+      factor: 2
+
+  requester:
+    type: HttpRequester
+    http_method: GET
+    authenticator:
+      $ref: "#/definitions/authenticator"
+    request_headers:
+      Accept: application/json
+      User-Agent: Airbyte
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        $ref: "#/definitions/retry_strategies"
+      response_filters:
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: config_error
+          http_codes: [401, 403]
+          error_message: >-
+            SearchApi rejected the API key. Check the API Key in the source
+            settings (SearchApi dashboard > API key).
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: config_error
+          http_codes: [400]
+          error_message: >-
+            SearchApi refused the request: {{ response.get('error') }}
+            Check the Country, Language, Location and Time period settings.
+        - type: HttpResponseFilter
+          action: RATE_LIMITED
+          http_codes: [429]
+          error_message: SearchApi rate limit reached; retrying after the wait it asks for.
+        # SearchApi answers HTTP 200 with an `error` sentence when the search
+        # itself failed. "Google didn't return any results." is the one case
+        # that means zero results; anything else is a failure.
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: system_error
+          predicate: "{{ response.get('error') and 'return any results' not in response.get('error') }}"
+          error_message: "SearchApi could not complete the search: {{ response.get('error') }}"
+
+  # One partition per (query, page). Google phased out a result count, a page
+  # is up to 10 results and `page` is 1-based.
+  query_page_router:
+    - type: ListPartitionRouter
+      cursor_field: query
+      values: "{{ config['queries'] }}"
+      request_option:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: q
+    - type: ListPartitionRouter
+      cursor_field: page
+      values: "{{ ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'][: (config.get('pages') or 1) | int] }}"
+      request_option:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: page
+
+  # One expression for the whole mapping: the CDK drops the keys whose value
+  # is None, so the optional settings go only when set. SearchApi validates
+  # every parameter and refuses an unknown value, so nothing is sent on the
+  # user's behalf. The engine comes from each stream's $parameters.
+  search_request_parameters: >-
+    {{ {'engine': parameters['engine'],
+        'gl': config.get('gl') or 'us',
+        'hl': config.get('hl') or 'en',
+        'location': config.get('location') or None,
+        'time_period': config.get('time_period') or None} }}
+
+  search_record_selector:
+    type: RecordSelector
+    extractor:
+      type: DpathExtractor
+      field_path: [organic_results]
+
+  search_transformations:
+    - type: AddFields
+      fields:
+        - type: AddedFieldDefinition
+          path: [query]
+          value: "{{ stream_partition.query }}"
+          value_type: string
+        - type: AddedFieldDefinition
+          path: [page]
+          value: "{{ stream_partition.page | int }}"
+          value_type: integer
+    - type: RemoveFields
+      field_pointers:
+        - [favicon]
+        - [thumbnail]
+
+  streams:
+    account:
+      type: DeclarativeStream
+      name: account
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://www.searchapi.io/api/v1/me
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            account:
+              type: [object, "null"]
+              properties:
+                current_month_usage: {type: [integer, "null"]}
+                monthly_allowance: {type: [integer, "null"]}
+                remaining_credits: {type: [integer, "null"]}
+                remaining_searches: {type: [integer, "null"]}
+            api_usage:
+              type: [object, "null"]
+              properties:
+                searches_this_hour: {type: [integer, "null"]}
+                hourly_rate_limit: {type: [integer, "null"]}
+
+    organic_results:
+      type: DeclarativeStream
+      name: organic_results
+      primary_key: [query, page, position]
+      $parameters:
+        engine: google
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://www.searchapi.io/api/v1/search
+          request_parameters:
+            $ref: "#/definitions/search_request_parameters"
+        record_selector:
+          $ref: "#/definitions/search_record_selector"
+        partition_router:
+          $ref: "#/definitions/query_page_router"
+      transformations:
+        $ref: "#/definitions/search_transformations"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            query: {type: string}
+            page: {type: integer}
+            position: {type: integer}
+            title: {type: [string, "null"]}
+            link: {type: [string, "null"]}
+            domain: {type: [string, "null"]}
+            displayed_link: {type: [string, "null"]}
+            source: {type: [string, "null"]}
+            snippet: {type: [string, "null"]}
+            snippet_highlighted_words: {type: [array, "null"], items: {type: string}}
+            date: {type: [string, "null"]}
+            sitelinks: {type: [object, "null"]}
+            rich_snippet: {type: [object, "null"]}
+
+    news_results:
+      type: DeclarativeStream
+      name: news_results
+      primary_key: [query, page, position]
+      $parameters:
+        engine: google_news
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://www.searchapi.io/api/v1/search
+          request_parameters:
+            $ref: "#/definitions/search_request_parameters"
+        record_selector:
+          $ref: "#/definitions/search_record_selector"
+        partition_router:
+          $ref: "#/definitions/query_page_router"
+      transformations:
+        $ref: "#/definitions/search_transformations"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            query: {type: string}
+            page: {type: integer}
+            position: {type: integer}
+            title: {type: [string, "null"]}
+            link: {type: [string, "null"]}
+            link_token: {type: [string, "null"]}
+            source: {type: [string, "null"]}
+            snippet: {type: [string, "null"]}
+            date: {type: [string, "null"]}
+            iso_date: {type: [string, "null"]}
+
+streams:
+  - $ref: "#/definitions/streams/account"
+  - $ref: "#/definitions/streams/organic_results"
+  - $ref: "#/definitions/streams/news_results"
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: SearchApi
+    required:
+      - api_key
+      - queries
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: Your SearchApi API key (SearchApi dashboard > API key). Sent as a Bearer token.
+        airbyte_secret: true
+        order: 0
+      queries:
+        type: array
+        title: Queries
+        description: The search queries to read. Each query is one request per page, for each selected stream.
+        items:
+          type: string
+        minItems: 1
+        order: 1
+      pages:
+        type: integer
+        title: Pages per query
+        description: >-
+          How many result pages to read for each query. Google returns up to 10
+          results per page, and each page is one SearchApi request.
+        default: 1
+        minimum: 1
+        maximum: 10
+        order: 2
+      gl:
+        type: string
+        title: Country
+        description: >-
+          Two-letter country code for Google's results, such as us, br or de
+          (SearchApi's gl parameter).
+        default: us
+        order: 3
+      hl:
+        type: string
+        title: Language
+        description: >-
+          Google interface language, such as en, pt-br or de (SearchApi's hl
+          parameter). SearchApi refuses a code it does not know, so keep to the
+          list in its documentation.
+        default: en
+        order: 4
+      location:
+        type: string
+        title: Location
+        description: >-
+          Optional. The place to search from, as Google names it, such as
+          "Austin, Texas, United States".
+        order: 5
+      time_period:
+        type: string
+        title: Time period
+        description: Optional. Only results from this period.
+        enum: [last_hour, last_day, last_week, last_month, last_year]
+        order: 6
