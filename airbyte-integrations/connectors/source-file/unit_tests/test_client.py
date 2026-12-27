@@ -12,7 +12,7 @@ import pytest
 from pandas import read_csv, read_excel, testing
 from paramiko import SSHException
 from source_file.client import Client, URLFile
-from source_file.utils import backoff_handler
+from source_file.utils import backoff_handler, dropbox_force_download
 from urllib3.exceptions import ProtocolError
 
 from airbyte_cdk.models import FailureType
@@ -57,6 +57,18 @@ def csv_format_client():
 def test_storage_scheme(storage, expected_scheme, url):
     urlfile = URLFile(provider={"storage": storage}, url=url)
     assert urlfile.storage_scheme == expected_scheme
+
+
+@pytest.mark.parametrize(
+    "url, expected_url",
+    [
+        ("https://www.dropbox.com/s/abc/data.csv?dl=0", "https://www.dropbox.com/s/abc/data.csv?dl=1"),
+        ("https://www.dropbox.com/scl/fi/abc/data.csv?rlkey=xyz789&dl=0", "https://www.dropbox.com/scl/fi/abc/data.csv?rlkey=xyz789&dl=1"),
+        ("https://example.com/data.csv?dl=0", "https://example.com/data.csv?dl=0"),
+    ],
+)
+def test_dropbox_force_download(url, expected_url):
+    assert dropbox_force_download(url) == expected_url
 
 
 def test_load_dataframes(client, wrong_format_client, absolute_path, test_files):
