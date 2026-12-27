@@ -20,8 +20,8 @@ def dropbox_force_download(url):
     if parse_result.netloc.split(".")[-2:] == ["dropbox", "com"]:
         qs = parse_qs(parse_result.query)
         if qs.get("dl") == ["0"]:
-            qs["dl"] = "1"
-            parse_result = parse_result._replace(query=urlencode(qs))
+            qs["dl"] = ["1"]
+            parse_result = parse_result._replace(query=urlencode(qs, doseq=True))
     return parse_result.geturl()
 
 
