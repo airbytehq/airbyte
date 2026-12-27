@@ -166,7 +166,7 @@ class URLFile:
         """
         parse_result = urlparse(self._url)
         if parse_result.scheme:
-            return self._url.split("://")[-1]
+            return self._url.split("://", 1)[-1]
         else:
             return self._url
 
