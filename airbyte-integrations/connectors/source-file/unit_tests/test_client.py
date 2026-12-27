@@ -59,6 +59,19 @@ def test_storage_scheme(storage, expected_scheme, url):
     assert urlfile.storage_scheme == expected_scheme
 
 
+@pytest.mark.parametrize(
+    "url, expected_url",
+    [
+        ("https://example.com/data.csv", "example.com/data.csv"),
+        ("https://example.com/download?src=https://cdn.example.com/data.csv", "example.com/download?src=https://cdn.example.com/data.csv"),
+        ("local/path/file.csv", "local/path/file.csv"),
+    ],
+)
+def test_url_strips_only_leading_scheme(url, expected_url):
+    urlfile = URLFile(provider={"storage": "HTTPS"}, url=url)
+    assert urlfile.url == expected_url
+
+
 def test_load_dataframes(client, wrong_format_client, absolute_path, test_files):
     f = f"{absolute_path}/{test_files}/test.csv"
     read_file = next(client.load_dataframes(fp=f))
