@@ -59,6 +59,16 @@ def test_storage_scheme(storage, expected_scheme, url):
     assert urlfile.storage_scheme == expected_scheme
 
 
+@pytest.mark.parametrize(
+    "url",
+    ["https://example.com/data.csv.zip?token=abc", "https://example.com/data.csv.zip", "/tmp/data.csv.zip"],
+)
+def test_zip_url_detected(url):
+    client = Client(dataset_name="test", url=url, provider={"storage": "HTTPS"}, format="csv")
+    assert client._is_zip
+    assert client.binary_source
+
+
 def test_load_dataframes(client, wrong_format_client, absolute_path, test_files):
     f = f"{absolute_path}/{test_files}/test.csv"
     read_file = next(client.load_dataframes(fp=f))
