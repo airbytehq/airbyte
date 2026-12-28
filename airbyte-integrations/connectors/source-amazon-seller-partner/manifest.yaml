@@ -786,16 +786,24 @@ definitions:
       - path: ["marketplaceId"]
         value: "{{ stream_slice.get('marketplace_id', config['marketplace_id']) }}"
 
-  # With several marketplaces the primary key of the four listings streams is `listing-id` and `marketplaceId`. A report
-  # whose header has no `listing-id` column, because Amazon returned it with other column names, would give rows without
-  # a key, and the cursor of its marketplace would move past them. The streams of a source with several marketplaces
-  # refuse such a report. A source with a single marketplace keeps the transformations of the stream as they are.
+  # With several marketplaces the primary key of the four listings streams is `listing-id` and `marketplaceId`, and the
+  # connector maps a report by the column names of its header. Amazon documents the `preferredReportDocumentLocale`
+  # report option for these reports, which sets the preferred locale of the column headers, so the streams of a source
+  # with several marketplaces ask for `en_US`. Amazon also documents that reports are not cached by locale: a request
+  # within the cache period, between one and six hours, can return headers in another locale than the requested one:
+  # https://developer-docs.amazon.com/sp-api/docs/report-type-values-inventory
+  # A report whose header has no `listing-id` column would give rows without a key, and the cursor of its marketplace
+  # would move past them, so these streams refuse such a report. A source with a single marketplace sends the request
+  # and keeps the transformations of the stream as they are.
+  listings_report_options_for_several_marketplaces:
+    preferredReportDocumentLocale: en_US
   listing_id_requirement:
     type: CustomTransformation
     class_name: source_declarative_manifest.components.ReportColumnRequirement
     column: listing-id
   # A report that has the column can still have rows without a value in it. They are emitted, and the streams of a source
-  # with several marketplaces log one warning for such a report, because these rows share a key within their marketplace.
+  # with several marketplaces log one warning for such a report, because rows with the same value in the column share a
+  # key within their marketplace.
   listing_id_warning:
     type: CustomRecordFilter
     class_name: source_declarative_manifest.components.RowsWithoutKeyWarning
@@ -4229,6 +4237,12 @@ streams:
         primary_key: ["listing-id", "marketplaceId"]
         retriever:
           $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
           record_selector:
             $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/record_selector"
             record_filter:
@@ -4282,6 +4296,12 @@ streams:
         primary_key: ["listing-id", "marketplaceId"]
         retriever:
           $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
           record_selector:
             $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/record_selector"
             record_filter:
@@ -4296,6 +4316,12 @@ streams:
         primary_key: ["listing-id", "marketplaceId"]
         retriever:
           $ref: "#/definitions/streams/get_merchant_listings_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
           record_selector:
             $ref: "#/definitions/streams/get_merchant_listings_data/retriever/record_selector"
             record_filter:
@@ -4310,6 +4336,12 @@ streams:
         primary_key: ["listing-id", "marketplaceId"]
         retriever:
           $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
           record_selector:
             $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/record_selector"
             record_filter:

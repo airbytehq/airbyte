@@ -3115,26 +3115,40 @@ class TestAdditionalMarketplaces:
         "Stylo\tUn stylo\t0102ABCDEFG\tSKU-2\t2.00\t7\n"
     )
 
-    def _listings_request_body(self, marketplace_id: str) -> dict:
-        return {
+    def _listings_request_body(self, marketplace_id: str, several_marketplaces: bool = True) -> dict:
+        """
+        The request of a listings report. With several marketplaces it asks for English column headers, because the key
+        of the stream is built from the `listing-id` column. With a single marketplace it is the request of 7.0.6.
+        """
+        body = {
             "reportType": self.listings_stream_name,
             "marketplaceIds": [marketplace_id],
             "dataStartTime": CONFIG_START_DATE,
             "dataEndTime": CONFIG_END_DATE,
         }
+        if several_marketplaces:
+            body["reportOptions"] = {"preferredReportDocumentLocale": "en_US"}
+        return body
+
+    def _mock_auth_for_listings(self, http_mocker: HttpMocker, several_marketplaces: bool = True) -> None:
+        """
+        With several marketplaces a listings report has a report option, so the connector does not look for an existing
+        report, and the HTTP mocker fails a test that mocks a request which is not sent. Call it after the reports.
+        """
+        if several_marketplaces:
+            mock_auth(http_mocker)
+        else:
+            self._mock_auth_and_report_lookup(http_mocker)
 
     @pytest.mark.parametrize(
         "refused_marketplace, what_to_do",
         [
             pytest.param(
-                "CA",
-                "Until the report has the English column names, remove this marketplace from Additional Marketplaces "
-                "or deselect this stream.",
-                id="additional_marketplace",
+                "CA", "remove this marketplace from Additional Marketplaces or deselect this stream.", id="additional_marketplace"
             ),
             pytest.param(
                 "US",
-                "It is the marketplace selected in Marketplace, so deselect this stream until the report has the English column names.",
+                "deselect this stream: it is the marketplace selected in Marketplace, which cannot be removed.",
                 id="marketplace_of_the_marketplace_setting",
             ),
         ],
@@ -3148,8 +3162,10 @@ class TestAdditionalMarketplaces:
         that Amazon returns with other column names has no `listing-id`, so its rows would have no key. The stream
         refuses that report: no row of it is emitted, the error names the stream, the marketplace and the columns it
         found, and the cursor of that marketplace does not move, so the next sync requests the period again. The
-        marketplace whose report has the column is read and keeps its progress. What the error tells the user to do
-        depends on the marketplace: an additional marketplace can be removed, the one of the Marketplace setting cannot.
+        marketplace whose report has the column is read and keeps its progress. The request asks for English column
+        headers, and Amazon documents that a report from its cache can still have the headers of another locale. What
+        the error tells the user to do depends on the marketplace: an additional marketplace can be removed, the one of
+        the Marketplace setting cannot.
         """
         marketplace_ids = {"US": self.us_marketplace_id, "CA": self.ca_marketplace_id}
         refused_marketplace_id = marketplace_ids.pop(refused_marketplace)
@@ -3164,7 +3180,7 @@ class TestAdditionalMarketplaces:
             self._listings_request_body(refused_marketplace_id),
             document=self.listings_document_with_other_column_names,
         )
-        self._mock_auth_and_report_lookup(http_mocker)
+        self._mock_auth_for_listings(http_mocker)
 
         output = read_output(
             config_builder=config().with_additional_marketplaces(["CA"]),
@@ -3183,8 +3199,9 @@ class TestAdditionalMarketplaces:
                 f"The report {self.listings_stream_name} of the marketplace {refused_marketplace_id} has no listing-id column, so its rows "
                 "have no primary key. The columns of the report are: nom-de-l-article, description-de-l-article, numero-de-l-offre, "
                 "sku-du-vendeur, prix, quantite. No row of this report was loaded, and the cursor of this marketplace was not moved. "
-                "Amazon returns this report in the language of the seller's preference, so check the language and the column names of "
-                "the report. After that preference is changed, Amazon can still return the earlier report for a while. " + what_to_do
+                "The connector asked Amazon for English column headers. Amazon does not cache reports by locale, so within its cache "
+                "period of one to six hours it can return the headers in another locale. The next sync requests the report again. "
+                "If this keeps happening, " + what_to_do
             )
         cursors = self._cursors_per_marketplace(output)
         assert pendulum.parse(cursors[read_marketplace_id][self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
@@ -3206,7 +3223,7 @@ class TestAdditionalMarketplaces:
                 self._listings_request_body(marketplace_id),
                 document="\ufeff" + self.listings_document,
             )
-        self._mock_auth_and_report_lookup(http_mocker)
+        self._mock_auth_for_listings(http_mocker)
 
         output = self._read(self.listings_stream_name, config().with_additional_marketplaces(["CA"]))
 
@@ -3227,10 +3244,10 @@ class TestAdditionalMarketplaces:
         self._mock_report(
             http_mocker,
             self.listings_stream_name,
-            self._listings_request_body(self.us_marketplace_id),
+            self._listings_request_body(self.us_marketplace_id, several_marketplaces=False),
             document=self.listings_document_with_other_column_names,
         )
-        self._mock_auth_and_report_lookup(http_mocker)
+        self._mock_auth_for_listings(http_mocker, several_marketplaces=False)
 
         output = self._read(self.listings_stream_name, config())
 
@@ -3245,23 +3262,49 @@ class TestAdditionalMarketplaces:
         return [log.log.message for log in output.logs if log.log.level == Level.WARN and "without a usable listing-id" in log.log.message]
 
     @pytest.mark.parametrize(
-        "rows_of_ca, rows_with_an_empty_value, rows_without_the_cell",
+        "rows_of_ca, rows_with_an_empty_value, rows_without_the_cell, keys_of_these_rows",
         [
-            pytest.param(["Book\tA book\t\tSKU-1\t10.00\t5", "Pen\tA pen\t  \tSKU-2\t2.00\t7"], 2, 0, id="empty_and_whitespace_values"),
-            pytest.param(["Book\tA book", "Pen", "Cup\tA cup\t0103ABCDEFG\tSKU-3\t4.00\t1"], 0, 2, id="rows_shorter_than_the_header"),
-            pytest.param(["Book\tA book\t\tSKU-1\t10.00\t5", "Pen\tA pen", "Cup\tA cup\t0103ABCDEFG\tSKU-3\t4.00\t1"], 1, 1, id="both"),
+            pytest.param(
+                ["Book\tA book\t\tSKU-1\t10.00\t5", "Pen\tA pen\t  \tSKU-2\t2.00\t7"], 2, 0, {"", "  "}, id="empty_and_whitespace_values"
+            ),
+            pytest.param(
+                ["Book\tA book", "Pen", "Cup\tA cup\t0103ABCDEFG\tSKU-3\t4.00\t1"], 0, 2, {None}, id="rows_shorter_than_the_header"
+            ),
+            pytest.param(
+                ["Book\tA book\t\tSKU-1\t10.00\t5", "Pen\tA pen", "Cup\tA cup\t0103ABCDEFG\tSKU-3\t4.00\t1"], 1, 1, {"", None}, id="both"
+            ),
+            pytest.param(
+                [
+                    "Book\tA book\t\tSKU-1\t10.00\t5",
+                    "Pen\tA pen\t\tSKU-2\t2.00\t7",
+                    "Cup\tA cup\t  \tSKU-3\t4.00\t1",
+                    "Bag\tA bag\t  \tSKU-4\t9.00\t2",
+                    "Hat\tA hat",
+                    "Map",
+                ],
+                4,
+                2,
+                {"", "  ", None},
+                id="two_rows_of_each_kind_have_three_keys",
+            ),
         ],
     )
     @HttpMocker()
     def test_given_listings_rows_without_a_usable_listing_id_when_read_then_they_are_emitted_and_one_warning_counts_them(
-        self, http_mocker: HttpMocker, rows_of_ca: List[str], rows_with_an_empty_value: int, rows_without_the_cell: int
+        self,
+        http_mocker: HttpMocker,
+        rows_of_ca: List[str],
+        rows_with_an_empty_value: int,
+        rows_without_the_cell: int,
+        keys_of_these_rows: set,
     ) -> None:
         """
         Only a report without the `listing-id` column is refused. A row whose `listing-id` is empty, or has only
         whitespace, and a row that is shorter than the header, so that it has no cell for the column, are rows Amazon
-        has sent for that marketplace. They are emitted as they are. With several marketplaces they share a key within
-        their marketplace, so the stream logs one warning for the report, with the marketplace and the number of rows
-        of each kind. The report of the other marketplace has no such row and gets no warning.
+        has sent for that marketplace. They are emitted as they are. Rows with the same value in the column share a key
+        within their marketplace: an empty value, a value of two spaces and a missing cell are three different keys. So
+        the stream logs one warning for the report, with the marketplace and the number of rows of each kind. The report
+        of the other marketplace has no such row and gets no warning.
         """
         header = "item-name\titem-description\tlisting-id\tseller-sku\tprice\tquantity"
         http_mocker.clear_all_matchers()
@@ -3274,7 +3317,7 @@ class TestAdditionalMarketplaces:
             self._listings_request_body(self.ca_marketplace_id),
             document="\n".join([header, *rows_of_ca]) + "\n",
         )
-        self._mock_auth_and_report_lookup(http_mocker)
+        self._mock_auth_for_listings(http_mocker)
 
         output = self._read(self.listings_stream_name, config().with_additional_marketplaces(["CA"]))
 
@@ -3283,13 +3326,16 @@ class TestAdditionalMarketplaces:
         rows = [record.record.data for record in output.records if record.record.data["marketplaceId"] == self.ca_marketplace_id]
         assert [row["item-name"] for row in rows] == [row.split("\t")[0] for row in rows_of_ca]
         without_listing_id = rows_with_an_empty_value + rows_without_the_cell
-        assert len([row for row in rows if not (row.get("listing-id") or "").strip()]) == without_listing_id
+        rows_without_listing_id = [row for row in rows if not (row.get("listing-id") or "").strip()]
+        assert len(rows_without_listing_id) == without_listing_id
+        # Not all of these rows share a key: there is one key for each distinct value of the column.
+        assert {row.get("listing-id") for row in rows_without_listing_id} == keys_of_these_rows
         assert self._warnings_about_rows_without_listing_id(output) == [
             f"The report {self.listings_stream_name} of the marketplace {self.ca_marketplace_id} for the period {CONFIG_START_DATE} to "
             f"{CONFIG_END_DATE} has {without_listing_id} rows without a usable listing-id: {rows_with_an_empty_value} with an empty value, "
             f"and {rows_without_the_cell} that are shorter than the header and have no value for the column. These rows were loaded. "
-            "Rows without a listing-id share a primary key within this marketplace, so a destination that deduplicates keeps one of "
-            "them. A sync mode that appends keeps them all."
+            "Rows with the same value in the column, for example two empty ones, share a primary key within this marketplace, so a "
+            "destination that deduplicates keeps one row for each distinct value. A sync mode that appends keeps them all."
         ]
 
     @pytest.mark.parametrize("additional_marketplaces", [[], ["CA"]], ids=["one_marketplace", "additional_marketplaces"])
@@ -3308,14 +3354,14 @@ class TestAdditionalMarketplaces:
         self._mock_report(
             http_mocker,
             self.listings_stream_name,
-            self._listings_request_body(self.us_marketplace_id),
+            self._listings_request_body(self.us_marketplace_id, several_marketplaces=bool(additional_marketplaces)),
             document=self.listings_document if additional_marketplaces else document_with_an_empty_listing_id,
         )
         if additional_marketplaces:
             self._mock_report(
                 http_mocker, self.listings_stream_name, self._listings_request_body(self.ca_marketplace_id), document=self.listings_document
             )
-        self._mock_auth_and_report_lookup(http_mocker)
+        self._mock_auth_for_listings(http_mocker, several_marketplaces=bool(additional_marketplaces))
 
         output = self._read(
             self.listings_stream_name,
@@ -3341,7 +3387,7 @@ class TestAdditionalMarketplaces:
             http_mocker, self.listings_stream_name, self._listings_request_body(self.us_marketplace_id), document=self.listings_document
         )
         self._mock_report(http_mocker, self.listings_stream_name, self._listings_request_body(self.ca_marketplace_id), document=document)
-        self._mock_auth_and_report_lookup(http_mocker)
+        self._mock_auth_for_listings(http_mocker)
 
         output = self._read(self.listings_stream_name, config().with_additional_marketplaces(["CA"]))
 

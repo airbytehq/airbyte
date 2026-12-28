@@ -969,6 +969,56 @@ class TestKeyOfOneMarketplaceIsRefused:
         assert requests_mock.request_history == []
 
 
+class TestListingsReportOptions:
+    """
+    The key of the four listings streams is built from the `listing-id` column, and the connector maps a report by the
+    column names of its header. Amazon documents the `preferredReportDocumentLocale` report option for these reports, so
+    a source with several marketplaces asks for English column headers. A source with a single marketplace sends the
+    request it sent before `additional_marketplaces` existed.
+    """
+
+    STREAMS = (
+        "GET_MERCHANT_LISTINGS_ALL_DATA",
+        "GET_MERCHANT_LISTINGS_DATA",
+        "GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT",
+        "GET_MERCHANT_LISTINGS_INACTIVE_DATA",
+    )
+
+    @staticmethod
+    def _request_bodies(listed_streams: List[Dict[str, Any]], stream_name: str) -> Dict[bool, Dict[str, Any]]:
+        """The request of a stream as the manifest defines it, by whether it is the variant with `marketplaceId` in its key."""
+        variants = [stream for stream in listed_streams if stream["name"] == stream_name]
+        assert len(variants) == 2
+        return {
+            "marketplaceId" in stream["primary_key"]: stream["retriever"]["creation_requester"]["request_body_json"] for stream in variants
+        }
+
+    @pytest.mark.parametrize("stream_name", STREAMS)
+    def test_given_several_marketplaces_then_the_request_asks_for_english_column_headers(self, listed_streams, stream_name):
+        bodies = self._request_bodies(listed_streams, stream_name)
+
+        assert bodies[True]["reportOptions"] == {"preferredReportDocumentLocale": "en_US"}
+        assert {field: value for field, value in bodies[True].items() if field != "reportOptions"} == bodies[False]
+
+    @pytest.mark.parametrize("stream_name", STREAMS)
+    def test_given_single_marketplace_then_the_request_has_no_report_options(self, listed_streams, stream_name):
+        body = self._request_bodies(listed_streams, stream_name)[False]
+
+        assert sorted(body) == ["dataEndTime", "dataStartTime", "marketplaceIds", "reportType"]
+
+    def test_no_other_stream_sends_the_locale_option(self, listed_streams):
+        with_the_option = sorted(
+            {
+                stream["name"]
+                for stream in listed_streams
+                if "preferredReportDocumentLocale"
+                in str((stream["retriever"].get("creation_requester") or {}).get("request_body_json", {}).get("reportOptions"))
+            }
+        )
+
+        assert with_the_option == sorted(self.STREAMS)
+
+
 class TestPrimaryKeys:
     """
     Primary keys never change for a source with a single marketplace. With additional marketplaces, only the keys that

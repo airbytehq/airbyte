@@ -452,9 +452,11 @@ class ReportColumnRequirement(RecordTransformation):
     Refuses a report whose rows do not have the column the primary key of the stream is built from.
 
     The decoders map a flat file report by the names in its header. If Amazon returns a report with other column names,
-    its rows have no value for the key. With several marketplaces a destination that deduplicates would then merge
-    the rows of that marketplace, and the cursor of the marketplace would move past rows that were never loaded with
-    a key. So the first row of such a report fails the read of its marketplace: no row of the report is emitted, and
+    its rows have no value for the key. The streams that use this class ask for English column headers with the
+    `preferredReportDocumentLocale` report option, and Amazon documents that a request within its cache period can
+    still return the headers in another locale. With several marketplaces a destination that deduplicates would then
+    merge the rows of that marketplace, and the cursor of the marketplace would move past rows that were never loaded
+    with a key. So the first row of such a report fails the read of its marketplace: no row of the report is emitted, and
     the period is requested again by the next sync. A report without rows is not checked, and a row whose value for
     the column is empty is emitted as it is: Amazon has sent it for that marketplace. `RowsWithoutKeyWarning` counts
     such rows.
@@ -479,22 +481,17 @@ class ReportColumnRequirement(RecordTransformation):
         marketplace_id = _requested_marketplace_and_period(stream_slice)[0] or "unknown"
         columns = ", ".join(str(name) for name in record) or "none"
         if marketplace_id == (config or {}).get("marketplace_id"):
-            what_to_do = (
-                "It is the marketplace selected in Marketplace, so deselect this stream until the report has the English column names."
-            )
+            what_to_do = "deselect this stream: it is the marketplace selected in Marketplace, which cannot be removed."
         else:
-            what_to_do = (
-                "Until the report has the English column names, remove this marketplace from Additional Marketplaces "
-                "or deselect this stream."
-            )
+            what_to_do = "remove this marketplace from Additional Marketplaces or deselect this stream."
         raise AirbyteTracedException(
             failure_type=FailureType.config_error,
             message=(
                 f"The report {self.stream_name} of the marketplace {marketplace_id} has no {self.column} column, so its rows have "
                 f"no primary key. The columns of the report are: {columns}. No row of this report was loaded, and the cursor of "
-                "this marketplace was not moved. Amazon returns this report in the language of the seller's preference, so check the "
-                "language and the column names of the report. After that preference is changed, Amazon can still return the earlier "
-                f"report for a while. {what_to_do}"
+                "this marketplace was not moved. The connector asked Amazon for English column headers. Amazon does not cache "
+                "reports by locale, so within its cache period of one to six hours it can return the headers in another locale. "
+                f"The next sync requests the report again. If this keeps happening, {what_to_do}"
             ),
             internal_message=f"{self.stream_name}: no {self.column} column in the report of the marketplace {marketplace_id}: {columns}",
         )
@@ -507,9 +504,9 @@ class RowsWithoutKeyWarning(RecordFilter):
 
     A report can have the column and still have rows without a value in it: the cell is empty or has only whitespace,
     or the row is shorter than the header, so that the decoder has no value for the column at all. Such rows are
-    emitted as they are, see `ReportColumnRequirement`. With the marketplace in the primary key they share a key
-    within their marketplace, so a destination that deduplicates keeps one of them. The warning says how many rows of
-    the report that concerns, by the two cases.
+    emitted as they are, see `ReportColumnRequirement`. Rows with the same value in the column, for example two empty
+    ones, share a primary key within their marketplace, so a destination that deduplicates keeps one row for each
+    distinct value. The warning says how many rows of the report that concerns, by the two cases.
 
     No record is filtered out. The rows are counted while the records of one report pass through: the CDK calls
     `filter_records` once for the records of a slice, and a slice of a report stream is one report of one marketplace.
@@ -546,8 +543,9 @@ class RowsWithoutKeyWarning(RecordFilter):
             f"The report {self.stream_name} of the marketplace {marketplace_id or 'unknown'} for the period {start or 'unknown'} to "
             f"{end or 'unknown'} has {rows_with_an_empty_value + rows_without_the_cell} rows without a usable {self.column}: "
             f"{rows_with_an_empty_value} with an empty value, and {rows_without_the_cell} that are shorter than the header and have no "
-            f"value for the column. These rows were loaded. Rows without a {self.column} share a primary key within this marketplace, "
-            "so a destination that deduplicates keeps one of them. A sync mode that appends keeps them all."
+            f"value for the column. These rows were loaded. Rows with the same value in the column, for example two empty ones, share a "
+            "primary key within this marketplace, so a destination that deduplicates keeps one row for each distinct value. A sync "
+            "mode that appends keeps them all."
         )
 
 

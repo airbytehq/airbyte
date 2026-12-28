@@ -125,13 +125,34 @@ STREAMS_WITH_REPORT_OPTIONS = (
     "GET_VENDOR_SALES_REPORT",
     "GET_VENDOR_TRAFFIC_REPORT",
 )
-# With several marketplaces, the browse tree report has an option too, and GET_SALES_AND_TRAFFIC_REPORT_BY_DATE, which
-# sends no options, sends no lookup either: its report type is the one of the two Sales and Traffic streams above.
+# The listings streams, whose key includes the marketplace when a source has several. Only then they ask for English
+# column headers with a report option.
+LISTINGS_STREAMS = (
+    "GET_MERCHANT_LISTINGS_ALL_DATA",
+    "GET_MERCHANT_LISTINGS_DATA",
+    "GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT",
+    "GET_MERCHANT_LISTINGS_INACTIVE_DATA",
+)
+# With several marketplaces, the browse tree report and the listings reports have an option too, and
+# GET_SALES_AND_TRAFFIC_REPORT_BY_DATE, which sends no options, sends no lookup either: its report type is the one of
+# the two Sales and Traffic streams above.
 STREAMS_WITHOUT_LOOKUP_FOR_SEVERAL_MARKETPLACES = (
     *STREAMS_WITH_REPORT_OPTIONS,
+    *LISTINGS_STREAMS,
     "GET_SALES_AND_TRAFFIC_REPORT_BY_DATE",
     "GET_XML_BROWSE_TREE_DATA",
 )
+
+
+def _report_options_for_several_marketplaces(report_type: str, marketplace_id: str) -> Optional[Dict[str, str]]:
+    """The report options a report has only when the source has several marketplaces."""
+    if report_type == "GET_XML_BROWSE_TREE_DATA":
+        return {"MarketplaceId": marketplace_id}
+    if report_type in LISTINGS_STREAMS:
+        return {"preferredReportDocumentLocale": "en_US"}
+    return None
+
+
 # The incremental streams of 7.0.6 that get no new column, so they keep their state whatever the setting is, each with
 # the digest of the columns it had in 7.0.6, see `_columns`. A stream that gets a column, or a column of another type,
 # loses its state as well when the setting is on. It has to leave this list, and the migration guide has to say so.
@@ -316,7 +337,8 @@ def _requests_that_continue(connection: Connection, stream_name: str) -> List[st
     """
     What a stream of a connection has to request when it continues from its saved state: what 7.0.6 requests, once for
     each marketplace the stream is requested for. Orders are requested for all marketplaces at once. With several
-    marketplaces, the browse tree report names its marketplace in a report option, which Amazon takes it from.
+    marketplaces, the browse tree report names its marketplace in a report option, which Amazon takes it from, and the
+    listings reports ask for English column headers in one.
     """
     marketplace_ids = connection.marketplaces_of(stream_name)
     requests = []
@@ -324,8 +346,9 @@ def _requests_that_continue(connection: Connection, stream_name: str) -> List[st
         if "marketplaceIds" in request:
             for marketplace_id in marketplace_ids:
                 report = {**request, "marketplaceIds": [marketplace_id]}
-                if stream_name == "GET_XML_BROWSE_TREE_DATA" and len(marketplace_ids) > 1:
-                    report["reportOptions"] = {"MarketplaceId": marketplace_id}
+                report_options = _report_options_for_several_marketplaces(request["reportType"], marketplace_id)
+                if report_options and len(marketplace_ids) > 1:
+                    report["reportOptions"] = report_options
                 requests.append(report)
         elif "MarketplaceIds" in request:
             requests.append({**request, "MarketplaceIds": ",".join(marketplace_ids)})
@@ -406,8 +429,14 @@ def _http_requests_that_continue(connection: Connection) -> Dict[str, int]:
             requests = [{**request, "marketplaceIds": marketplace_id} for marketplace_id in marketplace_ids] if times else []
         elif "marketplaceIds" in report:
             reports = [{**report, "marketplaceIds": [marketplace_id]} for marketplace_id in marketplace_ids]
-            if several_marketplaces and report["reportType"] == "GET_XML_BROWSE_TREE_DATA":
-                reports = [{**report_, "reportOptions": {"MarketplaceId": report_["marketplaceIds"][0]}} for report_ in reports]
+            if several_marketplaces and _report_options_for_several_marketplaces(report["reportType"], ""):
+                reports = [
+                    {
+                        **report_,
+                        "reportOptions": _report_options_for_several_marketplaces(report["reportType"], report_["marketplaceIds"][0]),
+                    }
+                    for report_ in reports
+                ]
             requests = [{**request, "reportOf": report_} if "reportOf" in request else report_ for report_ in reports]
         elif "MarketplaceIds" in request:
             requests = [{**request, "MarketplaceIds": ",".join(marketplace_ids)}]
