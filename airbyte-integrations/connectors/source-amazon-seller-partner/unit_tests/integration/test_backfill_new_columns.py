@@ -1,0 +1,698 @@
+#
+# Copyright (c) 2026 Airbyte, Inc., all rights reserved.
+#
+
+"""
+What a connection that was set up before this version does on its first sync with it, with the connection setting
+"Backfill new or renamed columns" of the Airbyte platform off and on.
+
+This version adds a column with the marketplace to most streams. With the setting off, which is the default, the
+platform hands every stream its saved state, and the stream continues where it stopped. With the setting on, the
+platform removes the saved state of a stream before the sync in which it detects a new column, if the stream is synced
+incrementally. Such a stream reads again from the start date. The other streams keep their state. See
+https://docs.airbyte.com/platform/using-airbyte/schema-change-management.
+
+The tests read whole connections, every stream of a Seller and of a Vendor source, from `FakeSellingPartnerApi`:
+
+- without any state, which shows what each stream requests when it starts from the start date,
+- with the state the connection has saved, as the platform hands it over with the setting off,
+- with that state without the state of the streams with a new column, as the platform hands it over with the setting on.
+
+The saved state in `resource/state` was emitted by version 7.0.6, the last one before the marketplace columns, in a sync
+of the same connections against the same fake on `SAVED_AT`. The connections are read again with marketplaces in
+Additional Marketplaces: with the state of 7.0.6, when the marketplaces are added together with the upgrade, with the
+state this version saves once it has synced them, and with that state after the marketplaces are removed again.
+"""
+
+import copy
+import functools
+import hashlib
+import json
+import re
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
+from unittest.mock import Mock
+
+import freezegun
+import pendulum
+import pytest
+import yaml
+
+from airbyte_cdk.models import AirbyteStateMessageSerializer, AirbyteStream, AirbyteStreamStatus, SyncMode
+from airbyte_cdk.sources.declarative.concurrent_declarative_source import ConcurrentDeclarativeSource
+from airbyte_cdk.test.catalog_builder import CatalogBuilder
+from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
+from airbyte_cdk.test.utils.data import get_unit_test_folder
+
+from .config import MARKETPLACE_ID, TIME_FORMAT, ConfigBuilder
+from .fake_selling_partner_api import REQUEST_FIELD, SELLER_FEEDBACK_REQUEST_FIELD, FakeSellingPartnerApi, report_documents
+
+
+_MANIFEST_PATH = Path(__file__).parent.parent.parent / "manifest.yaml"
+
+US = MARKETPLACE_ID
+CA = "A2EUQ1WTGCTBG2"
+BR = "A2Q3Y263D00KWC"
+NON_AMAZON_US = "A2ZV50J4W1RKNI"
+
+# The syncs of the tests run on `NOW`. The connections sync from `START_DATE` and saved their state on `SAVED_AT`, which
+# is the day the state in `resource/state` is from. Every day in between is above 12, so that a date read in the format
+# of another marketplace is an error.
+NOW = pendulum.datetime(year=2024, month=6, day=25)
+START_DATE = NOW.subtract(days=10)
+SAVED_AT = NOW.subtract(days=4, hours=12)
+
+# The column this version adds: `marketplaceId` to the report and the Fulfillment Inbound streams, `MarketplaceId` to
+# OrderItems.
+MARKETPLACE_COLUMNS = ("marketplaceId", "MarketplaceId")
+# Streams whose marketplace column is older than this version: Amazon returns `MarketplaceId` with an order, and these
+# two reports had `marketplaceId` before. For the platform they have no new column.
+STREAMS_THAT_HAD_A_MARKETPLACE_COLUMN = ("Orders", "GET_SALES_AND_TRAFFIC_REPORT", "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH")
+# Streams this version adds to a Seller source that syncs the US marketplace. A connection gets them without a state.
+# If they come to depend on a setting, set it in `Connection.config` and name here what a source has without it.
+STREAMS_ADDED_BY_THIS_VERSION = {"Seller": ["NonAmazonOrderItems", "NonAmazonOrders"], "Vendor": []}
+NON_AMAZON_STREAMS = ("NonAmazonOrders", "NonAmazonOrderItems")
+# The incremental streams of 7.0.6 that get no new column, so they keep their state whatever the setting is, each with
+# the digest of the columns it had in 7.0.6, see `_columns`. A stream that gets a column, or a column of another type,
+# loses its state as well when the setting is on. It has to leave this list, and the migration guide has to say so.
+INCREMENTAL_STREAMS_WITHOUT_NEW_COLUMN = {
+    "Seller": {
+        "GET_SALES_AND_TRAFFIC_REPORT": "1b57409b27be",
+        "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH": "1b57409b27be",
+        "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2": "6ed7d21243ff",
+        "ListFinancialEventGroups": "703638dc4ad1",
+        "ListFinancialEvents": "ee7c6890f1bd",
+        "Orders": "c05b29efc743",
+    },
+    "Vendor": {
+        "GET_SALES_AND_TRAFFIC_REPORT": "1b57409b27be",
+        "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH": "1b57409b27be",
+        "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2": "6ed7d21243ff",
+        "VendorDirectFulfillmentShipping": "8ba2e75f59cb",
+        "VendorOrders": "18bcd4e392d2",
+        "VendorOrdersStatus": "37c85c6eb7cf",
+    },
+}
+
+# How the platform hands over a stream whose state it has removed: with its descriptor and no state, which is what
+# the sync that detects the new column gets, with a null state, or not at all, as after a retry of that sync.
+STATE_REMOVED_FROM_MESSAGE = "state_removed_from_message"
+STATE_SET_TO_NULL = "state_set_to_null"
+MESSAGE_REMOVED = "message_removed"
+
+
+@dataclass(frozen=True)
+class Connection:
+    account_type: str
+    additional_marketplaces: Tuple[str, ...] = ()
+    # The streams the connection syncs, by default every stream of the source.
+    selected_streams: Optional[Tuple[str, ...]] = None
+    # Whether the connection syncs only the streams that a source of the other account type does not have.
+    only_streams_of_its_account_type: bool = False
+
+    @property
+    def marketplace_ids(self) -> List[str]:
+        return [US] + [{"CA": CA}[country_code] for country_code in self.additional_marketplaces]
+
+    @property
+    def config(self) -> Dict[str, Any]:
+        """The settings of a source that was set up before this version, with the marketplaces added if there are any."""
+        builder = ConfigBuilder().with_account_type(self.account_type).with_start_date(START_DATE).without_end_date()
+        if self.additional_marketplaces:
+            builder.with_additional_marketplaces(list(self.additional_marketplaces))
+        return dict(builder.build())
+
+    def marketplaces_of(self, stream_name: str) -> List[str]:
+        """
+        The marketplaces a stream reads. Reports and Fulfillment Inbound shipments are requested once per marketplace of
+        the source, and orders for all of them at once. If the Fulfillment Inbound streams go back to the marketplace of
+        `region`, this is the place to say so.
+        """
+        return [NON_AMAZON_US] if stream_name in NON_AMAZON_STREAMS else self.marketplace_ids
+
+
+@functools.lru_cache(maxsize=None)
+def _manifest() -> Dict[str, Any]:
+    return yaml.safe_load(_MANIFEST_PATH.read_text())
+
+
+@functools.lru_cache(maxsize=None)
+def _report_documents() -> Dict[str, Tuple[str, List[str]]]:
+    return report_documents(_manifest())
+
+
+def _source(connection: Connection, catalog: Any, state: List[Any]) -> ConcurrentDeclarativeSource:
+    """
+    The source as the image of the connector builds it. `YamlDeclarativeSource` adds nothing but reading the manifest
+    from its file, which takes most of the time of building a source and is done once here.
+    """
+    return ConcurrentDeclarativeSource(catalog=catalog, config=connection.config, state=state, source_config=copy.deepcopy(_manifest()))
+
+
+@functools.lru_cache(maxsize=None)
+def _streams_of_source(account_type: str, additional_marketplaces: Tuple[str, ...]) -> Dict[str, AirbyteStream]:
+    with freezegun.freeze_time(NOW.isoformat()):
+        source = _source(Connection(account_type, additional_marketplaces), CatalogBuilder().build(), [])
+        return {stream.name: stream.as_airbyte_stream() for stream in source.streams(source._config)}
+
+
+def _streams(connection: Connection) -> Dict[str, AirbyteStream]:
+    """The streams a connection syncs, as the source discovers them."""
+    streams = _streams_of_source(connection.account_type, connection.additional_marketplaces)
+    if connection.only_streams_of_its_account_type:
+        other_account_type = "Vendor" if connection.account_type == "Seller" else "Seller"
+        streams_of_other_account_type = _streams_of_source(other_account_type, connection.additional_marketplaces)
+        streams = {name: stream for name, stream in streams.items() if name not in streams_of_other_account_type}
+    return {name: stream for name, stream in streams.items() if connection.selected_streams is None or name in connection.selected_streams}
+
+
+def _is_incremental(stream: AirbyteStream) -> bool:
+    return SyncMode.incremental in stream.supported_sync_modes
+
+
+def _marketplace_column(stream: AirbyteStream) -> Optional[str]:
+    return next((column for column in MARKETPLACE_COLUMNS if column in stream.json_schema["properties"]), None)
+
+
+def _columns(stream: AirbyteStream) -> str:
+    """
+    A digest of the columns of a stream: of every field at every level with its schema, which is what the platform
+    compares to detect a new column or a changed type.
+    """
+
+    def fields(schema: Mapping[str, Any], path: Tuple[str, ...] = ()) -> List[Tuple[Tuple[str, ...], Any]]:
+        found = []
+        for name, field in (schema.get("properties") or {}).items():
+            found.append(((*path, name), field))
+            found.extend(fields(field, (*path, name)))
+            if isinstance(field.get("items"), dict):
+                found.extend(fields(field["items"], (*path, name, "[]")))
+        return found
+
+    columns = {".".join(path): field for path, field in fields(stream.json_schema)}
+    return hashlib.sha256(json.dumps(columns, sort_keys=True).encode()).hexdigest()[:12]
+
+
+@functools.lru_cache(maxsize=None)
+def _state_of_7_0_6(account_type: str) -> Tuple[Dict[str, Any], ...]:
+    """The state messages of a connection that version 7.0.6 has synced, one for each of its streams."""
+    state_path = get_unit_test_folder(__file__) / "resource" / "state" / f"{account_type.lower()}_7.0.6.json"
+    return tuple(json.loads(state_path.read_text()))
+
+
+def _streams_of_7_0_6(account_type: str) -> List[str]:
+    return [message["stream"]["stream_descriptor"]["name"] for message in _state_of_7_0_6(account_type)]
+
+
+def _streams_with_new_column(connection: Connection) -> List[str]:
+    """
+    The streams whose state the platform removes when "Backfill new or renamed columns" is on: the streams the
+    connection had before this version, that it syncs incrementally and that have a column they did not have.
+    """
+    return [
+        name
+        for name, stream in _streams(connection).items()
+        if name in _streams_of_7_0_6(connection.account_type)
+        and _is_incremental(stream)
+        and _marketplace_column(stream)
+        and name not in STREAMS_THAT_HAD_A_MARKETPLACE_COLUMN
+    ]
+
+
+def _without_state_of(state: List[Dict[str, Any]], stream_names: List[str], how: str = STATE_REMOVED_FROM_MESSAGE) -> List[Dict[str, Any]]:
+    """The state as the platform hands it over once it has removed the state of some streams."""
+    remaining = []
+    for message in state:
+        descriptor = message["stream"]["stream_descriptor"]
+        if descriptor["name"] not in stream_names:
+            remaining.append(message)
+        elif how == STATE_REMOVED_FROM_MESSAGE:
+            remaining.append({"type": "STREAM", "stream": {"stream_descriptor": descriptor}})
+        elif how == STATE_SET_TO_NULL:
+            remaining.append({"type": "STREAM", "stream": {"stream_descriptor": descriptor, "stream_state": None}})
+    return remaining
+
+
+def _times(state: Any) -> List[datetime]:
+    """Every point in time of a state. A cursor value in another format than `TIME_FORMAT` is an error."""
+    if isinstance(state, dict):
+        return [time for value in state.values() for time in _times(value)]
+    if isinstance(state, list):
+        return [time for value in state for time in _times(value)]
+    if isinstance(state, str) and re.match(r"\d{4}-\d{2}-\d{2}", state):
+        return [datetime.strptime(state, TIME_FORMAT)]
+    return []
+
+
+def _format(state: Any) -> Any:
+    """
+    The format of a state: its keys and the types of their values, at every level. The partitions of a state that keeps
+    a cursor per partition count once, however many there are.
+    """
+    if isinstance(state, dict):
+        return {key: _format(value) for key, value in state.items()}
+    if isinstance(state, list):
+        return sorted({json.dumps(_format(value), sort_keys=True) for value in state})
+    return type(state).__name__
+
+
+def _marketplaces(request: Mapping[str, Any]) -> Tuple[str, ...]:
+    """The marketplaces a request names: in the body of a report, in the parameters of orders and shipments."""
+    if "marketplaceIds" in request:
+        return tuple(request["marketplaceIds"])
+    marketplace_ids = request.get("MarketplaceIds") or request.get("MarketplaceId")
+    return tuple(marketplace_ids.split(",")) if marketplace_ids else ()
+
+
+class Sync:
+    """What a sync of a connection has requested and what it has emitted, by stream."""
+
+    def __init__(self, output: EntrypointOutput, api: FakeSellingPartnerApi, stream_names: List[str]) -> None:
+        self.api = api
+        self.stream_names = stream_names
+        self.errors = [error.trace.error.message for error in output.errors]
+        self._records: Dict[str, List[Dict[str, Any]]] = {}
+        for message in output.records:
+            self._records.setdefault(message.record.stream, []).append(message.record.data)
+        self._states: Dict[str, Any] = {}
+        for message in output.state_messages:
+            stream_state = AirbyteStateMessageSerializer.dump(message.state)["stream"]
+            self._states[stream_state["stream_descriptor"]["name"]] = stream_state.get("stream_state")
+        self.completed_streams = [name for name in stream_names if output.get_stream_statuses(name)[-1:] == [AirbyteStreamStatus.COMPLETE]]
+
+    @property
+    def streams_with_output(self) -> List[str]:
+        return sorted(set(self._records) | set(self._states))
+
+    @property
+    def state_messages(self) -> List[Dict[str, Any]]:
+        """The last state of every stream, as the platform saves it and hands it to the next sync."""
+        return [
+            {"type": "STREAM", "stream": {"stream_descriptor": {"name": name}, "stream_state": state}}
+            for name, state in self._states.items()
+        ]
+
+    def state(self, stream_name: str) -> Any:
+        return self._states.get(stream_name)
+
+    def records(self, stream_name: str) -> List[Dict[str, Any]]:
+        return self._records.get(stream_name, [])
+
+    def data(self, stream_name: str) -> List[str]:
+        """The records of a stream without the number of their request, which differs from sync to sync."""
+        records = self.records(stream_name)
+        return sorted(
+            json.dumps(
+                {field: value for field, value in record.items() if field not in (REQUEST_FIELD, SELLER_FEEDBACK_REQUEST_FIELD)},
+                sort_keys=True,
+            )
+            for record in records
+        )
+
+    def requests(self, stream_name: str) -> List[str]:
+        """The requests the records of a stream were returned for, each of them once."""
+        return sorted({json.dumps(self.api.request_of(record), sort_keys=True) for record in self.records(stream_name)})
+
+    def first_requested_times(self, stream_name: str) -> Dict[Tuple[str, ...], datetime]:
+        """The earliest point in time a stream has requested, for each set of marketplaces it has sent requests for."""
+        first_requested: Dict[Tuple[str, ...], datetime] = {}
+        for request in map(json.loads, self.requests(stream_name)):
+            times = _times(request)
+            if times:
+                marketplaces = _marketplaces(request)
+                first_requested[marketplaces] = min(times + [first_requested.get(marketplaces, times[0])])
+        return first_requested
+
+    def reports(self, stream_name: Optional[str] = None) -> List[Dict[str, Any]]:
+        """The reports the sync has created, or the ones of them a stream has read."""
+        requests = self.api.requests if stream_name is None else map(json.loads, self.requests(stream_name))
+        return [request for request in requests if request["operation"] == "createReport"]
+
+
+def _sync(
+    requests_mock: Any,
+    connection: Connection,
+    state: Optional[List[Dict[str, Any]]] = None,
+    at: pendulum.DateTime = NOW,
+    throttled: bool = False,
+    other_reports: Optional[List[Dict[str, Any]]] = None,
+) -> Sync:
+    """
+    Reads a connection as the platform runs it: every stream incrementally if it can be, with the state parsed from the
+    state messages the way the entrypoint of the connector parses its state file.
+    """
+    with freezegun.freeze_time(at.isoformat()):
+        api = FakeSellingPartnerApi(requests_mock, _report_documents(), throttled=throttled)
+        api.other_reports.extend(other_reports or [])
+        streams = _streams(connection)
+        catalog_builder = CatalogBuilder()
+        for name, stream in streams.items():
+            catalog_builder.with_stream(name, SyncMode.incremental if _is_incremental(stream) else SyncMode.full_refresh)
+        catalog = catalog_builder.build()
+        state_messages = [AirbyteStateMessageSerializer.load(message) for message in state or []]
+        source = _source(connection, catalog, state_messages)
+        source.write_config = Mock()
+        # This ensures the transformed config is used
+        config = source.configure(config=connection.config, temp_dir="/fake/path/config.json")
+        return Sync(read(source, config, catalog, state_messages), api, list(streams))
+
+
+# A sync of a whole connection takes seconds, and every test of a connection looks at the same few syncs. Each of them
+# runs once, in the first test that needs it.
+_SYNCS: Dict[Tuple[Any, ...], Sync] = {}
+
+
+def _once(key: Tuple[Any, ...], sync: Callable[[], Sync]) -> Sync:
+    if key not in _SYNCS:
+        _SYNCS[key] = sync()
+    return _SYNCS[key]
+
+
+def _reports_amazon_lists(first_sync: Sync) -> List[Dict[str, Any]]:
+    """
+    Reports that `getReports` returns when a stream reads again from the start date, for exactly the type, the period
+    and the marketplace of every report that stream asks for: the report of an earlier sync, which is done, and a report
+    another application has asked for, for one more marketplace, which is in progress. The connector must use neither.
+    """
+    reports = []
+    for number, request in enumerate(report for report in first_sync.reports() if "dataStartTime" in report):
+        period = {field: request[field] for field in ("reportType", "dataStartTime", "dataEndTime")}
+        created = {"createdTime": SAVED_AT.strftime(TIME_FORMAT)}
+        reports.append(
+            {
+                "reportId": f"earlier-sync-{number}",
+                "processingStatus": "DONE",
+                "marketplaceIds": request["marketplaceIds"],
+                **period,
+                **created,
+            }
+        )
+        reports.append(
+            {
+                "reportId": f"other-application-{number}",
+                "processingStatus": "IN_PROGRESS",
+                "marketplaceIds": [*request["marketplaceIds"], BR],
+                **period,
+                **created,
+            }
+        )
+    return reports
+
+
+class _ExistingConnection:
+    """
+    The tests of one connection that existed before this version. A subclass names the connection and tells who has
+    saved its state: 7.0.6 or, once it has synced with this version, this version.
+    """
+
+    connection: Connection
+    # The additional marketplaces the source had when this version saved the state. None if 7.0.6 has saved the state.
+    state_saved_with_marketplaces: Optional[Tuple[str, ...]] = None
+
+    @pytest.fixture(autouse=True)
+    def _selling_partner_api(self, requests_mock: Any, no_requests_cache: None) -> None:
+        self._requests_mock = requests_mock
+
+    def _key(self, sync_name: str) -> Tuple[Any, ...]:
+        return (self.connection, self.state_saved_with_marketplaces, sync_name)
+
+    @property
+    def saved_state(self) -> List[Dict[str, Any]]:
+        if self.state_saved_with_marketplaces is None:
+            return list(_state_of_7_0_6(self.connection.account_type))
+        # The connection has synced with this version before the platform detected the new columns: the platform looks
+        # for schema changes at most once a day, or once in 15 minutes on Airbyte Cloud. It has no new streams yet.
+        streams = tuple(name for name in _streams(self.connection) if name in _streams_of_7_0_6(self.connection.account_type))
+        connection = Connection(self.connection.account_type, self.state_saved_with_marketplaces, selected_streams=streams)
+        return _once((connection, "sync that saved the state"), lambda: _sync(self._requests_mock, connection, at=SAVED_AT)).state_messages
+
+    @property
+    def streams_with_new_column(self) -> List[str]:
+        return _streams_with_new_column(self.connection)
+
+    def first_sync(self) -> Sync:
+        """The sync of the connection without any state: every stream reads from the start date."""
+        return _once((self.connection, "first sync"), lambda: _sync(self._requests_mock, self.connection))
+
+    def sync_with_state_kept(self) -> Sync:
+        """The sync with "Backfill new or renamed columns" off: every stream gets its saved state."""
+        return _once(self._key("state kept"), lambda: _sync(self._requests_mock, self.connection, self.saved_state))
+
+    def sync_with_state_removed(self) -> Sync:
+        """
+        The sync with "Backfill new or renamed columns" on: the streams with a new column get no state. Amazon lists
+        reports for the periods these streams read again, see `_reports_amazon_lists`.
+        """
+
+        def sync() -> Sync:
+            state = _without_state_of(self.saved_state, self.streams_with_new_column)
+            return _sync(self._requests_mock, self.connection, state, other_reports=_reports_amazon_lists(self.first_sync()))
+
+        return _once(self._key("state removed"), sync)
+
+    def continues_from_saved_state(self, stream_name: str) -> bool:
+        """Whether a stream has a cursor and a saved state. Any other stream reads the same in every sync."""
+        has_saved_state = any(message["stream"]["stream_descriptor"]["name"] == stream_name for message in self.saved_state)
+        return has_saved_state and _is_incremental(_streams(self.connection)[stream_name])
+
+    def saved_cursor(self, stream_name: str) -> datetime:
+        """The point in time a stream has synced up to. Every marketplace of a stream has synced up to the same one."""
+        return max(
+            time
+            for message in self.saved_state
+            if message["stream"]["stream_descriptor"]["name"] == stream_name
+            for time in _times(message)
+        )
+
+    def saved_format(self, stream_name: str) -> Any:
+        return next(
+            _format(message["stream"]["stream_state"])
+            for message in self.saved_state
+            if message["stream"]["stream_descriptor"]["name"] == stream_name
+        )
+
+    def assert_every_stream_is_read(self, sync: Sync) -> None:
+        """No stream fails or is left out, and every stream reads the reports the sync has created for it and no others."""
+        assert sync.api.other_reports_read == []
+        assert sync.errors == []
+        assert sync.completed_streams == sync.stream_names
+        assert sorted(sync.streams_with_output) == sorted(sync.stream_names)
+        for name in sync.stream_names:
+            assert sync.records(name), name
+            assert sync.state(name), name
+            # A valid state: every cursor value is a point in time in the format of 7.0.6, none of them in the future.
+            assert all(time <= NOW.naive() for time in _times(sync.state(name))), name
+        assert sorted(json.dumps(report, sort_keys=True) for report in sync.reports()) == sorted(
+            json.dumps(report, sort_keys=True) for name in sync.stream_names for report in sync.reports(name)
+        )
+
+    def assert_same(self, sync: Sync, expected: Sync, stream_name: str) -> None:
+        """A stream has sent the same requests, emitted the same records and ended with the same state as in another sync."""
+        assert sync.requests(stream_name) == expected.requests(stream_name), stream_name
+        assert sync.data(stream_name) == expected.data(stream_name), stream_name
+        assert sync.state(stream_name) == expected.state(stream_name), stream_name
+
+    def test_given_no_state_when_read_then_every_stream_reads_from_the_start_date(self) -> None:
+        """What a stream does without a state is what the other tests compare a stream that has lost its state with."""
+        sync = self.first_sync()
+
+        self.assert_every_stream_is_read(sync)
+        for name, stream in _streams(self.connection).items():
+            if _is_incremental(stream):
+                assert set(sync.first_requested_times(name).values()) == {START_DATE.naive()}, name
+
+    def test_given_state_kept_when_read_then_every_stream_continues_from_its_saved_state(self) -> None:
+        first_sync = self.first_sync()
+
+        sync = self.sync_with_state_kept()
+
+        self.assert_every_stream_is_read(sync)
+        for name in sync.stream_names:
+            if not self.continues_from_saved_state(name):
+                # A stream without a cursor is read in full by every sync, and so is a new stream by its first one.
+                self.assert_same(sync, first_sync, name)
+                continue
+            saved_cursor = self.saved_cursor(name)
+            # The stream requests from its cursor on, so nothing is skipped and nothing is read again. A stream that
+            # requests whole days starts with the day of its cursor, and a lookback window is at most a day long.
+            continues_from = (saved_cursor, saved_cursor.replace(hour=0, minute=0, second=0), saved_cursor - timedelta(days=1))
+            first_requested_times = sync.first_requested_times(name)
+            assert set(first_requested_times) == set(first_sync.first_requested_times(name)), name
+            for marketplaces, first_requested_time in first_requested_times.items():
+                assert first_requested_time in continues_from, (name, marketplaces)
+                # A first sync starts earlier than any of these, so the stream has not started over.
+                assert first_sync.first_requested_times(name)[marketplaces] < min(continues_from), (name, marketplaces)
+            # The state is not reset: it has moved on from the saved cursor, in the format a first sync writes. If the
+            # source has the marketplaces the state was saved with, that is the format it was saved in.
+            assert max(_times(sync.state(name))) >= saved_cursor, name
+            assert _format(sync.state(name)) == _format(first_sync.state(name)), name
+            if (self.state_saved_with_marketplaces or ()) == self.connection.additional_marketplaces:
+                assert _format(sync.state(name)) == self.saved_format(name), name
+
+    def test_given_state_removed_for_streams_with_new_column_when_read_then_only_they_read_again_from_the_start_date(self) -> None:
+        first_sync = self.first_sync()
+        sync_with_state_kept = self.sync_with_state_kept()
+
+        sync = self.sync_with_state_removed()
+
+        self.assert_every_stream_is_read(sync)
+        for name in sync.stream_names:
+            if name in self.streams_with_new_column:
+                # The stream does what it does without any state, and ends with the state of a first sync.
+                assert set(sync.first_requested_times(name).values()) == {START_DATE.naive()}, name
+                self.assert_same(sync, first_sync, name)
+            else:
+                # The other streams do not notice: a stream with a saved state continues from it.
+                self.assert_same(sync, sync_with_state_kept, name)
+        # The streams share the rate limits of Amazon, of one report a minute for all of them. The sync creates the
+        # reports of a first sync for the streams that read again, and no report more than that for any other stream.
+        assert len(sync.reports()) == sum(
+            len((first_sync if name in self.streams_with_new_column else sync_with_state_kept).reports(name)) for name in sync.stream_names
+        )
+
+    @pytest.mark.parametrize("sync_name", ["first_sync", "sync_with_state_kept", "sync_with_state_removed"])
+    def test_every_record_names_the_marketplace_it_was_requested_for(self, sync_name: str) -> None:
+        sync: Sync = getattr(self, sync_name)()
+
+        for name, stream in _streams(self.connection).items():
+            column = _marketplace_column(stream)
+            if column is None:
+                assert not any(set(MARKETPLACE_COLUMNS) & set(record) for record in sync.records(name)), name
+                continue
+            marketplaces = set()
+            for record in sync.records(name):
+                requested_marketplaces = _marketplaces(sync.api.request_of(record))
+                # An orders request names every marketplace, and each order, with its items, belongs to one of them.
+                expected = record["AmazonOrderId"].split("-")[1] if len(requested_marketplaces) > 1 else requested_marketplaces[0]
+                assert record[column] == expected, name
+                marketplaces.add(record[column])
+            assert marketplaces == set(self.connection.marketplaces_of(name)), name
+
+
+class TestSeller(_ExistingConnection):
+    connection = Connection("Seller")
+
+    # Streams of every kind: order items with and without the stream of their orders, shipment items without the stream
+    # of their shipments, a stream this version adds, and reports with and without a new column. The order streams share
+    # one rate limit, and the reports another.
+    SOME_STREAMS = (
+        "Orders",
+        "OrderItems",
+        "ListFinancialEvents",
+        "FbaInboundShipmentItems",
+        "GET_MERCHANT_LISTINGS_ALL_DATA",
+        "GET_SALES_AND_TRAFFIC_REPORT_BY_DATE",
+        "GET_SALES_AND_TRAFFIC_REPORT",
+        "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2",
+        *STREAMS_ADDED_BY_THIS_VERSION["Seller"][:1],
+    )
+
+    @pytest.mark.parametrize("how", [STATE_REMOVED_FROM_MESSAGE, STATE_SET_TO_NULL, MESSAGE_REMOVED])
+    def test_given_some_streams_selected_when_state_removed_then_they_read_as_in_the_whole_connection(self, how: str) -> None:
+        """
+        A connection that syncs some of the streams gets the state of all of them, in whichever way the platform hands
+        over a stream without state. A stream reads the same whatever streams are synced with it.
+        """
+        connection = Connection("Seller", selected_streams=self.SOME_STREAMS)
+        state = _without_state_of(self.saved_state, self.streams_with_new_column, how)
+
+        sync = _sync(self._requests_mock, connection, state)
+
+        assert sync.errors == []
+        assert sync.streams_with_output == sorted(self.SOME_STREAMS)
+        for name in self.SOME_STREAMS:
+            self.assert_same(sync, self.sync_with_state_removed(), name)
+
+    def test_given_amazon_throttles_every_request_when_state_removed_then_streams_read_the_same(self) -> None:
+        """
+        The streams that read again from the start date send more requests against the rate limits they share with the
+        other streams. Amazon answers the first attempt of every request with HTTP 429 here.
+        """
+        connection = Connection("Seller", selected_streams=self.SOME_STREAMS)
+        state = _without_state_of(self.saved_state, self.streams_with_new_column)
+
+        sync = _sync(self._requests_mock, connection, state, throttled=True)
+
+        assert sync.errors == []
+        for name in self.SOME_STREAMS:
+            self.assert_same(sync, self.sync_with_state_removed(), name)
+        assert sync.api.calls["createReport"] == 2 * len(sync.reports())
+
+
+class TestVendor(_ExistingConnection):
+    connection = Connection("Vendor")
+
+
+class TestSellerThatAddsMarketplaces(_ExistingConnection):
+    """Marketplaces are added together with the upgrade: the state is the one 7.0.6 saved for the marketplace of `region`."""
+
+    connection = Connection("Seller", additional_marketplaces=("CA",))
+
+
+class TestSellerWithAdditionalMarketplaces(_ExistingConnection):
+    """The connection has synced its marketplaces with this version, so its streams have a cursor per marketplace."""
+
+    connection = Connection("Seller", additional_marketplaces=("CA",))
+    state_saved_with_marketplaces = ("CA",)
+
+
+class TestSellerThatRemovesMarketplaces(_ExistingConnection):
+    """The marketplaces are removed again: the streams have a cursor per marketplace, and the source syncs one marketplace."""
+
+    connection = Connection("Seller")
+    state_saved_with_marketplaces = ("CA",)
+
+
+class TestVendorThatAddsMarketplaces(_ExistingConnection):
+    """
+    The streams only a Vendor source has. A Seller source has the other streams of a Vendor source as well, and the
+    tests of a Seller source with additional marketplaces read them.
+    """
+
+    connection = Connection("Vendor", additional_marketplaces=("CA",), only_streams_of_its_account_type=True)
+
+
+class TestVendorWithAdditionalMarketplaces(_ExistingConnection):
+    connection = Connection("Vendor", additional_marketplaces=("CA",), only_streams_of_its_account_type=True)
+    state_saved_with_marketplaces = ("CA",)
+
+
+class TestVendorThatRemovesMarketplaces(_ExistingConnection):
+    connection = Connection("Vendor", only_streams_of_its_account_type=True)
+    state_saved_with_marketplaces = ("CA",)
+
+
+@pytest.mark.parametrize("additional_marketplaces", [(), ("CA",)], ids=["one_marketplace", "additional_marketplaces"])
+@pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
+def test_the_platform_removes_the_state_of_the_incremental_streams_with_a_new_column(
+    account_type: str, additional_marketplaces: Tuple[str, ...]
+) -> None:
+    source = Connection(account_type, additional_marketplaces)
+    streams = _streams(source)
+    streams_of_7_0_6 = _streams_of_7_0_6(account_type)
+    with_new_column = _streams_with_new_column(source)
+
+    keep_their_state = [name for name in streams_of_7_0_6 if _is_incremental(streams[name]) and name not in with_new_column]
+
+    # The streams that keep their state have the columns they had in 7.0.6, and every other incremental stream has a new one.
+    assert {name: _columns(streams[name]) for name in keep_their_state} == INCREMENTAL_STREAMS_WITHOUT_NEW_COLUMN[account_type]
+    assert with_new_column
+    # A stream this version adds has no state to remove: the connection gets it as a new stream, not as a new column.
+    assert sorted(set(streams) - set(streams_of_7_0_6)) == STREAMS_ADDED_BY_THIS_VERSION[account_type]
+
+
+def test_every_stream_is_read_with_one_and_with_several_marketplaces() -> None:
+    """The connections of this module cover every stream a source can have, with one marketplace and with several."""
+    for additional_marketplaces in ((), ("CA",)):
+        streams_of_sources = set(_streams_of_source("Seller", additional_marketplaces)) | set(
+            _streams_of_source("Vendor", additional_marketplaces)
+        )
+        connections = [
+            test_class.connection
+            for test_class in _ExistingConnection.__subclasses__()
+            if test_class.connection.additional_marketplaces == additional_marketplaces
+        ]
+
+        assert {name for connection in connections for name in _streams(connection)} == streams_of_sources
