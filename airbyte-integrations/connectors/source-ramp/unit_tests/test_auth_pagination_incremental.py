@@ -178,6 +178,37 @@ def test_bills_pagination_uses_page_next_start_token():
         assert second_params.get("start") != last_id
 
 
+def test_bills_pagination_keeps_a_url_encoded_start_token():
+    """An encoded `start` value in `page.next` must reach Ramp as the original token."""
+    encoded_next = f"{BILLS_URL}?start=YWJj%2B%2F%3D&page_size=50&is_archived=false"
+
+    def bills_page(request, context):
+        params = query_params(request)
+        archived = params.get("is_archived")
+        start = params.get("start")
+        if archived == "false" and start is None:
+            return _page([{"id": "bill-a"}], next_url=encoded_next)
+        if archived == "false" and start == "YWJj+/=":
+            return _page([{"id": "bill-b"}])
+        if archived == "true":
+            return _page([{"id": "bill-z"}])
+        return _page([])
+
+    with requests_mock.Mocker() as mocker:
+        mocker.post(TOKEN_URL, json=TOKEN_RESPONSE)
+        mocker.get(BILLS_URL, json=bills_page)
+        output = read_stream("bills")
+
+    assert record_ids(output) == ["bill-a", "bill-b", "bill-z"]
+    second = [
+        request
+        for request in requests_to(mocker.request_history, BILLS_PATH)
+        if query_params(request).get("is_archived") == "false" and query_params(request).get("start")
+    ]
+    assert len(second) == 1
+    assert query_params(second[0]).get("start") == "YWJj+/="
+
+
 def test_pagination_stops_on_null_page():
     """A response whose `page` key is present but null must end the read instead of looping."""
     with requests_mock.Mocker() as mocker:
