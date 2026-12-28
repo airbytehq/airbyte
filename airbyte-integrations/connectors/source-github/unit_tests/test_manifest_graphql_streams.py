@@ -12,6 +12,7 @@ the legacy `GitHubGraphQLErrorHandler` now actually reaches GitHub.
 
 import json
 import logging
+from unittest.mock import patch
 
 import pytest
 
@@ -1582,3 +1583,50 @@ def test_non_large_graphql_streams_use_the_default_page_size(stream_name, envelo
     _read(_config(), stream_name)
 
     assert _variables(_graphql_requests(requests_mock)[0])["first"] == 100
+
+
+_UNAUTHORIZED = {"status_code": 401, "json": {"message": "Bad credentials"}}
+
+
+@patch("time.sleep")
+def test_graphql_401_on_a_refreshing_source_refreshes_once_and_retries(sleep_mock, requests_mock):
+    """GraphQL streams share `unauthorized_fail_filter`: a token GitHub rejects before its saved
+    expiry is refreshed and the query is retried."""
+    _mock_repository_resolution(requests_mock)
+    graphql = requests_mock.post(GRAPHQL_URL, [_UNAUTHORIZED, {"json": _repository_envelope("releases", [_release_node()])}])
+    refresh = requests_mock.post(
+        "https://github.com/login/oauth/access_token",
+        json={"access_token": "new-access-token", "expires_in": 28800, "refresh_token": "new-refresh-token", "token_type": "bearer"},
+    )
+    config = _config(
+        credentials={
+            "option_title": "OAuth Credentials",
+            "access_token": "stored-access-token",
+            "client_id": "client-id",
+            "client_secret": "client-secret",
+            "refresh_token": "stored-refresh-token",
+            "token_expiry_date": "2099-01-01T00:00:00Z",
+        }
+    )
+
+    records, error = _read(config, "releases")
+
+    assert error is None
+    assert len(records) == 1
+    assert refresh.call_count == 1
+    assert graphql.call_count == 2
+    assert graphql.last_request.headers["Authorization"] == "Bearer new-access-token"
+
+
+@patch("time.sleep")
+def test_graphql_401_on_a_token_source_fails_at_once_with_the_credentials_message(sleep_mock, rate_limit_mock_response, requests_mock):
+    _mock_repository_resolution(requests_mock)
+    graphql = requests_mock.post(GRAPHQL_URL, **_UNAUTHORIZED)
+
+    messages, error = _read_messages(_config(), "releases")
+
+    assert graphql.call_count == 1
+    assert not sleep_mock.called
+    trace_messages = [message.trace.error.message for message in messages if message.type == Type.TRACE and message.trace.error]
+    failure = " ".join(trace_messages) + (str(getattr(error, "message", "")) if error else "")
+    assert "GitHub authentication failed (HTTP 401)" in failure

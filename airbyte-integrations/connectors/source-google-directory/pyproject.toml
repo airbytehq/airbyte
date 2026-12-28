@@ -3,7 +3,7 @@ requires = [ "poetry-core>=1.0.0",]
 build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
-version = "0.2.46"
+version = "0.2.47"
 name = "source-google-directory"
 description = "Source implementation for Google Directory."
 authors = [ "Airbyte <contact@airbyte.io>",]
@@ -16,12 +16,14 @@ repository = "https://github.com/airbytehq/airbyte"
 include = "source_google_directory"
 
 [tool.poetry.dependencies]
-python = "^3.9,<3.12"
+python = "^3.11,<3.12"
 google-auth-oauthlib = "==0.4.2"
 google-auth-httplib2 = "==0.0.4"
 google-api-python-client = "==1.12.8"
-airbyte-cdk = "0.80.0"
+airbyte-cdk = "^7"
 backoff = "==1.10.0"
+# google-api-python-client 1.12.8 imports pkg_resources, which setuptools 82 removed.
+setuptools = "<82"
 
 [tool.poetry.scripts]
 source-google-directory = "source_google_directory.run:run"

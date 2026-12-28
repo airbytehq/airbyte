@@ -157,7 +157,7 @@ class MySqlSourceJdbcPartitionFactoryTest {
             } else {
                 configSpec.setIncrementalValue(UserDefinedCursor)
             }
-            val configFactory = MySqlSourceConfigurationFactory()
+            val configFactory = MySqlSourceConfigurationFactory(featureFlags = emptySet())
             val configuration = configFactory.make(configSpec)
 
             val mockSelectQuerier = mockk<SelectQuerier>()

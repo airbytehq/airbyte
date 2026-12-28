@@ -33,5 +33,9 @@ class ConfigBuilder:
         self._config["num_workers"] = num_workers
         return self
 
+    def with_metric_query(self, name: str, query: str) -> "ConfigBuilder":
+        self._config.setdefault("metric_queries", []).append({"name": name, "query": query})
+        return self
+
     def build(self) -> dict[str, Any]:
         return dict(self._config)

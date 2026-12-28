@@ -114,8 +114,10 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                               | Subject                                                                                                                                      |
-|:--------| :--------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| Version | Date | Pull Request | Subject |
+| :-------- | :--------- | :--------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0.3.1 | 2026-12-21 | [94573](https://github.com/airbytehq/airbyte/pull/94573) | Upgrade `airbyte-cdk` to `7.53.0` to bound response text in error messages |
+| 0.3.0 | 2026-12-21 | [94570](https://github.com/airbytehq/airbyte/pull/94570) | Upgrade the Airbyte CDK to `7.52.0`. Validate destination addresses on Cloud. Limit response text in batch error messages. |
 | 0.2.64 | 2026-08-13 | [84358](https://github.com/airbytehq/airbyte/pull/84358) | Update the CDK to remediate CVE-2025-68664 in the langchain dependency |
 | 0.2.63 | 2026-07-02 | [81386](https://github.com/airbytehq/airbyte/pull/81386) | Upgrade pillow from 11.x to 12.3.0 to resolve security vulnerabilities GHSA-cfh3-3jmp-rvhc, GHSA-pwv6-vv43-88gr, GHSA-whj4-6x5x-4v2j, GHSA-xg8h-j46f-w952 |
 | 0.2.62 | 2026-07-01 | [81364](https://github.com/airbytehq/airbyte/pull/81364) | Bump authlib 1.6.3 to 1.6.12 to resolve security vulnerabilities |

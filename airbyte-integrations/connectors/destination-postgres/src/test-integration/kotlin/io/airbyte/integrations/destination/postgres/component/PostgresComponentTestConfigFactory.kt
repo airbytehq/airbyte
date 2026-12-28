@@ -40,6 +40,7 @@ class PostgresComponentTestConfigFactory {
 
         val updatedConfig = PostgresConfigUpdater().update(configJson)
         val spec = Jsons.readValue(updatedConfig, PostgresSpecificationOss::class.java)
-        return PostgresConfigurationFactory().makeWithoutExceptionHandling(spec)
+        return PostgresConfigurationFactory(featureFlags = emptySet())
+            .makeWithoutExceptionHandling(spec)
     }
 }

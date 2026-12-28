@@ -12,11 +12,19 @@ import org.apache.sshd.client.SshClient
 import org.apache.sshd.client.future.ConnectFuture
 import org.apache.sshd.client.keyverifier.AcceptAllServerKeyVerifier
 import org.apache.sshd.client.session.ClientSession
+import org.apache.sshd.common.FactoryManager
 import org.apache.sshd.common.SshException
+import org.apache.sshd.common.io.IoAcceptor
+import org.apache.sshd.common.io.IoHandler
+import org.apache.sshd.common.io.IoServiceFactory
+import org.apache.sshd.common.io.IoSession
 import org.apache.sshd.common.session.SessionHeartbeatController
 import org.apache.sshd.common.util.net.SshdSocketAddress
 import org.apache.sshd.common.util.security.SecurityUtils
 import org.apache.sshd.core.CoreModuleProperties
+import org.apache.sshd.mina.MinaServiceFactory
+import org.apache.sshd.mina.MinaServiceFactoryFactory
+import org.apache.sshd.mina.MinaSession
 import org.apache.sshd.server.forward.AcceptAllForwardingFilter
 import org.bouncycastle.jce.provider.BouncyCastleProvider
 
@@ -137,9 +145,11 @@ const val SSH_TIMEOUT_DISPLAY_MESSAGE: String =
 
 private val tunnelSessionTimeout: Duration = Duration.ofMillis(15_000)
 
-private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
+internal fun createClient(connectionOptions: SshConnectionOptions): SshClient {
     Security.addProvider(BouncyCastleProvider())
     val client: SshClient = SshClient.setUpDefaultClient()
+    // No write timeout on forwarded sockets; see NoWriteTimeoutMinaServiceFactoryFactory.
+    client.ioServiceFactoryFactory = NoWriteTimeoutMinaServiceFactoryFactory()
     client.forwardingFilter = AcceptAllForwardingFilter.INSTANCE
     client.serverKeyVerifier = AcceptAllServerKeyVerifier.INSTANCE
     // Session level heartbeat using SSH_MSG_IGNORE every second.
@@ -159,4 +169,32 @@ private fun createClient(connectionOptions: SshConnectionOptions): SshClient {
     CoreModuleProperties.HEARTBEAT_INTERVAL[client] =
         connectionOptions.globalHeartbeatInterval.toJavaDuration()
     return client
+}
+
+/**
+ * Apache MINA I/O for the SSH client, with no write timeout on the sockets that local port
+ * forwarding accepts.
+ *
+ * By default, MINA closes a socket once a pending write has made no progress for 60 seconds. The
+ * tunnel writes the database's responses to a forwarded socket that the JDBC driver reads, so the
+ * forward would close whenever the connector stops reading for a minute, for instance while the
+ * destination is busy, and the driver would report an EOF. A direct connection has no such limit,
+ * and the database's own timeouts still apply through the tunnel. The connection to the SSH server
+ * is not an accepted socket and keeps MINA's defaults.
+ */
+private class NoWriteTimeoutMinaServiceFactoryFactory : MinaServiceFactoryFactory() {
+    override fun create(manager: FactoryManager): IoServiceFactory =
+        object : MinaServiceFactory(manager, newExecutor()) {
+            override fun createAcceptor(handler: IoHandler): IoAcceptor =
+                super.createAcceptor(NoWriteTimeoutIoHandler(handler))
+        }
+}
+
+/** Turns off the write timeout of each accepted MINA session before [delegate] sees it. */
+private class NoWriteTimeoutIoHandler(private val delegate: IoHandler) : IoHandler by delegate {
+    override fun sessionCreated(session: IoSession) {
+        // MINA treats 0 as no timeout.
+        (session as? MinaSession)?.session?.config?.writeTimeout = 0
+        delegate.sessionCreated(session)
+    }
 }

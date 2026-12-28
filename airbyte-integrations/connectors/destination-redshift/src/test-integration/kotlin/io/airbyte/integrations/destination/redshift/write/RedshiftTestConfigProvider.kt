@@ -54,7 +54,7 @@ object RedshiftTestConfigProvider {
      */
     fun airbyteClientFrom(spec: ConfigurationSpecification): RedshiftAirbyteClient {
         val config = configFrom(spec)
-        val dataSource = RedshiftConnect(config).createDataSource()
+        val dataSource = RedshiftConnect(config, emptySet()).createDataSource()
         return RedshiftAirbyteClient(dataSource, sqlGenerator(config), noOpS3Client, config)
     }
 }

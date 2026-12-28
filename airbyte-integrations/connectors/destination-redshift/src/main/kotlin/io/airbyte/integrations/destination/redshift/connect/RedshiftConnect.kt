@@ -8,11 +8,13 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.FeatureFlag
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.startTunnelAndGetEndpoint
 import io.airbyte.integrations.destination.redshift.config.RedshiftConfiguration
 import io.github.oshai.kotlinlogging.KotlinLogging
 import jakarta.inject.Singleton
+import java.util.Locale
 import kotlin.time.Duration.Companion.minutes
 
 private val log = KotlinLogging.logger {}
@@ -27,7 +29,7 @@ private val log = KotlinLogging.logger {}
 @Singleton
 class RedshiftConnect(
     private val configuration: RedshiftConfiguration,
-    private val featureFlags: Set<FeatureFlag> = emptySet(),
+    private val featureFlags: Set<FeatureFlag>,
 ) {
 
     /**
@@ -64,34 +66,50 @@ class RedshiftConnect(
         return HikariDataSource(hikariConfig)
     }
 
-    /** Merges default SSL connection properties with user-provided jdbc_url_params */
+    /**
+     * Merges the default SSL connection properties with the parsed `jdbc_url_params`. The driver
+     * reads property names without regard to case, so a user property replaces a default of the
+     * same name in any capitalization.
+     */
     internal fun buildConnectionProperties(): Map<String, String> {
-        val userParams = parseJdbcUrlParams(configuration.jdbcUrlParams)
         if (FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT in featureFlags) {
             if (listOf(configuration.host, configuration.database).any { '?' in it || ';' in it }) {
                 throw ConfigErrorException(
                     "Enter only a Redshift hostname and database name. Put supported options in JDBC URL Parameters.",
                 )
             }
-            if (userParams.keys.any { it.lowercase() in AUTHENTICATION_PROPERTIES }) {
+            // Checked before the allow list, so that these names are refused instead of ignored.
+            // Only names are read here; values are decoded by the parse below.
+            val names =
+                configuration.jdbcUrlParams.orEmpty().trim().removePrefix("?").split("&").map {
+                    it.substringBefore("=").trim()
+                }
+            if (names.any { it.lowercase(Locale.ROOT) in AUTHENTICATION_PROPERTIES }) {
                 throw ConfigErrorException(
                     "Redshift JDBC authentication parameters are not supported on Airbyte Cloud. Remove them and use the configured database username and password.",
                 )
             }
         }
+        val userParams =
+            JdbcUrlParams.parse(
+                configuration.jdbcUrlParams,
+                ALLOWED_JDBC_URL_PARAMS,
+                featureFlags,
+                // TODO: change to FAIL on next major release
+                JdbcUrlParams.Enforcement.IGNORE_AND_WARN,
+            )
+        val userParamNames = userParams.keys.map { it.lowercase(Locale.ROOT) }.toSet()
 
         val properties =
             mutableMapOf(
                 "ssl" to "true",
                 "sslfactory" to SSL_FACTORY,
             )
-
         // sslmode and sslfactory are mutually exclusive in the Redshift JDBC driver.
-        if (userParams.containsKey("sslmode")) {
+        if ("sslmode" in userParamNames) {
             properties.remove("sslfactory")
         }
-
-        // User params override remaining defaults
+        properties.keys.removeAll { it in userParamNames }
         properties.putAll(userParams)
         return properties
     }
@@ -130,20 +148,42 @@ class RedshiftConnect(
                 "identity_namespace",
                 "idc_client_display_name",
             )
-
-        /**
-         * Parses a jdbc_url_params string (e.g. "key1=value1&key2=value2") into a Map. Returns an
-         * empty map for null or blank input.
-         */
-        internal fun parseJdbcUrlParams(params: String?): Map<String, String> {
-            if (params.isNullOrBlank()) return emptyMap()
-            return params
-                .split("&")
-                .filter { it.contains("=") }
-                .associate { param ->
-                    val (key, value) = param.split("=", limit = 2)
-                    key.trim() to value.trim()
-                }
-        }
     }
 }
+
+/**
+ * `jdbc_url_params` names accepted on Airbyte Cloud. The Redshift driver reads names without regard
+ * to case; they are written here as the driver documents them.
+ */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        // Timeouts and keep-alive.
+        "connectTimeout",
+        "loginTimeout",
+        "socketTimeout",
+        "cancelSignalTimeout",
+        "tcpKeepAlive",
+        // Network.
+        "receiveBufferSize",
+        "sendBufferSize",
+        "compression",
+        // Statements and caching.
+        "prepareThreshold",
+        "preparedStatementCacheQueries",
+        "preparedStatementCacheSizeMiB",
+        "databaseMetadataCacheFields",
+        "databaseMetadataCacheFieldsMiB",
+        "defaultRowFetchSize",
+        "maxResultBuffer",
+        "reWriteBatchedInserts",
+        "reWriteBatchedInsertsSize",
+        // Labels and logging.
+        "ApplicationName",
+        "queryGroup",
+        "logServerErrorDetail",
+        // SSL. sslmode=verify-ca and verify-full turn on certificate verification.
+        // TODO: in the next major version, replace these with an explicit SSL mode config field,
+        // like the other connectors, and remove them from this list.
+        "ssl",
+        "sslmode",
+    )

@@ -151,7 +151,7 @@ class RedshiftCheckerTest {
      * tests.
      */
     private fun createTestDataSource(config: RedshiftConfiguration): HikariDataSource {
-        val endpoint = RedshiftConnect(config).resolveEndpoint()
+        val endpoint = RedshiftConnect(config, emptySet()).resolveEndpoint()
         return HikariDataSource(
             HikariConfig().apply {
                 connectionTimeout = 10_000

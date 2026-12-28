@@ -5,15 +5,11 @@
 import json
 
 import pytest
-import requests
 import responses
+from conftest import read_partitions
 from source_iterable.source import SourceIterable
 
-from airbyte_cdk.models import SyncMode
-from airbyte_cdk.sources.declarative.types import StreamSlice
 
-
-@responses.activate
 @pytest.mark.parametrize(
     "response_objects,expected_objects,jsonl_body",
     [
@@ -194,16 +190,24 @@ def test_events_parse_response(response_objects, expected_objects, jsonl_body, c
     else:
         response_body = json.dumps(response_objects)
 
-    responses.add(responses.GET, "https://api.iterable.com/api/export/userEvents?includeCustomEvents=true&email=user1", body=response_body)
-
-    response = requests.get("https://api.iterable.com/api/export/userEvents?includeCustomEvents=true&email=user1")
-
-    stream = next(filter(lambda x: x.name == "events", SourceIterable().streams(config=config)))
+    records = _read_events(config, response_body)
 
     if jsonl_body:
-        stream_slice = StreamSlice(partition={"email": "user1", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={})
-        records = list(map(lambda record: record.data, stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice)))
         assert records == expected_objects
     else:
-        with pytest.raises(TypeError):
-            [record for record in stream.retriever._parse_response(response)]
+        # The earlier CDK raised a TypeError for a JSON array body. The `DpathExtractor` of CDK 7 reads each item of a
+        # top-level JSON array as a record, so the records are the same as for the JSON Lines body.
+        assert records == _read_events(config, "\n".join([json.dumps(obj) for obj in response_objects]))
+        assert len(records) == len(response_objects)
+
+
+def _read_events(config, response_body):
+    # The parent `list_users` stream can read its response from the request cache, so not every mock is called.
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as mocked:
+        mocked.get("https://api.iterable.com/api/lists", json={"lists": [{"id": 111111}]})
+        mocked.get("https://api.iterable.com/api/lists/getUsers?listId=111111", body="user1")
+        mocked.get("https://api.iterable.com/api/export/userEvents?includeCustomEvents=true&email=user1", body=response_body)
+        stream = next(filter(lambda x: x.name == "events", SourceIterable(config=config).streams(config=config)))
+        records = [record.data for record in read_partitions(stream)]
+        assert [call.request.url for call in mocked.calls if "export/userEvents" in call.request.url]
+        return records

@@ -8,7 +8,6 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import io.airbyte.cdk.Operation
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
-import io.airbyte.cdk.db.jdbc.JdbcUtils
 import io.airbyte.cdk.load.dataflow.config.model.AggregatePublishingConfig
 import io.airbyte.cdk.load.table.DefaultTempTableNameGenerator
 import io.airbyte.cdk.load.table.TempTableNameGenerator
@@ -28,6 +27,7 @@ import io.micronaut.context.annotation.Requires
 import jakarta.inject.Named
 import jakarta.inject.Singleton
 import java.io.PrintWriter
+import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.sql.Connection
 import java.util.logging.Logger
@@ -130,8 +130,9 @@ class PostgresBeanFactory {
         @Named("resolvedHost") resolvedHost: String,
         @Named("resolvedPort") resolvedPort: Int,
     ): HikariDataSource {
-        val postgresJdbcUrl =
-            "jdbc:postgresql://$resolvedHost:$resolvedPort/${postgresConfiguration.database}"
+        val encodedDatabase =
+            URLEncoder.encode(postgresConfiguration.database, StandardCharsets.UTF_8)
+        val postgresJdbcUrl = "jdbc:postgresql://$resolvedHost:$resolvedPort/$encodedDatabase"
 
         val datasourceConfig =
             HikariConfig().apply {
@@ -149,10 +150,8 @@ class PostgresBeanFactory {
                 schema = postgresConfiguration.schema
 
                 // Apply custom JDBC URL parameters first (if provided)
-                postgresConfiguration.jdbcUrlParams?.let { params ->
-                    JdbcUtils.parseJdbcParameters(params).forEach { (key, value) ->
-                        addDataSourceProperty(key, value)
-                    }
+                postgresConfiguration.jdbcProperties.forEach { (key, value) ->
+                    addDataSourceProperty(key, value)
                 }
 
                 // Apply SSL connection parameters as data source properties

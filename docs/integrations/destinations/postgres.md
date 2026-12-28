@@ -166,8 +166,21 @@ When using the legacy "Raw tables only" mode, raw table and schema names are low
 
     Example: key1=value1&key2=value2&key3=value3
 
-    These parameters will be added at the end of the JDBC URL that Airbyte will use to connect
-    to your Postgres database.
+    Each pair must have a name and a value. Values are URL-decoded, so write `%20` for a space,
+    `%2B` for `+`, and `%25` for `%`. A name can't appear twice with different capitalization.
+    The PostgreSQL JDBC driver matches names exactly, so write them as shown below.
+
+    On Airbyte Cloud, the connector accepts the following parameter names. Starting with version
+    3.0.29, it ignores any other name and logs a warning. A future major version will fail the
+    connection check instead. Self-managed Airbyte accepts any name.
+
+    | Purpose | Parameters |
+    | :--- | :--- |
+    | Timeouts and keep-alive | `connectTimeout`, `loginTimeout`, `socketTimeout`, `cancelSignalTimeout`, `queryTimeout`, `sslResponseTimeout`, `tcpKeepAlive` |
+    | Network buffers | `tcpNoDelay`, `receiveBufferSize`, `sendBufferSize`, `maxSendBufferSize` |
+    | Fetching and caching | `defaultRowFetchSize`, `adaptiveFetch`, `adaptiveFetchMaximum`, `adaptiveFetchMinimum`, `maxResultBuffer`, `prepareThreshold`, `preparedStatementCacheQueries`, `preparedStatementCacheSizeMiB`, `databaseMetadataCacheFields`, `databaseMetadataCacheFieldsMiB` |
+    | Batched inserts | `reWriteBatchedInserts`, `reWriteBatchedInsertsSize` |
+    | Logging and labels | `logServerErrorDetail`, `ApplicationName` |
 
     The connector now supports `connectTimeout` and defaults to 60 seconds. Setting connectTimeout
     to 0 seconds will set the timeout to the longest time available.
@@ -386,6 +399,7 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                               | Subject                                                                                                                                                                                                                                                                                               |
 |:--------|:-----------|:-----------------------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.0.29  | 2026-12-17 | [94530](https://github.com/airbytehq/airbyte/pull/94530) | On Airbyte Cloud, ignore JDBC URL parameters that aren't listed in the setup guide, with a warning; a future major version will refuse them. JDBC URL parameter values are now URL-decoded. The database name is URL-encoded in the connection URL, and a host containing `/`, `?`, `#`, `&`, `,`, `@` or whitespace is refused. |
 | 3.0.28  | 2026-12-15 | [94486](https://github.com/airbytehq/airbyte/pull/94486)   | Improve handling of SSL modes.                                                                                                                                                                                                                                                                        |
 | 3.0.27 | 2026-12-03 | [94177](https://github.com/airbytehq/airbyte/pull/94177) | Fix Append+Dedup syncs failing when a stream has a column named `row_number`. |
 | 3.0.26 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |

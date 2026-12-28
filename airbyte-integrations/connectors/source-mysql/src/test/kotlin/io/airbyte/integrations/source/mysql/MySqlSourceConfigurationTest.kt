@@ -41,8 +41,7 @@ class MySqlSourceConfigurationTest {
     @Property(name = "airbyte.connector.config.database", value = "SYSTEM")
     @Property(
         name = "airbyte.connector.config.jdbc_url_params",
-        value =
-            "theAnswerToLiveAndEverything=42&sessionVariables=max_execution_time=10000&foo=bar&",
+        value = "theAnswerToLiveAndEverything=42&socketTimeout=600000&foo=bar&",
     )
     fun testParseJdbcParameters() {
         val pojo: MySqlSourceConfigurationSpecification = pojoSupplier.get()
@@ -61,8 +60,10 @@ class MySqlSourceConfigurationTest {
         Assertions.assertEquals(config.jdbcProperties["useCursorFetch"], "true")
         Assertions.assertEquals(config.jdbcProperties["sessionVariables"], "autocommit=0")
 
-        Assertions.assertEquals(config.jdbcProperties["theAnswerToLiveAndEverything"], "42")
-        Assertions.assertEquals(config.jdbcProperties["foo"], "bar")
+        Assertions.assertEquals("600000", config.jdbcProperties["socketTimeout"])
+        // On Airbyte Cloud, names outside the allow list are ignored.
+        Assertions.assertNull(config.jdbcProperties["theAnswerToLiveAndEverything"])
+        Assertions.assertNull(config.jdbcProperties["foo"])
         // test default value
         Assertions.assertEquals(config.jdbcProperties["sslMode"], "required")
     }
@@ -193,7 +194,8 @@ class MySqlSourceConfigurationTest {
 
         // Outside Airbyte Cloud the same configuration is accepted as-is.
         val config: MySqlSourceConfiguration =
-            MySqlSourceConfigurationFactory().makeWithoutExceptionHandling(pojo)
+            MySqlSourceConfigurationFactory(featureFlags = emptySet())
+                .makeWithoutExceptionHandling(pojo)
         Assertions.assertEquals("preferred", config.jdbcProperties["sslMode"])
         Assertions.assertTrue(config.sshTunnel is SshNoTunnelMethod)
     }

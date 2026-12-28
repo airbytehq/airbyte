@@ -70,7 +70,8 @@ class MySqlSourceConfigurationSpecificationTest {
         // JSON integers within the int range deserialize as Int, and SshConnectionOptions only
         // honours Long values, hence a value beyond Int.MAX_VALUE.
         Assertions.assertEquals(3_000_000_000L, additionalProperties["session_heartbeat_interval"])
-        val config: MySqlSourceConfiguration = MySqlSourceConfigurationFactory().make(pojo)
+        val config: MySqlSourceConfiguration =
+            MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(pojo)
         Assertions.assertEquals(
             3_000_000_000.milliseconds,
             config.sshConnectionOptions.sessionHeartbeatInterval,

@@ -6,6 +6,12 @@ check:
   type: CheckStream
   stream_names:
     - dashboards
+  dynamic_streams_check_configs:
+    - type: DynamicStreamCheckConfig
+      dynamic_stream_name: metric_timeseries
+  config_overrides:
+    start_date: ""
+    end_date: ""
 
 definitions:
   streams:
@@ -261,6 +267,162 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/logs"
+    metric_timeseries:
+      type: DeclarativeStream
+      name: metric_timeseries
+      primary_key:
+        - query_index
+        - scope
+        - timestamp
+      $parameters:
+        required_permission: timeseries_query
+        metric_query: placeholder
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/base_requester"
+          path: v1/query
+          http_method: GET
+          request_parameters:
+            query: "{{ parameters['metric_query'] }}"
+            from: >-
+              {{ format_datetime(stream_interval['start_time'], '%s') }}
+            to: >-
+              {{ (format_datetime(stream_interval['end_time'], '%s') | int) + 1 }}
+          error_handler:
+            $ref: "#/definitions/error_handler"
+            response_filters:
+              - type: HttpResponseFilter
+                action: FAIL
+                failure_type: config_error
+                http_codes:
+                  - 400
+                predicate: >-
+                  {{ response is mapping and 'Invalid query' in (response.get('error') or '') | string }}
+                error_message: >-
+                  {%- set errors = (response.get('errors') or response.get('error')) if response is mapping else none -%}
+                  {%- set details = (errors if errors is string else (errors | select('string') | join(', ')
+                  if errors is sequence and errors is not mapping else ''))[:300] -%}
+                  Datadog rejected a metric query{{ ': ' ~ details if details
+                  else '' }}. Check the Metric queries field.
+              - type: HttpResponseFilter
+                action: FAIL
+                failure_type: system_error
+                predicate: >-
+                  {{ response is mapping and not response.get('errors')
+                  and (response.get('status') or 'ok') != 'ok' }}
+                error_message: >-
+                  Datadog could not run a metric query: {{ ((response.get('error')
+                  or 'no reason given') | string)[:300] }}
+              - type: HttpResponseFilter
+                action: FAIL
+                failure_type: config_error
+                predicate: >-
+                  {%- set rollup = namespace(fits=true) -%}
+                  {%- for series in ((response.get('series') or []) if response is mapping else [])
+                  if (series['interval'] is number and series['interval'] > 0 and 86400 % series['interval'] != 0)
+                  or (series['end'] is number and response.get('to_date') is number
+                  and series['end'] >= response.get('to_date')) -%}
+                  {%- set rollup.fits = false -%}
+                  {%- endfor -%}
+                  {{ not rollup.fits }}
+                error_message: >-
+                  A metric query has a rollup that does not fit into a UTC day, so its
+                  values would be incomplete. In the Metric queries field, end the query
+                  with a rollup in seconds that divides 86400, such as .rollup(sum, 3600).
+              - $ref: "#/definitions/missing_permission_filter"
+              - $ref: "#/definitions/rejected_keys_filter"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path:
+              - series
+            record_expander:
+              type: RecordExpander
+              expand_records_from_field:
+                - pointlist
+              parent_fields:
+                - type: ParentFieldPath
+                  parent_path: [metric]
+                  record_path: [metric]
+                - type: ParentFieldPath
+                  parent_path: [display_name]
+                  record_path: [display_name]
+                - type: ParentFieldPath
+                  parent_path: [expression]
+                  record_path: [expression]
+                - type: ParentFieldPath
+                  parent_path: [scope]
+                  record_path: [scope]
+                - type: ParentFieldPath
+                  parent_path: [tag_set]
+                  record_path: [tag_set]
+                - type: ParentFieldPath
+                  parent_path: [aggr]
+                  record_path: [aggr]
+                - type: ParentFieldPath
+                  parent_path: [interval]
+                  record_path: [interval]
+                - type: ParentFieldPath
+                  parent_path: [unit]
+                  record_path: [unit]
+                - type: ParentFieldPath
+                  parent_path: [query_index]
+                  record_path: [query_index]
+          record_filter:
+            type: RecordFilter
+            condition: >-
+              {{ record['value'][1] is not none and
+              (format_datetime(stream_interval['start_time'], '%s') | int) * 1000
+              <= record['value'][0] < ((format_datetime(stream_interval['end_time'],
+              '%s') | int) + 1) * 1000 }}
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: timestamp
+        lookback_window: P2D
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%SZ"
+        datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: >-
+            {{ format_datetime(str_to_datetime(config['start_date'] or
+            day_delta(-30, format='%Y-%m-%dT%H:%M:%SZ')) +
+            duration('PT23H59M59S'), '%Y-%m-%dT00:00:00Z') }}
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        end_datetime:
+          type: MinMaxDatetime
+          datetime: >-
+            {%- set now = now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') -%}
+            {{ format_datetime(str_to_datetime(min(config['end_date'] or now, now))
+            + duration('PT1S'), '%Y-%m-%dT%H:%M:%SZ') }}
+          max_datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        step: P1D
+        cursor_granularity: PT1S
+        clamping:
+          target: DAY
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - query
+              value: "{{ parameters['metric_query'] }}"
+              value_type: string
+            - path:
+                - timestamp
+              value: >-
+                {{ format_datetime((record['value'][0] / 1000) | int,
+                '%Y-%m-%dT%H:%M:%SZ') }}
+              value_type: string
+            - path:
+                - value
+              value: "{{ record['value'][1] }}"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $ref: "#/schemas/metric_timeseries"
     metrics:
       type: DeclarativeStream
       name: metrics
@@ -584,6 +746,30 @@ streams:
   - $ref: "#/definitions/streams/synthetic_tests"
   - $ref: "#/definitions/streams/users"
 
+dynamic_streams:
+  - type: DynamicDeclarativeStream
+    name: metric_timeseries
+    stream_template:
+      $ref: "#/definitions/streams/metric_timeseries"
+    components_resolver:
+      type: ConfigComponentsResolver
+      stream_config:
+        type: StreamConfig
+        configs_pointer:
+          - metric_queries
+      components_mapping:
+        - type: ComponentMappingDefinition
+          field_path:
+            - name
+          value: "metric_timeseries_{{ components_values['name'] }}"
+          value_type: string
+        - type: ComponentMappingDefinition
+          field_path:
+            - $parameters
+            - metric_query
+          value: "{{ components_values['query'] }}"
+          value_type: string
+
 concurrency_level:
   type: ConcurrencyLevel
   default_concurrency: "{{ config.get('num_workers', 3) }}"
@@ -644,6 +830,13 @@ api_budget:
           url_path_pattern: ^/api/v1/monitor$
     - type: MovingWindowCallRatePolicy
       rates:
+        - limit: 600
+          interval: PT10S
+      matchers:
+        - type: HttpRequestRegexMatcher
+          url_path_pattern: ^/api/v1/query$
+    - type: MovingWindowCallRatePolicy
+      rates:
         - limit: 1000
           interval: PT10S
       matchers:
@@ -690,7 +883,7 @@ spec:
         description: >-
           UTC date and time in the format 2017-01-25T00:00:00Z. Any data before
           this date will not be replicated. This applies to the logs and
-          audit_logs streams in every sync mode.
+          audit_logs streams and to the metric queries in every sync mode.
         order: 3
         title: Start date
         default: "2023-12-01T00:00:00Z"
@@ -718,8 +911,8 @@ spec:
         description: >-
           UTC date and time in the format 2017-01-25T00:00:00Z. Data after this
           date will not be replicated. An empty value means the time of the
-          sync. This applies to the logs and audit_logs streams in every sync
-          mode.
+          sync. This applies to the logs and audit_logs streams and to the
+          metric queries in every sync mode.
         order: 5
         title: End date
         pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
@@ -767,6 +960,38 @@ spec:
               title: Data Source
         order: 7
         title: Queries
+        default: []
+      metric_queries:
+        type: array
+        description: >-
+          Metric queries to read the values of. Each query becomes a stream
+          named metric_timeseries_ plus the name of the query. The streams read
+          whole UTC days, so end a query with a rollup that fits into a day,
+          such as .rollup(sum, 3600).
+        items:
+          type: object
+          required:
+            - name
+            - query
+          properties:
+            name:
+              type: string
+              description: >-
+                The name of the stream, after the prefix metric_timeseries_.
+                Use a different name for each query.
+              pattern: ^[a-zA-Z0-9_]+$
+              pattern_descriptor: Use letters, numbers, or underscores.
+              order: 0
+              title: Name
+            query:
+              type: string
+              description: A Datadog metric query, as in a dashboard or notebook.
+              order: 1
+              title: Query
+              examples:
+                - avg:system.cpu.user{env:prod} by {host}.rollup(avg, 3600)
+        order: 9
+        title: Metric queries
         default: []
       num_workers:
         type: integer
@@ -1515,6 +1740,112 @@ schemas:
         type:
           - "null"
           - string
+  metric_timeseries:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    additionalProperties: true
+    properties:
+      query:
+        type:
+          - string
+          - "null"
+        description: The metric query that was sent.
+      query_index:
+        type:
+          - integer
+          - "null"
+        description: The index of the series' query within the request.
+      metric:
+        type:
+          - string
+          - "null"
+        description: Metric name.
+      display_name:
+        type:
+          - string
+          - "null"
+        description: Display name of the metric.
+      expression:
+        type:
+          - string
+          - "null"
+        description: Metric expression.
+      scope:
+        type:
+          - string
+          - "null"
+        description: Metric scope, comma separated list of tags.
+      tag_set:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - string
+            - "null"
+        description: Unique tags identifying this series.
+      aggr:
+        type:
+          - string
+          - "null"
+        description: Aggregation type.
+      interval:
+        type:
+          - integer
+          - "null"
+        description: Number of seconds between data samples.
+      unit:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          additionalProperties: true
+          properties:
+            family:
+              type:
+                - string
+                - "null"
+              description: Family of the unit, such as percentage.
+            id:
+              type:
+                - integer
+                - "null"
+              description: Identifier of the unit.
+            name:
+              type:
+                - string
+                - "null"
+              description: Name of the unit, such as percent.
+            plural:
+              type:
+                - string
+                - "null"
+              description: Plural form of the name.
+            scale_factor:
+              type:
+                - number
+                - "null"
+              description: Factor for scaling between units of the same family.
+            short_name:
+              type:
+                - string
+                - "null"
+              description: Abbreviation of the unit, such as %.
+        description: The primary unit and the per unit of the metric.
+      timestamp:
+        type:
+          - string
+          - "null"
+        format: date-time
+        description: Start of the interval the value covers, in UTC.
+      value:
+        type:
+          - number
+          - "null"
+        description: The value of the metric.
   metrics:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
