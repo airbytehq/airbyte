@@ -111,7 +111,8 @@ def test_list_stream_reads_with_its_own_scope(stream_name, path, scope, partitio
     assert len(data_requests) == 2 * len(partitions)
     all_params = [query_params(request) for request in data_requests]
     assert all(params.get("page_size") == "50" for params in all_params)
-    assert [params.get("start") for params in all_params[1::2]] == [f"{stream_name}-{index}-a" for index in range(len(partitions))]
+    expected_start = ["x" if stream_name == "bills" else f"{stream_name}-{index}-a" for index in range(len(partitions))]
+    assert [params.get("start") for params in all_params[1::2]] == expected_start
     if partition_field:
         assert sorted({params[partition_field] for params in all_params}) == sorted(partition_values)
 

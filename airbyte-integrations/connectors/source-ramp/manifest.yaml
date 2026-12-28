@@ -130,6 +130,22 @@ definitions:
         cursor_value: "{{ last_record['id'] }}"
         stop_condition: "{{ not (response.get('page') or {}).get('next') }}"
         page_size: 50
+    # `/bills` uses keyset pagination. `start` must be the opaque token from `page.next`, not a bill id.
+    BillsPaginator:
+      type: DefaultPaginator
+      page_size_option:
+        type: RequestOption
+        field_name: page_size
+        inject_into: request_parameter
+      page_token_option:
+        type: RequestOption
+        field_name: start
+        inject_into: request_parameter
+      pagination_strategy:
+        type: CursorPagination
+        cursor_value: "{{ ((response.get('page') or {}).get('next') or '').split('start=')[-1].split('&')[0] if 'start=' in ((response.get('page') or {}).get('next') or '') else '' }}"
+        stop_condition: "{{ not (response.get('page') or {}).get('next') }}"
+        page_size: 50
     # Requester and retriever shared by the streams added after 0.1.0; each stream sets only its `url`.
     Requester:
       type: HttpRequester
@@ -1643,6 +1659,8 @@ streams:
       - id
     retriever:
       $ref: "#/definitions/linked/Retriever"
+      paginator:
+        $ref: "#/definitions/linked/BillsPaginator"
       requester:
         $ref: "#/definitions/linked/Requester"
         url: "{{ config.get('api_url', 'https://api.ramp.com').rstrip('/') }}/developer/v1/bills"
