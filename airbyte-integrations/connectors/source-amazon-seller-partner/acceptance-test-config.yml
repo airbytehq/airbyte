@@ -111,10 +111,6 @@ acceptance_tests:
             bypass_reason: "Orders API is extremely rate-limited (1 req/60s). Reading from test account hangs CI for hours."
           - name: OrderItems
             bypass_reason: "OrderItems API requires per-order calls at 1 req/180s (N+1 pattern). Reading from test account hangs CI for hours."
-          - name: NonAmazonOrders
-            bypass_reason: "Reads the same rate-limited Orders API as Orders (1 req/60s). Unit tests added for the stream instead."
-          - name: NonAmazonOrderItems
-            bypass_reason: "Reads the same rate-limited OrderItems API as OrderItems (N+1 pattern). Unit tests added for the stream instead."
           - name: FbaInboundShipments
             bypass_reason: "Data cannot be seeded in the test account, integration tests added for the stream instead"
           - name: FbaInboundShipmentItems

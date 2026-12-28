@@ -163,8 +163,7 @@ def test_streams(connector_config_without_start_date):
 
 def test_streams_count_seller(connector_config_without_start_date, monkeypatch):
     streams = get_source(connector_config_without_start_date).streams(connector_config_without_start_date)
-    # 48 streams, plus NonAmazonOrders and NonAmazonOrderItems because the source syncs the US marketplace
-    assert len(streams) == 50
+    assert len(streams) == 48
 
 
 def test_streams_count_vendor(monkeypatch):

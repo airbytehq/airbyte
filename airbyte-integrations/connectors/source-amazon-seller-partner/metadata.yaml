@@ -84,17 +84,9 @@ data:
             impactedScopes:
               - GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE
       8.0.0:
-        message: "No action is needed to keep syncing, and requests, state and primary keys of existing connections stay as they are, unless a connection uses one of these schema change settings: Stop future syncs pauses it when the new columns are detected, Backfill new or renamed columns syncs the streams with a new column again in full, and Propagate all field and stream changes adds the two new streams. This version adds the marketplace of each record (`marketplaceId` in the report and Fulfillment Inbound streams, `MarketplaceId` in `OrderItems`), the optional Additional Marketplaces setting to sync several marketplaces of one Selling Partner API endpoint from one source, the `NonAmazonOrders` and `NonAmazonOrderItems` streams, and the label Marketplace for the setting that was shown as AWS Region. Refresh the source schema to add the new columns. Only if you add Additional Marketplaces: the primary key of `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` and `GET_XML_BROWSE_TREE_DATA` then includes `marketplaceId`, so users syncing these streams with a deduplicating sync mode must refresh the source schema and clear them after adding the first additional marketplace and after removing the last one. See https://docs.airbyte.com/integrations/sources/amazon-seller-partner-migrations#upgrading-to-800"
+        message: "Before you upgrade, check the connections of this source: if **Backfill new or renamed columns** is on, turn it off first. This version adds a marketplace column to almost every stream. With that setting on, Airbyte removes the state of every incremental stream that gets the column, and the stream is read again from the Start Date: the reports are requested again at one report per minute, and `OrderItems` reads every order again with one `getOrderItems` request per order. That can take days, and a destination that appends gets every row a second time. With the setting off there is nothing to do: requests, state and primary keys of existing connections stay as they are. Also new: the optional Additional Marketplaces setting, the optional Include Non-Amazon Orders setting with the `NonAmazonOrders` and `NonAmazonOrderItems` streams, and the label Marketplace for the setting that was shown as AWS Region. See https://docs.airbyte.com/integrations/sources/amazon-seller-partner-migrations#upgrading-to-800"
         upgradeDeadline: "2027-01-20"
         deadlineAction: "auto_upgrade"
-        scopedImpact:
-          - scopeType: stream
-            impactedScopes:
-              - GET_MERCHANT_LISTINGS_ALL_DATA
-              - GET_MERCHANT_LISTINGS_DATA
-              - GET_MERCHANT_LISTINGS_INACTIVE_DATA
-              - GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
-              - GET_XML_BROWSE_TREE_DATA
   supportLevel: certified
   tags:
     - language:manifest-only

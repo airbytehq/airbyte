@@ -3,7 +3,7 @@
 #
 
 
-from typing import Optional
+from typing import List, Optional
 
 import freezegun
 import pendulum
@@ -34,9 +34,6 @@ _ITEMS_STREAM_NAME = "FbaInboundShipmentItems"
 _SHIPMENT_ID_1 = "FBA15D7ABCDE"
 _SHIPMENT_ID_2 = "FBA15D7FGHIJ"
 
-# The config builder syncs the US marketplace (`MARKETPLACE_ID`); tests of `additional_marketplaces` add Canada.
-_CA_MARKETPLACE_ID = "A2EUQ1WTGCTBG2"
-
 # `inbound_replication_mode` defaults to `rolling_days` with `inbound_rolling_days` defaulting to 30.
 _DEFAULT_ROLLING_DAYS = 30
 
@@ -61,14 +58,13 @@ def _shipments_request(
     last_updated_after: Optional[pendulum.DateTime] = None,
     last_updated_before: Optional[pendulum.DateTime] = None,
     next_token: Optional[str] = None,
-    marketplace_id: str = MARKETPLACE_ID,
 ) -> RequestBuilder:
     """
     getShipments expects `QueryType=DATE_RANGE` on the first request and `QueryType=NEXT_TOKEN` together with
     `NextToken` on every subsequent page.
     """
     query_params = {
-        "MarketplaceId": marketplace_id,
+        "MarketplaceId": MARKETPLACE_ID,
         "QueryType": "NEXT_TOKEN" if next_token else "DATE_RANGE",
         "ShipmentStatusList": _SHIPMENT_STATUS_LIST,
         "LastUpdatedAfter": (last_updated_after or NOW.subtract(days=_DEFAULT_ROLLING_DAYS)).strftime(TIME_FORMAT),
@@ -193,34 +189,32 @@ class TestFbaInboundShipments:
 
         assert len(output.records) == 1
 
+    @pytest.mark.parametrize(
+        "additional_marketplaces",
+        [
+            pytest.param([], id="single_marketplace"),
+            pytest.param(["CA", "MX"], id="additional_marketplaces"),
+        ],
+    )
     @HttpMocker()
-    def test_given_single_marketplace_when_read_then_records_have_the_marketplace_of_the_region(self, http_mocker: HttpMocker) -> None:
+    def test_shipments_are_requested_once_for_the_marketplace_of_the_region(
+        self, additional_marketplaces: List[str], http_mocker: HttpMocker
+    ) -> None:
+        """
+        The Fulfillment Inbound streams are not requested per marketplace: Amazon is reported to return the shipments of
+        every marketplace of the account for one request. The only request with a response here is the one for the
+        marketplace of `region`, so a request for an additional marketplace would fail the read.
+        """
+        http_mocker.clear_all_matchers()
         mock_auth(http_mocker)
         http_mocker.get(_shipments_request().build(), _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_1)).build())
 
-        output = self._read(config().with_additional_marketplaces([]))
+        output = self._read(config().with_additional_marketplaces(additional_marketplaces))
 
+        assert len(output.errors) == 0
         assert len(output.records) == 1
+        # The record names the marketplace of its request.
         assert output.records[0].record.data["marketplaceId"] == MARKETPLACE_ID
-
-    @pytest.mark.usefixtures("no_requests_cache")
-    @HttpMocker()
-    def test_given_additional_marketplaces_when_read_then_request_shipments_of_each_marketplace(self, http_mocker: HttpMocker) -> None:
-        mock_auth(http_mocker)
-        # The HTTP mocker fails the test unless every mocked request is sent, so each marketplace must be requested.
-        http_mocker.get(_shipments_request().build(), _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_1)).build())
-        http_mocker.get(
-            _shipments_request(marketplace_id=_CA_MARKETPLACE_ID).build(),
-            _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_2)).build(),
-        )
-
-        output = self._read(config().with_additional_marketplaces(["CA"]))
-
-        assert len(output.records) == 2
-        assert {(record.record.data["ShipmentId"], record.record.data["marketplaceId"]) for record in output.records} == {
-            (_SHIPMENT_ID_1, MARKETPLACE_ID),
-            (_SHIPMENT_ID_2, _CA_MARKETPLACE_ID),
-        }
 
 
 @freezegun.freeze_time(NOW.isoformat())
@@ -260,34 +254,20 @@ class TestFbaInboundShipmentItems:
             (_SHIPMENT_ID_1, "SKU-1-B"),
             (_SHIPMENT_ID_2, "SKU-2-A"),
         }
-        # With a single marketplace, the items get the marketplace of the region.
+        # The items get the marketplace their shipment was requested for, which is the marketplace of the region.
         assert all(record.record.data["marketplaceId"] == MARKETPLACE_ID for record in output.records)
 
     @HttpMocker()
-    def test_given_additional_marketplaces_when_read_then_items_get_the_marketplace_of_their_shipment(
-        self, http_mocker: HttpMocker
-    ) -> None:
+    def test_given_additional_marketplaces_when_read_then_shipments_and_items_are_requested_once(self, http_mocker: HttpMocker) -> None:
+        """getShipmentItemsByShipmentId takes no marketplace, and the shipments are requested for the marketplace of `region` only."""
         mock_auth(http_mocker)
         http_mocker.get(_shipments_request().build(), _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_1)).build())
-        http_mocker.get(
-            _shipments_request(marketplace_id=_CA_MARKETPLACE_ID).build(),
-            _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_2)).build(),
-        )
-        http_mocker.get(
-            _items_request(_SHIPMENT_ID_1).build(),
-            _items_response().with_record(_item_record("SKU-1-A")).with_record(_item_record("SKU-1-B")).build(),
-        )
-        http_mocker.get(_items_request(_SHIPMENT_ID_2).build(), _items_response().with_record(_item_record("SKU-2-A")).build())
+        http_mocker.get(_items_request(_SHIPMENT_ID_1).build(), _items_response().with_record(_item_record("SKU-1-A")).build())
 
-        output = self._read(config().with_additional_marketplaces(["CA"]))
+        output = self._read(config().with_additional_marketplaces(["CA", "MX"]))
 
-        # getShipmentItemsByShipmentId takes no marketplace: the items inherit the one their shipment was requested for.
-        assert len(output.records) == 3
-        assert {
+        assert len(output.errors) == 0
+        assert [
             (record.record.data["ShipmentId"], record.record.data["SellerSKU"], record.record.data["marketplaceId"])
             for record in output.records
-        } == {
-            (_SHIPMENT_ID_1, "SKU-1-A", MARKETPLACE_ID),
-            (_SHIPMENT_ID_1, "SKU-1-B", MARKETPLACE_ID),
-            (_SHIPMENT_ID_2, "SKU-2-A", _CA_MARKETPLACE_ID),
-        }
+        ] == [(_SHIPMENT_ID_1, "SKU-1-A", MARKETPLACE_ID)]

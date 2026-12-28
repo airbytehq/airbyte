@@ -85,10 +85,13 @@ spec:
           endpoint as that marketplace: North America (BR, CA, MX, US), Europe (AE, BE, DE, EG,
           ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK) or Far East (AU, JP, SG). The
           connection check fails for a marketplace of another endpoint; set up a separate
-          source for it. Orders are then requested for all these marketplaces, and reports and
-          Fulfillment Inbound shipments once per marketplace. Add only marketplaces in which the
-          account sells: for a marketplace without data, the report streams request its whole
-          period again on every sync.
+          source for it. Orders are then requested for all these marketplaces, and reports
+          once per marketplace. Add only marketplaces in which the account sells: for a
+          marketplace without data, the report streams request its whole period again on
+          every sync. Adding the first marketplace here, or removing the last one, changes
+          the primary key of the four GET_MERCHANT_LISTINGS streams and of
+          GET_XML_BROWSE_TREE_DATA, and Airbyte pauses a connection that syncs one of them
+          with deduplication until you review the schema change.
         type: array
         items:
           type: string
@@ -119,6 +122,19 @@ spec:
         uniqueItems: true
         default: []
         order: 26
+      include_non_amazon_orders:
+        title: Include Non-Amazon Orders
+        description: >-
+          Adds the NonAmazonOrders and NonAmazonOrderItems streams, which read the orders
+          of the Non-Amazon marketplace of the United States (A2ZV50J4W1RKNI), such as
+          Multi-Channel Fulfillment orders. The streams are available for a Seller account
+          when Marketplace or Additional Marketplaces contains US. With one source per
+          marketplace, turn this on in the source of the US marketplace. Turn it on only
+          if the account has such orders: how Amazon answers for an account that does not
+          have this marketplace is not known.
+        type: boolean
+        default: false
+        order: 27
       account_type:
         title: AWS Seller Partner Account Type
         description: Type of the Account you're going to authorize the Airbyte application
@@ -742,9 +758,9 @@ definitions:
       reportOptions:
         $ref: "#/definitions/report_options_from_config"
 
-  # Report streams and FbaInboundShipments are requested once per marketplace when `additional_marketplaces` adds
-  # marketplaces to the one of `region`. For a source with a single marketplace the router creates no partitions, so the
-  # slices, the requests and the state of a stream stay as they were before the option existed.
+  # Report streams are requested once per marketplace when `additional_marketplaces` adds marketplaces to the one of
+  # `region`. For a source with a single marketplace the router creates no partitions, so the slices, the requests and
+  # the state of a stream stay as they were before the option existed.
   # Requests read the marketplace of their slice with `stream_slice.get("marketplace_id", config["marketplace_id"])`.
   marketplace_partition_router:
     type: CustomPartitionRouter
@@ -954,8 +970,12 @@ definitions:
           $ref: "#/schemas/order_items"
 
     # Orders that were not placed on an Amazon store, such as Multi-Channel Fulfillment orders, belong to the Non-Amazon
-    # marketplace. Amazon names A2ZV50J4W1RKNI as the one of the United States:
-    # https://developer.amazonservices.com/amazon-multi-channel-fulfillment-mcf-api
+    # marketplace. Amazon names A2ZV50J4W1RKNI as the non-Amazon-selling marketplace id of the United States, in a note
+    # on Supply Chain Portal listings: https://developer.amazonservices.com/amazon-multi-channel-fulfillment-mcf-api
+    # That page says nothing about orders, and Amazon does not document the marketplace for the Orders API. That the
+    # Orders API returns its orders, with the sales channel "Non-Amazon US" or "Non-Amazon", is known from order data
+    # loaded through another integration and from developer reports. What it answers for an account without the
+    # marketplace is not known. So the streams are offered only with the `include_non_amazon_orders` option.
     # They get streams of their own, so that the request, the state and the records of Orders and OrderItems are not
     # touched and these streams can be selected, and retired, on their own. Everything but the name and the marketplace
     # comes from Orders and OrderItems.
@@ -969,9 +989,15 @@ definitions:
           request_parameters:
             MarketplaceIds: "A2ZV50J4W1RKNI"
 
+    # For the orders with the sales channel "Non-Amazon", Amazon returns "0" as the OrderItemId of every item. With the
+    # key of OrderItems, a destination that deduplicates would keep one row for the items of all these orders, so the
+    # key of this stream includes the order. OrderItems keeps its key.
     non_amazon_order_items:
       $ref: "#/definitions/streams/order_items"
       name: NonAmazonOrderItems
+      primary_key:
+        - AmazonOrderId
+        - OrderItemId
       retriever:
         $ref: "#/definitions/streams/order_items/retriever"
         partition_router:
@@ -1219,9 +1245,6 @@ definitions:
         - ShipmentId
       retriever:
         type: SimpleRetriever
-        # One partition per marketplace when `additional_marketplaces` is set, no partitions otherwise.
-        partition_router:
-          $ref: "#/definitions/marketplace_partition_router"
         requester:
           $ref: "#/definitions/base_requester"
           path: "fba/inbound/v0/shipments"
@@ -1229,7 +1252,7 @@ definitions:
           request_headers:
             content-type: "application/json"
           request_parameters:
-            MarketplaceId: '{{ stream_slice.get("marketplace_id", config["marketplace_id"]) }}'
+            MarketplaceId: '{{ config["marketplace_id"] }}'
             # When paginating, SP-API expects QueryType=NEXT_TOKEN along with NextToken.
             # (ref) getShipments QueryType: DATE_RANGE / NEXT_TOKEN https://developer-docs.amazon.com/sp-api/reference/getshipments
             QueryType: "{{ 'NEXT_TOKEN' if next_page_token else 'DATE_RANGE' }}"
@@ -1276,8 +1299,15 @@ definitions:
             type: CursorPagination
             cursor_value: "{{ response.payload.NextToken }}"
             stop_condition: "{{ not response.get('payload', {}).get('NextToken') }}"
+      # The marketplace of the request. The Fulfillment Inbound streams are not requested per marketplace, so it is
+      # always the marketplace of `region`, also with `additional_marketplaces`. It is not the marketplace of the
+      # shipment: developers report that getShipments ignores `MarketplaceId` and returns the shipments of the other
+      # marketplaces of the account as well (amzn/selling-partner-api-models issues 2844 and 4745).
       transformations:
-        - $ref: "#/definitions/marketplace_id_transformation"
+        - type: AddFields
+          fields:
+            - path: ["marketplaceId"]
+              value: "{{ config['marketplace_id'] }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1329,11 +1359,12 @@ definitions:
           fields:
             - path: ["ShipmentId"]
               value: "{{ stream_slice['ShipmentId'] }}"
-        # getShipmentItemsByShipmentId takes no marketplace, so an item gets the marketplace its shipment was requested for.
+        # getShipmentItemsByShipmentId takes no marketplace, so an item gets the marketplace its shipment was requested
+        # for, which is always the marketplace of `region`: see FbaInboundShipments.
         - type: AddFields
           fields:
             - path: ["marketplaceId"]
-              value: "{{ stream_slice.get('parent_slice', {}).get('marketplace_id', config['marketplace_id']) }}"
+              value: "{{ config['marketplace_id'] }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -4218,11 +4249,13 @@ streams:
   - $ref: "#/definitions/streams/get_sales_and_traffic_report_by_date"
   - $ref: "#/definitions/streams/get_sales_and_traffic_report_by_month"
 
-  # Orders of the Non-Amazon marketplace of the United States. Like Orders, they exist for Seller accounts only, and only
-  # a source that syncs the US marketplace can have them. They are listed last, so the stream used for the connection
-  # check and the order of the other streams do not change.
+  # Orders of the Non-Amazon marketplace of the United States, only with the `include_non_amazon_orders` option. Like
+  # Orders, they exist for Seller accounts only, and only a source that syncs the US marketplace has them: this
+  # marketplace belongs to accounts that sell on Amazon.com, and other countries have Non-Amazon marketplaces of their
+  # own. A company with one source per marketplace so reads these orders through its US source and not through each.
+  # They are listed last, so the stream used for the connection check and the order of the other streams do not change.
   - type: ConditionalStreams
-    condition: "{{ config.get('account_type', 'Seller') == 'Seller' and 'ATVPDKIKX0DER' in config['marketplace_ids'] }}"
+    condition: "{{ config.get('account_type', 'Seller') == 'Seller' and config.get('include_non_amazon_orders', False) and 'ATVPDKIKX0DER' in config['marketplace_ids'] }}"
     streams:
       - $ref: "#/definitions/streams/non_amazon_orders"
       - $ref: "#/definitions/streams/non_amazon_order_items"
@@ -4295,7 +4328,10 @@ schemas:
           - object
         additionalProperties: true
       marketplaceId:
-        description: Identifier of the marketplace the shipment was requested for
+        description: >-
+          Marketplace the shipments were requested for. It is always the marketplace selected in Marketplace, not the
+          marketplace of the shipment: Amazon is reported to return the shipments of the account's other marketplaces
+          for the same request. DestinationFulfillmentCenterId tells where a shipment goes.
         type:
         - 'null'
         - string
@@ -4352,7 +4388,10 @@ schemas:
           type: object
           additionalProperties: true
       marketplaceId:
-        description: Identifier of the marketplace the shipment of the item was requested for
+        description: >-
+          Marketplace the shipment of the item was requested for. It is always the marketplace selected in Marketplace,
+          not the marketplace of the shipment: Amazon is reported to return the shipments of the account's other
+          marketplaces for the same request.
         type:
         - 'null'
         - string

@@ -5,9 +5,9 @@
 """
 Tests for the `additional_marketplaces` option and for the marketplace field of the records: how the config is resolved
 and validated, what Orders requests, which streams carry the marketplace, and what stays the same for a source with a
-single marketplace (schemas, primary keys, cursors, state). The mock-server tests of report and Fulfillment Inbound
-streams read per marketplace are in `integration/test_report_based_streams.py` and
-`integration/test_fba_inbound_shipments.py`.
+single marketplace (schemas, primary keys, cursors, state). The mock-server tests of report streams read per marketplace
+are in `integration/test_report_based_streams.py`, and the ones of the Fulfillment Inbound streams, which are always
+requested for the marketplace of `region`, in `integration/test_fba_inbound_shipments.py`.
 """
 
 import copy
@@ -82,8 +82,6 @@ PRIMARY_KEYS_THAT_NEVER_CHANGE = {
     "FbaInboundShipments": ["ShipmentId"],
     "FbaInboundShipmentItems": ["ShipmentId", "SellerSKU"],
     "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL": ["AmazonOrderID"],
-    "NonAmazonOrders": ["AmazonOrderId"],
-    "NonAmazonOrderItems": ["OrderItemId"],
 }
 
 ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/orders/v0/orders"
@@ -623,15 +621,13 @@ class TestPartitionsAndState:
         with_marketplace_report_option = []
         for stream in streams:
             name, retriever = stream["name"], stream["retriever"]
-            if "creation_requester" in retriever:
-                body = retriever["creation_requester"]["request_body_json"]
-                assert evaluate(body["marketplaceIds"]) == [expected_marketplace_id], name
-                report_options = body.get("reportOptions")
-                if isinstance(report_options, dict) and "MarketplaceId" in report_options:
-                    assert evaluate(report_options["MarketplaceId"]) == expected_marketplace_id, name
-                    with_marketplace_report_option.append(name)
-            else:
-                assert evaluate(retriever["requester"]["request_parameters"]["MarketplaceId"]) == expected_marketplace_id, name
+            # Only reports are requested per marketplace.
+            body = retriever["creation_requester"]["request_body_json"]
+            assert evaluate(body["marketplaceIds"]) == [expected_marketplace_id], name
+            report_options = body.get("reportOptions")
+            if isinstance(report_options, dict) and "MarketplaceId" in report_options:
+                assert evaluate(report_options["MarketplaceId"]) == expected_marketplace_id, name
+                with_marketplace_report_option.append(name)
             added_marketplaces = [
                 evaluate(added_field["value"])
                 for transformation in stream.get("transformations", [])
@@ -642,9 +638,34 @@ class TestPartitionsAndState:
             assert added_marketplaces == [expected_marketplace_id], name
 
         names = [stream["name"] for stream in streams]
-        assert "FbaInboundShipments" in names and "GET_VENDOR_SALES_REPORT" in names
+        assert "GET_AFN_INVENTORY_DATA" in names and "GET_VENDOR_SALES_REPORT" in names
         # With several marketplaces, Amazon takes the store of the browse tree report from this report option.
         assert with_marketplace_report_option == ["GET_XML_BROWSE_TREE_DATA"]
+
+    def test_fulfillment_inbound_streams_always_take_the_marketplace_of_region(self, listed_streams):
+        """
+        Developers report that getShipments returns the shipments of every marketplace of the account, whatever marketplace
+        is requested. So these streams are requested once, for the marketplace of `region`, also with additional
+        marketplaces, and their records name that marketplace as the one of their request.
+        """
+        config = {"marketplace_id": US, "marketplace_ids": [US, CA]}
+        slice_of_an_additional_marketplace = StreamSlice(partition={"marketplace_id": CA}, cursor_slice={})
+
+        def evaluate(expression: str) -> Any:
+            return InterpolatedString.create(expression, parameters={}).eval(config, stream_slice=slice_of_an_additional_marketplace)
+
+        streams = {stream["name"]: stream for stream in listed_streams if stream["name"].startswith("FbaInbound")}
+        assert sorted(streams) == ["FbaInboundShipmentItems", "FbaInboundShipments"]
+        assert not any(_is_requested_per_marketplace(stream) for stream in streams.values())
+        assert evaluate(streams["FbaInboundShipments"]["retriever"]["requester"]["request_parameters"]["MarketplaceId"]) == US
+        for name, stream in streams.items():
+            added_marketplaces = [
+                evaluate(added_field["value"])
+                for transformation in stream["transformations"]
+                for added_field in transformation["fields"]
+                if added_field["path"] == ["marketplaceId"]
+            ]
+            assert added_marketplaces == [US], name
 
     @pytest.mark.parametrize(
         "additional_marketplaces, expected_per_partition_cursor",

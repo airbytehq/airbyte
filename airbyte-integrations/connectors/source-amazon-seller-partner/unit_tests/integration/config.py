@@ -81,6 +81,10 @@ class ConfigBuilder:
         self._config["additional_marketplaces"] = country_codes
         return self
 
+    def with_non_amazon_orders(self) -> ConfigBuilder:
+        self._config["include_non_amazon_orders"] = True
+        return self
+
     def with_inbound_rolling_days(self, days: int) -> ConfigBuilder:
         self._config["inbound_replication_mode"] = "rolling_days"
         self._config["inbound_rolling_days"] = days

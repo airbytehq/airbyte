@@ -4,36 +4,41 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 ## Upgrading to 8.0.0
 
-Version 8.0.0 lets one source sync several marketplaces and adds the marketplace to the records. **You don't need to do anything for your syncs to continue**, unless a connection uses one of the schema change settings named under "Who is affected". Apart from those settings, the requests, the state, the primary keys, and the connection check of an existing connection stay as they are, and no stream has to be cleared. The requests have one exception: a report that another client created for several marketplaces at once is no longer [reused](/integrations/sources/amazon-seller-partner#report-reuse), so the connector creates a report of its own.
+**Before you upgrade, check one setting.** If a connection of this source has **Backfill new or renamed columns** switched on, switch it off first. It's a [schema change setting](/platform/using-airbyte/schema-change-management#backfill-new-or-renamed-columns-connection-setting) of the connection, on its **Settings** tab.
 
-This is a major version because it brings several additions at once. None of them changes the data, the state, or the primary keys of an existing connection.
+Version 8.0.0 adds a column with the marketplace to almost every stream. With that setting on, Airbyte removes the state of every stream that gets the column and is synced incrementally, and the stream is read again from your **Start Date**:
+
+- The report streams request their reports again. The connector creates one report per minute for all report streams together.
+- `OrderItems` reads every order again and sends one `getOrderItems` request per order.
+
+That can take days, and a destination that appends receives every row a second time. Only these streams get no new column and continue from their state: `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2`, `GET_SALES_AND_TRAFFIC_REPORT`, and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH`, with `Orders`, `ListFinancialEvents`, and `ListFinancialEventGroups` for a Seller account, and `VendorOrders`, `VendorOrdersStatus`, and `VendorDirectFulfillmentShipping` for a Vendor account.
+
+**If the setting is off, you don't need to do anything.** The requests, the state, the primary keys, and the connection check of an existing connection stay as they are, and no stream has to be cleared.
+
+One more setting reacts to the new columns: with **Stop future syncs**, the connection is paused when they're detected, and you have to enable it again.
 
 ### What's new
 
-- **Marketplace of each record.** Every stream that the connector requests for a marketplace has a column with that marketplace: `marketplaceId` in the report streams and the Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. `Orders` already had `MarketplaceId`, and `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` already had `marketplaceId`.
+- **Marketplace of each record.** A column with the marketplace a record was requested for: `marketplaceId` in the report streams and the Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. `Orders` already had `MarketplaceId`, and `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` already had `marketplaceId`. Rows loaded before the upgrade keep the column empty. See [Marketplace of a record](/integrations/sources/amazon-seller-partner#marketplace-of-a-record).
 - **Additional Marketplaces.** A new optional setting to sync several marketplaces of the same Selling Partner API endpoint from one source. See [Multiple marketplaces](/integrations/sources/amazon-seller-partner#multiple-marketplaces).
-- **Non-Amazon orders.** The new `NonAmazonOrders` and `NonAmazonOrderItems` streams, for US Seller accounts. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
+- **Non-Amazon orders.** The `NonAmazonOrders` and `NonAmazonOrderItems` streams, which a source has only with the new optional **Include Non-Amazon Orders** setting. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
 - **Marketplace label.** The setting that was shown as **AWS Region** is now shown as **Marketplace**. Its value and your saved configuration don't change.
-
-### Who is affected
-
-- **Every connection** gets the new columns. They're added to the destination after you refresh the source schema, or without a refresh if the connection is set to **Propagate field changes only** or **Propagate all field and stream changes**. Until then, the connection keeps syncing the columns it had. Rows loaded before the upgrade keep an empty marketplace column.
-- **Connections with one of these [schema change settings](/platform/using-airbyte/schema-change-management)**, which act on the new columns and streams by themselves:
-  - **Backfill new or renamed columns**: when a sync detects the new columns, Airbyte syncs every stream that has one again in full, and almost every stream of this connector gets one. For the report streams that means all reports from your **Start Date** again. Turn the setting off before you upgrade to avoid that.
-  - **Propagate all field and stream changes**: `NonAmazonOrders` and `NonAmazonOrderItems` are added to the connections of a US Seller source and synced. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
-  - **Stop future syncs**: the connection is paused as soon as the new columns are detected, and you have to enable it again.
-- **Connections that set Additional Marketplaces** and sync `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT` and `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates. `listing-id` and `browseNodeId` identify a row within one marketplace, so with more than one marketplace the primary key of these five streams also includes `marketplaceId`.
 
 ### Steps to upgrade
 
-1. Select **Connections** in the main navbar, then select a connection that uses this source.
-2. Select the **Schema** tab, then select **Refresh source schema** and save. This adds the new columns.
+1. For each connection that uses this source, open the **Settings** tab and switch **Backfill new or renamed columns** off if it's on.
+2. Upgrade the source.
+3. Add the new columns to each connection: select its **Schema** tab, select **Refresh source schema**, and save. A connection set to **Propagate field changes only** or **Propagate all field and stream changes** adds them by itself in its next sync.
+4. Once the new columns are in the schema of a connection, you can switch the setting on again. Airbyte backfills a column only in the sync in which it detects and adds it.
 
-Only if you add marketplaces in **Additional Marketplaces**, now or later:
+### If you add marketplaces
 
-1. Add only marketplaces in which the account is registered and sells. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
-2. If the connection syncs one of the five streams above with a sync mode that deduplicates, refresh the source schema again and clear that stream. Do the same if you later remove the last additional marketplace. Clearing a stream deletes its data in the destination before the next sync loads it again.
-3. A marketplace added to a source that had a single one is synced from the current cursor of each stream. A marketplace added later can start earlier, see [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces). To load the whole history of an added marketplace, clear the streams you need it for.
+Nothing in this section applies to a source that leaves **Additional Marketplaces** empty.
+
+1. Add marketplaces after the steps above, once a sync on the new version has run and the new columns are in the schema of the connection, not together with the upgrade. If a sync reads streams again because of **Backfill new or renamed columns** while marketplaces are added, those streams load an added marketplace from your **Start Date** and the others from their cursor, so its history ends up in `OrderItems` and not in `Orders`.
+2. Add only marketplaces in which the account is registered and sells. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
+3. Expect a pause if a connection syncs `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT`, or `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates. `listing-id` and `browseNodeId` identify a row within one marketplace, so with more than one marketplace the primary key of these five streams also includes `marketplaceId`. Airbyte treats the changed key as a breaking schema change and pauses the whole connection at its next schema check. To have that happen at a time you choose, select **Refresh source schema** on the connection right after you save the source, review the change, clear the five streams, and enable the connection again. Clearing a stream deletes its data in the destination before the next sync loads it again. The same applies if you later remove the last additional marketplace.
+4. A marketplace added to a source that had a single one is synced from the current cursor of each stream. A marketplace added later can start earlier, see [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces). To load the whole history of an added marketplace, clear the streams you need it for.
 
 ### Downgrading
 

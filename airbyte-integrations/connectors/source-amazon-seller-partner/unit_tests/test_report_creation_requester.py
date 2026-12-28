@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 from components import ReportCreationRequester
 
@@ -44,6 +45,10 @@ def _make_report(
     if created_time:
         report["createdTime"] = created_time
     return report
+
+
+# The config of a source with additional marketplaces. Only such a source compares the marketplaces of a report it reuses.
+_SEVERAL_MARKETPLACES = {"marketplace_ids": ["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]}
 
 
 def _make_requester(config: dict = None) -> ReportCreationRequester:
@@ -218,9 +223,9 @@ class TestFindExistingReport:
     def test_skips_report_created_for_more_marketplaces_than_requested(self):
         """
         GET /reports returns every report that matches at least one marketplace of the filter. A report created for two
-        marketplaces has the rows of both, so it must not be reused for one of them.
+        marketplaces has the rows of both, so a source with several marketplaces must not reuse it for one of them.
         """
-        requester = _make_requester()
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
         report_of_two_marketplaces = _make_report(
             report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
         )
@@ -240,8 +245,38 @@ class TestFindExistingReport:
         assert result is not None
         assert result.json()["reportId"] == "rpt-us"
 
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param({}, id="config_without_marketplaces"),
+            pytest.param({"marketplace_ids": ["ATVPDKIKX0DER"]}, id="single_marketplace"),
+        ],
+    )
+    def test_given_single_marketplace_then_report_created_for_more_marketplaces_is_reused_as_before(self, config):
+        """
+        A source with a single marketplace reuses the reports it reused before `additional_marketplaces` existed, so its
+        requests stay what they were.
+        """
+        requester = _make_requester(config=config)
+        report_of_two_marketplaces = _make_report(
+            report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
+        )
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report_of_two_marketplaces]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-us-and-ca"
+
     def test_returns_none_when_only_reports_of_other_marketplaces_exist(self):
-        requester = _make_requester()
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
         report_of_two_marketplaces = _make_report(
             report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
         )
@@ -259,7 +294,7 @@ class TestFindExistingReport:
         assert result is None
 
     def test_reuses_report_of_the_same_marketplaces_in_another_order(self):
-        requester = _make_requester()
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
         report = _make_report(report_id="rpt-ca-and-us", status="IN_PROGRESS", marketplace_ids=["A2EUQ1WTGCTBG2", "ATVPDKIKX0DER"])
         requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))
 
@@ -277,7 +312,7 @@ class TestFindExistingReport:
 
     def test_reuses_report_without_marketplace_ids(self):
         """A report that does not name its marketplaces cannot be compared and is reused as before."""
-        requester = _make_requester()
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
         report = _make_report(report_id="rpt-without-marketplaces", status="IN_PROGRESS")
         del report["marketplaceIds"]
         requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))

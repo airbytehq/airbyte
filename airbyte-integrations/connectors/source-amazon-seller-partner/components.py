@@ -89,9 +89,9 @@ MARKETPLACES: Mapping[str, Tuple[str, str]] = {
 
 _SP_API_REGION_NAMES: Mapping[str, str] = {"na": "North America", "eu": "Europe", "fe": "Far East"}
 
-# Record field holding the marketplace a record was requested for, in the streams that are requested per marketplace:
-# the report streams and the Fulfillment Inbound streams. Orders have Amazon's own `MarketplaceId` field instead, which
-# OrderItems takes over from its order.
+# Record field holding the marketplace a record was requested for: in the report streams, which are requested per
+# marketplace, and in the Fulfillment Inbound streams, which are always requested for the marketplace of `region`.
+# Orders have Amazon's own `MarketplaceId` field instead, which OrderItems takes over from its order.
 MARKETPLACE_ID_FIELD = "marketplaceId"
 
 
@@ -900,8 +900,9 @@ class ReportCreationRequester(HttpRequester):
         Find an existing report matching the given reportType, date range, and marketplaceIds.
         Returns a synthetic Response wrapping the first matching report if found, or None.
 
-        The marketplaceIds filter of the API is not exact, so the marketplaces of each report are
-        compared with the requested ones as well (see `_marketplaces_match`).
+        The marketplaceIds filter of the API is not exact, so for a source with several marketplaces
+        the marketplaces of each report are compared with the requested ones as well (see
+        `_marketplaces_match`).
 
         The API returns reports sorted by createdTime descending (newest first), and we
         filter by reportType and marketplaceIds in the query params, so the first match
@@ -958,16 +959,21 @@ class ReportCreationRequester(HttpRequester):
 
         return None
 
-    @staticmethod
-    def _marketplaces_match(requested_marketplace_ids: List[str], report: Dict[str, Any]) -> bool:
+    def _marketplaces_match(self, requested_marketplace_ids: List[str], report: Dict[str, Any]) -> bool:
         """
-        Check that an existing report was created for exactly the requested marketplaces.
+        For a source with several marketplaces, check that an existing report was created for exactly the requested
+        marketplaces.
 
         GET /reports returns every report that matches at least one of the marketplaces in the filter, so a report
         created for more marketplaces than requested is returned as well. Its document has the rows of all its
         marketplaces, which must not be attributed to the requested one. A report without `marketplaceIds` cannot be
-        checked and is accepted, as it was before this check existed.
+        checked and is accepted.
+
+        A source with a single marketplace does not compare the marketplaces: it reuses the reports it reused before
+        `additional_marketplaces` existed, so its requests stay what they were.
         """
+        if len(self.config.get("marketplace_ids") or []) < 2:
+            return True
         report_marketplace_ids = report.get("marketplaceIds")
         if not report_marketplace_ids or not requested_marketplace_ids:
             return True

@@ -27,6 +27,8 @@ of 7.0.6. A later version that changes the requests of a stream on purpose chang
 The connections are read again with marketplaces in Additional Marketplaces: with the state of 7.0.6, when the
 marketplaces are added together with the upgrade, with the state this version saves once it has synced them, and with
 that state after the marketplaces are removed again. Each marketplace of a stream then gets the requests of 7.0.6.
+The Seller sources that change their settings also turn on Include Non-Amazon Orders, which gives a connection two
+streams without a state next to the streams that have one.
 """
 
 import copy
@@ -77,10 +79,11 @@ MARKETPLACE_COLUMNS = ("marketplaceId", "MarketplaceId")
 # Streams whose marketplace column is older than this version: Amazon returns `MarketplaceId` with an order, and these
 # two reports had `marketplaceId` before. For the platform they have no new column.
 STREAMS_THAT_HAD_A_MARKETPLACE_COLUMN = ("Orders", "GET_SALES_AND_TRAFFIC_REPORT", "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH")
-# Streams this version adds to a Seller source that syncs the US marketplace. A connection gets them without a state.
-# If they come to depend on a setting, set it in `Connection.config` and name here what a source has without it.
-STREAMS_ADDED_BY_THIS_VERSION = {"Seller": ["NonAmazonOrderItems", "NonAmazonOrders"], "Vendor": []}
+# The streams a Seller source gets when it turns on Include Non-Amazon Orders. A connection gets them without a state.
+# A source that does not turn the option on has the streams of 7.0.6 and no others.
 NON_AMAZON_STREAMS = ("NonAmazonOrders", "NonAmazonOrderItems")
+# The Fulfillment Inbound streams are requested for the marketplace of `region`, whatever marketplaces are added.
+FULFILLMENT_INBOUND_STREAMS = ("FbaInboundShipments", "FbaInboundShipmentItems")
 # The incremental streams of 7.0.6 that get no new column, so they keep their state whatever the setting is, each with
 # the digest of the columns it had in 7.0.6, see `_columns`. A stream that gets a column, or a column of another type,
 # loses its state as well when the setting is on. It has to leave this list, and the migration guide has to say so.
@@ -118,6 +121,8 @@ class Connection:
     selected_streams: Optional[Tuple[str, ...]] = None
     # Whether the connection syncs only the streams that a source of the other account type does not have.
     only_streams_of_its_account_type: bool = False
+    # Whether Include Non-Amazon Orders is on.
+    non_amazon_orders: bool = False
 
     @property
     def marketplace_ids(self) -> List[str]:
@@ -129,15 +134,18 @@ class Connection:
         builder = ConfigBuilder().with_account_type(self.account_type).with_start_date(START_DATE).without_end_date()
         if self.additional_marketplaces:
             builder.with_additional_marketplaces(list(self.additional_marketplaces))
+        if self.non_amazon_orders:
+            builder.with_non_amazon_orders()
         return dict(builder.build())
 
     def marketplaces_of(self, stream_name: str) -> List[str]:
         """
-        The marketplaces a stream reads. Reports and Fulfillment Inbound shipments are requested once per marketplace of
-        the source, and orders for all of them at once. If the Fulfillment Inbound streams go back to the marketplace of
-        `region`, this is the place to say so.
+        The marketplaces a stream reads. Reports are requested once per marketplace of the source, and orders for all of
+        them at once. Fulfillment Inbound shipments are requested for the marketplace of `region` only.
         """
-        return [NON_AMAZON_US] if stream_name in NON_AMAZON_STREAMS else self.marketplace_ids
+        if stream_name in NON_AMAZON_STREAMS:
+            return [NON_AMAZON_US]
+        return self.marketplace_ids[:1] if stream_name in FULFILLMENT_INBOUND_STREAMS else self.marketplace_ids
 
 
 @functools.lru_cache(maxsize=None)
@@ -159,15 +167,18 @@ def _source(connection: Connection, catalog: Any, state: List[Any]) -> Concurren
 
 
 @functools.lru_cache(maxsize=None)
-def _streams_of_source(account_type: str, additional_marketplaces: Tuple[str, ...]) -> Dict[str, AirbyteStream]:
+def _streams_of_source(
+    account_type: str, additional_marketplaces: Tuple[str, ...] = (), non_amazon_orders: bool = False
+) -> Dict[str, AirbyteStream]:
     with freezegun.freeze_time(NOW.isoformat()):
-        source = _source(Connection(account_type, additional_marketplaces), CatalogBuilder().build(), [])
+        source_settings = Connection(account_type, additional_marketplaces, non_amazon_orders=non_amazon_orders)
+        source = _source(source_settings, CatalogBuilder().build(), [])
         return {stream.name: stream.as_airbyte_stream() for stream in source.streams(source._config)}
 
 
 def _streams(connection: Connection) -> Dict[str, AirbyteStream]:
     """The streams a connection syncs, as the source discovers them."""
-    streams = _streams_of_source(connection.account_type, connection.additional_marketplaces)
+    streams = _streams_of_source(connection.account_type, connection.additional_marketplaces, connection.non_amazon_orders)
     if connection.only_streams_of_its_account_type:
         other_account_type = "Vendor" if connection.account_type == "Seller" else "Seller"
         streams_of_other_account_type = _streams_of_source(other_account_type, connection.additional_marketplaces)
@@ -408,35 +419,27 @@ def _once(key: Tuple[Any, ...], sync: Callable[[], Sync]) -> Sync:
     return _SYNCS[key]
 
 
-def _reports_amazon_lists(first_sync: Sync) -> List[Dict[str, Any]]:
+def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[Dict[str, Any]]:
     """
     Reports that `getReports` returns when a stream reads again from the start date, for exactly the type, the period
-    and the marketplace of every report that stream asks for: the report of an earlier sync, which is done, and a report
-    another application has asked for, for one more marketplace, which is in progress. The connector must use neither.
+    and the marketplace of every report that stream asks for. The connector must use none of them. One is the report of
+    an earlier sync, which is done. For a source with several marketplaces, another one is a report in progress that
+    another application has asked for, for one more marketplace: it has the rows of that marketplace as well. A source
+    with one marketplace uses such a report, as 7.0.6 does, so it is not listed for it.
     """
-    reports = []
-    for number, request in enumerate(report for report in first_sync.reports() if "dataStartTime" in report):
+    reports = {}
+    for request in first_sync.reports():
+        if "dataStartTime" not in request:
+            continue
         period = {field: request[field] for field in ("reportType", "dataStartTime", "dataEndTime")}
         created = {"createdTime": SAVED_AT.strftime(TIME_FORMAT)}
-        reports.append(
-            {
-                "reportId": f"earlier-sync-{number}",
-                "processingStatus": "DONE",
-                "marketplaceIds": request["marketplaceIds"],
-                **period,
-                **created,
-            }
-        )
-        reports.append(
-            {
-                "reportId": f"other-application-{number}",
-                "processingStatus": "IN_PROGRESS",
-                "marketplaceIds": [*request["marketplaceIds"], BR],
-                **period,
-                **created,
-            }
-        )
-    return reports
+        # Two streams can ask for the same report type, period and marketplace. Amazon lists one report for both.
+        name = "-".join([*period.values(), *request["marketplaceIds"]])
+        reports[f"earlier-sync-{name}"] = {"processingStatus": "DONE", "marketplaceIds": request["marketplaceIds"], **period, **created}
+        if several_marketplaces:
+            other_application = {"processingStatus": "IN_PROGRESS", "marketplaceIds": [*request["marketplaceIds"], BR], **period, **created}
+            reports[f"other-application-{name}"] = other_application
+    return [{"reportId": report_id, **report} for report_id, report in reports.items()]
 
 
 class _ExistingConnection:
@@ -486,7 +489,8 @@ class _ExistingConnection:
 
         def sync() -> Sync:
             state = _without_state_of(self.saved_state, self.streams_with_new_column)
-            return _sync(self._requests_mock, self.connection, state, other_reports=_reports_amazon_lists(self.first_sync()))
+            other_reports = _reports_amazon_lists(self.first_sync(), several_marketplaces=bool(self.connection.additional_marketplaces))
+            return _sync(self._requests_mock, self.connection, state, other_reports=other_reports)
 
         return _once(self._key("state removed"), sync)
 
@@ -608,9 +612,9 @@ class _ExistingConnection:
 class TestSeller(_ExistingConnection):
     connection = Connection("Seller")
 
-    # Streams of every kind: order items with and without the stream of their orders, shipment items without the stream
-    # of their shipments, a stream this version adds, and reports with and without a new column. The order streams share
-    # one rate limit, and the reports another.
+    # Streams of every kind: order items with the stream of their orders, shipment items without the stream of their
+    # shipments, and reports with and without a new column. The order streams share one rate limit, and the reports
+    # another.
     SOME_STREAMS = (
         "Orders",
         "OrderItems",
@@ -620,7 +624,6 @@ class TestSeller(_ExistingConnection):
         "GET_SALES_AND_TRAFFIC_REPORT_BY_DATE",
         "GET_SALES_AND_TRAFFIC_REPORT",
         "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2",
-        *STREAMS_ADDED_BY_THIS_VERSION["Seller"][:1],
     )
 
     @pytest.mark.parametrize("how", [STATE_REMOVED_FROM_MESSAGE, STATE_SET_TO_NULL, MESSAGE_REMOVED])
@@ -660,22 +663,25 @@ class TestVendor(_ExistingConnection):
 
 
 class TestSellerThatAddsMarketplaces(_ExistingConnection):
-    """Marketplaces are added together with the upgrade: the state is the one 7.0.6 saved for the marketplace of `region`."""
+    """
+    Marketplaces are added together with the upgrade: the state is the one 7.0.6 saved for the marketplace of `region`.
+    The source also turns on Include Non-Amazon Orders, as the other Seller sources with changed settings do.
+    """
 
-    connection = Connection("Seller", additional_marketplaces=("CA",))
+    connection = Connection("Seller", additional_marketplaces=("CA",), non_amazon_orders=True)
 
 
 class TestSellerWithAdditionalMarketplaces(_ExistingConnection):
     """The connection has synced its marketplaces with this version, so its streams have a cursor per marketplace."""
 
-    connection = Connection("Seller", additional_marketplaces=("CA",))
+    connection = Connection("Seller", additional_marketplaces=("CA",), non_amazon_orders=True)
     state_saved_with_marketplaces = ("CA",)
 
 
 class TestSellerThatRemovesMarketplaces(_ExistingConnection):
     """The marketplaces are removed again: the streams have a cursor per marketplace, and the source syncs one marketplace."""
 
-    connection = Connection("Seller")
+    connection = Connection("Seller", non_amazon_orders=True)
     state_saved_with_marketplaces = ("CA",)
 
 
@@ -698,12 +704,13 @@ class TestVendorThatRemovesMarketplaces(_ExistingConnection):
     state_saved_with_marketplaces = ("CA",)
 
 
+@pytest.mark.parametrize("non_amazon_orders", [False, True], ids=["as_set_up", "with_non_amazon_orders"])
 @pytest.mark.parametrize("additional_marketplaces", [(), ("CA",)], ids=["one_marketplace", "additional_marketplaces"])
 @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
 def test_the_platform_removes_the_state_of_the_incremental_streams_with_a_new_column(
-    account_type: str, additional_marketplaces: Tuple[str, ...]
+    account_type: str, additional_marketplaces: Tuple[str, ...], non_amazon_orders: bool
 ) -> None:
-    source = Connection(account_type, additional_marketplaces)
+    source = Connection(account_type, additional_marketplaces, non_amazon_orders=non_amazon_orders)
     streams = _streams(source)
     streams_of_7_0_6 = _streams_of_7_0_6(account_type)
     with_new_column = _streams_with_new_column(source)
@@ -713,14 +720,17 @@ def test_the_platform_removes_the_state_of_the_incremental_streams_with_a_new_co
     # The streams that keep their state have the columns they had in 7.0.6, and every other incremental stream has a new one.
     assert {name: _columns(streams[name]) for name in keep_their_state} == INCREMENTAL_STREAMS_WITHOUT_NEW_COLUMN[account_type]
     assert with_new_column
-    # A stream this version adds has no state to remove: the connection gets it as a new stream, not as a new column.
-    assert sorted(set(streams) - set(streams_of_7_0_6)) == STREAMS_ADDED_BY_THIS_VERSION[account_type]
+    # A source has the streams of 7.0.6. Only a Seller source that turns on Include Non-Amazon Orders has two more. They
+    # have no state to remove: the connection gets them as new streams, not as streams with a new column.
+    has_non_amazon_streams = non_amazon_orders and account_type == "Seller"
+    assert sorted(set(streams) - set(streams_of_7_0_6)) == (sorted(NON_AMAZON_STREAMS) if has_non_amazon_streams else [])
+    assert sorted(set(streams_of_7_0_6) - set(streams)) == []
 
 
 def test_every_stream_is_read_with_one_and_with_several_marketplaces() -> None:
     """The connections of this module cover every stream a source can have, with one marketplace and with several."""
     for additional_marketplaces in ((), ("CA",)):
-        streams_of_sources = set(_streams_of_source("Seller", additional_marketplaces)) | set(
+        streams_of_sources = set(_streams_of_source("Seller", additional_marketplaces, non_amazon_orders=True)) | set(
             _streams_of_source("Vendor", additional_marketplaces)
         )
         connections = [

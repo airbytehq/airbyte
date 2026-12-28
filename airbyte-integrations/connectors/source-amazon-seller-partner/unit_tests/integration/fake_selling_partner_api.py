@@ -262,8 +262,12 @@ class FakeSellingPartnerApi:
         if decoder == "GzipJsonDecoder":
             return json.dumps({field: [{REQUEST_FIELD: number}] for field in record_fields})
         if decoder == "GzipXmlDecoder":
-            order = f"<AmazonOrderID>order-{_digits(end)}</AmazonOrderID><LastUpdatedDate>{last_updated:%Y-%m-%dT%H:%M:%S+00:00}</LastUpdatedDate>"
-            return f"<AmazonEnvelope><Message><OrderReport>{order}<{REQUEST_FIELD}>{number}</{REQUEST_FIELD}></OrderReport></Message></AmazonEnvelope>"
+            order = (
+                f"<AmazonOrderID>order-{_digits(end)}</AmazonOrderID>"
+                f"<LastUpdatedDate>{last_updated:%Y-%m-%dT%H:%M:%S+00:00}</LastUpdatedDate>"
+                f"<{REQUEST_FIELD}>{number}</{REQUEST_FIELD}>"
+            )
+            return f"<AmazonEnvelope><Message><OrderReport>{order}</OrderReport></Message></AmazonEnvelope>"
         if decoder == "GetXmlBrowseTreeDataDecoder":
             nodes = [
                 f"<Node><browseNodeId>{node_id}</browseNodeId><{REQUEST_FIELD}>{number}</{REQUEST_FIELD}></Node>"
