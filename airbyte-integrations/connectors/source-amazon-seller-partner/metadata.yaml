@@ -84,7 +84,7 @@ data:
             impactedScopes:
               - GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE
       8.0.0:
-        message: "Most connections need no action. 8.0.0 adds a marketplace field to most streams. Before upgrading, check each connection of this source: if it propagates schema changes automatically and has Backfill new or renamed columns on, turn that setting off first, otherwise every incremental stream that gets the field is read again from the Start Date (at most 730 days back), which can take days. A connection set to Stop future syncs is paused when the new fields are detected. No stream has to be cleared. See https://docs.airbyte.com/integrations/sources/amazon-seller-partner-migrations#upgrading-to-800"
+        message: "Most connections need no action. 8.0.0 adds a marketplace field to most streams. Before upgrading, check each connection of this source: if it propagates schema changes automatically and has Backfill new or renamed columns on, turn that setting off first, otherwise the sync that adds the field by itself reads every incremental stream that gets it again from the Start Date (at most 730 days back), which can take days. A connection set to Stop future syncs is paused when the new fields are detected. No stream has to be cleared. See https://docs.airbyte.com/integrations/sources/amazon-seller-partner-migrations#upgrading-to-800"
         upgradeDeadline: "2027-01-20"
         deadlineAction: "auto_upgrade"
   supportLevel: certified
