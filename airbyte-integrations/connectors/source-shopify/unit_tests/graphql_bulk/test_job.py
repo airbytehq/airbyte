@@ -917,3 +917,26 @@ def test_effective_checkpoint_cursor_falls_back_when_no_parent_state(auth_config
     stream._checkpoint_cursor = "2024-01-15T10:00:00+00:00"
     stream.job_manager.record_producer._parent_stream_cursor_value = None
     assert stream._effective_checkpoint_cursor() == "2024-01-15T10:00:00+00:00"
+
+
+@pytest.mark.parametrize("cancel_requested", [False, True], ids=["late_result", "completed_after_cancel_request"])
+def test_completed_job_consumes_slice_even_after_termination_threshold(
+    auth_config, requests_mock, bulk_job_running_response, bulk_job_completed_response, products_jsonl_content_example, cancel_requested
+) -> None:
+    manager = Products(auth_config).job_manager
+    manager._job_check_interval = 0
+    node = bulk_job_completed_response["data"]["node"]
+    node["objectCount"] = "4"
+    manager._job_id = node["id"]
+    manager._job_created_at = pdm.now().subtract(seconds=manager._job_max_elapsed_time + 1).to_rfc3339_string()
+    responses = []
+    if cancel_requested:
+        # The operation can complete between the RUNNING poll and cancellation.
+        responses.extend([{"json": bulk_job_running_response}, {"json": {"data": {"bulkOperationCancel": {"userErrors": []}}}}])
+    requests_mock.post(manager.base_url, [*responses, {"json": bulk_job_completed_response}])
+    requests_mock.get(node["url"], text=products_jsonl_content_example)
+
+    assert list(manager.job_get_results())
+    start = pdm.parse("2024-01-01T00:00:00Z")
+    end = start.add(days=1)
+    assert manager.get_adjusted_job_end(start, end) == end

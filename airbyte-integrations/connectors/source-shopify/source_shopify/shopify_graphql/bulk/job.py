@@ -404,6 +404,8 @@ class ShopifyBulkManager:
             sleep(self._job_check_interval)
 
     def _on_completed_job(self, response: Optional[requests.Response] = None) -> None:
+        # Completion can win a race with a timeout cancellation.
+        self._job_should_revert_slice = False
         self._job_result_filename = self._job_get_result(response)
 
     def _raise_job_without_result(self, details: str) -> None:
@@ -674,7 +676,8 @@ class ShopifyBulkManager:
                 return slice_start
             return self._adjust_slice_end(slice_end, checkpointed_cursor, filter_checkpointed_cursor)
 
-        if self._is_long_running_job:
+        # Only retry a timed-out run. Downloading and processing a completed result can itself cross the threshold.
+        if self._job_should_revert_slice:
             self._job_size_reduce_next()
             return slice_start
 
