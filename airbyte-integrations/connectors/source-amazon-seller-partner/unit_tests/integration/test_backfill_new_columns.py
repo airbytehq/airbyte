@@ -19,9 +19,14 @@ The tests read whole connections, every stream of a Seller and of a Vendor sourc
 - with that state without the state of the streams with a new column, as the platform hands it over with the setting on.
 
 The saved state in `resource/state` was emitted by version 7.0.6, the last one before the marketplace columns, in a sync
-of the same connections against the same fake on `SAVED_AT`. The connections are read again with marketplaces in
-Additional Marketplaces: with the state of 7.0.6, when the marketplaces are added together with the upgrade, with the
-state this version saves once it has synced them, and with that state after the marketplaces are removed again.
+of the same connections against the same fake on `SAVED_AT`. `resource/requests` has the requests 7.0.6 sends when it
+continues from that state on `NOW`, by stream. With its state kept, a stream has to send exactly these requests. Both
+were written by reading the connections with `_sync` in a copy of the connector that has the manifest and the components
+of 7.0.6. A later version that changes the requests of a stream on purpose changes its requests in that file.
+
+The connections are read again with marketplaces in Additional Marketplaces: with the state of 7.0.6, when the
+marketplaces are added together with the upgrade, with the state this version saves once it has synced them, and with
+that state after the marketplaces are removed again. Each marketplace of a stream then gets the requests of 7.0.6.
 """
 
 import copy
@@ -30,7 +35,7 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Mapping, Optional, Tuple
 from unittest.mock import Mock
@@ -56,6 +61,8 @@ US = MARKETPLACE_ID
 CA = "A2EUQ1WTGCTBG2"
 BR = "A2Q3Y263D00KWC"
 NON_AMAZON_US = "A2ZV50J4W1RKNI"
+# The marketplaces the selling partner of the tests is registered in. The fake refuses a request for any other one.
+MARKETPLACES_OF_THE_ACCOUNT = [US, CA, NON_AMAZON_US]
 
 # The syncs of the tests run on `NOW`. The connections sync from `START_DATE` and saved their state on `SAVED_AT`, which
 # is the day the state in `resource/state` is from. Every day in between is above 12, so that a date read in the format
@@ -206,6 +213,37 @@ def _streams_of_7_0_6(account_type: str) -> List[str]:
     return [message["stream"]["stream_descriptor"]["name"] for message in _state_of_7_0_6(account_type)]
 
 
+@functools.lru_cache(maxsize=None)
+def _requests_of_7_0_6(account_type: str) -> Dict[str, List[Dict[str, Any]]]:
+    """The requests version 7.0.6 sends for each stream of a connection when it continues from `_state_of_7_0_6` on `NOW`."""
+    requests_path = get_unit_test_folder(__file__) / "resource" / "requests" / f"{account_type.lower()}_7.0.6.json"
+    return json.loads(requests_path.read_text())
+
+
+def _requests_that_continue(connection: Connection, stream_name: str) -> List[str]:
+    """
+    What a stream of a connection has to request when it continues from its saved state: what 7.0.6 requests, once for
+    each marketplace the stream is requested for. Orders are requested for all marketplaces at once. With several
+    marketplaces, the browse tree report names the store in a report option, which Amazon takes it from.
+    """
+    marketplace_ids = connection.marketplaces_of(stream_name)
+    requests = []
+    for request in _requests_of_7_0_6(connection.account_type)[stream_name]:
+        if "marketplaceIds" in request:
+            for marketplace_id in marketplace_ids:
+                report = {**request, "marketplaceIds": [marketplace_id]}
+                if stream_name == "GET_XML_BROWSE_TREE_DATA" and len(marketplace_ids) > 1:
+                    report["reportOptions"] = {"MarketplaceId": marketplace_id}
+                requests.append(report)
+        elif "MarketplaceIds" in request:
+            requests.append({**request, "MarketplaceIds": ",".join(marketplace_ids)})
+        elif "MarketplaceId" in request:
+            requests.extend({**request, "MarketplaceId": marketplace_id} for marketplace_id in marketplace_ids)
+        else:
+            requests.append(request)
+    return sorted(json.dumps(request, sort_keys=True) for request in requests)
+
+
 def _streams_with_new_column(connection: Connection) -> List[str]:
     """
     The streams whose state the platform removes when "Backfill new or renamed columns" is on: the streams the
@@ -344,7 +382,7 @@ def _sync(
     state messages the way the entrypoint of the connector parses its state file.
     """
     with freezegun.freeze_time(at.isoformat()):
-        api = FakeSellingPartnerApi(requests_mock, _report_documents(), throttled=throttled)
+        api = FakeSellingPartnerApi(requests_mock, _report_documents(), MARKETPLACES_OF_THE_ACCOUNT, throttled=throttled)
         api.other_reports.extend(other_reports or [])
         streams = _streams(connection)
         catalog_builder = CatalogBuilder()
@@ -510,23 +548,19 @@ class _ExistingConnection:
 
         self.assert_every_stream_is_read(sync)
         for name in sync.stream_names:
-            if not self.continues_from_saved_state(name):
-                # A stream without a cursor is read in full by every sync, and so is a new stream by its first one.
+            if name not in _streams_of_7_0_6(self.connection.account_type):
+                # A stream this version adds has no state yet, and reads as in a first sync.
                 self.assert_same(sync, first_sync, name)
                 continue
-            saved_cursor = self.saved_cursor(name)
-            # The stream requests from its cursor on, so nothing is skipped and nothing is read again. A stream that
-            # requests whole days starts with the day of its cursor, and a lookback window is at most a day long.
-            continues_from = (saved_cursor, saved_cursor.replace(hour=0, minute=0, second=0), saved_cursor - timedelta(days=1))
-            first_requested_times = sync.first_requested_times(name)
-            assert set(first_requested_times) == set(first_sync.first_requested_times(name)), name
-            for marketplaces, first_requested_time in first_requested_times.items():
-                assert first_requested_time in continues_from, (name, marketplaces)
-                # A first sync starts earlier than any of these, so the stream has not started over.
-                assert first_sync.first_requested_times(name)[marketplaces] < min(continues_from), (name, marketplaces)
+            # The stream sends the requests of 7.0.6, nothing more and nothing less, for each of its marketplaces.
+            assert sync.requests(name) == _requests_that_continue(self.connection, name), name
+            if not self.continues_from_saved_state(name):
+                continue
+            # A first sync sends other requests, so the stream has not started over.
+            assert sync.requests(name) != first_sync.requests(name), name
             # The state is not reset: it has moved on from the saved cursor, in the format a first sync writes. If the
             # source has the marketplaces the state was saved with, that is the format it was saved in.
-            assert max(_times(sync.state(name))) >= saved_cursor, name
+            assert max(_times(sync.state(name))) >= self.saved_cursor(name), name
             assert _format(sync.state(name)) == _format(first_sync.state(name)), name
             if (self.state_saved_with_marketplaces or ()) == self.connection.additional_marketplaces:
                 assert _format(sync.state(name)) == self.saved_format(name), name

@@ -1,0 +1,524 @@
+{
+  "Orders": [
+    {
+      "LastUpdatedAfter": "2024-06-20T11:58:00Z",
+      "LastUpdatedBefore": "2024-06-24T23:58:00Z",
+      "MarketplaceIds": "ATVPDKIKX0DER",
+      "MaxResultsPerPage": "100",
+      "operation": "getOrders"
+    }
+  ],
+  "OrderItems": [
+    {
+      "LastUpdatedAfter": "2024-06-20T11:58:00Z",
+      "LastUpdatedBefore": "2024-06-24T23:58:00Z",
+      "MarketplaceIds": "ATVPDKIKX0DER",
+      "MaxResultsPerPage": "100",
+      "operation": "getOrders"
+    }
+  ],
+  "ListFinancialEventGroups": [
+    {
+      "FinancialEventGroupStartedAfter": "2024-06-20T11:58:00Z",
+      "FinancialEventGroupStartedBefore": "2024-06-24T23:58:00Z",
+      "MaxResultsPerPage": "100",
+      "operation": "listFinancialEventGroups"
+    }
+  ],
+  "ListFinancialEvents": [
+    {
+      "MaxResultsPerPage": "100",
+      "PostedAfter": "2024-06-20T11:58:00Z",
+      "PostedBefore": "2024-06-24T23:58:00Z",
+      "operation": "listFinancialEvents"
+    }
+  ],
+  "FbaInboundShipments": [
+    {
+      "LastUpdatedAfter": "2024-05-26T00:00:00Z",
+      "LastUpdatedBefore": "2024-06-25T00:00:00Z",
+      "MarketplaceId": "ATVPDKIKX0DER",
+      "QueryType": "DATE_RANGE",
+      "ShipmentStatusList": "WORKING,READY_TO_SHIP,SHIPPED,RECEIVING,CANCELLED,DELETED,CLOSED,ERROR,IN_TRANSIT,DELIVERED,CHECKED_IN",
+      "operation": "getShipments"
+    }
+  ],
+  "FbaInboundShipmentItems": [
+    {
+      "LastUpdatedAfter": "2024-05-26T00:00:00Z",
+      "LastUpdatedBefore": "2024-06-25T00:00:00Z",
+      "MarketplaceId": "ATVPDKIKX0DER",
+      "QueryType": "DATE_RANGE",
+      "ShipmentStatusList": "WORKING,READY_TO_SHIP,SHIPPED,RECEIVING,CANCELLED,DELETED,CLOSED,ERROR,IN_TRANSIT,DELIVERED,CHECKED_IN",
+      "operation": "getShipments"
+    }
+  ],
+  "GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T12:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL"
+    }
+  ],
+  "GET_FLAT_FILE_ALL_ORDERS_DATA_BY_LAST_UPDATE_GENERAL": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T12:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FLAT_FILE_ALL_ORDERS_DATA_BY_LAST_UPDATE_GENERAL"
+    }
+  ],
+  "GET_FBA_STORAGE_FEE_CHARGES_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_STORAGE_FEE_CHARGES_DATA"
+    }
+  ],
+  "GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL"
+    }
+  ],
+  "GET_FLAT_FILE_OPEN_LISTINGS_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FLAT_FILE_OPEN_LISTINGS_DATA"
+    }
+  ],
+  "GET_FBA_FULFILLMENT_REMOVAL_ORDER_DETAIL_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T12:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_FULFILLMENT_REMOVAL_ORDER_DETAIL_DATA"
+    }
+  ],
+  "GET_FLAT_FILE_ACTIONABLE_ORDER_DATA_SHIPPING": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FLAT_FILE_ACTIONABLE_ORDER_DATA_SHIPPING"
+    }
+  ],
+  "GET_ORDER_REPORT_DATA_SHIPPING": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_ORDER_REPORT_DATA_SHIPPING"
+    }
+  ],
+  "GET_LEDGER_DETAIL_VIEW_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_LEDGER_DETAIL_VIEW_DATA"
+    }
+  ],
+  "GET_LEDGER_SUMMARY_VIEW_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_LEDGER_SUMMARY_VIEW_DATA"
+    }
+  ],
+  "GET_FBA_REIMBURSEMENTS_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_REIMBURSEMENTS_DATA"
+    }
+  ],
+  "GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA"
+    }
+  ],
+  "GET_SELLER_FEEDBACK_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_SELLER_FEEDBACK_DATA"
+    }
+  ],
+  "GET_AFN_INVENTORY_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_AFN_INVENTORY_DATA"
+    }
+  ],
+  "GET_AFN_INVENTORY_DATA_BY_COUNTRY": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_AFN_INVENTORY_DATA_BY_COUNTRY"
+    }
+  ],
+  "GET_FBA_INVENTORY_PLANNING_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_INVENTORY_PLANNING_DATA"
+    }
+  ],
+  "GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE"
+    }
+  ],
+  "GET_FLAT_FILE_ARCHIVED_ORDERS_DATA_BY_ORDER_DATE": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T12:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FLAT_FILE_ARCHIVED_ORDERS_DATA_BY_ORDER_DATE"
+    }
+  ],
+  "GET_MERCHANTS_LISTINGS_FYP_REPORT": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_MERCHANTS_LISTINGS_FYP_REPORT"
+    }
+  ],
+  "GET_MERCHANT_CANCELLED_LISTINGS_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_MERCHANT_CANCELLED_LISTINGS_DATA"
+    }
+  ],
+  "GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT"
+    }
+  ],
+  "GET_STRANDED_INVENTORY_UI_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_STRANDED_INVENTORY_UI_DATA"
+    }
+  ],
+  "GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA"
+    }
+  ],
+  "GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_PROMOTION_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_PROMOTION_DATA"
+    }
+  ],
+  "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA"
+    }
+  ],
+  "GET_RESTOCK_INVENTORY_RECOMMENDATIONS_REPORT": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_RESTOCK_INVENTORY_RECOMMENDATIONS_REPORT"
+    }
+  ],
+  "GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_REPLACEMENT_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_REPLACEMENT_DATA"
+    }
+  ],
+  "GET_FBA_FULFILLMENT_REMOVAL_SHIPMENT_DETAIL_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_FBA_FULFILLMENT_REMOVAL_SHIPMENT_DETAIL_DATA"
+    }
+  ],
+  "GET_XML_BROWSE_TREE_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_XML_BROWSE_TREE_DATA"
+    }
+  ],
+  "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T12:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL"
+    }
+  ],
+  "GET_MERCHANT_LISTINGS_ALL_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_MERCHANT_LISTINGS_ALL_DATA"
+    }
+  ],
+  "GET_MERCHANT_LISTINGS_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-19T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_MERCHANT_LISTINGS_DATA"
+    }
+  ],
+  "GET_MERCHANT_LISTINGS_INACTIVE_DATA": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_MERCHANT_LISTINGS_INACTIVE_DATA"
+    }
+  ],
+  "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2": [
+    {
+      "createdSince": "2024-06-20T12:00:00Z",
+      "createdUntil": "2024-06-25T00:00:00Z",
+      "operation": "getReports",
+      "pageSize": "100",
+      "reportTypes": "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2"
+    }
+  ],
+  "GET_BRAND_ANALYTICS_MARKET_BASKET_REPORT": [
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-16T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "reportPeriod": "WEEK"
+      },
+      "reportType": "GET_BRAND_ANALYTICS_MARKET_BASKET_REPORT"
+    }
+  ],
+  "GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT": [
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-16T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "reportPeriod": "WEEK"
+      },
+      "reportType": "GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT"
+    }
+  ],
+  "GET_BRAND_ANALYTICS_REPEAT_PURCHASE_REPORT": [
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-16T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "reportPeriod": "WEEK"
+      },
+      "reportType": "GET_BRAND_ANALYTICS_REPEAT_PURCHASE_REPORT"
+    }
+  ],
+  "GET_BRAND_ANALYTICS_ALTERNATE_PURCHASE_REPORT": [
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-16T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "reportPeriod": "WEEK"
+      },
+      "reportType": "GET_BRAND_ANALYTICS_ALTERNATE_PURCHASE_REPORT"
+    }
+  ],
+  "GET_BRAND_ANALYTICS_ITEM_COMPARISON_REPORT": [
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-16T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "reportPeriod": "WEEK"
+      },
+      "reportType": "GET_BRAND_ANALYTICS_ITEM_COMPARISON_REPORT"
+    }
+  ],
+  "GET_SALES_AND_TRAFFIC_REPORT": [
+    {
+      "dataEndTime": "2024-06-20T23:59:59Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "asinGranularity": "PARENT"
+      },
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-21T23:59:59Z",
+      "dataStartTime": "2024-06-21T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "asinGranularity": "PARENT"
+      },
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-22T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "asinGranularity": "PARENT"
+      },
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-23T23:59:59Z",
+      "dataStartTime": "2024-06-23T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "asinGranularity": "PARENT"
+      },
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-24T23:59:59Z",
+      "dataStartTime": "2024-06-24T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "asinGranularity": "PARENT"
+      },
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    }
+  ],
+  "GET_SALES_AND_TRAFFIC_REPORT_BY_DATE": [
+    {
+      "dataEndTime": "2024-06-20T23:59:59Z",
+      "dataStartTime": "2024-06-20T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-21T23:59:59Z",
+      "dataStartTime": "2024-06-21T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-22T23:59:59Z",
+      "dataStartTime": "2024-06-22T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-23T23:59:59Z",
+      "dataStartTime": "2024-06-23T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    },
+    {
+      "dataEndTime": "2024-06-24T23:59:59Z",
+      "dataStartTime": "2024-06-24T00:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    }
+  ],
+  "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH": [
+    {
+      "dataEndTime": "2024-06-25T00:00:00Z",
+      "dataStartTime": "2024-06-20T12:00:00Z",
+      "marketplaceIds": ["ATVPDKIKX0DER"],
+      "operation": "createReport",
+      "reportOptions": {
+        "asinGranularity": "PARENT",
+        "dateGranularity": "MONTH"
+      },
+      "reportType": "GET_SALES_AND_TRAFFIC_REPORT"
+    }
+  ]
+}

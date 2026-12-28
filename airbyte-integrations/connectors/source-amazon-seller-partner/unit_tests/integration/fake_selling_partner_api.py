@@ -22,7 +22,7 @@ from urllib.parse import parse_qs, urlparse
 from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.parsers.manifest_reference_resolver import ManifestReferenceResolver
 
-from .config import TIME_FORMAT
+from .config import ACCESS_TOKEN, TIME_FORMAT
 
 
 AUTH_URL = "https://api.amazon.com/auth/o2/token"
@@ -69,6 +69,15 @@ def _digits(value: str) -> str:
     return re.sub(r"\D", "", value)
 
 
+class _Refused(Exception):
+    """A request Amazon answers with an error."""
+
+    def __init__(self, status_code: int, code: str, message: str) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.code = code
+
+
 class FakeSellingPartnerApi:
     """
     Registers a response for every endpoint of the connector on a `requests_mock` mocker.
@@ -79,12 +88,25 @@ class FakeSellingPartnerApi:
     can end up in a state are derived from the request, so that two syncs that send the same requests end with the same
     state.
 
+    The fake answers a request of any period and with any other parameter. It refuses what it can tell is wrong: a
+    request without the access token it has issued, a marketplace the selling partner is not registered in, and a
+    report type the connector has no stream for. A request to another host, path or method than the ones registered
+    here has no answer at all, which fails the stream that sends it.
+
     `requests` holds every request that returned records, in the order received, as the operation and its parameters.
     `calls` counts the requests per operation, including the ones that return no records.
     """
 
-    def __init__(self, requests_mock: Any, report_documents: Mapping[str, Tuple[str, List[str]]], throttled: bool = False) -> None:
+    def __init__(
+        self,
+        requests_mock: Any,
+        report_documents: Mapping[str, Tuple[str, List[str]]],
+        marketplace_ids: List[str],
+        throttled: bool = False,
+    ) -> None:
         self._report_documents = report_documents
+        # The marketplaces the selling partner is registered in.
+        self._marketplace_ids = marketplace_ids
         # A throttled API answers the first attempt of every request with HTTP 429.
         self._throttled = throttled
         self._attempted: set = set()
@@ -103,7 +125,7 @@ class FakeSellingPartnerApi:
         def path(pattern: str) -> re.Pattern:
             return re.compile(re.escape(SP_API_URL) + pattern + r"(\?.*)?$")
 
-        requests_mock.post(AUTH_URL, json={"access_token": "access_token", "expires_in": 3600})
+        requests_mock.post(AUTH_URL, json={"access_token": ACCESS_TOKEN, "expires_in": 3600})
         requests_mock.post(f"{REPORTS_URL}/reports", json=self._answer("createReport", self._create_report, status_code=202))
         requests_mock.get(f"{REPORTS_URL}/reports", json=self._answer("getReports", self._get_reports))
         requests_mock.get(path(r"/reports/2021-06-30/reports/[^/?]+"), json=self._answer("getReport", self._get_report))
@@ -147,10 +169,22 @@ class FakeSellingPartnerApi:
                 context.status_code = 429
                 context.headers["x-amzn-RateLimit-Limit"] = "0.0167"
                 return {"errors": [{"code": "QuotaExceeded", "message": "You exceeded your quota for the requested resource."}]}
+            try:
+                if request.headers.get("x-amz-access-token") != ACCESS_TOKEN:
+                    raise _Refused(403, "Unauthorized", "Access to requested resource is denied.")
+                body = respond(request)
+            except _Refused as refused:
+                context.status_code = refused.status_code
+                return {"errors": [{"code": refused.code, "message": str(refused)}]}
             context.status_code = status_code
-            return respond(request)
+            return body
 
         return answer
+
+    def _check_marketplaces(self, marketplace_ids: List[str]) -> None:
+        not_registered = [marketplace_id for marketplace_id in marketplace_ids if marketplace_id not in self._marketplace_ids]
+        if not_registered:
+            raise _Refused(400, "InvalidInput", f"The selling partner is not registered in {', '.join(not_registered)}.")
 
     def _log(self, operation: str, parameters: Mapping[str, Any]) -> int:
         with self._lock:
@@ -168,14 +202,19 @@ class FakeSellingPartnerApi:
     # Reports API
 
     def _create_report(self, request: Any) -> Dict[str, Any]:
-        number = self._log("createReport", request.json())
-        self._reports[f"report-{number}"] = {"number": number, **request.json()}
+        report = request.json()
+        if report["reportType"] not in self._report_documents:
+            raise _Refused(400, "InvalidInput", f"Report type {report['reportType']} is not valid.")
+        self._check_marketplaces(report["marketplaceIds"])
+        number = self._log("createReport", report)
+        self._reports[f"report-{number}"] = {"number": number, **report}
         return {"reportId": f"report-{number}"}
 
     def _get_reports(self, request: Any) -> Dict[str, Any]:
         query = self._query(request)
         if "createdSince" not in query:
             # The connector looks for a report it can use instead of creating one.
+            self._check_marketplaces(query["marketplaceIds"].split(","))
             marketplace_ids = set(query["marketplaceIds"].split(","))
             return {
                 "reports": [
@@ -248,6 +287,7 @@ class FakeSellingPartnerApi:
 
     def _get_orders(self, request: Any) -> Dict[str, Any]:
         query = self._query(request)
+        self._check_marketplaces(query["MarketplaceIds"].split(","))
         number = self._log("getOrders", query)
         orders = []
         for marketplace_id in query["MarketplaceIds"].split(","):
@@ -288,6 +328,7 @@ class FakeSellingPartnerApi:
 
     def _get_shipments(self, request: Any) -> Dict[str, Any]:
         query = self._query(request)
+        self._check_marketplaces([query["MarketplaceId"]])
         number = self._log("getShipments", query)
         shipment_id = f"shipment-{query['MarketplaceId']}"
         self._request_numbers[shipment_id] = number
