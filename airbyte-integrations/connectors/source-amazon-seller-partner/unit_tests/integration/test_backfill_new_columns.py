@@ -37,6 +37,7 @@ streams without a state next to the streams that have one.
 """
 
 import copy
+import dataclasses
 import functools
 import hashlib
 import json
@@ -52,9 +53,21 @@ import freezegun
 import pendulum
 import pytest
 import yaml
+from components import ReportCreationRequester
 
-from airbyte_cdk.models import AirbyteStateMessageSerializer, AirbyteStream, AirbyteStreamStatus, SyncMode
+from airbyte_cdk.models import (
+    AirbyteStateMessageSerializer,
+    AirbyteStream,
+    AirbyteStreamStatus,
+    ConfiguredAirbyteCatalog,
+    ConfiguredAirbyteStream,
+    DestinationSyncMode,
+    SyncMode,
+)
+from airbyte_cdk.models.airbyte_protocol_serializers import AirbyteStreamSerializer
 from airbyte_cdk.sources.declarative.concurrent_declarative_source import ConcurrentDeclarativeSource
+from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
+from airbyte_cdk.sources.declarative.parsers.manifest_reference_resolver import ManifestReferenceResolver
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
 from airbyte_cdk.test.utils.data import get_unit_test_folder
@@ -92,6 +105,33 @@ NON_AMAZON_STREAMS = ("NonAmazonOrders", "NonAmazonOrderItems")
 TOKEN_REQUEST = json.dumps({"operation": "token"})
 # The Fulfillment Inbound streams are requested for the marketplace of `region`, whatever marketplaces are added.
 FULFILLMENT_INBOUND_STREAMS = ("FbaInboundShipments", "FbaInboundShipmentItems")
+# The report streams whose request has report options, fixed ones or the ones of the Report Options setting. Amazon does
+# not list the options of an existing report, so with several marketplaces these streams do not look for a report they
+# could use instead of creating one.
+STREAMS_WITH_REPORT_OPTIONS = (
+    "GET_BRAND_ANALYTICS_ALTERNATE_PURCHASE_REPORT",
+    "GET_BRAND_ANALYTICS_ITEM_COMPARISON_REPORT",
+    "GET_BRAND_ANALYTICS_MARKET_BASKET_REPORT",
+    "GET_BRAND_ANALYTICS_REPEAT_PURCHASE_REPORT",
+    "GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT",
+    "GET_LEDGER_DETAIL_VIEW_DATA",
+    "GET_LEDGER_SUMMARY_VIEW_DATA",
+    "GET_SALES_AND_TRAFFIC_REPORT",
+    "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH",
+    "GET_VENDOR_FORECASTING_FRESH_REPORT",
+    "GET_VENDOR_FORECASTING_RETAIL_REPORT",
+    "GET_VENDOR_INVENTORY_REPORT",
+    "GET_VENDOR_NET_PURE_PRODUCT_MARGIN_REPORT",
+    "GET_VENDOR_SALES_REPORT",
+    "GET_VENDOR_TRAFFIC_REPORT",
+)
+# With several marketplaces, the browse tree report has an option too, and GET_SALES_AND_TRAFFIC_REPORT_BY_DATE, which
+# sends no options, sends no lookup either: its report type is the one of the two Sales and Traffic streams above.
+STREAMS_WITHOUT_LOOKUP_FOR_SEVERAL_MARKETPLACES = (
+    *STREAMS_WITH_REPORT_OPTIONS,
+    "GET_SALES_AND_TRAFFIC_REPORT_BY_DATE",
+    "GET_XML_BROWSE_TREE_DATA",
+)
 # The incremental streams of 7.0.6 that get no new column, so they keep their state whatever the setting is, each with
 # the digest of the columns it had in 7.0.6, see `_columns`. A stream that gets a column, or a column of another type,
 # loses its state as well when the setting is on. It has to leave this list, and the migration guide has to say so.
@@ -162,7 +202,7 @@ def _manifest() -> Dict[str, Any]:
 
 
 @functools.lru_cache(maxsize=None)
-def _report_documents() -> Dict[str, Tuple[str, List[str]]]:
+def _report_documents() -> Dict[str, Tuple[str, List[str], List[str]]]:
     return report_documents(_manifest())
 
 
@@ -196,6 +236,39 @@ def _streams(connection: Connection) -> Dict[str, AirbyteStream]:
 
 def _is_incremental(stream: AirbyteStream) -> bool:
     return SyncMode.incremental in stream.supported_sync_modes
+
+
+@functools.lru_cache(maxsize=None)
+def _catalog_of_7_0_6(account_type: str) -> Dict[str, AirbyteStream]:
+    """
+    The streams 7.0.6 discovers for a source with one marketplace, with their sync modes, cursors and primary keys,
+    written by reading its catalog. The schemas are left out: the connector does not read them from the catalog of a
+    connection.
+    """
+    catalog_path = get_unit_test_folder(__file__) / "resource" / "catalog" / f"{account_type.lower()}_7.0.6.json"
+    streams = json.loads(catalog_path.read_text())
+    return {stream["name"]: AirbyteStreamSerializer.load({**stream, "json_schema": {}}) for stream in streams}
+
+
+def _configured_catalog(streams: Mapping[str, AirbyteStream]) -> ConfiguredAirbyteCatalog:
+    """
+    The catalog of a connection as the platform saves it: every stream incrementally if it can be, with the cursor and
+    the primary key the source has discovered, and deduplicated in the destination if it has both.
+    """
+    configured_streams = []
+    for stream in streams.values():
+        incremental = _is_incremental(stream)
+        deduplicated = incremental and bool(stream.source_defined_primary_key)
+        configured_streams.append(
+            ConfiguredAirbyteStream(
+                stream=stream,
+                sync_mode=SyncMode.incremental if incremental else SyncMode.full_refresh,
+                destination_sync_mode=DestinationSyncMode.append_dedup if deduplicated else DestinationSyncMode.append,
+                cursor_field=stream.default_cursor_field if incremental else None,
+                primary_key=stream.source_defined_primary_key,
+            )
+        )
+    return ConfiguredAirbyteCatalog(streams=configured_streams)
 
 
 def _marketplace_column(stream: AirbyteStream) -> Optional[str]:
@@ -278,7 +351,7 @@ def _http_requests_that_continue(connection: Connection) -> Dict[str, int]:
     Every request a connection has to send when its streams continue from their saved state: the requests of 7.0.6,
     once for each marketplace a report is requested for. The orders of all marketplaces are requested at once, and
     each of them has an order with its items. With several marketplaces, the browse tree report names its marketplace
-    in a report option, and the connector does not look for an existing report of it.
+    in a report option, and a stream whose report can have report options does not look for an existing report.
 
     A connection that syncs a part of the streams of 7.0.6 has to send the requests of these streams. A request for a
     token belongs to no stream. How many of them a connection sends depends on the streams it has, so they are
@@ -304,6 +377,13 @@ def _http_requests_that_continue(connection: Connection) -> Dict[str, int]:
     # The items of an order or of a shipment are requested by the stream that reads the orders or the shipments for them.
     parents = {"getOrderItems": "getOrders", "getShipmentItems": "getShipments"}
 
+    def reports_created(stream_name: str, report_type: str) -> int:
+        return sum(
+            1
+            for request in requests_of_7_0_6[stream_name]
+            if request["operation"] == "createReport" and request["reportType"] == report_type
+        )
+
     expected: Dict[str, int] = Counter()
     for description, times in _http_requests_of_7_0_6(connection.account_type).items():
         request = json.loads(description)
@@ -315,10 +395,15 @@ def _http_requests_that_continue(connection: Connection) -> Dict[str, int]:
         elif parents.get(request["operation"], what_is_requested(request)) not in requested_by_the_streams:
             continue
         elif request["operation"] == "getReports" and "marketplaceIds" in request:
-            # The lookup of a report the connector could use instead of creating one.
-            if several_marketplaces and request["reportTypes"] == "GET_XML_BROWSE_TREE_DATA":
-                continue
-            requests = [{**request, "marketplaceIds": marketplace_id} for marketplace_id in marketplace_ids]
+            # The lookup of a report the connector could use instead of creating one. 7.0.6 sends one before each report
+            # it creates. With several marketplaces, a stream whose report can have report options sends none.
+            report_type = request["reportTypes"]
+            assert times == sum(reports_created(name, report_type) for name in streams), report_type
+            if several_marketplaces:
+                times = sum(
+                    reports_created(name, report_type) for name in streams if name not in STREAMS_WITHOUT_LOOKUP_FOR_SEVERAL_MARKETPLACES
+                )
+            requests = [{**request, "marketplaceIds": marketplace_id} for marketplace_id in marketplace_ids] if times else []
         elif "marketplaceIds" in report:
             reports = [{**report, "marketplaceIds": [marketplace_id]} for marketplace_id in marketplace_ids]
             if several_marketplaces and report["reportType"] == "GET_XML_BROWSE_TREE_DATA":
@@ -511,19 +596,23 @@ def _sync(
     at: pendulum.DateTime = NOW,
     throttled: bool = False,
     other_reports: Optional[List[Dict[str, Any]]] = None,
+    catalog_saved_by_7_0_6: bool = False,
+    **amazon: Any,
 ) -> Sync:
     """
-    Reads a connection as the platform runs it: every stream incrementally if it can be, with the state parsed from the
-    state messages the way the entrypoint of the connector parses its state file.
+    Reads a connection as the platform runs it: with the catalog of the connection, see `_configured_catalog`, and with
+    the state parsed from the state messages the way the entrypoint of the connector parses its state file. The catalog
+    is the one this version discovers, as after a schema refresh, or the one 7.0.6 has discovered and the platform has
+    saved, which the connection has until its schema is refreshed. `amazon` is what Amazon does differently in this
+    sync, see `FakeSellingPartnerApi`.
     """
     with freezegun.freeze_time(at.isoformat()):
-        api = FakeSellingPartnerApi(requests_mock, _report_documents(), MARKETPLACES_OF_THE_ACCOUNT, throttled=throttled)
+        api = FakeSellingPartnerApi(requests_mock, _report_documents(), MARKETPLACES_OF_THE_ACCOUNT, throttled=throttled, **amazon)
         api.other_reports.extend(other_reports or [])
         streams = _streams(connection)
-        catalog_builder = CatalogBuilder()
-        for name, stream in streams.items():
-            catalog_builder.with_stream(name, SyncMode.incremental if _is_incremental(stream) else SyncMode.full_refresh)
-        catalog = catalog_builder.build()
+        if catalog_saved_by_7_0_6:
+            streams = {name: stream for name, stream in _catalog_of_7_0_6(connection.account_type).items() if name in streams}
+        catalog = _configured_catalog(streams)
         state_messages = [AirbyteStateMessageSerializer.load(message) for message in state or []]
         source = _source(connection, catalog, state_messages)
         source.write_config = Mock()
@@ -548,27 +637,29 @@ def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[
     Reports that `getReports` returns when a stream reads again from the start date, for exactly the type, the period
     and the marketplace of every report that stream asks for. The connector must use none of them. One is the report of
     an earlier sync, which is done. For a source with several marketplaces there are more, all in progress. One was
-    asked for by another application, for one more marketplace: it has the rows of that marketplace as well. One does
-    not name its marketplaces, so Amazon lists it for each of them. And for a report that names its marketplace in a
-    report option, as the browse tree report does, one is for exactly that marketplace: a source with that single
-    marketplace has asked for it without the option, so it is the tree of another one. A source with one marketplace
-    uses reports in progress as 7.0.6 does, so they are not listed for it.
+    asked for by another application, for one more marketplace: it lists that marketplace as well. One does not name
+    its marketplaces, so Amazon lists it for each of them. And for a report that can have report options, one is for
+    exactly that marketplace: Amazon does not list the options a report was created with, so it can be a report with
+    other options, such as the monthly Sales and Traffic report for the daily one, which has the same report type, or
+    the browse tree of another marketplace. A source with one marketplace uses reports in progress as 7.0.6 does, so
+    they are not listed for it.
     """
     reports = {}
-    for request in first_sync.reports():
-        if "dataStartTime" not in request:
-            continue
-        period = {field: request[field] for field in ("reportType", "dataStartTime", "dataEndTime")}
-        created = {"createdTime": SAVED_AT.strftime(TIME_FORMAT)}
-        # Two streams can ask for the same report type, period and marketplace. Amazon lists one report for both.
-        name = "-".join([*period.values(), *request["marketplaceIds"]])
-        reports[f"earlier-sync-{name}"] = {"processingStatus": "DONE", "marketplaceIds": request["marketplaceIds"], **period, **created}
-        if several_marketplaces:
-            in_progress = {"processingStatus": "IN_PROGRESS", **period, **created}
-            reports[f"other-application-{name}"] = {**in_progress, "marketplaceIds": [*request["marketplaceIds"], BR]}
-            reports[f"without-marketplaces-{name}"] = in_progress
-            if "MarketplaceId" in request.get("reportOptions", {}):
-                reports[f"without-report-option-{name}"] = {**in_progress, "marketplaceIds": request["marketplaceIds"]}
+    for stream_name in first_sync.stream_names:
+        for request in first_sync.reports(stream_name):
+            if "dataStartTime" not in request:
+                continue
+            period = {field: request[field] for field in ("reportType", "dataStartTime", "dataEndTime")}
+            created = {"createdTime": SAVED_AT.strftime(TIME_FORMAT)}
+            # Two streams can ask for the same report type, period and marketplace. Amazon lists one report for both.
+            name = "-".join([*period.values(), *request["marketplaceIds"]])
+            reports[f"earlier-sync-{name}"] = {"processingStatus": "DONE", "marketplaceIds": request["marketplaceIds"], **period, **created}
+            if several_marketplaces:
+                in_progress = {"processingStatus": "IN_PROGRESS", **period, **created}
+                reports[f"other-application-{name}"] = {**in_progress, "marketplaceIds": [*request["marketplaceIds"], BR]}
+                reports[f"without-marketplaces-{name}"] = in_progress
+                if stream_name in STREAMS_WITHOUT_LOOKUP_FOR_SEVERAL_MARKETPLACES:
+                    reports[f"with-other-report-options-{name}"] = {**in_progress, "marketplaceIds": request["marketplaceIds"]}
     # In an order that does not depend on the order in which the threads of the first sync have sent their requests.
     return [{"reportId": report_id, **report} for report_id, report in sorted(reports.items())]
 
@@ -625,6 +716,13 @@ class _ExistingConnection:
 
         return _once(self._key("state removed"), sync)
 
+    def sync_with_catalog_saved_by_7_0_6(self) -> Sync:
+        """The sync with the saved state before the schema of the connection is refreshed: it has the catalog of 7.0.6."""
+        return _once(
+            self._key("catalog saved by 7.0.6"),
+            lambda: _sync(self._requests_mock, self.connection, self.saved_state, catalog_saved_by_7_0_6=True),
+        )
+
     def continues_from_saved_state(self, stream_name: str) -> bool:
         """Whether a stream has a cursor and a saved state. Any other stream reads the same in every sync."""
         has_saved_state = any(message["stream"]["stream_descriptor"]["name"] == stream_name for message in self.saved_state)
@@ -673,6 +771,12 @@ class _ExistingConnection:
             # No marketplace is left without a cursor, and there is no cursor of anything else.
             if _is_incremental(stream):
                 assert sorted(_cursors(sync.state(name)), key=str) == sorted(self.marketplaces_with_a_cursor(name), key=str), name
+        # Every record has the primary key of its stream, and no two records of a stream have the same one.
+        for name, stream in _streams(self.connection).items():
+            key_fields = [field for (field,) in stream.source_defined_primary_key or []]
+            keys = [tuple(record.get(field) for field in key_fields) for record in sync.records(name)]
+            assert all(value not in (None, "") for key in keys for value in key), (name, key_fields, keys[:3])
+            assert not key_fields or len(set(keys)) == len(keys), (name, key_fields, keys[:6])
         # For each request for data, described by its operation and parameters, the number of times it was sent is the
         # number of streams whose records refer to it. So none is sent in vain or once more than the streams need, no
         # report is left unread, and no stream has its records from a request that only another stream has sent. This
@@ -758,6 +862,37 @@ class _ExistingConnection:
             len((first_sync if name in self.streams_with_new_column else sync_with_state_kept).reports(name)) for name in sync.stream_names
         )
 
+    def test_given_catalog_saved_by_7_0_6_when_read_then_streams_read_as_with_the_refreshed_catalog_or_the_sync_is_refused(self) -> None:
+        """
+        Until its schema is refreshed, a connection has the catalog the platform has saved for it: the streams of 7.0.6
+        with the cursors and the primary keys 7.0.6 has discovered. The connector reads it as it reads the refreshed
+        catalog. The one exception is a source with several marketplaces that deduplicates a stream whose primary key
+        includes the marketplace now: its saved key is the key of one marketplace, and the sync is refused before any
+        request, see `MarketplacePartitionRouter`.
+        """
+        streams_of_7_0_6 = [name for name in _streams(self.connection) if name in _streams_of_7_0_6(self.connection.account_type)]
+        with_stale_key = [
+            name
+            for name in streams_of_7_0_6
+            if _is_incremental(_streams(self.connection)[name])
+            and _streams(self.connection)[name].source_defined_primary_key
+            != _catalog_of_7_0_6(self.connection.account_type)[name].source_defined_primary_key
+        ]
+
+        sync = self.sync_with_catalog_saved_by_7_0_6()
+
+        if with_stale_key:
+            assert len(self.connection.marketplace_ids) > 1
+            assert sync.errors and all("has changed" in error and "Refresh source schema" in error for error in sync.errors)
+            assert any(name in error for name in with_stale_key for error in sync.errors)
+            assert sync.api.http_requests == []
+            assert sync.streams_with_output == []
+            return
+        assert sync.errors == []
+        assert sorted(sync.streams_with_output) == sorted(streams_of_7_0_6)
+        for name in streams_of_7_0_6:
+            self.assert_same(sync, self.sync_with_state_kept(), name)
+
     @pytest.mark.parametrize("sync_name", ["first_sync", "sync_with_state_kept", "sync_with_state_removed"])
     def test_every_record_names_the_marketplace_it_was_requested_for(self, sync_name: str) -> None:
         sync: Sync = getattr(self, sync_name)()
@@ -777,7 +912,70 @@ class _ExistingConnection:
             assert marketplaces == set(self.connection.marketplaces_of(name)), name
 
 
-class TestSeller(_ExistingConnection):
+class _SellerConnection(_ExistingConnection):
+    """The tests of a connection that has the order streams of a Seller source."""
+
+    def test_given_orders_and_items_of_several_pages_when_read_then_every_page_is_read(self) -> None:
+        """Amazon returns the orders of a request, and the items of an order, in pages. Every page is requested and read once."""
+        order_streams = [name for name in ("Orders", "OrderItems", *NON_AMAZON_STREAMS) if name in _streams(self.connection)]
+        assert "Orders" in order_streams and "OrderItems" in order_streams
+        connection = dataclasses.replace(self.connection, selected_streams=tuple(order_streams))
+        pages = 3
+
+        sync = _sync(self._requests_mock, connection, pages=pages)
+
+        assert sync.errors == []
+        assert sync.completed_streams == sync.stream_names
+        for name in order_streams:
+            marketplaces = connection.marketplaces_of(name)
+            orders = {record["AmazonOrderId"] for record in sync.records(name)} if "Items" not in name else None
+            if orders is not None:
+                assert len(sync.records(name)) == len(orders) == pages * len(marketplaces) * len(sync.requests(name)) // pages, name
+            else:
+                # Every order of every page of orders has an item on every page of its items.
+                parent = name.replace("OrderItems", "Orders")
+                assert len(sync.records(name)) == pages * len(sync.records(parent)), name
+                assert len({record["OrderItemId"] for record in sync.records(name)}) == len(sync.records(name)), name
+        operations = Counter(json.loads(request)["operation"] for request in sync.api.http_requests)
+        orders_read = sum(len(sync.records(name)) for name in order_streams if "Items" not in name)
+        assert operations["getOrderItems"] == pages * orders_read
+        assert sync.requests_without_records() == []
+        assert sync.requests_not_sent() == []
+
+
+class _SellerConnectionWithSeveralMarketplaces(_SellerConnection):
+    """The tests of a Seller connection with several marketplaces, whose listings streams have the marketplace in their key."""
+
+    def test_given_listings_report_of_one_marketplace_without_listing_id_when_read_then_only_that_stream_fails(self) -> None:
+        """
+        With several marketplaces, a listings stream refuses a report that has no `listing-id` column. That fails the
+        stream: no row of the report is emitted and the cursor of its marketplace does not move. The marketplace whose
+        report has the column is read, and every other stream reads what it reads in a sync without that report.
+        """
+        refused_stream, refused_marketplace = "GET_MERCHANT_LISTINGS_ALL_DATA", self.connection.marketplace_ids[-1]
+        assert len(self.connection.marketplace_ids) > 1 and refused_stream in _streams(self.connection)
+
+        sync = _sync(self._requests_mock, self.connection, reports_with_other_column_names=((refused_stream, refused_marketplace),))
+
+        assert len(sync.errors) >= 1
+        assert any(
+            f"The report {refused_stream} of the marketplace {refused_marketplace} has no listing-id column" in error
+            for error in sync.errors
+        )
+        assert sorted(sync.completed_streams) == sorted(name for name in sync.stream_names if name != refused_stream)
+        assert {record["marketplaceId"] for record in sync.records(refused_stream)} <= set(self.connection.marketplace_ids) - {
+            refused_marketplace
+        }
+        # The cursor of the refused marketplace is where the read of this sync started, and the other one has moved.
+        cursors = _cursors(sync.state(refused_stream))
+        assert cursors[refused_marketplace] == _cursors(self.first_sync().state(refused_stream))[refused_marketplace] - (NOW - START_DATE)
+        assert all(cursor == NOW.naive() for marketplace_id, cursor in cursors.items() if marketplace_id != refused_marketplace)
+        for name in sync.stream_names:
+            if name != refused_stream:
+                self.assert_same(sync, self.first_sync(), name)
+
+
+class TestSeller(_SellerConnection):
     connection = Connection("Seller")
 
     # Streams of every kind: order items with the stream of their orders, shipment items without the stream of their
@@ -830,7 +1028,7 @@ class TestVendor(_ExistingConnection):
     connection = Connection("Vendor")
 
 
-class TestSellerThatAddsMarketplaces(_ExistingConnection):
+class TestSellerThatAddsMarketplaces(_SellerConnectionWithSeveralMarketplaces):
     """
     Marketplaces are added together with the upgrade: the state is the one 7.0.6 saved for the marketplace of `region`.
     The source also turns on Include Non-Amazon Orders, as the other Seller sources with changed settings do.
@@ -839,14 +1037,14 @@ class TestSellerThatAddsMarketplaces(_ExistingConnection):
     connection = Connection("Seller", additional_marketplaces=("CA",), non_amazon_orders=True)
 
 
-class TestSellerWithAdditionalMarketplaces(_ExistingConnection):
+class TestSellerWithAdditionalMarketplaces(_SellerConnectionWithSeveralMarketplaces):
     """The connection has synced its marketplaces with this version, so its streams have a cursor per marketplace."""
 
     connection = Connection("Seller", additional_marketplaces=("CA",), non_amazon_orders=True)
     state_saved_with_marketplaces = ("CA",)
 
 
-class TestSellerThatRemovesMarketplaces(_ExistingConnection):
+class TestSellerThatRemovesMarketplaces(_SellerConnection):
     """The marketplaces are removed again: the streams have a cursor per marketplace, and the source syncs one marketplace."""
 
     connection = Connection("Seller", non_amazon_orders=True)
@@ -870,6 +1068,35 @@ class TestVendorWithAdditionalMarketplaces(_ExistingConnection):
 class TestVendorThatRemovesMarketplaces(_ExistingConnection):
     connection = Connection("Vendor", only_streams_of_its_account_type=True)
     state_saved_with_marketplaces = ("CA",)
+
+
+def test_the_streams_these_tests_expect_no_lookup_of_are_the_streams_whose_request_has_report_options() -> None:
+    """
+    The expectations for a source with several marketplaces name the streams that send no lookup. They are the streams
+    whose request has a `reportOptions` entry in the manifest, so a stream that gets one has to be added here, and the
+    streams that request the report type of one of them without options, which the requester has to know by name.
+    """
+    report_types: Dict[str, str] = {}
+    with_report_options = []
+    for stream in ManifestReferenceResolver().preprocess_manifest(copy.deepcopy(_manifest()))["definitions"]["streams"].values():
+        retriever = stream["retriever"]
+        if retriever["type"] != "AsyncRetriever":
+            continue
+        request = retriever["creation_requester"].get("request_body_json") or {}
+        parameters = {**stream.get("$parameters", {}), **retriever.get("$parameters", {})}
+        report_types[stream["name"]] = InterpolatedString.create(request.get("reportType", stream["name"]), parameters=parameters).eval({})
+        if "reportOptions" in request:
+            with_report_options.append(stream["name"])
+    types_with_report_options = {report_types[name] for name in with_report_options}
+    same_type_without_report_options = sorted(
+        name for name, report_type in report_types.items() if report_type in types_with_report_options and name not in with_report_options
+    )
+
+    assert sorted(with_report_options) == sorted(STREAMS_WITH_REPORT_OPTIONS)
+    assert same_type_without_report_options == ["GET_SALES_AND_TRAFFIC_REPORT_BY_DATE"]
+    assert {report_types[name] for name in same_type_without_report_options} == set(
+        ReportCreationRequester._REPORT_TYPES_ANOTHER_STREAM_REQUESTS_WITH_REPORT_OPTIONS
+    )
 
 
 @pytest.mark.parametrize("non_amazon_orders", [False, True], ids=["as_set_up", "with_non_amazon_orders"])
@@ -901,6 +1128,15 @@ def test_the_state_these_tests_remove_is_the_state_of_the_incremental_streams_wi
     assert sorted(set(streams_of_7_0_6) - set(streams)) == []
 
 
+def _test_classes(base: type) -> List[type]:
+    """The classes that test a connection: the ones that name it."""
+    classes = []
+    for subclass in base.__subclasses__():
+        classes.extend([subclass] if "connection" in vars(subclass) else [])
+        classes.extend(_test_classes(subclass))
+    return classes
+
+
 def test_every_stream_is_read_with_one_and_with_several_marketplaces() -> None:
     """The connections of this module cover every stream a source can have, with one marketplace and with several."""
     for additional_marketplaces in ((), ("CA",)):
@@ -909,7 +1145,7 @@ def test_every_stream_is_read_with_one_and_with_several_marketplaces() -> None:
         )
         connections = [
             test_class.connection
-            for test_class in _ExistingConnection.__subclasses__()
+            for test_class in _test_classes(_ExistingConnection)
             if test_class.connection.additional_marketplaces == additional_marketplaces
         ]
 

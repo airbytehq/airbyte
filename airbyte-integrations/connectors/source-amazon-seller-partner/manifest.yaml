@@ -786,6 +786,21 @@ definitions:
       - path: ["marketplaceId"]
         value: "{{ stream_slice.get('marketplace_id', config['marketplace_id']) }}"
 
+  # With several marketplaces the primary key of the four listings streams is `listing-id` and `marketplaceId`. A report
+  # whose header has no `listing-id` column, because Amazon returned it with other column names, would give rows without
+  # a key, and the cursor of its marketplace would move past them. The streams of a source with several marketplaces
+  # refuse such a report. A source with a single marketplace keeps the transformations of the stream as they are.
+  listing_id_requirement:
+    type: CustomTransformation
+    class_name: source_declarative_manifest.components.ReportColumnRequirement
+    column: listing-id
+  # The listings records have no cursor value, so the end of the requested period is added, as in the streams themselves.
+  listings_data_end_time_transformation:
+    type: AddFields
+    fields:
+      - path: ["dataEndTime"]
+        value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+
   # A stream requested per marketplace keeps a cursor per marketplace. When the source goes back to a single marketplace,
   # this turns that state into the plain state again, so that the stream continues where it stopped. While the source
   # has several marketplaces, it makes a marketplace that is added later start exactly at the cursor the marketplaces
@@ -4206,6 +4221,11 @@ streams:
     streams:
       - $ref: "#/definitions/streams/get_merchant_listings_data_back_compat"
         primary_key: ["listing-id", "marketplaceId"]
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
   - $ref: "#/definitions/streams/get_stranded_inventory_ui_data"
   - $ref: "#/definitions/streams/get_fba_myi_unsuppressed_inventory_data"
   - $ref: "#/definitions/streams/get_fba_fulfillment_customer_shipment_promotion_data"
@@ -4247,10 +4267,25 @@ streams:
     streams:
       - $ref: "#/definitions/streams/get_merchant_listings_all_data"
         primary_key: ["listing-id", "marketplaceId"]
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_ALL_DATA
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
       - $ref: "#/definitions/streams/get_merchant_listings_data"
         primary_key: ["listing-id", "marketplaceId"]
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_DATA
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
       - $ref: "#/definitions/streams/get_merchant_listings_inactive_data"
         primary_key: ["listing-id", "marketplaceId"]
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_INACTIVE_DATA
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
   - $ref: "#/definitions/streams/get_v2_settlement_report_data_flat_file_v2"
 
   # Analytics Streams

@@ -42,12 +42,13 @@ SELLER_FEEDBACK_DATE_FORMATS = {"ATVPDKIKX0DER": "%m/%d/%y"}
 SELLER_FEEDBACK_DEFAULT_DATE_FORMAT = "%d/%m/%y"
 
 
-def report_documents(manifest: Mapping[str, Any]) -> Dict[str, Tuple[str, List[str]]]:
+def report_documents(manifest: Mapping[str, Any]) -> Dict[str, Tuple[str, List[str], List[str]]]:
     """
-    How the connector reads the document of each report type: the decoder of the document and, for a JSON document, the
-    fields it takes the records from. Several streams can request one report type and read different fields of it.
+    How the connector reads the document of each report type: the decoder of the document, for a JSON document the
+    fields it takes the records from, and the fields of the document that the primary key of its streams is built from.
+    Several streams can request one report type and read different fields of it.
     """
-    documents: Dict[str, Tuple[str, List[str]]] = {}
+    documents: Dict[str, Tuple[str, List[str], List[str]]] = {}
     for stream in ManifestReferenceResolver().preprocess_manifest(dict(manifest))["definitions"]["streams"].values():
         retriever = stream["retriever"]
         if retriever["type"] != "AsyncRetriever":
@@ -58,10 +59,12 @@ def report_documents(manifest: Mapping[str, Any]) -> Dict[str, Tuple[str, List[s
         parameters = {**stream.get("$parameters", {}), **retriever.get("$parameters", {}), **creation_requester.get("$parameters", {})}
         report_type = InterpolatedString.create(report_type, parameters=parameters).eval({})
         decoder = retriever["download_decoder"]["class_name"].split(".")[-1]
-        known_decoder, record_fields = documents.setdefault(report_type, (decoder, []))
+        known_decoder, record_fields, key_fields = documents.setdefault(report_type, (decoder, [], []))
         if known_decoder != decoder:
             raise ValueError(f"The streams of the report type {report_type} use different decoders")
         record_fields.extend(field for field in retriever["download_extractor"]["field_path"] if field not in record_fields)
+        primary_key = stream.get("primary_key") or []
+        key_fields.extend(field for field in ([primary_key] if isinstance(primary_key, str) else primary_key) if field not in key_fields)
     return documents
 
 
@@ -95,7 +98,9 @@ class FakeSellingPartnerApi:
 
     `requests` holds every request that asks for data, in the order received, as the operation and its parameters: the
     request that creates a report, lists the settlement reports, or lists orders, shipments or financial events. A
-    record names the one it was returned for. An item of an order or of a shipment names the request that has last
+    record names the one it was returned for. Every row has the fields of the primary key of its stream: an order
+    identifier differs from marketplace to marketplace, and a listing or a browse node has the same identifier in every
+    marketplace. An item of an order or of a shipment names the request that has last
     returned its order or shipment. The connector reads orders and shipments twice, as a stream and as the parent of
     the stream of their items, in different threads. When the two streams read the same period, these are two
     requests that are the same, so an item can name either of them, and what counts is what the request it names asks
@@ -110,11 +115,17 @@ class FakeSellingPartnerApi:
     def __init__(
         self,
         requests_mock: Any,
-        report_documents: Mapping[str, Tuple[str, List[str]]],
+        report_documents: Mapping[str, Tuple[str, List[str], List[str]]],
         marketplace_ids: List[str],
         throttled: bool = False,
+        pages: int = 1,
+        reports_with_other_column_names: Tuple[Tuple[str, str], ...] = (),
     ) -> None:
         self._report_documents = report_documents
+        # The number of pages in which Amazon returns the orders of a request and the items of an order.
+        self._pages = pages
+        # The report types and marketplaces whose flat file report Amazon returns with other column names.
+        self._reports_with_other_column_names = reports_with_other_column_names
         # The marketplaces the selling partner is registered in.
         self._marketplace_ids = marketplace_ids
         # A throttled API answers the first attempt of every request with HTTP 429.
@@ -296,7 +307,8 @@ class FakeSellingPartnerApi:
         self._log_http_request("downloadDocument", request)
         report = self._reports[self._path_part(request, -1)]
         number = report["number"]
-        decoder, record_fields = self._report_documents[report["reportType"]]
+        decoder, record_fields, key_fields = self._report_documents[report["reportType"]]
+        marketplace_id = (report.get("marketplaceIds") or ["none"])[0]
         # Some reports are requested without a period.
         end = report.get("dataEndTime")
         last_updated = datetime.strptime(end, TIME_FORMAT) if end else None
@@ -304,7 +316,8 @@ class FakeSellingPartnerApi:
             return json.dumps({field: [{REQUEST_FIELD: number}] for field in record_fields})
         if decoder == "GzipXmlDecoder":
             order = (
-                f"<AmazonOrderID>order-{_digits(end)}</AmazonOrderID>"
+                # An order belongs to one marketplace, so its identifier differs from marketplace to marketplace.
+                f"<AmazonOrderID>order-{marketplace_id}-{_digits(end)}</AmazonOrderID>"
                 f"<LastUpdatedDate>{last_updated:%Y-%m-%dT%H:%M:%S+00:00}</LastUpdatedDate>"
                 f"<{REQUEST_FIELD}>{number}</{REQUEST_FIELD}>"
             )
@@ -316,7 +329,6 @@ class FakeSellingPartnerApi:
             ]
             return f"<Result>{''.join(nodes)}</Result>"
         if decoder == "SellerFeedbackReportsGzipCsvDecoder":
-            marketplace_id = (report.get("marketplaceIds") or [None])[0]
             date_format = SELLER_FEEDBACK_DATE_FORMATS.get(marketplace_id, SELLER_FEEDBACK_DEFAULT_DATE_FORMAT)
             return (
                 f"Date\tRating\tComments\tYour Response\tOrder ID\tRater Email\n{last_updated.strftime(date_format)}\t5\t\t\t{number}\t\n"
@@ -324,20 +336,32 @@ class FakeSellingPartnerApi:
         if decoder == "GzipCsvDecoder":
             # One row with the columns the flat file reports are last updated by: a timestamp, or a date in the ledger reports.
             columns = {REQUEST_FIELD: str(number)}
+            # The columns of the primary key. A listing has the same `listing-id` in every marketplace it is offered in,
+            # which is why the key of the listings streams includes the marketplace when a source has several.
+            columns.update({field: f"{field}-1" for field in key_fields})
             if last_updated:
                 columns.update({"last-updated-date": f"{last_updated:%Y-%m-%dT%H:%M:%S+00:00}", "Date": f"{last_updated:%m/%d/%Y}"})
+            if (report["reportType"], marketplace_id) in self._reports_with_other_column_names:
+                columns = {f"other-name-of-{name}": value for name, value in columns.items()}
             return "\t".join(columns) + "\n" + "\t".join(columns.values()) + "\n"
         raise ValueError(f"The fake has no report document for the decoder {decoder}")
 
     # Orders API
 
+    def _page(self, query: Mapping[str, str]) -> int:
+        return int(query.get("NextToken", "page-1").removeprefix("page-"))
+
+    def _next_page(self, page: int) -> Dict[str, str]:
+        return {"NextToken": f"page-{page + 1}"} if page < self._pages else {}
+
     def _get_orders(self, request: Any) -> Dict[str, Any]:
         query = self._query(request)
         self._check_marketplaces(query["MarketplaceIds"].split(","))
         number = self._log("getOrders", query)
+        page = self._page(query)
         orders = []
         for marketplace_id in query["MarketplaceIds"].split(","):
-            order_id = f"order-{marketplace_id}-{_digits(query['LastUpdatedAfter'])}"
+            order_id = f"order-{marketplace_id}-{_digits(query['LastUpdatedAfter'])}" + (f"-page-{page}" if page > 1 else "")
             self._request_numbers[order_id] = number
             orders.append(
                 {
@@ -347,12 +371,16 @@ class FakeSellingPartnerApi:
                     REQUEST_FIELD: number,
                 }
             )
-        return {"payload": {"Orders": orders}}
+        return {"payload": {"Orders": orders, **self._next_page(page)}}
 
     def _get_order_items(self, request: Any) -> Dict[str, Any]:
         order_id = self._path_part(request, -2)
-        order_item = {"OrderItemId": f"item-of-{order_id}", REQUEST_FIELD: self._request_numbers[order_id]}
-        return {"payload": {"AmazonOrderId": order_id, "OrderItems": [order_item]}}
+        page = self._page(self._query(request))
+        order_item = {
+            "OrderItemId": f"item-of-{order_id}" if page == 1 else f"item-{page}-of-{order_id}",
+            REQUEST_FIELD: self._request_numbers[order_id],
+        }
+        return {"payload": {"AmazonOrderId": order_id, "OrderItems": [order_item], **self._next_page(page)}}
 
     # Finances API
 

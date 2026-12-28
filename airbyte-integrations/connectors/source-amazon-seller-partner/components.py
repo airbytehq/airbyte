@@ -35,6 +35,7 @@ from airbyte_cdk.sources.declarative.requesters.query_properties.property_select
     JsonSchemaPropertySelector,
 )
 from airbyte_cdk.sources.declarative.requesters.request_options import InterpolatedRequestOptionsProvider
+from airbyte_cdk.sources.declarative.transformations import RecordTransformation
 from airbyte_cdk.sources.declarative.transformations.config_transformations.config_transformation import ConfigTransformation
 from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http import HttpClient
@@ -438,6 +439,49 @@ class GzipCsvDecoder(Decoder):
 
 
 @dataclass
+class ReportColumnRequirement(RecordTransformation):
+    """
+    Refuses a report whose rows do not have the column the primary key of the stream is built from.
+
+    The decoders map a flat file report by the names in its header. If Amazon returns a report with other column names,
+    its rows have no value for the key. With several marketplaces a destination that deduplicates would then merge
+    the rows of that marketplace, and the cursor of the marketplace would move past rows that were never loaded with
+    a key. So the first row of such a report fails the read of its marketplace: no row of the report is emitted, and
+    the period is requested again by the next sync. A report without rows is not checked, and a row whose value for
+    the column is empty is emitted as it is: Amazon has sent it for that marketplace.
+
+    The manifest uses it only for the streams of a source with several marketplaces. A source with a single
+    marketplace emits what it emitted before `additional_marketplaces` existed.
+    """
+
+    column: str
+    stream_name: str
+    parameters: InitVar[Optional[Mapping[str, Any]]] = None
+
+    def transform(
+        self,
+        record: Dict[str, Any],
+        config: Optional[Config] = None,
+        stream_state: Optional[Mapping[str, Any]] = None,
+        stream_slice: Optional[StreamSlice] = None,
+    ) -> None:
+        if self.column in record:
+            return
+        marketplace_id = (stream_slice.get("marketplace_id") if stream_slice is not None else None) or "unknown"
+        columns = ", ".join(str(name) for name in record) or "none"
+        raise AirbyteTracedException(
+            failure_type=FailureType.config_error,
+            message=(
+                f"The report {self.stream_name} of the marketplace {marketplace_id} has no {self.column} column, so its rows have "
+                f"no primary key. The columns of the report are: {columns}. No row of this report was loaded, and the cursor of "
+                "this marketplace was not moved. Amazon can return this report with other column names, for example in another "
+                "language. To sync without this error, remove this marketplace from Additional Marketplaces or deselect this stream."
+            ),
+            internal_message=f"{self.stream_name}: no {self.column} column in the report of the marketplace {marketplace_id}: {columns}",
+        )
+
+
+@dataclass
 class GzipXmlDecoder(Decoder):
     """
     Decoder strategy that returns the json-encoded content of a response, if any.
@@ -774,11 +818,16 @@ class ReportCreationRequester(HttpRequester):
     3. If no suitable report is found, fall through to super().send_request() to create a new one.
 
     A source with several marketplaces reuses a report only if it was created for exactly the requested
-    marketplace (see `_marketplaces_match`), and never for a request that selects its marketplace with
-    a report option (see `_must_create_report`).
+    marketplace (see `_marketplaces_match`), and never for a request that has or can have report options
+    (see `_must_create_report`).
     """
 
     request_body_json: Optional[Dict[str, Any]] = None
+
+    # Report types that one stream requests without report options and another stream with them:
+    # GET_SALES_AND_TRAFFIC_REPORT_BY_DATE sends none, GET_SALES_AND_TRAFFIC_REPORT and
+    # GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH send the granularity. See `_must_create_report`.
+    _REPORT_TYPES_ANOTHER_STREAM_REQUESTS_WITH_REPORT_OPTIONS = frozenset({"GET_SALES_AND_TRAFFIC_REPORT"})
 
     def __post_init__(self, parameters: Mapping[str, Any]) -> None:
         super().__post_init__(parameters)
@@ -852,17 +901,27 @@ class ReportCreationRequester(HttpRequester):
         For a source with several marketplaces, whether a report has to be created because no existing report can be
         told to be the same one.
 
-        GET /reports does not return the report options a report was created with. A request that selects its
-        marketplace with the `MarketplaceId` report option, as the browse tree report does, would otherwise reuse a
-        report that was created without the option or with another one, and attribute its rows to the marketplace of
-        the request.
+        GET /reports does not return the report options a report was created with. So a request with report options
+        would reuse a report of the same type, period and marketplace that was created with other options or with
+        none: the daily and the monthly Sales and Traffic reports have the same report type, and the browse tree
+        report selects its marketplace with the `MarketplaceId` option. The same holds for a request that sends no
+        options but belongs to a stream whose request defines `reportOptions`, or whose report type another stream
+        requests with options, because the existing report can be one that was created with options. Such a request
+        is not looked up and always creates its report.
 
         A source with a single marketplace reuses the reports it reused before `additional_marketplaces` existed.
         """
         if len(self.config.get("marketplace_ids") or []) < 2:
             return False
-        report_options = body_json.get("reportOptions")
-        return isinstance(report_options, Mapping) and "MarketplaceId" in report_options
+        return (
+            bool(body_json.get("reportOptions"))
+            or self._request_defines_report_options()
+            or body_json.get("reportType") in self._REPORT_TYPES_ANOTHER_STREAM_REQUESTS_WITH_REPORT_OPTIONS
+        )
+
+    def _request_defines_report_options(self) -> bool:
+        """Whether the request of the stream has a `reportOptions` entry, whatever it evaluates to for a sync."""
+        return isinstance(self.request_body_json, Mapping) and "reportOptions" in self.request_body_json
 
     def _fetch_reports(
         self,
@@ -989,8 +1048,9 @@ class ReportCreationRequester(HttpRequester):
         marketplaces.
 
         GET /reports returns every report that matches at least one of the marketplaces in the filter, so a report
-        created for more marketplaces than requested is returned as well. Its document has the rows of all its
-        marketplaces, which must not be attributed to the requested one. A report that does not list its marketplaces
+        created for more marketplaces than requested is returned as well. Depending on the report type, its document
+        has the rows of the other marketplaces too or only those of the first one. Either way its rows cannot be
+        attributed to the requested marketplace. A report that does not list its marketplaces
         cannot be checked, and is not accepted either: the lookup would return it for each marketplace of the source,
         and its rows would be loaded once per marketplace.
 
@@ -1169,7 +1229,15 @@ class ReportPollingRequester(HttpRequester):
     Anything else - a missing document, a fetch failure, an unrecognised payload - leaves the
     response untouched so the existing retry and status-mapping behaviour is unchanged. This is a
     diagnostic path only: it never turns a report Amazon accepted into a failure.
+
+    For a source with several marketplaces it also logs a warning when Amazon cancels a report of
+    `GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA`. Amazon accepts one new request for this report per seller
+    per day, across all marketplaces, and cancels the others. The CDK logs a cancelled report at INFO
+    as a report without data, so a marketplace that never gets its report would look like an empty
+    one. The report is skipped and the state stays as it is, as for any cancelled report.
     """
+
+    _REPORT_TYPE_WITH_A_DAILY_LIMIT_PER_SELLER = "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA"
 
     # HttpRequester has no request_headers field: for a CustomRequester the factory does not build a
     # request_options_provider from the manifest, so the field must be declared and the provider built
@@ -1218,6 +1286,8 @@ class ReportPollingRequester(HttpRequester):
             body = response.json()
         except (json.JSONDecodeError, ValueError):
             return response
+        if isinstance(body, dict) and body.get("processingStatus") == "CANCELLED":
+            self._warn_about_cancelled_report_with_a_daily_limit(body, stream_slice)
         if not isinstance(body, dict) or body.get("processingStatus") != "FATAL":
             return response
 
@@ -1244,6 +1314,19 @@ class ReportPollingRequester(HttpRequester):
                 failure_type=FailureType.config_error,
             )
         return response
+
+    def _warn_about_cancelled_report_with_a_daily_limit(self, body: Mapping[str, Any], stream_slice: Optional[Any]) -> None:
+        if len(self.config.get("marketplace_ids") or []) < 2 or body.get("reportType") != self._REPORT_TYPE_WITH_A_DAILY_LIMIT_PER_SELLER:
+            return
+        marketplace_ids = body.get("marketplaceIds") or []
+        if not marketplace_ids and isinstance(stream_slice, Mapping) and stream_slice.get("marketplace_id"):
+            marketplace_ids = [stream_slice.get("marketplace_id")]
+        logger.warning(
+            f"Amazon cancelled the report {body.get('reportType')} of the marketplace {', '.join(marketplace_ids) or 'unknown'} "
+            f"for the period {body.get('dataStartTime', 'unknown')} to {body.get('dataEndTime', 'unknown')}. "
+            "No rows were loaded for this period. Amazon accepts one new request for this report per seller per day, across all "
+            "marketplaces, which is one possible cause."
+        )
 
     def _fetch_failure_reason(
         self,

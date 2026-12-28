@@ -2923,7 +2923,9 @@ class TestAdditionalMarketplaces:
                 "reportOptions": {"asinGranularity": "PARENT"},
             }
             self._mock_report(http_mocker, stream_name, create_report_request_body, data_format="json")
-        self._mock_auth_and_report_lookup(http_mocker)
+        # The request of this stream has report options, so with several marketplaces the connector does not look for an
+        # existing report. The HTTP mocker fails a test that mocks a request which is not sent, so no lookup is mocked.
+        mock_auth(http_mocker)
 
         output = self._read(
             stream_name,
@@ -2949,7 +2951,9 @@ class TestAdditionalMarketplaces:
                 "reportOptions": {"sellingProgram": "RETAIL"},
             }
             self._mock_report(http_mocker, stream_name, create_report_request_body, data_format="json")
-        self._mock_auth_and_report_lookup(http_mocker)
+        # The request of this stream has report options, so with several marketplaces the connector does not look for an
+        # existing report. The HTTP mocker fails a test that mocks a request which is not sent, so no lookup is mocked.
+        mock_auth(http_mocker)
 
         output = self._read(
             stream_name,
@@ -2961,6 +2965,276 @@ class TestAdditionalMarketplaces:
             self.us_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
             self.ca_marketplace_id: DEFAULT_EXPECTED_NUMBER_OF_RECORDS,
         }
+
+    @pytest.mark.parametrize("additional_marketplaces", [[], ["CA"]], ids=["one_marketplace", "additional_marketplaces"])
+    def test_given_cursor_in_the_middle_of_a_month_when_read_monthly_sales_and_traffic_then_periods_start_on_the_day_of_the_cursor(
+        self, requests_mock, additional_marketplaces: List[str]
+    ) -> None:
+        """
+        The monthly Sales and Traffic stream advances one month from the day of its cursor, not from the first day of a
+        month: with a cursor of June 20 it requests June 20 to July 19 and then July 20 to the time of the sync. Amazon
+        expands a request of this report to whole calendar months, so these two requests both contain July. The stream
+        has done this since it exists, with one marketplace as well. The test holds the requests it really sends.
+        """
+        stream_name = "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH"
+        marketplace_ids = [self.us_marketplace_id, *([self.ca_marketplace_id] if additional_marketplaces else [])]
+        manifest = yaml.safe_load((Path(__file__).parent.parent.parent / "manifest.yaml").read_text())
+        api = FakeSellingPartnerApi(requests_mock, report_documents(manifest), marketplace_ids)
+        cursor = {"queryEndDate": "2024-06-20T00:00:00Z"}
+        state = (
+            {
+                "use_global_cursor": False,
+                "states": [{"partition": {"marketplace_id": marketplace_id}, "cursor": cursor} for marketplace_id in marketplace_ids],
+                "state": cursor,
+            }
+            if additional_marketplaces
+            else cursor
+        )
+        config_builder = config().with_additional_marketplaces(additional_marketplaces) if additional_marketplaces else config()
+        del config_builder.build()["replication_end_date"]
+
+        with freezegun.freeze_time("2024-07-26T00:00:00Z"):
+            output = self._read(stream_name, config_builder, state=StateBuilder().with_stream_state(stream_name, state).build())
+
+        assert output.errors == []
+        periods: dict = dict.fromkeys(marketplace_ids, ())
+        for request in api.requests:
+            (marketplace_id,) = request["marketplaceIds"]
+            periods[marketplace_id] += ((request["dataStartTime"], request["dataEndTime"]),)
+        assert {marketplace_id: sorted(requested) for marketplace_id, requested in periods.items()} == dict.fromkeys(
+            marketplace_ids, [("2024-06-20T00:00:00Z", "2024-07-19T23:59:59Z"), ("2024-07-20T00:00:00Z", "2024-07-26T00:00:00Z")]
+        )
+
+    @pytest.mark.parametrize(
+        "stream_name, additional_marketplaces, cancelled_marketplace, expected_warnings",
+        [
+            pytest.param("GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA", ["CA"], "CA", 1, id="fee_preview_with_several_marketplaces"),
+            pytest.param("GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA", [], "US", 0, id="fee_preview_with_one_marketplace"),
+            pytest.param("GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL", ["CA"], "CA", 0, id="another_report_with_several_marketplaces"),
+        ],
+    )
+    @HttpMocker()
+    def test_given_fee_preview_report_is_cancelled_when_read_with_several_marketplaces_then_one_warning_names_the_marketplace(
+        self,
+        http_mocker: HttpMocker,
+        stream_name: str,
+        additional_marketplaces: List[str],
+        cancelled_marketplace: str,
+        expected_warnings: int,
+    ) -> None:
+        """
+        Amazon accepts one new request for the Fee Preview report per seller per day, across all marketplaces, and
+        cancels the others. A cancelled report is skipped like a report without data, so with several marketplaces a
+        marketplace whose report is cancelled in every sync would look like an empty one. The connector logs one
+        warning for such a report, with the marketplace, the period and the report type. The report is skipped as
+        before: no error, and the cursor of the marketplace does not move.
+        """
+        marketplace_ids = {"US": self.us_marketplace_id, "CA": self.ca_marketplace_id}
+        cancelled_marketplace_id = marketplace_ids[cancelled_marketplace]
+        http_mocker.clear_all_matchers()
+        for marketplace_id in [self.us_marketplace_id, *(marketplace_ids[code] for code in additional_marketplaces)]:
+            request_body = {
+                "reportType": stream_name,
+                "marketplaceIds": [marketplace_id],
+                "dataStartTime": CONFIG_START_DATE,
+                "dataEndTime": CONFIG_END_DATE,
+            }
+            if marketplace_id != cancelled_marketplace_id:
+                self._mock_report(http_mocker, stream_name, request_body)
+                continue
+            report_id = f"report-{marketplace_id.lower()}"
+            http_mocker.post(_create_report_request(stream_name).with_body(request_body).build(), _create_report_response(report_id))
+            # The status of the report as Amazon returns it, with what the report was requested for.
+            cancelled_report = {**request_body, "reportId": report_id, "processingStatus": "CANCELLED", "createdTime": CONFIG_START_DATE}
+            http_mocker.get(
+                _check_report_status_request(report_id).build(), HttpResponse(body=json.dumps(cancelled_report), status_code=HTTPStatus.OK)
+            )
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(
+            stream_name, config().with_additional_marketplaces(additional_marketplaces) if additional_marketplaces else config()
+        )
+
+        assert len(output.errors) == 0
+        assert all(record.record.data["marketplaceId"] != cancelled_marketplace_id for record in output.records)
+        warnings = [
+            log.log.message for log in output.logs if log.log.level == Level.WARN and "Amazon cancelled the report" in log.log.message
+        ]
+        assert len(warnings) == expected_warnings
+        for warning in warnings:
+            assert f"the report {stream_name} of the marketplace {cancelled_marketplace_id}" in warning
+            assert f"for the period {CONFIG_START_DATE} to {CONFIG_END_DATE}" in warning
+            assert "No rows were loaded for this period" in warning
+            assert "one new request for this report per seller per day" in warning
+        if additional_marketplaces:
+            cursors = self._cursors_per_marketplace(output)
+            assert pendulum.parse(cursors[cancelled_marketplace_id][self.cursor_field]) == pendulum.parse(CONFIG_START_DATE)
+
+    listings_stream_name = "GET_MERCHANT_LISTINGS_ALL_DATA"
+    # A listings report with two listings. `listing-id` is its third column.
+    listings_document = (
+        "item-name\titem-description\tlisting-id\tseller-sku\tprice\tquantity\n"
+        "Book\tA book\t0101ABCDEFG\tSKU-1\t10.00\t5\n"
+        "Pen\tA pen\t0102ABCDEFG\tSKU-2\t2.00\t7\n"
+    )
+    # The same report as Amazon could return it with the column names of another language.
+    listings_document_with_other_column_names = (
+        "nom-de-l-article\tdescription-de-l-article\tnumero-de-l-offre\tsku-du-vendeur\tprix\tquantite\n"
+        "Livre\tUn livre\t0101ABCDEFG\tSKU-1\t10.00\t5\n"
+        "Stylo\tUn stylo\t0102ABCDEFG\tSKU-2\t2.00\t7\n"
+    )
+
+    def _listings_request_body(self, marketplace_id: str) -> dict:
+        return {
+            "reportType": self.listings_stream_name,
+            "marketplaceIds": [marketplace_id],
+            "dataStartTime": CONFIG_START_DATE,
+            "dataEndTime": CONFIG_END_DATE,
+        }
+
+    @HttpMocker()
+    def test_given_listings_report_without_listing_id_column_when_read_then_it_is_refused_and_the_other_marketplace_is_synced(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        With several marketplaces the primary key of a listings stream is `listing-id` and `marketplaceId`. A report
+        that Amazon returns with other column names has no `listing-id`, so its rows would have no key. The stream
+        refuses that report: no row of it is emitted, the error names the stream, the marketplace and the columns it
+        found, and the cursor of that marketplace does not move, so the next sync requests the period again. The
+        marketplace whose report has the column is read and keeps its progress.
+        """
+        http_mocker.clear_all_matchers()
+        self._mock_report(
+            http_mocker, self.listings_stream_name, self._listings_request_body(self.us_marketplace_id), document=self.listings_document
+        )
+        self._mock_report(
+            http_mocker,
+            self.listings_stream_name,
+            self._listings_request_body(self.ca_marketplace_id),
+            document=self.listings_document_with_other_column_names,
+        )
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = read_output(
+            config_builder=config().with_additional_marketplaces(["CA"]),
+            stream_name=self.listings_stream_name,
+            sync_mode=SyncMode.incremental,
+            expecting_exception=True,
+        )
+
+        assert [record.record.data["listing-id"] for record in output.records] == ["0101ABCDEFG", "0102ABCDEFG"]
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: 2}
+        refusals = [error.trace.error for error in output.errors if "has no listing-id column" in error.trace.error.message]
+        assert refusals
+        for refusal in refusals:
+            assert refusal.failure_type == FailureType.config_error
+            assert self.listings_stream_name in refusal.message
+            assert f"the marketplace {self.ca_marketplace_id}" in refusal.message
+            assert "nom-de-l-article, description-de-l-article, numero-de-l-offre, sku-du-vendeur, prix, quantite" in refusal.message
+        cursors = self._cursors_per_marketplace(output)
+        assert pendulum.parse(cursors[self.us_marketplace_id][self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+        # A marketplace that has read nothing has no cursor or the start date as its cursor.
+        cursor_of_refused_marketplace = cursors.get(self.ca_marketplace_id, {}).get(self.cursor_field, CONFIG_START_DATE)
+        assert pendulum.parse(cursor_of_refused_marketplace) == pendulum.parse(CONFIG_START_DATE)
+
+    @HttpMocker()
+    def test_given_listings_report_with_byte_order_mark_when_read_then_it_is_not_refused(self, http_mocker: HttpMocker) -> None:
+        """
+        The decoder reads a report as ISO-8859-1, so the byte order mark of a UTF-8 report ends up in the name of its
+        first column. `listing-id` is not the first column of a listings report, so the report still has it and is read.
+        """
+        http_mocker.clear_all_matchers()
+        for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id):
+            self._mock_report(
+                http_mocker,
+                self.listings_stream_name,
+                self._listings_request_body(marketplace_id),
+                document="\ufeff" + self.listings_document,
+            )
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(self.listings_stream_name, config().with_additional_marketplaces(["CA"]))
+
+        assert len(output.errors) == 0
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: 2, self.ca_marketplace_id: 2}
+        assert all(record.record.data["listing-id"] for record in output.records)
+        assert all("item-name" not in record.record.data for record in output.records)
+
+    @HttpMocker()
+    def test_given_single_marketplace_when_listings_report_has_no_listing_id_column_then_it_is_read_as_before(
+        self, http_mocker: HttpMocker
+    ) -> None:
+        """
+        A source with a single marketplace does not refuse a listings report: it emits its rows as it did before
+        `additional_marketplaces` existed, with the columns the report has, and moves its cursor.
+        """
+        http_mocker.clear_all_matchers()
+        self._mock_report(
+            http_mocker,
+            self.listings_stream_name,
+            self._listings_request_body(self.us_marketplace_id),
+            document=self.listings_document_with_other_column_names,
+        )
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(self.listings_stream_name, config())
+
+        assert len(output.errors) == 0
+        assert [record.record.data["numero-de-l-offre"] for record in output.records] == ["0101ABCDEFG", "0102ABCDEFG"]
+        assert all("listing-id" not in record.record.data for record in output.records)
+        state = output.most_recent_state.stream_state.__dict__
+        assert pendulum.parse(state[self.cursor_field]) == pendulum.parse(CONFIG_END_DATE)
+
+    @HttpMocker()
+    def test_given_listings_row_with_an_empty_listing_id_when_read_then_it_is_emitted(self, http_mocker: HttpMocker) -> None:
+        """
+        Only a report without the `listing-id` column is refused. A row whose `listing-id` is empty is a row Amazon has
+        sent for that marketplace. It is emitted as it is, as a source with a single marketplace emits it.
+        """
+        document_with_an_empty_listing_id = (
+            "item-name\titem-description\tlisting-id\tseller-sku\tprice\tquantity\nBook\tA book\t\tSKU-1\t10.00\t5\n"
+        )
+        http_mocker.clear_all_matchers()
+        self._mock_report(
+            http_mocker, self.listings_stream_name, self._listings_request_body(self.us_marketplace_id), document=self.listings_document
+        )
+        self._mock_report(
+            http_mocker,
+            self.listings_stream_name,
+            self._listings_request_body(self.ca_marketplace_id),
+            document=document_with_an_empty_listing_id,
+        )
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(self.listings_stream_name, config().with_additional_marketplaces(["CA"]))
+
+        assert len(output.errors) == 0
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: 2, self.ca_marketplace_id: 1}
+        (row_of_ca,) = [record.record.data for record in output.records if record.record.data["marketplaceId"] == self.ca_marketplace_id]
+        assert "listing-id" in row_of_ca and not row_of_ca["listing-id"]
+        assert row_of_ca["seller-sku"] == "SKU-1"
+
+    @pytest.mark.parametrize(
+        "document",
+        [
+            pytest.param("", id="empty_document"),
+            pytest.param("nom-de-l-article\tdescription-de-l-article\tnumero-de-l-offre\n", id="other_column_names_and_no_rows"),
+        ],
+    )
+    @HttpMocker()
+    def test_given_listings_report_without_rows_when_read_then_it_is_not_refused(self, http_mocker: HttpMocker, document: str) -> None:
+        """A report without rows has nothing that could be loaded without a key, whatever its header is."""
+        http_mocker.clear_all_matchers()
+        self._mock_report(
+            http_mocker, self.listings_stream_name, self._listings_request_body(self.us_marketplace_id), document=self.listings_document
+        )
+        self._mock_report(http_mocker, self.listings_stream_name, self._listings_request_body(self.ca_marketplace_id), document=document)
+        self._mock_auth_and_report_lookup(http_mocker)
+
+        output = self._read(self.listings_stream_name, config().with_additional_marketplaces(["CA"]))
+
+        assert len(output.errors) == 0
+        assert self._records_per_marketplace(output) == {self.us_marketplace_id: 2}
 
     @pytest.mark.parametrize(
         "report_without_data",

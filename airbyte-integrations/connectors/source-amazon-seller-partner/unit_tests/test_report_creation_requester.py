@@ -917,31 +917,125 @@ class TestSendRequest:
         assert result.json()["reportId"] == "rpt-new"
 
     @pytest.mark.parametrize(
-        "config, report_options, expected_report_id, expected_lookups",
+        "config, report_type, report_options, request_defines_report_options, expected_report_id, expected_lookups",
         [
             pytest.param(
-                _SEVERAL_MARKETPLACES, {"MarketplaceId": "A2EUQ1WTGCTBG2"}, "rpt-new", 0, id="several_marketplaces_with_the_option"
+                _SEVERAL_MARKETPLACES,
+                "GET_XML_BROWSE_TREE_DATA",
+                {"MarketplaceId": "A2EUQ1WTGCTBG2"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_with_the_marketplace_option",
             ),
-            pytest.param(_SEVERAL_MARKETPLACES, {"reportPeriod": "WEEK"}, "rpt-existing", 1, id="several_marketplaces_with_another_option"),
-            pytest.param(_SEVERAL_MARKETPLACES, None, "rpt-existing", 1, id="several_marketplaces_without_options"),
             pytest.param(
-                {"marketplace_ids": ["A2EUQ1WTGCTBG2"]}, {"MarketplaceId": "A2EUQ1WTGCTBG2"}, "rpt-existing", 1, id="single_marketplace"
+                _SEVERAL_MARKETPLACES,
+                "GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT",
+                {"reportPeriod": "WEEK"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_with_another_option",
             ),
-            pytest.param({}, {"MarketplaceId": "A2EUQ1WTGCTBG2"}, "rpt-existing", 1, id="config_without_marketplaces"),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                {"dateGranularity": "DAY", "asinGranularity": "PARENT"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_daily_sales_and_traffic",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                {"dateGranularity": "MONTH", "asinGranularity": "PARENT"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_monthly_sales_and_traffic",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                None,
+                False,
+                "rpt-new",
+                0,
+                id="several_marketplaces_sales_and_traffic_by_date_which_sends_no_options",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_LEDGER_DETAIL_VIEW_DATA",
+                None,
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_stream_with_report_options_and_none_set",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_LEDGER_DETAIL_VIEW_DATA",
+                {"aggregateByLocation": "COUNTRY"},
+                False,
+                "rpt-new",
+                0,
+                id="several_marketplaces_options_in_the_request_only",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+                None,
+                False,
+                "rpt-existing",
+                1,
+                id="several_marketplaces_report_without_options",
+            ),
+            pytest.param(
+                {"marketplace_ids": ["A2EUQ1WTGCTBG2"]},
+                "GET_XML_BROWSE_TREE_DATA",
+                {"MarketplaceId": "A2EUQ1WTGCTBG2"},
+                True,
+                "rpt-existing",
+                1,
+                id="single_marketplace",
+            ),
+            pytest.param(
+                {"marketplace_ids": ["A2EUQ1WTGCTBG2"]},
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                None,
+                True,
+                "rpt-existing",
+                1,
+                id="single_marketplace_sales_and_traffic",
+            ),
+            pytest.param(
+                {},
+                "GET_XML_BROWSE_TREE_DATA",
+                {"MarketplaceId": "A2EUQ1WTGCTBG2"},
+                True,
+                "rpt-existing",
+                1,
+                id="config_without_marketplaces",
+            ),
         ],
     )
-    def test_request_that_selects_its_marketplace_by_report_option_creates_its_report_with_several_marketplaces(
-        self, config, report_options, expected_report_id, expected_lookups
+    def test_request_with_report_options_creates_its_report_with_several_marketplaces(
+        self, config, report_type, report_options, request_defines_report_options, expected_report_id, expected_lookups
     ):
         """
-        GET /reports does not return the report options of a report. With several marketplaces, the browse tree report
-        names its marketplace in the `MarketplaceId` report option, so an existing report of the same type, period and
-        marketplace may be the tree of another one: one a source with that single marketplace has created without
-        the option. Such a request always creates its report. A source with a single marketplace reuses as before.
+        GET /reports does not return the report options of a report. So with several marketplaces, an existing report of
+        the same type, period and marketplace can be one that was created with other options: the browse tree of
+        another marketplace, the monthly Sales and Traffic report for the daily one, which has the same report type, or
+        a report with another granularity. A request that has report options always creates its report, without looking
+        for one. So does a request of a stream that takes its report options from the configuration when none are set,
+        and a request of GET_SALES_AND_TRAFFIC_REPORT_BY_DATE, which sends no options but has the report type of the
+        two streams that send them: the existing report can have been created with options. A report of a type without
+        options is still reused, and a source with a single marketplace reuses as before.
         """
         requester = _make_requester(config=config)
         body = {
-            "reportType": "GET_XML_BROWSE_TREE_DATA",
+            "reportType": report_type,
             "dataStartTime": "2023-01-01T00:00:00Z",
             "dataEndTime": "2023-01-30T00:00:00Z",
             "marketplaceIds": ["A2EUQ1WTGCTBG2"],
@@ -949,9 +1043,13 @@ class TestSendRequest:
         if report_options is not None:
             body["reportOptions"] = report_options
         requester._request_body_json.return_value = body
+        # The request as the manifest defines it, before its values are evaluated for a sync.
+        requester.request_body_json = {"reportType": report_type}
+        if request_defines_report_options:
+            requester.request_body_json["reportOptions"] = "{{ the options of the stream }}"
         # A report in progress for exactly the requested type, period and marketplace.
         existing_report = _make_report(
-            report_id="rpt-existing", report_type="GET_XML_BROWSE_TREE_DATA", status="IN_PROGRESS", marketplace_ids=["A2EUQ1WTGCTBG2"]
+            report_id="rpt-existing", report_type=report_type, status="IN_PROGRESS", marketplace_ids=["A2EUQ1WTGCTBG2"]
         )
         requester._http_client.send_request.return_value = (None, _make_get_reports_response([existing_report]))
 
