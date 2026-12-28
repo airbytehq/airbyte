@@ -916,29 +916,54 @@ class _SellerConnection(_ExistingConnection):
     """The tests of a connection that has the order streams of a Seller source."""
 
     def test_given_orders_and_items_of_several_pages_when_read_then_every_page_is_read(self) -> None:
-        """Amazon returns the orders of a request, and the items of an order, in pages. Every page is requested and read once."""
+        """
+        Amazon returns the orders of a request, and the items of an order, in pages, and names the next page in each
+        answer. The orders of a period are read twice, by the stream of the orders and by the stream of their items,
+        which reads them as its parent. Each of the two reads has to request the first page and then every page an
+        answer names, and every page of the items of every order has to be requested once.
+        """
         order_streams = [name for name in ("Orders", "OrderItems", *NON_AMAZON_STREAMS) if name in _streams(self.connection)]
         assert "Orders" in order_streams and "OrderItems" in order_streams
         connection = dataclasses.replace(self.connection, selected_streams=tuple(order_streams))
         pages = 3
+        page_tokens = [None, *(f"page-{page}" for page in range(2, pages + 1))]
 
         sync = _sync(self._requests_mock, connection, pages=pages)
 
         assert sync.errors == []
         assert sync.completed_streams == sync.stream_names
-        for name in order_streams:
-            marketplaces = connection.marketplaces_of(name)
-            orders = {record["AmazonOrderId"] for record in sync.records(name)} if "Items" not in name else None
-            if orders is not None:
-                assert len(sync.records(name)) == len(orders) == pages * len(marketplaces) * len(sync.requests(name)) // pages, name
-            else:
-                # Every order of every page of orders has an item on every page of its items.
-                parent = name.replace("OrderItems", "Orders")
-                assert len(sync.records(name)) == pages * len(sync.records(parent)), name
-                assert len({record["OrderItemId"] for record in sync.records(name)}) == len(sync.records(name)), name
-        operations = Counter(json.loads(request)["operation"] for request in sync.api.http_requests)
-        orders_read = sum(len(sync.records(name)) for name in order_streams if "Items" not in name)
-        assert operations["getOrderItems"] == pages * orders_read
+        http_requests = [json.loads(request) for request in sync.api.http_requests]
+        orders_of_the_connection = []
+        for orders_stream, items_stream in (("Orders", "OrderItems"), NON_AMAZON_STREAMS):
+            if orders_stream not in order_streams:
+                continue
+            marketplaces = connection.marketplaces_of(orders_stream)
+            pages_requested = Counter(
+                request.get("NextToken")
+                for request in http_requests
+                if request["operation"] == "getOrders" and request["MarketplaceIds"] == ",".join(marketplaces)
+            )
+            assert pages_requested == {page_token: 2 for page_token in page_tokens}, orders_stream
+            # What the fake returns for a sync without state: one order per marketplace on every page.
+            orders = sorted(
+                f"order-{marketplace_id}-{START_DATE:%Y%m%d%H%M%S}" + (f"-page-{page}" if page > 1 else "")
+                for marketplace_id in marketplaces
+                for page in range(1, pages + 1)
+            )
+            assert sorted(record["AmazonOrderId"] for record in sync.records(orders_stream)) == orders, orders_stream
+            item_pages_requested = Counter(
+                (request["itemsOf"], request.get("NextToken"))
+                for request in http_requests
+                if request["operation"] == "getOrderItems" and request["itemsOf"] in orders
+            )
+            assert item_pages_requested == {(order, page_token): 1 for order in orders for page_token in page_tokens}, items_stream
+            items = sorted(
+                f"item-of-{order}" if page == 1 else f"item-{page}-of-{order}" for order in orders for page in range(1, pages + 1)
+            )
+            assert sorted(record["OrderItemId"] for record in sync.records(items_stream)) == items, items_stream
+            orders_of_the_connection.extend(orders)
+        operations = Counter(request["operation"] for request in http_requests)
+        assert operations["getOrderItems"] == pages * len(orders_of_the_connection)
         assert sync.requests_without_records() == []
         assert sync.requests_not_sent() == []
 

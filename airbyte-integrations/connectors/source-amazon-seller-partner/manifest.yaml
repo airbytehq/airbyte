@@ -794,6 +794,12 @@ definitions:
     type: CustomTransformation
     class_name: source_declarative_manifest.components.ReportColumnRequirement
     column: listing-id
+  # A report that has the column can still have rows without a value in it. They are emitted, and the streams of a source
+  # with several marketplaces log one warning for such a report, because these rows share a key within their marketplace.
+  listing_id_warning:
+    type: CustomRecordFilter
+    class_name: source_declarative_manifest.components.RowsWithoutKeyWarning
+    column: listing-id
   # The listings records have no cursor value, so the end of the requested period is added, as in the streams themselves.
   listings_data_end_time_transformation:
     type: AddFields
@@ -4221,6 +4227,13 @@ streams:
     streams:
       - $ref: "#/definitions/streams/get_merchant_listings_data_back_compat"
         primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
         transformations:
           - $ref: "#/definitions/listing_id_requirement"
             stream_name: GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
@@ -4267,6 +4280,13 @@ streams:
     streams:
       - $ref: "#/definitions/streams/get_merchant_listings_all_data"
         primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_ALL_DATA
         transformations:
           - $ref: "#/definitions/listing_id_requirement"
             stream_name: GET_MERCHANT_LISTINGS_ALL_DATA
@@ -4274,6 +4294,13 @@ streams:
           - $ref: "#/definitions/marketplace_id_transformation"
       - $ref: "#/definitions/streams/get_merchant_listings_data"
         primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_data/retriever"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_data/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_DATA
         transformations:
           - $ref: "#/definitions/listing_id_requirement"
             stream_name: GET_MERCHANT_LISTINGS_DATA
@@ -4281,6 +4308,13 @@ streams:
           - $ref: "#/definitions/marketplace_id_transformation"
       - $ref: "#/definitions/streams/get_merchant_listings_inactive_data"
         primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_INACTIVE_DATA
         transformations:
           - $ref: "#/definitions/listing_id_requirement"
             stream_name: GET_MERCHANT_LISTINGS_INACTIVE_DATA

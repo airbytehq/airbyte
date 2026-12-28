@@ -11,7 +11,7 @@ import time
 from dataclasses import InitVar, dataclass
 from datetime import datetime as dt
 from io import StringIO
-from typing import Any, Callable, Dict, Generator, List, Mapping, MutableMapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Generator, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
 
 import backoff
 import dateparser
@@ -22,6 +22,7 @@ from airbyte_cdk import InterpolatedString
 from airbyte_cdk.models import DestinationSyncMode, FailureType
 from airbyte_cdk.sources.declarative.auth import DeclarativeOauth2Authenticator
 from airbyte_cdk.sources.declarative.decoders.decoder import Decoder
+from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
 from airbyte_cdk.sources.declarative.partition_routers.list_partition_router import ListPartitionRouter
 from airbyte_cdk.sources.declarative.partition_routers.partition_router import PartitionRouter
@@ -438,6 +439,13 @@ class GzipCsvDecoder(Decoder):
         yield from csv.DictReader(StringIO(document), delimiter="\t")
 
 
+def _requested_marketplace_and_period(stream_slice: Optional[Any]) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """The marketplace and the period a report was requested for, as far as its slice has them."""
+    if not isinstance(stream_slice, Mapping):
+        return None, None, None
+    return stream_slice.get("marketplace_id"), stream_slice.get("start_time"), stream_slice.get("end_time")
+
+
 @dataclass
 class ReportColumnRequirement(RecordTransformation):
     """
@@ -448,7 +456,8 @@ class ReportColumnRequirement(RecordTransformation):
     the rows of that marketplace, and the cursor of the marketplace would move past rows that were never loaded with
     a key. So the first row of such a report fails the read of its marketplace: no row of the report is emitted, and
     the period is requested again by the next sync. A report without rows is not checked, and a row whose value for
-    the column is empty is emitted as it is: Amazon has sent it for that marketplace.
+    the column is empty is emitted as it is: Amazon has sent it for that marketplace. `RowsWithoutKeyWarning` counts
+    such rows.
 
     The manifest uses it only for the streams of a source with several marketplaces. A source with a single
     marketplace emits what it emitted before `additional_marketplaces` existed.
@@ -467,17 +476,78 @@ class ReportColumnRequirement(RecordTransformation):
     ) -> None:
         if self.column in record:
             return
-        marketplace_id = (stream_slice.get("marketplace_id") if stream_slice is not None else None) or "unknown"
+        marketplace_id = _requested_marketplace_and_period(stream_slice)[0] or "unknown"
         columns = ", ".join(str(name) for name in record) or "none"
+        if marketplace_id == (config or {}).get("marketplace_id"):
+            what_to_do = (
+                "It is the marketplace selected in Marketplace, so deselect this stream until the report has the English column names."
+            )
+        else:
+            what_to_do = (
+                "Until the report has the English column names, remove this marketplace from Additional Marketplaces "
+                "or deselect this stream."
+            )
         raise AirbyteTracedException(
             failure_type=FailureType.config_error,
             message=(
                 f"The report {self.stream_name} of the marketplace {marketplace_id} has no {self.column} column, so its rows have "
                 f"no primary key. The columns of the report are: {columns}. No row of this report was loaded, and the cursor of "
-                "this marketplace was not moved. Amazon can return this report with other column names, for example in another "
-                "language. To sync without this error, remove this marketplace from Additional Marketplaces or deselect this stream."
+                "this marketplace was not moved. Amazon returns this report in the language of the seller's preference, so check the "
+                "language and the column names of the report. After that preference is changed, Amazon can still return the earlier "
+                f"report for a while. {what_to_do}"
             ),
             internal_message=f"{self.stream_name}: no {self.column} column in the report of the marketplace {marketplace_id}: {columns}",
+        )
+
+
+@dataclass
+class RowsWithoutKeyWarning(RecordFilter):
+    """
+    Logs one warning for a report that has rows without a usable value in the column the primary key is built from.
+
+    A report can have the column and still have rows without a value in it: the cell is empty or has only whitespace,
+    or the row is shorter than the header, so that the decoder has no value for the column at all. Such rows are
+    emitted as they are, see `ReportColumnRequirement`. With the marketplace in the primary key they share a key
+    within their marketplace, so a destination that deduplicates keeps one of them. The warning says how many rows of
+    the report that concerns, by the two cases.
+
+    No record is filtered out. The rows are counted while the records of one report pass through: the CDK calls
+    `filter_records` once for the records of a slice, and a slice of a report stream is one report of one marketplace.
+    So the count is kept in that call, per report and per marketplace, also when the marketplaces are read at the same
+    time. A report that `ReportColumnRequirement` refuses ends at its first row and gets no warning.
+
+    The manifest uses it only for the streams of a source with several marketplaces.
+    """
+
+    column: str = ""
+    stream_name: str = ""
+
+    def filter_records(
+        self,
+        records: Iterable[Mapping[str, Any]],
+        stream_state: Optional[Mapping[str, Any]],
+        stream_slice: Optional[StreamSlice] = None,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        rows_with_an_empty_value = 0
+        rows_without_the_cell = 0
+        for record in records:
+            if self.column in record:
+                value = record[self.column]
+                if value is None:
+                    rows_without_the_cell += 1
+                elif not str(value).strip():
+                    rows_with_an_empty_value += 1
+            yield record
+        if not rows_with_an_empty_value and not rows_without_the_cell:
+            return
+        marketplace_id, start, end = _requested_marketplace_and_period(stream_slice)
+        logger.warning(
+            f"The report {self.stream_name} of the marketplace {marketplace_id or 'unknown'} for the period {start or 'unknown'} to "
+            f"{end or 'unknown'} has {rows_with_an_empty_value + rows_without_the_cell} rows without a usable {self.column}: "
+            f"{rows_with_an_empty_value} with an empty value, and {rows_without_the_cell} that are shorter than the header and have no "
+            f"value for the column. These rows were loaded. Rows without a {self.column} share a primary key within this marketplace, "
+            "so a destination that deduplicates keeps one of them. A sync mode that appends keeps them all."
         )
 
 
@@ -1318,12 +1388,13 @@ class ReportPollingRequester(HttpRequester):
     def _warn_about_cancelled_report_with_a_daily_limit(self, body: Mapping[str, Any], stream_slice: Optional[Any]) -> None:
         if len(self.config.get("marketplace_ids") or []) < 2 or body.get("reportType") != self._REPORT_TYPE_WITH_A_DAILY_LIMIT_PER_SELLER:
             return
-        marketplace_ids = body.get("marketplaceIds") or []
-        if not marketplace_ids and isinstance(stream_slice, Mapping) and stream_slice.get("marketplace_id"):
-            marketplace_ids = [stream_slice.get("marketplace_id")]
+        # What was requested is in the slice. Amazon does not have to return the marketplaces and the period of a report,
+        # and it can list more marketplaces than the one that was requested. The response is used for what the slice lacks.
+        marketplace_id, start, end = _requested_marketplace_and_period(stream_slice)
+        marketplace = marketplace_id or ", ".join(body.get("marketplaceIds") or []) or "unknown"
         logger.warning(
-            f"Amazon cancelled the report {body.get('reportType')} of the marketplace {', '.join(marketplace_ids) or 'unknown'} "
-            f"for the period {body.get('dataStartTime', 'unknown')} to {body.get('dataEndTime', 'unknown')}. "
+            f"Amazon cancelled the report {body.get('reportType')} of the marketplace {marketplace} "
+            f"for the period {start or body.get('dataStartTime') or 'unknown'} to {end or body.get('dataEndTime') or 'unknown'}. "
             "No rows were loaded for this period. Amazon accepts one new request for this report per seller per day, across all "
             "marketplaces, which is one possible cause."
         )
