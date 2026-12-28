@@ -243,9 +243,8 @@ class TestRead:
     @freeze_time(NOW.isoformat())
     def test_given_amazon_returns_the_same_order_item_id_for_every_order_then_the_items_have_different_keys(self, requests_mock):
         """
-        For the Non-Amazon orders with the sales channel "Non-Amazon", Amazon returns "0" as the OrderItemId of every
-        item. A destination that deduplicates keeps one row per primary key, so the items of two such orders must not
-        have the same one.
+        The items of Non-Amazon orders can have the OrderItemId "0". A destination that deduplicates keeps one row per
+        primary key, so the items of two such orders must not have the same one.
         """
         _mock_orders_api(requests_mock, orders_per_marketplace=2, order_item_id="0")
         primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key

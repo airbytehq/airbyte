@@ -97,8 +97,9 @@ class FakeSellingPartnerApi:
     request that creates a report, lists the settlement reports, or lists orders, shipments or financial events. A
     record names the one it was returned for. An item of an order or of a shipment names the request that has last
     returned its order or shipment. The connector reads orders and shipments twice, as a stream and as the parent of
-    the stream of their items, with the same request, and these two reads run in different threads. So an item can
-    name either of the two requests, and what counts is what the request it names asks for, not which one it is.
+    the stream of their items, in different threads. When the two streams read the same period, these are two
+    requests that are the same, so an item can name either of them, and what counts is what the request it names asks
+    for, not which one it is.
 
     `http_requests` describes every request the connector has sent to the API, these and the ones that look for a
     report, wait for it and download it, or read the items of an order or of a shipment, each attempt once. A report is

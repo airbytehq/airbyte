@@ -2710,13 +2710,21 @@ class TestAdditionalMarketplaces:
         assert periods.get(mx_marketplace_id, []) in ([], [(CONFIG_END_DATE, CONFIG_END_DATE)])
 
     def _reports_requested_for_an_added_marketplace(
-        self, requests_mock_, stream_name: str, cursor_field: str, cursor: str, now: str, end_date: Optional[str] = None
+        self,
+        requests_mock_,
+        stream_name: str,
+        cursor_field: str,
+        cursor: str,
+        now: str,
+        end_date: Optional[str] = None,
+        lookback_hours: Optional[int] = None,
     ) -> dict:
         """
         Reads a stream of a US source that has synced CA and now adds MX, on `now`. The marketplaces it has synced, and
-        the cursor they share, are at `cursor`, and the state has the `lookback_window` the CDK saves. Returns the
-        periods of the reports the stream creates, by marketplace. Amazon is the fake of the tests of whole connections,
-        which answers a request of any period.
+        the cursor they share, are at `cursor`, and the state has the `lookback_window` the CDK saves. `lookback_hours`
+        is the Report Stream Lookback Window of the source. Returns the periods of the reports the stream creates, by
+        marketplace and in the order of time. Amazon is the fake of the tests of whole connections, which answers a
+        request of any period.
         """
         mx_marketplace_id = "A1AM78C64UM0Y8"
         marketplace_ids = [self.us_marketplace_id, self.ca_marketplace_id, mx_marketplace_id]
@@ -2732,6 +2740,8 @@ class TestAdditionalMarketplaces:
             "lookback_window": 3600,
         }
         config_builder = config().with_additional_marketplaces(["CA", "MX"])
+        if lookback_hours is not None:
+            config_builder.with_report_stream_lookback_window_in_hours(lookback_hours)
         if end_date:
             config_builder.with_end_date(pendulum.parse(end_date))
         else:
@@ -2748,7 +2758,7 @@ class TestAdditionalMarketplaces:
             assert request["operation"] == "createReport"
             (marketplace_id,) = request["marketplaceIds"]
             periods[marketplace_id] += ((request["dataStartTime"], request["dataEndTime"]),)
-        return periods
+        return {marketplace_id: tuple(sorted(requested)) for marketplace_id, requested in periods.items()}
 
     def test_given_no_lookback_setting_when_marketplace_added_then_it_is_requested_with_the_lookback_of_the_stream(
         self, requests_mock
@@ -2780,6 +2790,32 @@ class TestAdditionalMarketplaces:
 
         assert len(set(periods.values())) == 1
         assert set(periods.values()) <= {(), (("2024-06-15T00:00:00Z", end_date),)}
+
+    def test_given_lookback_setting_and_daily_report_at_the_end_date_when_marketplace_added_then_the_days_of_the_lookback_are_requested(
+        self, requests_mock
+    ) -> None:
+        """
+        The Report Stream Lookback Window of the source applies to an added marketplace as to the others, also at a
+        fixed End Date. With 48 hours, the two days before the day of the shared cursor are requested for it, as for the
+        marketplaces that have reached that cursor before. No day before the lookback is requested: the
+        `lookback_window` of the state adds nothing to it.
+        """
+        end_date = "2024-06-15T23:59:59Z"
+        periods = self._reports_requested_for_an_added_marketplace(
+            requests_mock,
+            "GET_SALES_AND_TRAFFIC_REPORT",
+            "queryEndDate",
+            cursor=end_date,
+            now="2024-06-25T00:00:00Z",
+            end_date=end_date,
+            lookback_hours=48,
+        )
+
+        days_of_the_lookback = (
+            ("2024-06-13T00:00:00Z", "2024-06-13T23:59:59Z"),
+            ("2024-06-14T00:00:00Z", "2024-06-14T23:59:59Z"),
+        )
+        assert periods == dict.fromkeys(periods, days_of_the_lookback)
 
     @HttpMocker()
     def test_given_state_of_first_sync_when_read_again_then_every_marketplace_continues_from_its_cursor(

@@ -455,7 +455,8 @@ class Sync:
 
     def requests(self, stream_name: str) -> List[str]:
         """
-        The requests for data the records of a stream were returned for, each of them once, by what it asks for.
+        The requests for data the records of a stream refer to, each of them once, by what it asks for: its operation
+        and its parameters.
 
         Two streams can send the same request: the shipments are read by FbaInboundShipments and again by
         FbaInboundShipmentItems, which reads them as its parent, and the orders likewise. The fake cannot tell which of
@@ -464,15 +465,24 @@ class Sync:
         """
         return sorted({json.dumps(self.api.request_of(record), sort_keys=True) for record in self.records(stream_name)})
 
-    def requests_without_records(self) -> List[str]:
+    def _requests_sent_and_referred_to(self) -> Tuple[Counter, Counter]:
         """
-        The requests for data of the sync that no stream has emitted a record for. A request counts as often as it was
-        sent, and a stream accounts for each of its requests once. So of two requests that are the same, each has to
-        have led to the records of a stream of its own, and a request that a stream sends twice is left over.
+        How often each request for data was sent, and how many streams have records that refer to it. A stream counts
+        once for a request, however many records it has of it.
         """
         sent = Counter(json.dumps(request, sort_keys=True) for request in self.api.requests)
-        with_records = Counter(request for stream_name in self._records for request in self.requests(stream_name))
-        return sorted((sent - with_records).elements())
+        referred_to = Counter(request for stream_name in self._records for request in self.requests(stream_name))
+        return sent, referred_to
+
+    def requests_without_records(self) -> List[str]:
+        """The requests for data that were sent more often than there are streams whose records refer to them."""
+        sent, referred_to = self._requests_sent_and_referred_to()
+        return sorted((sent - referred_to).elements())
+
+    def requests_not_sent(self) -> List[str]:
+        """The requests for data that the records of more streams refer to than were sent."""
+        sent, referred_to = self._requests_sent_and_referred_to()
+        return sorted((referred_to - sent).elements())
 
     def http_requests(self) -> Dict[str, int]:
         """Every request of the sync as the fake describes it, with the number of times it was sent."""
@@ -663,9 +673,15 @@ class _ExistingConnection:
             # No marketplace is left without a cursor, and there is no cursor of anything else.
             if _is_incremental(stream):
                 assert sorted(_cursors(sync.state(name)), key=str) == sorted(self.marketplaces_with_a_cursor(name), key=str), name
-        # Every request for data has led to records of a stream: none was sent in vain or twice, and no report was left
-        # unread.
+        # For each request for data, described by its operation and parameters, the number of times it was sent is the
+        # number of streams whose records refer to it. So none is sent in vain or once more than the streams need, no
+        # report is left unread, and no stream has its records from a request that only another stream has sent. This
+        # is a comparison of numbers: of two requests that are the same, it does not tell which one a record came from,
+        # and a stream counts once however many records it has. The requests that look for a report, wait for it and
+        # download it are not counted here. The test of the state kept compares every HTTP request, as the fake
+        # describes it, and the number of times it is sent with 7.0.6.
         assert sync.requests_without_records() == []
+        assert sync.requests_not_sent() == []
 
     def assert_same(self, sync: Sync, expected: Sync, stream_name: str) -> None:
         """A stream has sent the same requests, emitted the same records and ended with the same state as in another sync."""
