@@ -275,8 +275,10 @@ def test_rate_limit_is_retried(requests_mock):
     assert len(_searches(requests_mock)) == 2
 
 
-def test_server_error_is_retried(requests_mock):
-    requests_mock.get(SEARCH, [{"status_code": 502}, {"json": _google_page("airbyte connectors", range(1, 2))}])
+@pytest.mark.parametrize("status_code", [500, 502, 503, 504])
+@pytest.mark.parametrize("body", [{}, {"json": {"error": "Something went wrong."}}], ids=["empty", "error-body"])
+def test_server_error_is_retried(requests_mock, body, status_code):
+    requests_mock.get(SEARCH, [{"status_code": status_code, **body}, {"json": _google_page("airbyte connectors", range(1, 2))}])
     output = _read("organic_results")
 
     assert not output.errors

@@ -71,6 +71,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-12-26 | | New Source: SearchApi |
+| 0.1.0 | 2026-12-26 | [94645](https://github.com/airbytehq/airbyte/pull/94645) | New Source: SearchApi |
 
 </details>

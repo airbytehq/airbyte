@@ -74,6 +74,12 @@ definitions:
           action: RATE_LIMITED
           http_codes: [429]
           error_message: SearchApi rate limit reached; retrying after the wait it asks for.
+        # Before the `error` predicate below: the CDK checks these filters before
+        # its default retries, and a 5xx body can carry an `error` too.
+        - type: HttpResponseFilter
+          action: RETRY
+          http_codes: [500, 502, 503, 504]
+          error_message: SearchApi is temporarily unavailable; retrying.
         # SearchApi answers HTTP 200 with an `error` sentence when the search
         # itself failed. "Google didn't return any results." is the one case
         # that means zero results; anything else is a failure.
