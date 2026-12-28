@@ -88,13 +88,15 @@ spec:
           source for it. Orders are then requested for all these marketplaces, and reports
           once per marketplace. Add only marketplaces in which the account sells: for a
           marketplace without data, the report streams request its whole period again on
-          every sync. Adding the first marketplace here, or removing the last one, changes
-          the primary key of the four GET_MERCHANT_LISTINGS streams and of
-          GET_XML_BROWSE_TREE_DATA. If a connection syncs one of them with deduplication,
-          select Refresh source schema on that connection right after you save the source,
-          before its next sync. With more than one marketplace, a sync that runs before the
-          refresh fails with a configuration error, so that the rows of one marketplace
-          cannot overwrite the rows of another.
+          every sync. Going from one marketplace to several, or back, changes the primary
+          key of the four GET_MERCHANT_LISTINGS streams and of GET_XML_BROWSE_TREE_DATA.
+          Marketplaces count by their ID, so GB and UK are one. If a connection syncs one of
+          these streams with deduplication, select Refresh source schema on that connection
+          right after you save the source, before its next sync. With several marketplaces,
+          a sync that still has the old key of one field fails with a configuration error,
+          so that the rows of one marketplace cannot overwrite the rows of another. A key
+          that was set to something else through the API is not checked: make sure it
+          contains marketplaceId.
         type: array
         items:
           type: string
@@ -980,7 +982,7 @@ definitions:
         schema:
           $ref: "#/schemas/order_items"
 
-    # Orders that were not placed on an Amazon store, such as Multi-Channel Fulfillment orders, belong to the Non-Amazon
+    # Orders that were not placed on Amazon, such as Multi-Channel Fulfillment orders, belong to the Non-Amazon
     # marketplace. Amazon names A2ZV50J4W1RKNI as the non-Amazon-selling marketplace id of the United States, in a note
     # on Supply Chain Portal listings: https://developer.amazonservices.com/amazon-multi-channel-fulfillment-mcf-api
     # That page says nothing about orders, and Amazon does not document the marketplace for the Orders API. That the
@@ -4219,8 +4221,8 @@ streams:
     streams:
       - $ref: "#/definitions/streams/get_xml_browse_tree_data"
         primary_key: ["browseNodeId", "marketplaceId"]
-        # Amazon takes the store of this report from the `MarketplaceId` report option, not from `marketplaceIds`, and
-        # returns the seller's default store without it:
+        # Amazon takes the marketplace of this report from the `MarketplaceId` report option, not from `marketplaceIds`,
+        # and returns the tree of the seller's default marketplace without it:
         # https://developer-docs.amazon.com/sp-api/docs/report-type-values-browse-tree
         # So with several marketplaces each report names the marketplace of its slice. With a single marketplace the
         # request stays as it was, without `reportOptions`.

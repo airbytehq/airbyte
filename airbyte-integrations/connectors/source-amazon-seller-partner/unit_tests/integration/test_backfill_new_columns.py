@@ -243,7 +243,7 @@ def _requests_that_continue(connection: Connection, stream_name: str) -> List[st
     """
     What a stream of a connection has to request when it continues from its saved state: what 7.0.6 requests, once for
     each marketplace the stream is requested for. Orders are requested for all marketplaces at once. With several
-    marketplaces, the browse tree report names the store in a report option, which Amazon takes it from.
+    marketplaces, the browse tree report names its marketplace in a report option, which Amazon takes it from.
     """
     marketplace_ids = connection.marketplaces_of(stream_name)
     requests = []
@@ -277,8 +277,8 @@ def _http_requests_that_continue(connection: Connection) -> Dict[str, int]:
     """
     Every request a connection has to send when its streams continue from their saved state: the requests of 7.0.6,
     once for each marketplace a report is requested for. The orders of all marketplaces are requested at once, and
-    each of them has an order with its items. With several marketplaces, the browse tree report names the store in a
-    report option, and the connector does not look for an existing report of it.
+    each of them has an order with its items. With several marketplaces, the browse tree report names its marketplace
+    in a report option, and the connector does not look for an existing report of it.
 
     A connection that syncs a part of the streams of 7.0.6 has to send the requests of these streams. A request for a
     token belongs to no stream. How many of them a connection sends depends on the streams it has, so they are
@@ -453,20 +453,26 @@ class Sync:
             for record in records
         )
 
-    def _numbers_of_requests(self, stream_name: str) -> List[int]:
-        return sorted({self.api.number_of(record) for record in self.records(stream_name)})
-
     def requests(self, stream_name: str) -> List[str]:
         """
-        The requests for data the records of a stream were returned for. A request counts once, however many records
-        it has returned, and a request that was sent twice counts twice.
+        The requests for data the records of a stream were returned for, each of them once, by what it asks for.
+
+        Two streams can send the same request: the shipments are read by FbaInboundShipments and again by
+        FbaInboundShipmentItems, which reads them as its parent, and the orders likewise. The fake cannot tell which of
+        the two requests an item belongs to, see `FakeSellingPartnerApi`, so the number of the request a record names
+        is not looked at here, only what that request asks for.
         """
-        return sorted(json.dumps(self.api.requests[number], sort_keys=True) for number in self._numbers_of_requests(stream_name))
+        return sorted({json.dumps(self.api.request_of(record), sort_keys=True) for record in self.records(stream_name)})
 
     def requests_without_records(self) -> List[str]:
-        """The requests for data of the sync that no stream has emitted a record for."""
-        with_records = {number for stream_name in self._records for number in self._numbers_of_requests(stream_name)}
-        return [json.dumps(request, sort_keys=True) for number, request in enumerate(self.api.requests) if number not in with_records]
+        """
+        The requests for data of the sync that no stream has emitted a record for. A request counts as often as it was
+        sent, and a stream accounts for each of its requests once. So of two requests that are the same, each has to
+        have led to the records of a stream of its own, and a request that a stream sends twice is left over.
+        """
+        sent = Counter(json.dumps(request, sort_keys=True) for request in self.api.requests)
+        with_records = Counter(request for stream_name in self._records for request in self.requests(stream_name))
+        return sorted((sent - with_records).elements())
 
     def http_requests(self) -> Dict[str, int]:
         """Every request of the sync as the fake describes it, with the number of times it was sent."""
@@ -533,10 +539,10 @@ def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[
     and the marketplace of every report that stream asks for. The connector must use none of them. One is the report of
     an earlier sync, which is done. For a source with several marketplaces there are more, all in progress. One was
     asked for by another application, for one more marketplace: it has the rows of that marketplace as well. One does
-    not name its marketplaces, so Amazon lists it for each of them. And for a report that names its store in a report
-    option, as the browse tree report does, one is for exactly that marketplace: a source with that single marketplace
-    has asked for it without the option, so it is the tree of another store. A source with one marketplace uses reports
-    in progress as 7.0.6 does, so they are not listed for it.
+    not name its marketplaces, so Amazon lists it for each of them. And for a report that names its marketplace in a
+    report option, as the browse tree report does, one is for exactly that marketplace: a source with that single
+    marketplace has asked for it without the option, so it is the tree of another one. A source with one marketplace
+    uses reports in progress as 7.0.6 does, so they are not listed for it.
     """
     reports = {}
     for request in first_sync.reports():
@@ -553,7 +559,8 @@ def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[
             reports[f"without-marketplaces-{name}"] = in_progress
             if "MarketplaceId" in request.get("reportOptions", {}):
                 reports[f"without-report-option-{name}"] = {**in_progress, "marketplaceIds": request["marketplaceIds"]}
-    return [{"reportId": report_id, **report} for report_id, report in reports.items()]
+    # In an order that does not depend on the order in which the threads of the first sync have sent their requests.
+    return [{"reportId": report_id, **report} for report_id, report in sorted(reports.items())]
 
 
 class _ExistingConnection:
@@ -656,7 +663,8 @@ class _ExistingConnection:
             # No marketplace is left without a cursor, and there is no cursor of anything else.
             if _is_incremental(stream):
                 assert sorted(_cursors(sync.state(name)), key=str) == sorted(self.marketplaces_with_a_cursor(name), key=str), name
-        # Every request for data has led to records of a stream: none was sent in vain, and no report was left unread.
+        # Every request for data has led to records of a stream: none was sent in vain or twice, and no report was left
+        # unread.
         assert sync.requests_without_records() == []
 
     def assert_same(self, sync: Sync, expected: Sync, stream_name: str) -> None:
@@ -685,8 +693,9 @@ class _ExistingConnection:
                 # A stream this version adds has no state yet, and reads as in a first sync.
                 self.assert_same(sync, first_sync, name)
                 continue
-            # The stream sends the requests of 7.0.6, nothing more and nothing less, for each of its marketplaces. A
-            # request that is sent twice counts twice.
+            # The stream sends the requests of 7.0.6, nothing more and nothing less, for each of its marketplaces. How
+            # often a request is sent is compared for the whole connection, here below and in
+            # `assert_every_stream_is_read`.
             assert sync.requests(name) == _requests_that_continue(self.connection, name), name
             if not self.continues_from_saved_state(name):
                 continue

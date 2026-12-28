@@ -695,7 +695,7 @@ class TestPartitionsAndState:
 
         names = [stream["name"] for stream in streams]
         assert "GET_AFN_INVENTORY_DATA" in names and "GET_VENDOR_SALES_REPORT" in names
-        # With several marketplaces, Amazon takes the store of the browse tree report from this report option.
+        # With several marketplaces, Amazon takes the marketplace of the browse tree report from this report option.
         assert with_marketplace_report_option == ["GET_XML_BROWSE_TREE_DATA"]
 
     def test_fulfillment_inbound_streams_always_take_the_marketplace_of_region(self, listed_streams):
@@ -893,6 +893,9 @@ class TestKeyOfOneMarketplaceIsRefused:
             pytest.param(["US"], ["browseNodeId"], DestinationSyncMode.append_dedup, id="marketplace_of_region_added_again"),
             pytest.param(["CA"], ["browseNodeId", "marketplaceId"], DestinationSyncMode.append_dedup, id="key_with_the_marketplace"),
             pytest.param(["CA"], ["marketplaceId", "browseNodeId"], DestinationSyncMode.append_dedup, id="key_chosen_by_the_user"),
+            # The router refuses the key of one field the connection was set up with. It does not judge any other key,
+            # so a key that was set through the API has to name the marketplace by itself.
+            pytest.param(["CA"], ["browseNodeId", "dataEndTime"], DestinationSyncMode.append_dedup, id="key_without_the_marketplace"),
             pytest.param(["CA"], ["browseNodeId"], DestinationSyncMode.append, id="append"),
             pytest.param(["CA"], ["browseNodeId"], DestinationSyncMode.overwrite, id="overwrite"),
         ],
@@ -905,6 +908,18 @@ class TestKeyOfOneMarketplaceIsRefused:
         stream_names = [stream.name for stream in source.streams(source._config)]
 
         assert stream_names == list(_primary_keys(config))
+
+    @pytest.mark.parametrize("primary_key", [None, []], ids=["no_primary_key", "empty_primary_key"])
+    def test_given_no_primary_key_then_the_catalog_is_left_to_the_platform(self, primary_key):
+        """
+        The Airbyte protocol requires a primary key for a destination sync mode that deduplicates, so a catalog without
+        one is not valid, and the platform does not send it. The router has no key to compare and leaves such a catalog
+        to the platform and the destination, which are the ones to refuse it.
+        """
+        config = _config("US", ["CA"])
+        source = get_source_with_catalog(config=config, catalog=_configured_catalog("GET_XML_BROWSE_TREE_DATA", primary_key))
+
+        assert "GET_XML_BROWSE_TREE_DATA" in [stream.name for stream in source.streams(source._config)]
 
     @pytest.mark.parametrize("stream_name", ["GET_AFN_INVENTORY_DATA", "Orders", "OrderItems"])
     def test_given_several_marketplaces_then_a_stream_whose_key_does_not_change_is_not_refused(self, stream_name):

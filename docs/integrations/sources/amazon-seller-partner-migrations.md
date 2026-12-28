@@ -4,77 +4,84 @@ import MigrationGuide from '@site/static/_migration_guides_upgrade_guide.md';
 
 ## Upgrading to 8.0.0
 
-Version 8.0.0 adds a column with the marketplace to most streams, and three optional settings. **Most users don't have to do anything.** Your connections keep syncing from where they are. The requests, the state, and the primary keys of your streams stay the same, and nothing has to be cleared or reset.
+**Most connections need no action to keep syncing.** Version 8.0.0 adds a field with the marketplace to most streams, and two optional settings, **Additional Marketplaces** and **Include Non-Amazon Orders**. The setting that was called **AWS Region** is now called **Marketplace**, and its saved value stays the same. This version has a migration notice because Airbyte can backfill new fields automatically, and for this connector that means reading a lot of history again. No stream has to be cleared for this upgrade.
 
-On Airbyte Cloud, a source is upgraded automatically on the date in the upgrade notice, unless you upgrade it earlier. On a self-managed instance, it's upgraded when you upgrade the connector.
+On Airbyte Cloud, sources that are still on version 7 are upgraded automatically after the date in the upgrade notice, so prepare before that date. On a self-managed instance, a source gets the major version when you accept it.
 
-Before that, look at two settings on the **Settings** tab of each connection of this source. Only these two cases need something from you:
+Before the upgrade, open **Settings** on each connection that uses this source and look at **Detect and propagate schema changes** and **Backfill new or renamed columns**. Two cases need something from you:
 
-- **Backfill new or renamed columns is switched on, and Detect and propagate schema changes is set to one of its two Propagate options.** Switch **Backfill new or renamed columns** off before the upgrade. Otherwise the first sync that detects the new column reads almost every stream again from your **Start Date**, which can take days. Airbyte doesn't switch this setting on by itself, so a connection has it only if someone enabled it. The next section has the details and a second way.
-- **Detect and propagate schema changes is set to Stop future syncs.** Airbyte pauses such a connection when it detects the new columns, as it does for any schema change. Review the change on the **Schema** tab of the connection and enable the connection again.
+- **Propagate field changes only** or **Propagate all field and stream changes**, with **Backfill new or renamed columns** switched on. Switch **Backfill new or renamed columns** off and select **Save changes** before the upgrade. Otherwise the first sync that detects the new field reads every incremental stream that gets it again from your **Start Date**, which can take days. Airbyte doesn't switch this setting on by itself, so a connection has it only if someone enabled it. The next section has the details and a second way.
+- **Stop future syncs.** Airbyte pauses the connection when it detects the new fields, as it does for any schema change. Open the **Schema** tab, select **Review changes**, look at the changes in the **Refreshed source schema** dialog, select **OK**, and then **Save changes**. If Airbyte asks whether to clear the streams, skip that. Then enable the connection again.
 
-In every other connection the new columns appear by themselves or after a schema refresh, see [How the new columns reach a connection](#how-the-new-columns-reach-a-connection).
+A connection set to **Approve all changes myself** keeps syncing the fields it had until you [apply the new ones](#how-the-new-fields-reach-a-connection).
 
 ### If Backfill new or renamed columns is switched on
 
-This concerns a connection only if both of these connection settings are set:
+The automatic backfill of the new fields depends on both of these connection settings:
 
 - **Backfill new or renamed columns** is switched on.
 - **Detect and propagate schema changes** is **Propagate field changes only** or **Propagate all field and stream changes**. With **Approve all changes myself** or **Stop future syncs**, Airbyte doesn't run a backfill.
 
-**What happens if you do nothing.** In the first sync in which Airbyte detects the new column, every stream that gets the column and is synced incrementally is read again from your **Start Date**. That's what this [setting](/platform/using-airbyte/schema-change-management#backfill-new-or-renamed-columns-connection-setting) does for any new column. For this connector it's a long sync, because almost every stream gets the column:
+**What happens if you do nothing.** In the first sync in which Airbyte detects the new field and adds it by itself, every stream of the connection that gets the field and is synced incrementally is read again from your **Start Date**. That's what [Backfill new or renamed columns](/platform/using-airbyte/schema-change-management#backfill-new-or-renamed-columns-connection-setting) does for any new field. A connection that syncs only `Orders` gets no new field, and nothing is read again. A connection that syncs `OrderItems` reads its orders again. For most connections of this connector it's a long sync, because almost every stream gets the field:
 
-- The report streams request all their reports again. The connector creates one report per minute for all report streams together.
-- `OrderItems` reads every order again and sends one `getOrderItems` request per order.
+- The report streams request their reports again. The connector creates at most one report per minute for all report streams together.
+- `OrderItems` reads every order again and requests its items. That's one `getOrderItems` request per order, and more for an order with several pages of items.
 
-That sync can take days, and a destination that appends receives every row a second time. Nothing is deleted, and after that sync the connection continues as before.
+That sync can take days, and a destination that appends receives every row that is read again a second time. Nothing is deleted, and after that sync the connection continues as before.
 
 **How to avoid it.** Choose one of these:
 
-1. Switch **Backfill new or renamed columns** off before the upgrade. You can switch it on again once the new columns are in the schema of the connection.
-2. Or leave the setting on and add the new columns yourself before a sync detects them: after the upgrade and before the next sync of the connection, open its **Schema** tab, select **Refresh source schema**, and save the changes. Airbyte runs a backfill only for a change it detects as part of a sync, not for one you apply after a manual refresh. This way needs you to start the upgrade yourself.
+1. Before the upgrade, switch **Backfill new or renamed columns** off and select **Save changes**. Switch it on again only when the new fields are in the schema of that connection.
+2. Or leave the setting on and apply the new fields by hand before a sync detects them. Pause every connection of the source that has Backfill on, or make sure that none of them syncs. Upgrade the source. Then, on each of these connections, open the **Schema** tab, select **Refresh source schema** in the **Select streams** table, look at the changes in the **Refreshed source schema** dialog, select **OK**, and then **Save changes**. If Airbyte asks whether to clear the streams, skip that. Enable the connection again after that. Airbyte runs a backfill only for a change that it detects and adds as part of a sync, not for one you apply by hand. Each connection is on its own: a connection of the same source that still has Backfill on and syncs before you have applied the fields to it is read again.
 
 ### When the upgrade happens
 
-- **Airbyte Cloud.** You can upgrade a source yourself from the notice Airbyte shows for it. A source that is still on version 7 on the date in that notice is upgraded automatically. If a connection has the Backfill setting on, switch it off before that date. Each source is upgraded on its own, so you can upgrade one source first and look at its connections.
-- **Self-managed.** A source stays on version 7 until you upgrade the connector.
+- **Airbyte Cloud.** Prepare every connection of the source before the date in the upgrade notice. Sources that are still on version 7 after that date are upgraded automatically. You can upgrade a source earlier yourself.
+- **Self-managed.** A source stays on version 7 until you accept the major version. You opt in to the update in the settings, and then accept it for the connections of the source, one by one or all at once. Look at the settings and the schedule of each connection before you accept.
 
-The general instructions under [Connector upgrade guide](#connector-upgrade-guide) at the end of this page say that a major version is always upgraded manually and that you clear the data of the affected streams afterward. Neither applies to version 8.0.0: Airbyte Cloud upgrades it by itself on the date in the notice, and nothing has to be cleared.
+For version 8.0.0, skip the step that clears data in the [Connector upgrade guide](#connector-upgrade-guide) at the end of this page. Its instructions for a manual upgrade apply to self-managed instances. On Airbyte Cloud, the date in the notice applies.
 
 ### What's new
 
-- **Marketplace of each record.** A column with the marketplace a record was requested for: `marketplaceId` in the report streams and the Fulfillment Inbound streams, and `MarketplaceId` in `OrderItems`. `Orders` already had `MarketplaceId`, and `GET_SALES_AND_TRAFFIC_REPORT` and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` already had `marketplaceId`. Rows loaded before the upgrade keep the column empty. See [Marketplace of a record](/integrations/sources/amazon-seller-partner#marketplace-of-a-record).
+- **Marketplace of each record.** `OrderItems` gets `MarketplaceId` from its order. Both Fulfillment Inbound streams and the report streams get `marketplaceId`, the marketplace the request was made for. For the Fulfillment Inbound streams that isn't necessarily the marketplace of the shipment. `Orders`, `GET_SALES_AND_TRAFFIC_REPORT`, and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH` already had their marketplace field, and the Flat File V2 Settlement Report gets none. Rows loaded before the upgrade keep the field empty until they are loaded again. See [Marketplace of a record](/integrations/sources/amazon-seller-partner#marketplace-of-a-record).
 - **Additional Marketplaces.** A new optional setting to sync several marketplaces of the same Selling Partner API endpoint from one source. See [Multiple marketplaces](/integrations/sources/amazon-seller-partner#multiple-marketplaces).
-- **Non-Amazon orders.** The `NonAmazonOrders` and `NonAmazonOrderItems` streams, which a source has only with the new optional **Include Non-Amazon Orders** setting. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
+- **Non-Amazon orders.** For a Seller account with US selected in **Marketplace** or **Additional Marketplaces**, the new optional **Include Non-Amazon Orders** setting adds the `NonAmazonOrders` and `NonAmazonOrderItems` streams. See [Non-Amazon orders](/integrations/sources/amazon-seller-partner#non-amazon-orders).
 - **Marketplace label.** The setting that was shown as **AWS Region** is now shown as **Marketplace**. Its value and your saved configuration don't change.
 
-### How the new columns reach a connection
+### How the new fields reach a connection
 
-- A connection set to **Propagate field changes only** or **Propagate all field and stream changes** adds the new columns by itself, in the first sync in which Airbyte detects them. Airbyte looks for schema changes before a sync, but not before every sync: at most once in 15 minutes per source on Airbyte Cloud, and at most once in 24 hours on a self-managed instance. So the first sync after the upgrade doesn't always add them.
-- For a connection set to **Approve all changes myself**, open its **Schema** tab, select **Refresh source schema**, and save the changes.
-- Until then, the connection syncs the columns it had.
+- With **Propagate field changes only** or **Propagate all field and stream changes**, Airbyte adds the new fields by itself, in the first sync in which it detects them. Airbyte looks for schema changes before a sync, but not before every sync: at most once in 15 minutes per source on Airbyte Cloud, and at most once in 24 hours on a self-managed instance. So the first sync after the upgrade doesn't always add them.
+- With **Approve all changes myself**, open the **Schema** tab of the connection. If Airbyte has detected the change, select **Review changes**. Otherwise select **Refresh source schema** in the **Select streams** table. Look at the changes in the **Refreshed source schema** dialog, select **OK**, and then **Save changes**. If Airbyte asks whether to clear the streams, skip that.
+- Until the new fields are applied, the connection syncs the fields it had.
 
 ### More about the Backfill setting
 
-- **Streams that aren't read again.** These streams get no new column and continue from their state: `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2`, `GET_SALES_AND_TRAFFIC_REPORT`, and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH`, with `Orders`, `ListFinancialEvents`, and `ListFinancialEventGroups` for a Seller account, and `VendorOrders`, `VendorOrdersStatus`, and `VendorDirectFulfillmentShipping` for a Vendor account. A stream that isn't synced incrementally has no state and isn't affected either.
-- **Where a stream that is read again starts.** At your **Start Date**, or 730 days before the sync if the Start Date is empty or older than that.
-- **Only a sync that detects the columns reads again.** The state is removed in the sync in which Airbyte detects the new columns and adds them by itself. If you add them with **Refresh source schema**, nothing is read again, whether the setting is on or off.
-- **When to switch the setting on again.** When the **Schema** tab of the connection shows the new columns. A sync on the new version isn't proof of that, because Airbyte doesn't look for schema changes before every sync.
+- **Streams without a new field.** These streams get no new field and continue from their state: `GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2`, `GET_SALES_AND_TRAFFIC_REPORT`, and `GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH`, with `Orders`, `ListFinancialEvents`, and `ListFinancialEventGroups` for a Seller account, and `VendorOrders`, `VendorOrdersStatus`, and `VendorDirectFulfillmentShipping` for a Vendor account. A stream that isn't synced incrementally reads the same in every sync and isn't affected either.
+- **Where a stream that is read again starts.** At your **Start Date**, or 730 days before the sync if the Start Date is empty or older than that. The daily report streams request whole days, and Amazon may keep less history than that.
+- **Applying the fields by hand never reads again.** Airbyte runs the backfill when it detects the new fields in a sync and adds them by itself. If you apply them after **Refresh source schema**, nothing is read again, whether the setting is on or off.
+- **When to switch the setting on again.** When the **Schema** tab of the connection shows the new fields. A sync on the new version isn't proof of that, because Airbyte doesn't look for schema changes before every sync.
 
 ### If you add marketplaces
 
 Nothing in this section applies to a source that leaves **Additional Marketplaces** empty.
 
-1. Add marketplaces after the upgrade, once the new columns are in the schema of the connection, not together with the upgrade. If a sync reads streams again because of **Backfill new or renamed columns** while marketplaces are added, those streams load an added marketplace from your **Start Date** and the others from their cursor, so its history ends up in `OrderItems` and not in `Orders`.
+1. Add marketplaces only when every connection of the source has the new fields in its schema, not together with the upgrade. For example, if you add CA to a US source while a backfill reads streams again, `OrderItems` reads the orders of both marketplaces from your **Start Date**, while `Orders` continues from its cursor and doesn't load the earlier orders of CA.
 2. Add only marketplaces in which the account is registered and sells. See [Before you add a marketplace](/integrations/sources/amazon-seller-partner#before-you-add-a-marketplace).
-3. Right after you save the source, and before the next sync, select **Refresh source schema** on every connection that syncs `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT`, or `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates, and save the changed primary key. `listing-id` and `browseNodeId` identify a row within one marketplace, so with more than one marketplace the primary key of these five streams also includes `marketplaceId`. Until you refresh, the connection has the old key, and the connector refuses to sync: the sync fails with a configuration error that names the stream and tells you to refresh the schema. That keeps the rows of one marketplace from overwriting the rows of another. Do the same if you later remove the last additional marketplace. See [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces) for what to do with the rows that are already in the destination.
-4. An added marketplace is synced from the cursor of each stream, not from your **Start Date**. Don't clear a stream to load its earlier data: a clear deletes the rows of every marketplace, and the connector can read back only what Amazon still returns. To load the earlier data of an added marketplace, use a separate source for that marketplace. See [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces).
+3. When the source goes from one marketplace to several, refresh the schema of every connection that syncs `GET_MERCHANT_LISTINGS_ALL_DATA`, `GET_MERCHANT_LISTINGS_DATA`, `GET_MERCHANT_LISTINGS_INACTIVE_DATA`, `GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT`, or `GET_XML_BROWSE_TREE_DATA` with a sync mode that deduplicates, right after you save the source and before its next sync. On the **Schema** tab, select **Refresh source schema**, look at the changed primary key, select **OK**, and then **Save changes**. `listing-id` and `browseNodeId` identify a row within one marketplace, so with several marketplaces the primary key of these five streams also includes `marketplaceId`. Until you refresh, the connection has the old key, and the connector refuses to sync it: the sync fails with a configuration error that names the stream and tells you to refresh the schema. That keeps the rows of one marketplace from overwriting the rows of another. The connector refuses only the old key of one field. It doesn't check a key that was set to something else through the API, so make sure that such a key contains `marketplaceId`. Refresh the schema as well when the source goes back to one marketplace. The connector doesn't refuse a sync in that direction. See [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces) for the rows that are already in the destination.
+4. An added marketplace starts at the cursor of each stream, not at your **Start Date**: at the cursor the stream has when you add the first marketplaces, and at the cursor the stream shares between its marketplaces when you add one later. From there it is requested like the other marketplaces. The lookback of the stream applies, and a daily report stream requests whole days, starting with the day of that cursor. Nothing earlier than that is loaded for it, also when that cursor is a fixed **End Date**. Don't clear a stream to load its earlier data: a clear deletes the rows of every marketplace, and the connector can read back only what Amazon still returns. To load the earlier data of an added marketplace, use a separate source for that marketplace, with a destination namespace or a stream prefix of its own. A separate source gets no quota of its own from Amazon, because the quotas are per seller. See [Adding and removing marketplaces](/integrations/sources/amazon-seller-partner#adding-and-removing-marketplaces).
 
 ### Downgrading
 
-A source with one marketplace can go back to version 7 at any time. Its state has the same format in both versions.
+A source that has only ever synced one marketplace has the state of version 7 for the streams that version 7 has, so it can go back at any time. Before you do, deselect `NonAmazonOrders` and `NonAmazonOrderItems` in the connections that sync them: version 7 doesn't have these streams. It doesn't have the marketplace fields either. Airbyte treats that as a schema change: the columns stay in the destination, the rows that version 7 loads have them empty, and a connection set to **Stop future syncs** is paused.
 
-A connector downgraded below 8.0.0 while **Additional Marketplaces** is set can't read the per-marketplace state of the report streams and reads them again from your **Start Date**. To avoid that, remove the additional marketplaces, let every connection of the source run one sync that reads all its report streams, and downgrade after that. The state of a stream is turned back into the format of version 7 when the stream is synced, so a stream that isn't synced in between keeps its per-marketplace state. If you upgrade again while the marketplaces are still set, the report streams continue from the per-marketplace cursors they had before the downgrade and load again what the older version loaded after them.
+If the source has synced several marketplaces, do this while it's still on version 8:
+
+1. Remove the additional marketplaces from the source.
+2. Refresh the schema of every connection that syncs one of the five streams whose primary key changes, and save the key of one field.
+3. Let every connection of the source run a successful sync that reads all its incremental report streams. The state of a stream is turned back into the format of version 7 when the stream is synced, and not before.
+4. Downgrade.
+
+A source that shows one marketplace is no proof that the state is converted. A stream that wasn't synced after you removed the marketplaces still has its per-marketplace state, and version 7 reads that stream again from your **Start Date**. If you upgrade again while the marketplaces are still set, the report streams continue from the per-marketplace cursors they had before the downgrade and load again what the older version loaded after them.
 
 ## Upgrading to 7.0.0
 

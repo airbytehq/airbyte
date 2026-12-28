@@ -95,10 +95,15 @@ class FakeSellingPartnerApi:
 
     `requests` holds every request that asks for data, in the order received, as the operation and its parameters: the
     request that creates a report, lists the settlement reports, or lists orders, shipments or financial events. A
-    record names the one it was returned for. `http_requests` describes every request the connector has sent to the
-    API, these and the ones that look for a report, wait for it and download it, or read the items of an order or of a
-    shipment, each attempt once. A report is described by the request that created it, not by its identifier, which
-    differs from sync to sync. `calls` counts the requests per operation.
+    record names the one it was returned for. An item of an order or of a shipment names the request that has last
+    returned its order or shipment. The connector reads orders and shipments twice, as a stream and as the parent of
+    the stream of their items, with the same request, and these two reads run in different threads. So an item can
+    name either of the two requests, and what counts is what the request it names asks for, not which one it is.
+
+    `http_requests` describes every request the connector has sent to the API, these and the ones that look for a
+    report, wait for it and download it, or read the items of an order or of a shipment, each attempt once. A report is
+    described by the request that created it, not by its identifier, which differs from sync to sync. `calls` counts
+    the requests per operation.
     """
 
     def __init__(

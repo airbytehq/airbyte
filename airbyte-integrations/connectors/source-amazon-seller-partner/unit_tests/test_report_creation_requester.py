@@ -930,13 +930,13 @@ class TestSendRequest:
             pytest.param({}, {"MarketplaceId": "A2EUQ1WTGCTBG2"}, "rpt-existing", 1, id="config_without_marketplaces"),
         ],
     )
-    def test_request_that_selects_its_store_by_report_option_creates_its_report_with_several_marketplaces(
+    def test_request_that_selects_its_marketplace_by_report_option_creates_its_report_with_several_marketplaces(
         self, config, report_options, expected_report_id, expected_lookups
     ):
         """
         GET /reports does not return the report options of a report. With several marketplaces, the browse tree report
-        names its store in the `MarketplaceId` report option, so an existing report of the same type, period and
-        marketplace may be the tree of another store: one a source with that single marketplace has created without
+        names its marketplace in the `MarketplaceId` report option, so an existing report of the same type, period and
+        marketplace may be the tree of another one: one a source with that single marketplace has created without
         the option. Such a request always creates its report. A source with a single marketplace reuses as before.
         """
         requester = _make_requester(config=config)

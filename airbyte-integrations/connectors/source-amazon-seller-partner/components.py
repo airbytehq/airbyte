@@ -774,8 +774,8 @@ class ReportCreationRequester(HttpRequester):
     3. If no suitable report is found, fall through to super().send_request() to create a new one.
 
     A source with several marketplaces reuses a report only if it was created for exactly the requested
-    marketplace (see `_marketplaces_match`), and never for a request that selects its store with a
-    report option (see `_must_create_report`).
+    marketplace (see `_marketplaces_match`), and never for a request that selects its marketplace with
+    a report option (see `_must_create_report`).
     """
 
     request_body_json: Optional[Dict[str, Any]] = None
@@ -852,9 +852,10 @@ class ReportCreationRequester(HttpRequester):
         For a source with several marketplaces, whether a report has to be created because no existing report can be
         told to be the same one.
 
-        GET /reports does not return the report options a report was created with. A request that selects its store
-        with the `MarketplaceId` report option, as the browse tree report does, would otherwise reuse a report that was
-        created without the option or for another store, and attribute its rows to the marketplace of the request.
+        GET /reports does not return the report options a report was created with. A request that selects its
+        marketplace with the `MarketplaceId` report option, as the browse tree report does, would otherwise reuse a
+        report that was created without the option or with another one, and attribute its rows to the marketplace of
+        the request.
 
         A source with a single marketplace reuses the reports it reused before `additional_marketplaces` existed.
         """

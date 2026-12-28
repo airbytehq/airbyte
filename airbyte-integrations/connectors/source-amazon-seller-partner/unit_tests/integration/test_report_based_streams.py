@@ -7,12 +7,14 @@ import gzip
 import json
 from enum import Enum
 from http import HTTPStatus
+from pathlib import Path
 from typing import List, Optional
 
 import freezegun
 import pendulum
 import pytest
 import requests_mock
+import yaml
 
 from airbyte_cdk.models import AirbyteStateMessage, FailureType, Level, SyncMode
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
@@ -22,6 +24,7 @@ from airbyte_cdk.test.state_builder import StateBuilder
 
 from ..conftest import get_source
 from .config import CONFIG_END_DATE, CONFIG_START_DATE, MARKETPLACE_ID, NOW, ConfigBuilder
+from .fake_selling_partner_api import FakeSellingPartnerApi, report_documents
 from .request_builder import RequestBuilder
 from .response_builder import build_response, response_with_status
 from .utils import assert_message_in_log_output, config, find_template, get_stream_by_name, mock_auth, read_output
@@ -2706,6 +2709,78 @@ class TestAdditionalMarketplaces:
         assert periods[self.ca_marketplace_id] == [(own_cursor, CONFIG_END_DATE)]
         assert periods.get(mx_marketplace_id, []) in ([], [(CONFIG_END_DATE, CONFIG_END_DATE)])
 
+    def _reports_requested_for_an_added_marketplace(
+        self, requests_mock_, stream_name: str, cursor_field: str, cursor: str, now: str, end_date: Optional[str] = None
+    ) -> dict:
+        """
+        Reads a stream of a US source that has synced CA and now adds MX, on `now`. The marketplaces it has synced, and
+        the cursor they share, are at `cursor`, and the state has the `lookback_window` the CDK saves. Returns the
+        periods of the reports the stream creates, by marketplace. Amazon is the fake of the tests of whole connections,
+        which answers a request of any period.
+        """
+        mx_marketplace_id = "A1AM78C64UM0Y8"
+        marketplace_ids = [self.us_marketplace_id, self.ca_marketplace_id, mx_marketplace_id]
+        manifest = yaml.safe_load((Path(__file__).parent.parent.parent / "manifest.yaml").read_text())
+        api = FakeSellingPartnerApi(requests_mock_, report_documents(manifest), marketplace_ids)
+        per_marketplace_state = {
+            "use_global_cursor": False,
+            "states": [
+                {"partition": {"marketplace_id": marketplace_id}, "cursor": {cursor_field: cursor}}
+                for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id)
+            ],
+            "state": {cursor_field: cursor},
+            "lookback_window": 3600,
+        }
+        config_builder = config().with_additional_marketplaces(["CA", "MX"])
+        if end_date:
+            config_builder.with_end_date(pendulum.parse(end_date))
+        else:
+            del config_builder.build()["replication_end_date"]
+
+        with freezegun.freeze_time(now):
+            output = self._read(
+                stream_name, config_builder, state=StateBuilder().with_stream_state(stream_name, per_marketplace_state).build()
+            )
+
+        assert output.errors == []
+        periods: dict = dict.fromkeys(marketplace_ids, ())
+        for request in api.requests:
+            assert request["operation"] == "createReport"
+            (marketplace_id,) = request["marketplaceIds"]
+            periods[marketplace_id] += ((request["dataStartTime"], request["dataEndTime"]),)
+        return periods
+
+    def test_given_no_lookback_setting_when_marketplace_added_then_it_is_requested_with_the_lookback_of_the_stream(
+        self, requests_mock
+    ) -> None:
+        """
+        An added marketplace starts at the cursor the marketplaces share, and from there it is requested as the others
+        are, with the lookback of the stream. GET_MERCHANT_LISTINGS_DATA looks back 24 hours when Report Stream Lookback
+        Window is not set, so the first report of the added marketplace starts a day before the shared cursor. The
+        `lookback_window` of the state, the seconds the sync before ran, adds nothing to that.
+        """
+        periods = self._reports_requested_for_an_added_marketplace(
+            requests_mock, "GET_MERCHANT_LISTINGS_DATA", "dataEndTime", cursor="2024-06-21T00:00:00Z", now="2024-06-21T00:00:00Z"
+        )
+
+        assert periods == dict.fromkeys(periods, (("2024-06-20T00:00:00Z", "2024-06-21T00:00:00Z"),))
+
+    def test_given_daily_report_at_the_end_date_when_marketplace_added_then_at_most_the_day_of_the_shared_cursor_is_requested(
+        self, requests_mock
+    ) -> None:
+        """
+        A daily report stream requests whole days. With the marketplaces at a fixed End Date, the added marketplace is
+        requested as they are: not at all, or for the day of the shared cursor, which depends on the version of the
+        CDK, with one marketplace as well. No earlier day is requested for it.
+        """
+        end_date = "2024-06-15T23:59:59Z"
+        periods = self._reports_requested_for_an_added_marketplace(
+            requests_mock, "GET_SALES_AND_TRAFFIC_REPORT", "queryEndDate", cursor=end_date, now="2024-06-25T00:00:00Z", end_date=end_date
+        )
+
+        assert len(set(periods.values())) == 1
+        assert set(periods.values()) <= {(), (("2024-06-15T00:00:00Z", end_date),)}
+
     @HttpMocker()
     def test_given_state_of_first_sync_when_read_again_then_every_marketplace_continues_from_its_cursor(
         self, http_mocker: HttpMocker
@@ -2912,13 +2987,13 @@ class TestAdditionalMarketplaces:
         self, http_mocker: HttpMocker
     ) -> None:
         """
-        Amazon takes the store of this report from the `MarketplaceId` report option, not from `marketplaceIds`, so each
-        report has to name its marketplace there. A browse node id identifies a node within one marketplace, so with
+        Amazon takes the marketplace of this report from the `MarketplaceId` report option, not from `marketplaceIds`,
+        so each report has to name its marketplace there. A browse node id identifies a node within one marketplace, so with
         several marketplaces the primary key of the stream includes the marketplace.
 
         The connector does not look for an existing report here, as it does for the other reports: Amazon does not list
         the report options of a report, so a report of the same type, period and marketplace may be the tree of another
-        store. The HTTP mocker fails a test that mocks a request which is not sent, so the lookup is not mocked.
+        one. The HTTP mocker fails a test that mocks a request which is not sent, so the lookup is not mocked.
         """
         stream_name = "GET_XML_BROWSE_TREE_DATA"
         marketplace_ids = (self.us_marketplace_id, self.ca_marketplace_id)
