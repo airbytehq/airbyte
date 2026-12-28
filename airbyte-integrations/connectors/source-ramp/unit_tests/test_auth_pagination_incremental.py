@@ -44,6 +44,8 @@ TOKEN_PATH = "/developer/v1/token"
 CARDS_PATH = "/developer/v1/cards"
 TRANSACTIONS_PATH = "/developer/v1/transactions"
 REIMBURSEMENTS_PATH = "/developer/v1/reimbursements"
+BILLS_URL = "https://api.ramp.com/developer/v1/bills"
+BILLS_PATH = "/developer/v1/bills"
 
 
 def _card(card_id: str) -> dict:
@@ -126,6 +128,85 @@ def test_pagination():
     second_params = query_params(data_requests[1])
     assert second_params.get("start") == "tx-2", f"second request must resume from the last record id, got {second_params}"
     assert second_params.get("page_size") == "50"
+
+
+def test_bills_pagination_uses_page_next_start_token():
+    """`bills` must send the opaque `start` token from `page.next`, not the last bill id."""
+
+    def bills_page(request, context):
+        params = query_params(request)
+        archived = params.get("is_archived")
+        start = params.get("start")
+        if archived == "false" and start is None:
+            return _page(
+                [{"id": "bill-a"}, {"id": "bill-b"}],
+                next_url=f"{BILLS_URL}?start=opaque-token&page_size=50&is_archived=false",
+            )
+        if archived == "false" and start == "opaque-token":
+            return _page([{"id": "bill-c"}])
+        if archived == "true" and start is None:
+            return _page(
+                [{"id": "bill-z"}],
+                next_url=f"{BILLS_URL}?start=archived-token&page_size=50&is_archived=true",
+            )
+        if archived == "true" and start == "archived-token":
+            return _page([{"id": "bill-y"}])
+        return _page([])
+
+    with requests_mock.Mocker() as mocker:
+        mocker.post(TOKEN_URL, json=TOKEN_RESPONSE)
+        mocker.get(BILLS_URL, json=bills_page)
+        output = read_stream("bills")
+
+    assert record_ids(output) == ["bill-a", "bill-b", "bill-c", "bill-z", "bill-y"]
+
+    data_requests = requests_to(mocker.request_history, BILLS_PATH)
+    for archived, token, last_id in (
+        ("false", "opaque-token", "bill-b"),
+        ("true", "archived-token", "bill-z"),
+    ):
+        pages = [request for request in data_requests if query_params(request).get("is_archived") == archived]
+        assert len(pages) == 2, f"expected 2 bill pages for is_archived={archived}, got {len(pages)}"
+
+        first_params = query_params(pages[0])
+        assert "start" not in first_params, f"first bills request must not carry a page token, got {first_params}"
+
+        second_params = query_params(pages[1])
+        assert second_params.get("start") == token, (
+            f"second bills request must reuse the page.next start token, got {second_params}"
+        )
+        assert second_params.get("start") != last_id
+
+
+def test_bills_pagination_keeps_a_url_encoded_start_token():
+    """An encoded `start` value in `page.next` must reach Ramp as the original token."""
+    encoded_next = f"{BILLS_URL}?start=YWJj%2B%2F%3D&page_size=50&is_archived=false"
+
+    def bills_page(request, context):
+        params = query_params(request)
+        archived = params.get("is_archived")
+        start = params.get("start")
+        if archived == "false" and start is None:
+            return _page([{"id": "bill-a"}], next_url=encoded_next)
+        if archived == "false" and start == "YWJj+/=":
+            return _page([{"id": "bill-b"}])
+        if archived == "true":
+            return _page([{"id": "bill-z"}])
+        return _page([])
+
+    with requests_mock.Mocker() as mocker:
+        mocker.post(TOKEN_URL, json=TOKEN_RESPONSE)
+        mocker.get(BILLS_URL, json=bills_page)
+        output = read_stream("bills")
+
+    assert record_ids(output) == ["bill-a", "bill-b", "bill-z"]
+    second = [
+        request
+        for request in requests_to(mocker.request_history, BILLS_PATH)
+        if query_params(request).get("is_archived") == "false" and query_params(request).get("start")
+    ]
+    assert len(second) == 1
+    assert query_params(second[0]).get("start") == "YWJj+/="
 
 
 def test_pagination_stops_on_null_page():
