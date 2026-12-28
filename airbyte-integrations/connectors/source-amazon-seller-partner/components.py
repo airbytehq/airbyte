@@ -19,7 +19,7 @@ import requests
 import xmltodict
 
 from airbyte_cdk import InterpolatedString
-from airbyte_cdk.models import FailureType
+from airbyte_cdk.models import DestinationSyncMode, FailureType
 from airbyte_cdk.sources.declarative.auth import DeclarativeOauth2Authenticator
 from airbyte_cdk.sources.declarative.decoders.decoder import Decoder
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
@@ -31,6 +31,9 @@ from airbyte_cdk.sources.declarative.requesters.error_handlers.backoff_strategie
 )
 from airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler import DefaultErrorHandler
 from airbyte_cdk.sources.declarative.requesters.http_requester import HttpRequester
+from airbyte_cdk.sources.declarative.requesters.query_properties.property_selector.json_schema_property_selector import (
+    JsonSchemaPropertySelector,
+)
 from airbyte_cdk.sources.declarative.requesters.request_options import InterpolatedRequestOptionsProvider
 from airbyte_cdk.sources.declarative.transformations.config_transformations.config_transformation import ConfigTransformation
 from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
@@ -769,6 +772,10 @@ class ReportCreationRequester(HttpRequester):
        The manifest's status_mapping remains the single source of truth for which statuses
        are retryable, skippable, or terminal once a report is being polled.
     3. If no suitable report is found, fall through to super().send_request() to create a new one.
+
+    A source with several marketplaces reuses a report only if it was created for exactly the requested
+    marketplace (see `_marketplaces_match`), and never for a request that selects its store with a
+    report option (see `_must_create_report`).
     """
 
     request_body_json: Optional[Dict[str, Any]] = None
@@ -815,7 +822,7 @@ class ReportCreationRequester(HttpRequester):
         requested_end = body_json.get("dataEndTime", "") if body_json else ""
         requested_marketplace_ids = body_json.get("marketplaceIds", []) if body_json else []
 
-        if report_type:
+        if report_type and not self._must_create_report(body_json):
             existing_report = self._find_existing_report(
                 stream_state=stream_state,
                 stream_slice=stream_slice,
@@ -839,6 +846,22 @@ class ReportCreationRequester(HttpRequester):
             request_body_json=request_body_json,
             log_formatter=log_formatter,
         )
+
+    def _must_create_report(self, body_json: Mapping[str, Any]) -> bool:
+        """
+        For a source with several marketplaces, whether a report has to be created because no existing report can be
+        told to be the same one.
+
+        GET /reports does not return the report options a report was created with. A request that selects its store
+        with the `MarketplaceId` report option, as the browse tree report does, would otherwise reuse a report that was
+        created without the option or for another store, and attribute its rows to the marketplace of the request.
+
+        A source with a single marketplace reuses the reports it reused before `additional_marketplaces` existed.
+        """
+        if len(self.config.get("marketplace_ids") or []) < 2:
+            return False
+        report_options = body_json.get("reportOptions")
+        return isinstance(report_options, Mapping) and "MarketplaceId" in report_options
 
     def _fetch_reports(
         self,
@@ -966,8 +989,9 @@ class ReportCreationRequester(HttpRequester):
 
         GET /reports returns every report that matches at least one of the marketplaces in the filter, so a report
         created for more marketplaces than requested is returned as well. Its document has the rows of all its
-        marketplaces, which must not be attributed to the requested one. A report without `marketplaceIds` cannot be
-        checked and is accepted.
+        marketplaces, which must not be attributed to the requested one. A report that does not list its marketplaces
+        cannot be checked, and is not accepted either: the lookup would return it for each marketplace of the source,
+        and its rows would be loaded once per marketplace.
 
         A source with a single marketplace does not compare the marketplaces: it reuses the reports it reused before
         `additional_marketplaces` existed, so its requests stay what they were.
@@ -975,8 +999,8 @@ class ReportCreationRequester(HttpRequester):
         if len(self.config.get("marketplace_ids") or []) < 2:
             return True
         report_marketplace_ids = report.get("marketplaceIds")
-        if not report_marketplace_ids or not requested_marketplace_ids:
-            return True
+        if not report_marketplace_ids:
+            return False
         return set(report_marketplace_ids) == set(requested_marketplace_ids)
 
     def _is_report_fresh(
@@ -1554,7 +1578,20 @@ class MarketplacePartitionRouter(ListPartitionRouter):
     marketplace must keep its slices, requests and state exactly as they were before `additional_marketplaces` existed,
     so for a single marketplace this class builds the `SinglePartitionRouter` the CDK itself uses for a stream that
     declares no partition router.
+
+    With several marketplaces, `listing-id` and `browseNodeId` no longer identify a row, and the streams that have one
+    of them as their primary key get `marketplaceId` in it. A connection keeps the key it was set up with until its
+    schema is refreshed, and a sync that runs before that would let a destination that deduplicates overwrite the rows
+    of one marketplace with the rows of another. So the router refuses to read a stream for a destination that
+    deduplicates by such a key alone. `catalog_selector` is there for this only: a `JsonSchemaPropertySelector` is the
+    component through which the CDK hands the configured stream of the catalog to a custom component. It has none for
+    a check or a discover, and then nothing is refused.
     """
+
+    catalog_selector: Optional[JsonSchemaPropertySelector] = None
+
+    # The primary keys that identify a row within one marketplace only.
+    _KEYS_OF_ONE_MARKETPLACE = ([["listing-id"]], [["browseNodeId"]])
 
     def __new__(cls, *args: Any, **kwargs: Any) -> PartitionRouter:
         # `values` and `config` are the first and the third field of `ListPartitionRouter`.
@@ -1569,24 +1606,52 @@ class MarketplacePartitionRouter(ListPartitionRouter):
 
     def __post_init__(self, parameters: Optional[Mapping[str, Any]]) -> None:
         super().__post_init__(parameters or {})
+        # Reached with several marketplaces only: for a single one `__new__` has built another router.
+        self._refuse_key_of_one_marketplace()
+
+    def _refuse_key_of_one_marketplace(self) -> None:
+        configured_stream = self.catalog_selector.configured_stream if self.catalog_selector else None
+        if configured_stream is None or configured_stream.primary_key not in self._KEYS_OF_ONE_MARKETPLACE:
+            return
+        # Appending and overwriting destinations do not use the primary key.
+        if configured_stream.destination_sync_mode in (DestinationSyncMode.append, DestinationSyncMode.overwrite):
+            return
+        stream_name = configured_stream.stream.name
+        key = configured_stream.primary_key[0][0]
+        raise AirbyteTracedException(
+            message=(
+                f"The primary key of the stream {stream_name} has changed. With Additional Marketplaces it is {key} and "
+                f"marketplaceId, but this connection still deduplicates by {key} alone, so the rows of one marketplace would "
+                "overwrite the rows of another. Select Refresh source schema on the connection, review the changed primary "
+                "key, and sync again."
+            ),
+            internal_message=(
+                f"The configured primary key of {stream_name} is {configured_stream.primary_key} with destination sync mode "
+                f"{configured_stream.destination_sync_mode.value}, and the source syncs several marketplaces."
+            ),
+            failure_type=FailureType.config_error,
+        )
 
 
 @dataclass
-class SingleMarketplaceStateMigration(StateMigration):
+class MarketplaceStateMigration(StateMigration):
     """
-    Lets a stream that was requested per marketplace continue where it stopped once the source syncs a single
-    marketplace again.
+    Fits the state of a stream that is requested per marketplace to the marketplaces the source syncs now. A stream
+    requested per marketplace keeps one cursor per marketplace, in the per-partition state format of the CDK.
 
-    A stream requested per marketplace keeps one cursor per marketplace, in the per-partition state format of the CDK.
-    The cursor of a stream without partitions does not read that format and would start again from the start date. For
-    a source with a single marketplace this migration turns such a state back into the plain format: it keeps the cursor
-    of that marketplace or, when the marketplace has none, the cursor the per-partition state shares between partitions.
+    A source with a single marketplace: the cursor of a stream without partitions does not read that format and would
+    start again from the start date. The migration turns such a state back into the plain format, so that the stream
+    continues where it stopped: it keeps the cursor of that marketplace or, when the marketplace has none, the cursor
+    the per-partition state shares between partitions. A plain cursor can sit next to the per-marketplace keys: a
+    connector version without this option keeps the keys it does not know and adds its own cursor to them. That cursor
+    was written after the per-marketplace ones, so it wins.
 
-    A plain cursor can sit next to the per-marketplace keys: a connector version without this option keeps the keys it
-    does not know and adds its own cursor to them. That cursor was written after the per-marketplace ones, so it wins.
-
-    Nothing is migrated in the other direction, because the per-partition cursor reads a plain state as the starting
-    point of every marketplace.
+    A source with several marketplaces: the per-partition cursor reads a plain state as the starting point of every
+    marketplace, so the cursors are not migrated in this direction. But it starts a marketplace that has no cursor yet
+    at the shared cursor minus `lookback_window`, which the CDK sets to the number of seconds the previous sync ran. A
+    marketplace added to the source would so start some minutes before the shared cursor, and its first report would
+    reach into the period before it. The migration sets `lookback_window` to zero, so that an added marketplace starts
+    exactly at the shared cursor. The CDK does not apply the window to a marketplace that has a cursor of its own.
     """
 
     # The keys of the per-partition state format of the CDK. Any other key is the cursor of a stream without partitions.
@@ -1594,12 +1659,19 @@ class SingleMarketplaceStateMigration(StateMigration):
 
     config: Config
 
+    def _has_several_marketplaces(self) -> bool:
+        return len(self.config.get("marketplace_ids") or []) > 1
+
     def should_migrate(self, stream_state: Mapping[str, Any]) -> bool:
-        if not stream_state or len(self.config.get("marketplace_ids") or []) > 1:
+        if not stream_state:
             return False
+        if self._has_several_marketplaces():
+            return bool(stream_state.get("lookback_window"))
         return "states" in stream_state or "state" in stream_state
 
     def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        if self._has_several_marketplaces():
+            return {**stream_state, "lookback_window": 0}
         plain_state = {key: value for key, value in stream_state.items() if key not in self._PER_PARTITION_STATE_KEYS}
         if plain_state:
             return plain_state

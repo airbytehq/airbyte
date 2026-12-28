@@ -20,6 +20,7 @@ from airbyte_cdk.test.mock_http import HttpMocker, HttpResponse
 from airbyte_cdk.test.mock_http.matcher import HttpRequestMatcher
 from airbyte_cdk.test.state_builder import StateBuilder
 
+from ..conftest import get_source
 from .config import CONFIG_END_DATE, CONFIG_START_DATE, MARKETPLACE_ID, NOW, ConfigBuilder
 from .request_builder import RequestBuilder
 from .response_builder import build_response, response_with_status
@@ -2634,8 +2635,13 @@ class TestAdditionalMarketplaces:
         self, http_mocker: HttpMocker
     ) -> None:
         """
-        A marketplace added to a stream that already has a cursor per marketplace starts from the cursor the state shares
-        between the marketplaces. The marketplaces that were there before continue from their own cursor.
+        A marketplace added to a stream that already has a cursor per marketplace starts exactly at the cursor the state
+        shares between the marketplaces. The marketplaces that were there before continue from their own cursor.
+
+        The state has a `lookback_window`, as every state the CDK saves for such a stream: the number of seconds the
+        sync before ran. The CDK starts a marketplace without a cursor that long before the shared cursor, so the first
+        report of the added marketplace would reach into the period before it. The state migration prevents that. Only
+        the reports that start exactly at these cursors have a response here, so an earlier start fails the read.
         """
         mx_marketplace_id = "A1AM78C64UM0Y8"
         own_cursors = {self.us_marketplace_id: "2023-01-15T00:00:00Z", self.ca_marketplace_id: "2023-01-18T00:00:00Z"}
@@ -2647,7 +2653,7 @@ class TestAdditionalMarketplaces:
                 for marketplace_id, cursor in own_cursors.items()
             ],
             "state": {self.cursor_field: shared_cursor},
-            "lookback_window": 0,
+            "lookback_window": 3600,
         }
         initial_state = StateBuilder().with_stream_state(self.stream_name, per_marketplace_state).build()
         http_mocker.clear_all_matchers()
@@ -2659,9 +2665,46 @@ class TestAdditionalMarketplaces:
 
         output = self._read(self.stream_name, config().with_additional_marketplaces(["CA", "MX"]), state=initial_state)
 
+        assert output.errors == []
         marketplace_ids = [self.us_marketplace_id, self.ca_marketplace_id, mx_marketplace_id]
         assert self._records_per_marketplace(output) == dict.fromkeys(marketplace_ids, DEFAULT_EXPECTED_NUMBER_OF_RECORDS)
         assert sorted(self._cursors_per_marketplace(output)) == sorted(marketplace_ids)
+
+    def test_given_end_date_at_the_shared_cursor_when_marketplace_added_then_nothing_before_it_is_requested_for_it(self) -> None:
+        """
+        An added marketplace starts at the cursor the marketplaces share, and not before it. With an End Date the other
+        marketplaces have reached in an earlier sync, that cursor is the End Date, so no report that covers an earlier
+        period is requested for the added marketplace, and the rows from before the cursor are not loaded for it.
+
+        The test looks at the periods the cursor of the stream hands out, not at the requests. What a stream requests
+        once it has reached a fixed End Date depends on the version of the CDK, with one marketplace as well: nothing, or
+        the empty period from the End Date to the End Date.
+        """
+        mx_marketplace_id = "A1AM78C64UM0Y8"
+        own_cursor = "2023-01-28T00:00:00Z"
+        per_marketplace_state = {
+            "use_global_cursor": False,
+            "states": [
+                {"partition": {"marketplace_id": marketplace_id}, "cursor": {self.cursor_field: own_cursor}}
+                for marketplace_id in (self.us_marketplace_id, self.ca_marketplace_id)
+            ],
+            "state": {self.cursor_field: CONFIG_END_DATE},
+            "lookback_window": 3600,
+        }
+        initial_state = StateBuilder().with_stream_state(self.stream_name, per_marketplace_state).build()
+        config_ = config().with_additional_marketplaces(["CA", "MX"]).build()
+        source = get_source(config_, state=initial_state)
+        stream = next(stream for stream in source.streams(source._config) if stream.name == self.stream_name)
+
+        periods: dict = {}
+        for stream_slice in stream.cursor.stream_slices():
+            period = (stream_slice.cursor_slice["start_time"], stream_slice.cursor_slice["end_time"])
+            periods.setdefault(stream_slice.partition["marketplace_id"], []).append(period)
+
+        # The marketplaces that have not reached the End Date continue from their own cursor.
+        assert periods[self.us_marketplace_id] == [(own_cursor, CONFIG_END_DATE)]
+        assert periods[self.ca_marketplace_id] == [(own_cursor, CONFIG_END_DATE)]
+        assert periods.get(mx_marketplace_id, []) in ([], [(CONFIG_END_DATE, CONFIG_END_DATE)])
 
     @HttpMocker()
     def test_given_state_of_first_sync_when_read_again_then_every_marketplace_continues_from_its_cursor(
@@ -2872,6 +2915,10 @@ class TestAdditionalMarketplaces:
         Amazon takes the store of this report from the `MarketplaceId` report option, not from `marketplaceIds`, so each
         report has to name its marketplace there. A browse node id identifies a node within one marketplace, so with
         several marketplaces the primary key of the stream includes the marketplace.
+
+        The connector does not look for an existing report here, as it does for the other reports: Amazon does not list
+        the report options of a report, so a report of the same type, period and marketplace may be the tree of another
+        store. The HTTP mocker fails a test that mocks a request which is not sent, so the lookup is not mocked.
         """
         stream_name = "GET_XML_BROWSE_TREE_DATA"
         marketplace_ids = (self.us_marketplace_id, self.ca_marketplace_id)
@@ -2883,7 +2930,7 @@ class TestAdditionalMarketplaces:
                 "reportOptions": {"MarketplaceId": marketplace_id},
             }
             self._mock_report(http_mocker, stream_name, create_report_request_body, document=self.browse_tree_document)
-        self._mock_auth_and_report_lookup(http_mocker)
+        mock_auth(http_mocker)
         config_builder = config().with_additional_marketplaces(["CA"])
 
         output = self._read(stream_name, config_builder)

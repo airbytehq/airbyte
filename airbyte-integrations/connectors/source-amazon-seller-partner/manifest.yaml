@@ -90,8 +90,11 @@ spec:
           marketplace without data, the report streams request its whole period again on
           every sync. Adding the first marketplace here, or removing the last one, changes
           the primary key of the four GET_MERCHANT_LISTINGS streams and of
-          GET_XML_BROWSE_TREE_DATA, and Airbyte pauses a connection that syncs one of them
-          with deduplication until you review the schema change.
+          GET_XML_BROWSE_TREE_DATA. If a connection syncs one of them with deduplication,
+          select Refresh source schema on that connection right after you save the source,
+          before its next sync. With more than one marketplace, a sync that runs before the
+          refresh fails with a configuration error, so that the rows of one marketplace
+          cannot overwrite the rows of another.
         type: array
         items:
           type: string
@@ -767,6 +770,12 @@ definitions:
     class_name: source_declarative_manifest.components.MarketplacePartitionRouter
     values: "{{ config['marketplace_ids'] }}"
     cursor_field: marketplace_id
+    # Not used to select properties: it is the component through which the CDK hands the configured stream of the
+    # catalog to a custom component. With several marketplaces the router reads the configured primary key from it and
+    # refuses to sync a stream whose key has got `marketplaceId` for a destination that still deduplicates by the old
+    # key. See `MarketplacePartitionRouter`.
+    catalog_selector:
+      type: JsonSchemaPropertySelector
 
   # Adds the marketplace a record was requested for.
   marketplace_id_transformation:
@@ -776,10 +785,12 @@ definitions:
         value: "{{ stream_slice.get('marketplace_id', config['marketplace_id']) }}"
 
   # A stream requested per marketplace keeps a cursor per marketplace. When the source goes back to a single marketplace,
-  # this turns that state into the plain state again, so that the stream continues where it stopped.
+  # this turns that state into the plain state again, so that the stream continues where it stopped. While the source
+  # has several marketplaces, it makes a marketplace that is added later start exactly at the cursor the marketplaces
+  # share, and not the duration of the previous sync before it.
   marketplace_state_migration:
     type: CustomStateMigration
-    class_name: source_declarative_manifest.components.SingleMarketplaceStateMigration
+    class_name: source_declarative_manifest.components.MarketplaceStateMigration
 
   orders_authenticator:
     type: CustomAuthenticator

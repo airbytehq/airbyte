@@ -6,11 +6,11 @@
 What a connection that was set up before this version does on its first sync with it, with the connection setting
 "Backfill new or renamed columns" of the Airbyte platform off and on.
 
-This version adds a column with the marketplace to most streams. With the setting off, which is the default, the
-platform hands every stream its saved state, and the stream continues where it stopped. With the setting on, the
-platform removes the saved state of a stream before the sync in which it detects a new column, if the stream is synced
-incrementally. Such a stream reads again from the start date. The other streams keep their state. See
-https://docs.airbyte.com/platform/using-airbyte/schema-change-management.
+This version adds a column with the marketplace to most streams. With the setting off, which it is unless someone has
+switched it on, the platform hands every stream its saved state, and the stream continues where it stopped. With the
+setting on, in a connection that propagates schema changes, the platform removes the saved state of a stream before the
+sync in which it detects a new column, if the stream is synced incrementally. Such a stream reads again from the start
+date. The other streams keep their state. See https://docs.airbyte.com/platform/using-airbyte/schema-change-management.
 
 The tests read whole connections, every stream of a Seller and of a Vendor source, from `FakeSellingPartnerApi`:
 
@@ -18,11 +18,16 @@ The tests read whole connections, every stream of a Seller and of a Vendor sourc
 - with the state the connection has saved, as the platform hands it over with the setting off,
 - with that state without the state of the streams with a new column, as the platform hands it over with the setting on.
 
+The platform is not part of these tests. They remove the state themselves, of the streams its rule names, in each of
+the ways it can hand over a stream without a state. The rule and the ways were read in its code.
+
 The saved state in `resource/state` was emitted by version 7.0.6, the last one before the marketplace columns, in a sync
-of the same connections against the same fake on `SAVED_AT`. `resource/requests` has the requests 7.0.6 sends when it
-continues from that state on `NOW`, by stream. With its state kept, a stream has to send exactly these requests. Both
-were written by reading the connections with `_sync` in a copy of the connector that has the manifest and the components
-of 7.0.6. A later version that changes the requests of a stream on purpose changes its requests in that file.
+of the same connections against the same fake on `SAVED_AT`. `resource/requests` has the requests for data 7.0.6 sends
+when it continues from that state on `NOW`, by stream, and `resource/http_requests` every request of that sync, with
+the ones that look for a report, wait for it and download it. With its state kept, a stream has to send exactly these
+requests, and the connection no request more or less. All of them were written by reading the connections with `_sync`
+in a copy of the connector that has the manifest and the components of 7.0.6. A later version that changes the requests
+of a stream on purpose changes them in these files.
 
 The connections are read again with marketplaces in Additional Marketplaces: with the state of 7.0.6, when the
 marketplaces are added together with the upgrade, with the state this version saves once it has synced them, and with
@@ -36,6 +41,7 @@ import functools
 import hashlib
 import json
 import re
+from collections import Counter
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -82,6 +88,8 @@ STREAMS_THAT_HAD_A_MARKETPLACE_COLUMN = ("Orders", "GET_SALES_AND_TRAFFIC_REPORT
 # The streams a Seller source gets when it turns on Include Non-Amazon Orders. A connection gets them without a state.
 # A source that does not turn the option on has the streams of 7.0.6 and no others.
 NON_AMAZON_STREAMS = ("NonAmazonOrders", "NonAmazonOrderItems")
+# How the fake describes the request for an access token.
+TOKEN_REQUEST = json.dumps({"operation": "token"})
 # The Fulfillment Inbound streams are requested for the marketplace of `region`, whatever marketplaces are added.
 FULFILLMENT_INBOUND_STREAMS = ("FbaInboundShipments", "FbaInboundShipmentItems")
 # The incremental streams of 7.0.6 that get no new column, so they keep their state whatever the setting is, each with
@@ -255,6 +263,79 @@ def _requests_that_continue(connection: Connection, stream_name: str) -> List[st
     return sorted(json.dumps(request, sort_keys=True) for request in requests)
 
 
+@functools.lru_cache(maxsize=None)
+def _http_requests_of_7_0_6(account_type: str) -> Dict[str, int]:
+    """
+    Every request version 7.0.6 sends when a connection continues from `_state_of_7_0_6` on `NOW`, as the fake describes
+    it, with the number of times it is sent.
+    """
+    requests_path = get_unit_test_folder(__file__) / "resource" / "http_requests" / f"{account_type.lower()}_7.0.6.json"
+    return json.loads(requests_path.read_text())
+
+
+def _http_requests_that_continue(connection: Connection) -> Dict[str, int]:
+    """
+    Every request a connection has to send when its streams continue from their saved state: the requests of 7.0.6,
+    once for each marketplace a report is requested for. The orders of all marketplaces are requested at once, and
+    each of them has an order with its items. With several marketplaces, the browse tree report names the store in a
+    report option, and the connector does not look for an existing report of it.
+
+    A connection that syncs a part of the streams of 7.0.6 has to send the requests of these streams. A request for a
+    token belongs to no stream. How many of them a connection sends depends on the streams it has, so they are
+    expected only of a connection that has exactly the streams of 7.0.6.
+    """
+    marketplace_ids = connection.marketplace_ids
+    several_marketplaces = len(marketplace_ids) > 1
+    requests_of_7_0_6 = _requests_of_7_0_6(connection.account_type)
+    streams = [name for name in _streams(connection) if name in requests_of_7_0_6]
+    has_the_streams_of_7_0_6 = sorted(_streams(connection)) == sorted(requests_of_7_0_6)
+
+    def what_is_requested(request: Mapping[str, Any]) -> str:
+        """The report type of a request that is about a report, and the operation of any other request."""
+        about = request.get("reportOf", request)
+        return about.get("reportType") or about.get("reportTypes") or about["operation"]
+
+    requested_by_the_streams = {what_is_requested(request) for name in streams for request in requests_of_7_0_6[name]}
+    requested_by_other_streams = {
+        what_is_requested(request) for name in set(requests_of_7_0_6) - set(streams) for request in requests_of_7_0_6[name]
+    }
+    # Otherwise the requests of 7.0.6 could not be told apart by stream here.
+    assert not requested_by_the_streams & requested_by_other_streams
+    # The items of an order or of a shipment are requested by the stream that reads the orders or the shipments for them.
+    parents = {"getOrderItems": "getOrders", "getShipmentItems": "getShipments"}
+
+    expected: Dict[str, int] = Counter()
+    for description, times in _http_requests_of_7_0_6(connection.account_type).items():
+        request = json.loads(description)
+        report = request.get("reportOf", request)
+        if request["operation"] == "token":
+            if not has_the_streams_of_7_0_6:
+                continue
+            requests = [request]
+        elif parents.get(request["operation"], what_is_requested(request)) not in requested_by_the_streams:
+            continue
+        elif request["operation"] == "getReports" and "marketplaceIds" in request:
+            # The lookup of a report the connector could use instead of creating one.
+            if several_marketplaces and request["reportTypes"] == "GET_XML_BROWSE_TREE_DATA":
+                continue
+            requests = [{**request, "marketplaceIds": marketplace_id} for marketplace_id in marketplace_ids]
+        elif "marketplaceIds" in report:
+            reports = [{**report, "marketplaceIds": [marketplace_id]} for marketplace_id in marketplace_ids]
+            if several_marketplaces and report["reportType"] == "GET_XML_BROWSE_TREE_DATA":
+                reports = [{**report_, "reportOptions": {"MarketplaceId": report_["marketplaceIds"][0]}} for report_ in reports]
+            requests = [{**request, "reportOf": report_} if "reportOf" in request else report_ for report_ in reports]
+        elif "MarketplaceIds" in request:
+            requests = [{**request, "MarketplaceIds": ",".join(marketplace_ids)}]
+        elif request["operation"] == "getOrderItems":
+            orders = [request["itemsOf"].replace(MARKETPLACE_ID, marketplace_id) for marketplace_id in marketplace_ids]
+            requests = [{**request, "itemsOf": order} for order in orders]
+        else:
+            requests = [request]
+        for request_ in requests:
+            expected[json.dumps(request_, sort_keys=True)] += times
+    return dict(expected)
+
+
 def _streams_with_new_column(connection: Connection) -> List[str]:
     """
     The streams whose state the platform removes when "Backfill new or renamed columns" is on: the streams the
@@ -293,6 +374,18 @@ def _times(state: Any) -> List[datetime]:
     if isinstance(state, str) and re.match(r"\d{4}-\d{2}-\d{2}", state):
         return [datetime.strptime(state, TIME_FORMAT)]
     return []
+
+
+def _cursors(state: Mapping[str, Any]) -> Dict[Optional[str], datetime]:
+    """
+    The point in time each cursor of a state has reached: of each marketplace, for a stream that keeps a cursor per
+    marketplace, and else of the stream, under the key None. A stream that keeps a cursor per order or per settlement
+    report counts as one that has a cursor of the stream.
+    """
+    partitions = state.get("states")
+    if partitions is not None and all("marketplace_id" in partition["partition"] for partition in partitions):
+        return {partition["partition"]["marketplace_id"]: max(_times(partition["cursor"])) for partition in partitions}
+    return {None: max(_times(state))}
 
 
 def _format(state: Any) -> Any:
@@ -360,9 +453,24 @@ class Sync:
             for record in records
         )
 
+    def _numbers_of_requests(self, stream_name: str) -> List[int]:
+        return sorted({self.api.number_of(record) for record in self.records(stream_name)})
+
     def requests(self, stream_name: str) -> List[str]:
-        """The requests the records of a stream were returned for, each of them once."""
-        return sorted({json.dumps(self.api.request_of(record), sort_keys=True) for record in self.records(stream_name)})
+        """
+        The requests for data the records of a stream were returned for. A request counts once, however many records
+        it has returned, and a request that was sent twice counts twice.
+        """
+        return sorted(json.dumps(self.api.requests[number], sort_keys=True) for number in self._numbers_of_requests(stream_name))
+
+    def requests_without_records(self) -> List[str]:
+        """The requests for data of the sync that no stream has emitted a record for."""
+        with_records = {number for stream_name in self._records for number in self._numbers_of_requests(stream_name)}
+        return [json.dumps(request, sort_keys=True) for number, request in enumerate(self.api.requests) if number not in with_records]
+
+    def http_requests(self) -> Dict[str, int]:
+        """Every request of the sync as the fake describes it, with the number of times it was sent."""
+        return dict(Counter(self.api.http_requests))
 
     def first_requested_times(self, stream_name: str) -> Dict[Tuple[str, ...], datetime]:
         """The earliest point in time a stream has requested, for each set of marketplaces it has sent requests for."""
@@ -423,9 +531,12 @@ def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[
     """
     Reports that `getReports` returns when a stream reads again from the start date, for exactly the type, the period
     and the marketplace of every report that stream asks for. The connector must use none of them. One is the report of
-    an earlier sync, which is done. For a source with several marketplaces, another one is a report in progress that
-    another application has asked for, for one more marketplace: it has the rows of that marketplace as well. A source
-    with one marketplace uses such a report, as 7.0.6 does, so it is not listed for it.
+    an earlier sync, which is done. For a source with several marketplaces there are more, all in progress. One was
+    asked for by another application, for one more marketplace: it has the rows of that marketplace as well. One does
+    not name its marketplaces, so Amazon lists it for each of them. And for a report that names its store in a report
+    option, as the browse tree report does, one is for exactly that marketplace: a source with that single marketplace
+    has asked for it without the option, so it is the tree of another store. A source with one marketplace uses reports
+    in progress as 7.0.6 does, so they are not listed for it.
     """
     reports = {}
     for request in first_sync.reports():
@@ -437,8 +548,11 @@ def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[
         name = "-".join([*period.values(), *request["marketplaceIds"]])
         reports[f"earlier-sync-{name}"] = {"processingStatus": "DONE", "marketplaceIds": request["marketplaceIds"], **period, **created}
         if several_marketplaces:
-            other_application = {"processingStatus": "IN_PROGRESS", "marketplaceIds": [*request["marketplaceIds"], BR], **period, **created}
-            reports[f"other-application-{name}"] = other_application
+            in_progress = {"processingStatus": "IN_PROGRESS", **period, **created}
+            reports[f"other-application-{name}"] = {**in_progress, "marketplaceIds": [*request["marketplaceIds"], BR]}
+            reports[f"without-marketplaces-{name}"] = in_progress
+            if "MarketplaceId" in request.get("reportOptions", {}):
+                reports[f"without-report-option-{name}"] = {**in_progress, "marketplaceIds": request["marketplaceIds"]}
     return [{"reportId": report_id, **report} for report_id, report in reports.items()]
 
 
@@ -508,6 +622,19 @@ class _ExistingConnection:
             for time in _times(message)
         )
 
+    def marketplaces_with_a_cursor(self, stream_name: str) -> List[Optional[str]]:
+        """
+        The cursors a stream has to keep: one per marketplace if it creates a report for each marketplace of a source
+        with several, and else one for the stream, named None as in `_cursors`. Every other stream of 7.0.6, also the
+        one of the orders of all marketplaces, sends requests that do not depend on the number of marketplaces.
+        """
+        creates_reports = any(
+            request["operation"] == "createReport" for request in _requests_of_7_0_6(self.connection.account_type).get(stream_name, [])
+        )
+        if creates_reports and len(self.connection.marketplace_ids) > 1:
+            return list(self.connection.marketplace_ids)
+        return [None]
+
     def saved_format(self, stream_name: str) -> Any:
         return next(
             _format(message["stream"]["stream_state"])
@@ -521,14 +648,16 @@ class _ExistingConnection:
         assert sync.errors == []
         assert sync.completed_streams == sync.stream_names
         assert sorted(sync.streams_with_output) == sorted(sync.stream_names)
-        for name in sync.stream_names:
+        for name, stream in _streams(self.connection).items():
             assert sync.records(name), name
             assert sync.state(name), name
             # A valid state: every cursor value is a point in time in the format of 7.0.6, none of them in the future.
             assert all(time <= NOW.naive() for time in _times(sync.state(name))), name
-        assert sorted(json.dumps(report, sort_keys=True) for report in sync.reports()) == sorted(
-            json.dumps(report, sort_keys=True) for name in sync.stream_names for report in sync.reports(name)
-        )
+            # No marketplace is left without a cursor, and there is no cursor of anything else.
+            if _is_incremental(stream):
+                assert sorted(_cursors(sync.state(name)), key=str) == sorted(self.marketplaces_with_a_cursor(name), key=str), name
+        # Every request for data has led to records of a stream: none was sent in vain, and no report was left unread.
+        assert sync.requests_without_records() == []
 
     def assert_same(self, sync: Sync, expected: Sync, stream_name: str) -> None:
         """A stream has sent the same requests, emitted the same records and ended with the same state as in another sync."""
@@ -556,18 +685,32 @@ class _ExistingConnection:
                 # A stream this version adds has no state yet, and reads as in a first sync.
                 self.assert_same(sync, first_sync, name)
                 continue
-            # The stream sends the requests of 7.0.6, nothing more and nothing less, for each of its marketplaces.
+            # The stream sends the requests of 7.0.6, nothing more and nothing less, for each of its marketplaces. A
+            # request that is sent twice counts twice.
             assert sync.requests(name) == _requests_that_continue(self.connection, name), name
             if not self.continues_from_saved_state(name):
                 continue
             # A first sync sends other requests, so the stream has not started over.
             assert sync.requests(name) != first_sync.requests(name), name
-            # The state is not reset: it has moved on from the saved cursor, in the format a first sync writes. If the
-            # source has the marketplaces the state was saved with, that is the format it was saved in.
-            assert max(_times(sync.state(name))) >= self.saved_cursor(name), name
+            # The state is not reset. It has the cursors it has to have, which `assert_every_stream_is_read` has
+            # compared, and each of them has moved on from the saved cursor: no marketplace is left behind.
+            for marketplace_id, cursor in _cursors(sync.state(name)).items():
+                assert cursor > self.saved_cursor(name), (name, marketplace_id)
+            # The state has the format a first sync writes. If the source has the marketplaces the state was saved
+            # with, that is the format it was saved in.
             assert _format(sync.state(name)) == _format(first_sync.state(name)), name
             if (self.state_saved_with_marketplaces or ()) == self.connection.additional_marketplaces:
                 assert _format(sync.state(name)) == self.saved_format(name), name
+        # The connection sends the requests of 7.0.6 and no other: every one of them, also the ones that look for a
+        # report, wait for it and download it, as often as 7.0.6 sends it. A stream this version adds has no request
+        # of 7.0.6, and reads as in a first sync, see above.
+        expected_http_requests = _http_requests_that_continue(self.connection)
+        http_requests = {
+            request: times
+            for request, times in sync.http_requests().items()
+            if NON_AMAZON_US not in request and (request != TOKEN_REQUEST or TOKEN_REQUEST in expected_http_requests)
+        }
+        assert http_requests == expected_http_requests
 
     def test_given_state_removed_for_streams_with_new_column_when_read_then_only_they_read_again_from_the_start_date(self) -> None:
         first_sync = self.first_sync()
@@ -707,9 +850,15 @@ class TestVendorThatRemovesMarketplaces(_ExistingConnection):
 @pytest.mark.parametrize("non_amazon_orders", [False, True], ids=["as_set_up", "with_non_amazon_orders"])
 @pytest.mark.parametrize("additional_marketplaces", [(), ("CA",)], ids=["one_marketplace", "additional_marketplaces"])
 @pytest.mark.parametrize("account_type", ["Seller", "Vendor"])
-def test_the_platform_removes_the_state_of_the_incremental_streams_with_a_new_column(
+def test_the_state_these_tests_remove_is_the_state_of_the_incremental_streams_with_a_new_column(
     account_type: str, additional_marketplaces: Tuple[str, ...], non_amazon_orders: bool
 ) -> None:
+    """
+    Given the platform removes the state of an incremental stream that has got a new column, these are the streams that
+    lose their state and the ones that keep it. The test does not ask the platform. It holds the list the other tests
+    remove the state by, and the release notes name, to the columns the streams have: a column added to a stream that
+    is named here as keeping its state fails it.
+    """
     source = Connection(account_type, additional_marketplaces, non_amazon_orders=non_amazon_orders)
     streams = _streams(source)
     streams_of_7_0_6 = _streams_of_7_0_6(account_type)

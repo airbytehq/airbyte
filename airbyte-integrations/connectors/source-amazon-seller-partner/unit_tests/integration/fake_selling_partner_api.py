@@ -93,8 +93,12 @@ class FakeSellingPartnerApi:
     report type the connector has no stream for. A request to another host, path or method than the ones registered
     here has no answer at all, which fails the stream that sends it.
 
-    `requests` holds every request that returned records, in the order received, as the operation and its parameters.
-    `calls` counts the requests per operation, including the ones that return no records.
+    `requests` holds every request that asks for data, in the order received, as the operation and its parameters: the
+    request that creates a report, lists the settlement reports, or lists orders, shipments or financial events. A
+    record names the one it was returned for. `http_requests` describes every request the connector has sent to the
+    API, these and the ones that look for a report, wait for it and download it, or read the items of an order or of a
+    shipment, each attempt once. A report is described by the request that created it, not by its identifier, which
+    differs from sync to sync. `calls` counts the requests per operation.
     """
 
     def __init__(
@@ -116,6 +120,7 @@ class FakeSellingPartnerApi:
         # The number of the request that returned an order or a shipment, by the identifier the fake has given it.
         self._request_numbers: Dict[str, int] = {}
         self.requests: List[Dict[str, Any]] = []
+        self.http_requests: List[str] = []
         self.calls: Dict[str, int] = {}
         # Reports that `getReports` lists for the connector to use instead of creating one, as returned by Amazon, and
         # the identifiers of the ones the connector has used.
@@ -125,7 +130,7 @@ class FakeSellingPartnerApi:
         def path(pattern: str) -> re.Pattern:
             return re.compile(re.escape(SP_API_URL) + pattern + r"(\?.*)?$")
 
-        requests_mock.post(AUTH_URL, json={"access_token": ACCESS_TOKEN, "expires_in": 3600})
+        requests_mock.post(AUTH_URL, json=self._issue_token)
         requests_mock.post(f"{REPORTS_URL}/reports", json=self._answer("createReport", self._create_report, status_code=202))
         requests_mock.get(f"{REPORTS_URL}/reports", json=self._answer("getReports", self._get_reports))
         requests_mock.get(path(r"/reports/2021-06-30/reports/[^/?]+"), json=self._answer("getReport", self._get_report))
@@ -149,6 +154,11 @@ class FakeSellingPartnerApi:
         ):
             requests_mock.get(f"{SP_API_URL}/{resource}", json=self._answer(operation, self._get_vendor_records(operation, records_field)))
 
+    def _issue_token(self, request: Any, context: Any) -> Dict[str, Any]:
+        with self._lock:
+            self.http_requests.append(json.dumps({"operation": "token"}))
+        return {"access_token": ACCESS_TOKEN, "expires_in": 3600}
+
     def request_of(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
         """
         The request a record was returned for: the request that created its report, or the request that returned the
@@ -156,7 +166,12 @@ class FakeSellingPartnerApi:
         shipment, for a record of a settlement report the request that listed the report, and for a record of one of
         `other_reports` the request that read the report.
         """
-        return self.requests[int(record[REQUEST_FIELD] if REQUEST_FIELD in record else record[SELLER_FEEDBACK_REQUEST_FIELD])]
+        return self.requests[self.number_of(record)]
+
+    @staticmethod
+    def number_of(record: Mapping[str, Any]) -> int:
+        """The position in `requests` of the request a record was returned for."""
+        return int(record[REQUEST_FIELD] if REQUEST_FIELD in record else record[SELLER_FEEDBACK_REQUEST_FIELD])
 
     def _answer(self, operation: str, respond: Callable[[Any], Any], status_code: int = 200) -> Callable[[Any, Any], Any]:
         def answer(request: Any, context: Any) -> Any:
@@ -165,21 +180,38 @@ class FakeSellingPartnerApi:
                 self.calls[operation] = self.calls.get(operation, 0) + 1
                 first_attempt = attempt not in self._attempted
                 self._attempted.add(attempt)
-            if self._throttled and first_attempt:
-                context.status_code = 429
-                context.headers["x-amzn-RateLimit-Limit"] = "0.0167"
-                return {"errors": [{"code": "QuotaExceeded", "message": "You exceeded your quota for the requested resource."}]}
             try:
-                if request.headers.get("x-amz-access-token") != ACCESS_TOKEN:
-                    raise _Refused(403, "Unauthorized", "Access to requested resource is denied.")
-                body = respond(request)
-            except _Refused as refused:
-                context.status_code = refused.status_code
-                return {"errors": [{"code": refused.code, "message": str(refused)}]}
-            context.status_code = status_code
-            return body
+                if self._throttled and first_attempt:
+                    context.status_code = 429
+                    context.headers["x-amzn-RateLimit-Limit"] = "0.0167"
+                    return {"errors": [{"code": "QuotaExceeded", "message": "You exceeded your quota for the requested resource."}]}
+                try:
+                    if request.headers.get("x-amz-access-token") != ACCESS_TOKEN:
+                        raise _Refused(403, "Unauthorized", "Access to requested resource is denied.")
+                    body = respond(request)
+                except _Refused as refused:
+                    context.status_code = refused.status_code
+                    return {"errors": [{"code": refused.code, "message": str(refused)}]}
+                context.status_code = status_code
+                return body
+            finally:
+                self._log_http_request(operation, request)
 
         return answer
+
+    def _log_http_request(self, operation: str, request: Any) -> None:
+        """Describes a request by what it asks for. It is called once the request is answered, so a report it names is known."""
+        if operation == "createReport":
+            description = request.json()
+        elif operation in ("getReport", "getReportDocument", "downloadDocument"):
+            report = self._reports.get(self._path_part(request, -1).removeprefix("document-of-"))
+            description = {"reportOf": self.requests[report["number"]]} if report else {"unknownReport": request.url}
+        elif operation in ("getOrderItems", "getShipmentItems"):
+            description = {"itemsOf": self._path_part(request, -2), **self._query(request)}
+        else:
+            description = self._query(request)
+        with self._lock:
+            self.http_requests.append(json.dumps({"operation": operation, **description}, sort_keys=True))
 
     def _check_marketplaces(self, marketplace_ids: List[str]) -> None:
         not_registered = [marketplace_id for marketplace_id in marketplace_ids if marketplace_id not in self._marketplace_ids]
@@ -216,11 +248,13 @@ class FakeSellingPartnerApi:
             # The connector looks for a report it can use instead of creating one.
             self._check_marketplaces(query["marketplaceIds"].split(","))
             marketplace_ids = set(query["marketplaceIds"].split(","))
+            # Amazon lists a report that names one of the marketplaces, and a report that names none.
             return {
                 "reports": [
                     report
                     for report in self.other_reports
-                    if report["reportType"] == query["reportTypes"] and marketplace_ids & set(report["marketplaceIds"])
+                    if report["reportType"] == query["reportTypes"]
+                    and ("marketplaceIds" not in report or marketplace_ids & set(report["marketplaceIds"]))
                 ]
             }
         # The settlement stream lists the reports Amazon has generated: one for the listed period.
@@ -253,6 +287,7 @@ class FakeSellingPartnerApi:
     def _download_document(self, request: Any, context: Any) -> str:
         with self._lock:
             self.calls["downloadDocument"] = self.calls.get("downloadDocument", 0) + 1
+        self._log_http_request("downloadDocument", request)
         report = self._reports[self._path_part(request, -1)]
         number = report["number"]
         decoder, record_fields = self._report_documents[report["reportType"]]
@@ -275,7 +310,8 @@ class FakeSellingPartnerApi:
             ]
             return f"<Result>{''.join(nodes)}</Result>"
         if decoder == "SellerFeedbackReportsGzipCsvDecoder":
-            date_format = SELLER_FEEDBACK_DATE_FORMATS.get(report["marketplaceIds"][0], SELLER_FEEDBACK_DEFAULT_DATE_FORMAT)
+            marketplace_id = (report.get("marketplaceIds") or [None])[0]
+            date_format = SELLER_FEEDBACK_DATE_FORMATS.get(marketplace_id, SELLER_FEEDBACK_DEFAULT_DATE_FORMAT)
             return (
                 f"Date\tRating\tComments\tYour Response\tOrder ID\tRater Email\n{last_updated.strftime(date_format)}\t5\t\t\t{number}\t\n"
             )

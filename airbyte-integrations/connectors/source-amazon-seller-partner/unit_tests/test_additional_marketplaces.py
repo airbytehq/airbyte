@@ -23,25 +23,30 @@ import yaml
 from components import (
     MARKETPLACES,
     MarketplacePartitionRouter,
+    MarketplaceStateMigration,
     SellerFeedbackReportsTypeTransformer,
-    SingleMarketplaceStateMigration,
     ValidateMarketplacesShareEndpoint,
 )
 from freezegun import freeze_time
 
 from airbyte_cdk.entrypoint import AirbyteEntrypoint
-from airbyte_cdk.models import FailureType, Status, SyncMode
+from airbyte_cdk.models import ConfiguredAirbyteCatalog, DestinationSyncMode, FailureType, Status, SyncMode
 from airbyte_cdk.sources.declarative.incremental.concurrent_partition_cursor import ConcurrentPerPartitionCursor
 from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.parsers.manifest_reference_resolver import ManifestReferenceResolver
 from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
+from airbyte_cdk.sources.declarative.requesters.query_properties.property_selector.json_schema_property_selector import (
+    JsonSchemaPropertySelector,
+)
 from airbyte_cdk.sources.types import StreamSlice
-from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
+from airbyte_cdk.test.catalog_builder import ConfiguredAirbyteStreamBuilder
+from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 from .conftest import get_source, get_stream_by_name
 from .integration.config import NOW, ConfigBuilder
 from .integration.utils import read_output
+from .integration.utils import source as get_source_with_catalog
 
 
 logger = logging.getLogger("airbyte")
@@ -99,6 +104,20 @@ def _config_builder(region: str = "US", additional_marketplaces: Optional[List[s
 
 def _config(region: str = "US", additional_marketplaces: Optional[List[str]] = None, account_type: str = "Seller") -> Dict[str, Any]:
     return dict(_config_builder(region, additional_marketplaces, account_type).build())
+
+
+def _check_command(tmp_path: Path, config: Dict[str, Any]) -> Dict[str, Any]:
+    """The connection status of a check that runs through the entrypoint of the connector, as the platform runs it."""
+    config_path = tmp_path / "config.json"
+    config_path.write_text(json.dumps(config))
+    entrypoint = AirbyteEntrypoint(get_source(config))
+
+    arguments = AirbyteEntrypoint.parse_args(["check", "--config", str(config_path)])
+    messages = [json.loads(message) for message in entrypoint.run(arguments)]
+
+    connection_statuses = [message["connectionStatus"] for message in messages if message["type"] == "CONNECTION_STATUS"]
+    assert len(connection_statuses) == 1
+    return connection_statuses[0]
 
 
 def _primary_keys(config: Dict[str, Any]) -> Dict[str, List[str]]:
@@ -254,18 +273,11 @@ class TestConfig:
 
     def test_given_marketplaces_of_another_endpoint_when_check_command_then_connection_status_is_failed(self, tmp_path):
         """The entrypoint of the connector turns the configuration error into a FAILED connection status with the same text."""
-        config = _config("US", ["DE"])
-        config_path = tmp_path / "config.json"
-        config_path.write_text(json.dumps(config))
-        entrypoint = AirbyteEntrypoint(get_source(config))
+        connection_status = _check_command(tmp_path, _config("US", ["DE"]))
 
-        arguments = AirbyteEntrypoint.parse_args(["check", "--config", str(config_path)])
-        messages = [json.loads(message) for message in entrypoint.run(arguments)]
-
-        connection_statuses = [message["connectionStatus"] for message in messages if message["type"] == "CONNECTION_STATUS"]
-        assert [connection_status["status"] for connection_status in connection_statuses] == ["FAILED"]
-        assert "Additional Marketplaces must be served by the same Selling Partner API endpoint" in connection_statuses[0]["message"]
-        assert f"DE ({DE}) is served by the Europe endpoint" in connection_statuses[0]["message"]
+        assert connection_status["status"] == "FAILED"
+        assert "Additional Marketplaces must be served by the same Selling Partner API endpoint" in connection_status["message"]
+        assert f"DE ({DE}) is served by the Europe endpoint" in connection_status["message"]
 
     def test_given_marketplaces_of_another_endpoint_then_marketplaces_of_the_same_endpoint_are_not_reported(self):
         source = get_source(_config("US", ["CA", "DE"]))
@@ -276,6 +288,7 @@ class TestConfig:
         assert f"({CA})" not in error.value.message
 
     def test_given_unknown_additional_marketplace_when_check_then_config_error(self):
+        """The connector itself refuses a code it does not know, for a config that has not passed the entrypoint."""
         source = get_source(_config("US", ["XX"]))
 
         with pytest.raises(AirbyteTracedException) as error:
@@ -283,6 +296,13 @@ class TestConfig:
 
         assert error.value.failure_type == FailureType.config_error
         assert "Unsupported marketplace in the source configuration: XX." in error.value.message
+
+    def test_given_unknown_additional_marketplace_when_check_command_then_connection_status_is_failed(self, tmp_path):
+        """The entrypoint of the connector validates the config against the spec first, and refuses the code there."""
+        connection_status = _check_command(tmp_path, _config("US", ["XX"]))
+
+        assert connection_status["status"] == "FAILED"
+        assert "Config validation error: 'XX' is not one of" in connection_status["message"]
 
     @pytest.mark.parametrize("marketplace_ids", [[], [US], ["not-a-marketplace"], None, US])
     def test_a_single_marketplace_is_never_rejected(self, marketplace_ids):
@@ -449,6 +469,42 @@ class TestOrders:
         assert result.status == Status.SUCCEEDED
         assert _requested_marketplace_ids(orders_mock)[0] == expected_marketplace_ids
 
+    @pytest.mark.parametrize(
+        "status_code, error_code, expected_message",
+        [
+            pytest.param(400, "InvalidInput", "HTTP Status Code: 400", id="invalid_input"),
+            pytest.param(403, "Unauthorized", "HTTP Status Code: 403", id="unauthorized"),
+        ],
+    )
+    @freeze_time("2017-02-25T00:00:00Z")
+    def test_given_amazon_refuses_the_request_with_the_additional_marketplace_when_check_command_then_connection_status_is_failed(
+        self, requests_mock, tmp_path, status_code, error_code, expected_message
+    ):
+        """
+        Orders are requested for all marketplaces at once, so Amazon answers the whole request with an error when the
+        account cannot be read in one of them. Through the entrypoint of the connector, the check then fails: the error
+        is not swallowed, and the check does not pass on the marketplace of `region` alone.
+        """
+        requests_mock.register_uri(
+            "POST",
+            "https://api.amazon.com/auth/o2/token",
+            status_code=200,
+            json={"access_token": "access_token", "expires_in": "3600"},
+        )
+        error = {"code": error_code, "message": "Access to requested resource is denied.", "details": ""}
+        orders_mock = requests_mock.register_uri("GET", ORDERS_URL, status_code=status_code, json={"errors": [error]})
+        config = _config("US", ["CA"])
+        config["replication_start_date"] = "2017-01-25T00:00:00Z"
+        config["replication_end_date"] = "2017-02-25T00:00:00Z"
+
+        connection_status = _check_command(tmp_path, config)
+
+        assert connection_status["status"] == "FAILED"
+        assert "Stream Orders is not available" in connection_status["message"]
+        assert expected_message in connection_status["message"]
+        # The refused request is the one that names the additional marketplace, and no request leaves it out.
+        assert set(_requested_marketplace_ids(orders_mock)) == {f"{US},{CA}"}
+
 
 class TestMarketplaceField:
     @pytest.mark.parametrize("additional_marketplaces", [None, ["CA"]])
@@ -587,7 +643,7 @@ class TestPartitionsAndState:
                 expected.append(definition["name"])
             if "state_migrations" in definition:
                 assert [migration["class_name"] for migration in definition["state_migrations"]] == [
-                    f"{component}SingleMarketplaceStateMigration"
+                    f"{component}MarketplaceStateMigration"
                 ], definition["name"]
                 with_migration.append(definition["name"])
 
@@ -741,7 +797,7 @@ class TestPartitionsAndState:
         ],
     )
     def test_given_single_marketplace_then_per_marketplace_state_becomes_plain_state(self, marketplace_ids, state, expected_state):
-        migration = SingleMarketplaceStateMigration(config={"marketplace_id": marketplace_ids[0], "marketplace_ids": marketplace_ids})
+        migration = MarketplaceStateMigration(config={"marketplace_id": marketplace_ids[0], "marketplace_ids": marketplace_ids})
 
         assert migration.should_migrate(state)
         assert migration.migrate(state) == expected_state
@@ -756,13 +812,146 @@ class TestPartitionsAndState:
                 {"use_global_cursor": False, "states": [{"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}}]},
                 id="per_marketplace_state_of_several_marketplaces",
             ),
+            pytest.param(
+                [US, CA],
+                {
+                    "use_global_cursor": False,
+                    "states": [{"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}}],
+                    "state": {"dataEndTime": "2023-01-15"},
+                    "lookback_window": 0,
+                },
+                id="per_marketplace_state_of_several_marketplaces_without_a_lookback_window",
+            ),
             pytest.param([US, CA], {"dataEndTime": "2023-01-15"}, id="plain_state_of_several_marketplaces"),
         ],
     )
     def test_state_is_left_alone_when_the_cursor_can_read_it(self, marketplace_ids, state):
-        migration = SingleMarketplaceStateMigration(config={"marketplace_id": marketplace_ids[0], "marketplace_ids": marketplace_ids})
+        migration = MarketplaceStateMigration(config={"marketplace_id": marketplace_ids[0], "marketplace_ids": marketplace_ids})
 
         assert not migration.should_migrate(state)
+
+    def test_given_several_marketplaces_then_only_the_lookback_window_of_the_state_is_set_to_zero(self):
+        """
+        The CDK starts a marketplace that has no cursor yet at the shared cursor minus `lookback_window`, the number of
+        seconds the previous sync ran. An added marketplace has to start exactly at the shared cursor, so the window is
+        set to zero. Every cursor stays as it is, and the state that was passed in is not changed.
+        """
+        state = {
+            "use_global_cursor": False,
+            "states": [
+                {"partition": {"marketplace_id": US}, "cursor": {"dataEndTime": "2023-01-15"}},
+                {"partition": {"marketplace_id": CA}, "cursor": {"dataEndTime": "2023-01-18"}},
+            ],
+            "state": {"dataEndTime": "2023-01-20"},
+            "lookback_window": 3600,
+            "parent_state": {},
+        }
+        state_as_passed = copy.deepcopy(state)
+        migration = MarketplaceStateMigration(config={"marketplace_id": US, "marketplace_ids": [US, CA, MX]})
+
+        assert migration.should_migrate(state)
+        assert migration.migrate(state) == {**state_as_passed, "lookback_window": 0}
+        assert state == state_as_passed
+
+
+def _configured_catalog(
+    stream_name: str,
+    primary_key: List[List[str]],
+    destination_sync_mode: DestinationSyncMode = DestinationSyncMode.append_dedup,
+) -> ConfiguredAirbyteCatalog:
+    """The catalog of a connection that syncs one stream, with the primary key and the sync mode the connection was set up with."""
+    stream = ConfiguredAirbyteStreamBuilder().with_name(stream_name).with_sync_mode(SyncMode.incremental).build()
+    stream.primary_key = primary_key
+    stream.destination_sync_mode = destination_sync_mode
+    return ConfiguredAirbyteCatalog(streams=[stream])
+
+
+class TestKeyOfOneMarketplaceIsRefused:
+    """
+    With additional marketplaces, five streams get `marketplaceId` in their primary key. A connection keeps the key it
+    was set up with until its schema is refreshed. A sync that runs before that would let a destination that
+    deduplicates overwrite the rows of one marketplace with the rows of another, so the connector refuses it.
+    """
+
+    @pytest.mark.parametrize("stream_name, key", [(name, key[0]) for name, key in PRIMARY_KEYS_THAT_NEED_THE_MARKETPLACE.items()])
+    def test_given_several_marketplaces_and_deduplication_by_the_key_of_one_marketplace_then_config_error(self, stream_name, key):
+        config = _config("US", ["CA"])
+        source = get_source_with_catalog(config=config, catalog=_configured_catalog(stream_name, [[key]]))
+
+        with pytest.raises(AirbyteTracedException) as error:
+            source.streams(source._config)
+
+        assert error.value.failure_type == FailureType.config_error
+        assert f"The primary key of the stream {stream_name} has changed" in error.value.message
+        assert f"it is {key} and marketplaceId" in error.value.message
+        assert "Select Refresh source schema on the connection, review the changed primary key" in error.value.message
+
+    @pytest.mark.parametrize(
+        "additional_marketplaces, key, destination_sync_mode",
+        [
+            pytest.param(None, ["browseNodeId"], DestinationSyncMode.append_dedup, id="single_marketplace"),
+            pytest.param(["US"], ["browseNodeId"], DestinationSyncMode.append_dedup, id="marketplace_of_region_added_again"),
+            pytest.param(["CA"], ["browseNodeId", "marketplaceId"], DestinationSyncMode.append_dedup, id="key_with_the_marketplace"),
+            pytest.param(["CA"], ["marketplaceId", "browseNodeId"], DestinationSyncMode.append_dedup, id="key_chosen_by_the_user"),
+            pytest.param(["CA"], ["browseNodeId"], DestinationSyncMode.append, id="append"),
+            pytest.param(["CA"], ["browseNodeId"], DestinationSyncMode.overwrite, id="overwrite"),
+        ],
+    )
+    def test_any_other_connection_is_not_refused(self, additional_marketplaces, key, destination_sync_mode):
+        config = _config("US", additional_marketplaces)
+        catalog = _configured_catalog("GET_XML_BROWSE_TREE_DATA", [[field] for field in key], destination_sync_mode)
+        source = get_source_with_catalog(config=config, catalog=catalog)
+
+        stream_names = [stream.name for stream in source.streams(source._config)]
+
+        assert stream_names == list(_primary_keys(config))
+
+    @pytest.mark.parametrize("stream_name", ["GET_AFN_INVENTORY_DATA", "Orders", "OrderItems"])
+    def test_given_several_marketplaces_then_a_stream_whose_key_does_not_change_is_not_refused(self, stream_name):
+        """A stream that keeps its key is read with any key the connection has, also one that names one of its fields only."""
+        config = _config("US", ["CA"])
+        source = get_source_with_catalog(config=config, catalog=_configured_catalog(stream_name, [["sku"]]))
+
+        assert stream_name in [stream.name for stream in source.streams(source._config)]
+
+    @pytest.mark.parametrize("additional_marketplaces", [None, ["CA"]])
+    def test_without_a_catalog_nothing_is_refused(self, additional_marketplaces):
+        """A check and a discover have no catalog, so there is no key of a connection to look at."""
+        config = _config("US", additional_marketplaces)
+
+        assert _primary_keys(config)["GET_XML_BROWSE_TREE_DATA"] == [
+            "browseNodeId",
+            *(["marketplaceId"] if additional_marketplaces else []),
+        ]
+
+    def test_router_built_without_the_catalog_refuses_nothing(self):
+        router = MarketplacePartitionRouter(values=[US, CA], cursor_field="marketplace_id", config={}, parameters={})
+
+        assert router.catalog_selector is None
+
+    def test_given_single_marketplace_then_the_router_of_a_stream_without_partitions_is_built(self):
+        """The shortcut for a single marketplace comes first: the configured stream changes nothing about it."""
+        catalog = _configured_catalog("GET_XML_BROWSE_TREE_DATA", [["browseNodeId"]])
+        selector = JsonSchemaPropertySelector(config={}, parameters={}, configured_stream=catalog.streams[0])
+
+        router = MarketplacePartitionRouter(values=[US], cursor_field="marketplace_id", config={}, parameters={}, catalog_selector=selector)
+
+        assert isinstance(router, SinglePartitionRouter)
+
+    @freeze_time(NOW.isoformat())
+    def test_given_stale_key_when_read_then_the_sync_fails_before_any_request(self, requests_mock):
+        """Through the entrypoint: the sync ends with a configuration error that names the stream, and nothing is requested."""
+        stream_name = "GET_MERCHANT_LISTINGS_ALL_DATA"
+        config = _config("US", ["CA"])
+        catalog = _configured_catalog(stream_name, [["listing-id"]])
+        source = get_source_with_catalog(config=config, catalog=catalog)
+
+        output = read(source, config, catalog, expecting_exception=True)
+
+        assert output.records == []
+        assert [error.trace.error.failure_type for error in output.errors] == [FailureType.config_error]
+        assert f"The primary key of the stream {stream_name} has changed" in output.errors[0].trace.error.message
+        assert requests_mock.request_history == []
 
 
 class TestPrimaryKeys:
