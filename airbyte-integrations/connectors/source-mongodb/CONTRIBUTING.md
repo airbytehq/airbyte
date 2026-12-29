@@ -293,8 +293,11 @@ docker run --rm -v $PWD/secrets:/secrets airbyte/source-mongodb:dev check --conf
   unselected collections never leave the server and a stream snapshotted for the first time in a
   sync is not also replayed from the token (it joins the `$match` from the next sync;
   `testStreamAddedToAWarmConnectionIsSnapshottedOnceNotReplayedToo`); with nothing to watch, on a
-  cold start, the match names no namespace; `batchSize` is maxed so batches are bounded by
-  the 16MB message size only; the cursor carries the comment
+  cold start, the match names no namespace; watched streams are grouped by database into
+  `{ "ns.db": db, "ns.coll": { $in: [...] } }` (with `$or` only across distinct databases) for
+  oplog-level `$match` pushdown; `batchSize` is bounded (`DEFAULT_CDC_BATCH_SIZE`) and events are
+  prefetched asynchronously on `Dispatchers.IO` into a bounded channel so `getMore` overlaps with
+  record emission; the cursor carries the comment
   `airbyte-source-mongodb` for `currentOp`. **Legacy v2 state is read
   as-is:** `MongoDbCdcState.fromOpaqueStateValue` also understands v2's Debezium offset map
   (`{"state": {<key>: "{\"sec\":..,\"ord\":..,\"resume_token\":\"<token>\"}"}, "schema_enforced": ..}`)

@@ -3,7 +3,6 @@ package io.airbyte.integrations.source.mongodb.read.cdc
 
 import com.mongodb.client.model.Aggregates
 import com.mongodb.client.model.Field
-import com.mongodb.client.model.Filters
 import io.airbyte.cdk.StreamIdentifier
 import org.bson.Document
 import org.bson.conversions.Bson
@@ -17,23 +16,30 @@ object MongoDbChangeStreamPipeline {
     fun build(streams: Collection<StreamIdentifier>, preImages: Boolean): List<Bson> =
         listOfNotNull(
             Aggregates.match(
-                Filters.and(
-                    namespaces(streams),
-                    Filters.`in`("operationType", DATA_OPERATIONS),
-                ),
+                namespaces(streams).append("operationType", Document("\$in", DATA_OPERATIONS)),
             ),
             if (preImages) KEEP_NEEDED_PRE_IMAGES else null,
         )
 
-    /** `$or` of the namespaces; with none, a filter no event matches (`$or: []` is rejected). */
-    private fun namespaces(streams: Collection<StreamIdentifier>): Bson =
-        if (streams.isEmpty()) Filters.eq("ns.coll", "")
-        else
-            Filters.or(
-                streams.map {
-                    Filters.and(Filters.eq("ns.db", it.namespace), Filters.eq("ns.coll", it.name))
-                },
-            )
+    /**
+     * Groups watched streams by database so MongoDB can evaluate `{ "ns.db": db, "ns.coll": { $in:
+     * [...] } }` with O(1) set matching and oplog `$match` pushdown instead of an N-branch `$or`.
+     * With none, returns a filter no event matches (`$or: []` is rejected).
+     */
+    private fun namespaces(streams: Collection<StreamIdentifier>): Document {
+        if (streams.isEmpty()) return Document("ns.coll", "")
+        val perDatabase: List<Document> =
+            streams
+                .groupBy { it.namespace }
+                .map { (db, dbStreams) ->
+                    val collections: List<String> = dbStreams.map { it.name }.distinct()
+                    val collCondition: Any =
+                        if (collections.size == 1) collections.single()
+                        else Document("\$in", collections)
+                    Document("ns.db", db).append("ns.coll", collCondition)
+                }
+        return if (perDatabase.size == 1) perDatabase.single() else Document("\$or", perDatabase)
+    }
 
     private val DATA_OPERATIONS: List<String> = listOf("insert", "update", "replace", "delete")
     private const val PRE_IMAGE_FIELD = "fullDocumentBeforeChange"
