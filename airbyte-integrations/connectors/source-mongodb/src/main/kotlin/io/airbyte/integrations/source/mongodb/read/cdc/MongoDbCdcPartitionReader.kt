@@ -42,10 +42,14 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import org.bson.BsonBinaryWriter
 import org.bson.BsonDocument
 import org.bson.BsonTimestamp
 import org.bson.RawBsonDocument
+import org.bson.codecs.BsonDocumentCodec
+import org.bson.codecs.EncoderContext
 import org.bson.conversions.Bson
+import org.bson.io.BasicOutputBuffer
 
 private val log = KotlinLogging.logger {}
 
@@ -208,7 +212,21 @@ class MongoDbCdcPartitionReader(
     private fun eventBytes(event: ChangeStreamDocument<RawBsonDocument>): Int {
         val fullDocBytes = event.fullDocument?.byteBuffer?.remaining() ?: 0
         val preImageBytes = event.fullDocumentBeforeChange?.byteBuffer?.remaining() ?: 0
-        return fullDocBytes + preImageBytes
+        val keyBytes = bsonDocumentBytes(event.documentKey)
+        val updateDesc = event.updateDescription
+        val updatedFieldsBytes = bsonDocumentBytes(updateDesc?.updatedFields)
+        val removedFieldsBytes = updateDesc?.removedFields?.sumOf { it.length } ?: 0
+        return fullDocBytes + preImageBytes + keyBytes + updatedFieldsBytes + removedFieldsBytes
+    }
+
+    private fun bsonDocumentBytes(doc: BsonDocument?): Int {
+        if (doc == null || doc.isEmpty()) return 0
+        if (doc is RawBsonDocument) return doc.byteBuffer.remaining()
+        val buffer = BasicOutputBuffer()
+        BsonBinaryWriter(buffer).use { writer ->
+            BSON_DOCUMENT_CODEC.encode(writer, doc, EncoderContext.builder().build())
+        }
+        return buffer.size
     }
 
     /**
@@ -506,6 +524,7 @@ class MongoDbCdcPartitionReader(
         const val PREFETCH_BUFFER_CAPACITY = 1_024
         /** Maximum retained BSON payload bytes (16 MiB) in the prefetch buffer under backpressure. */
         const val PREFETCH_MAX_BYTES = 16 * 1024 * 1024
+        private val BSON_DOCUMENT_CODEC = BsonDocumentCodec()
         /** Namespaces listed by name in the start-of-read line before "and N more". */
         const val NAMESPACES_LOGGED = 20
     }

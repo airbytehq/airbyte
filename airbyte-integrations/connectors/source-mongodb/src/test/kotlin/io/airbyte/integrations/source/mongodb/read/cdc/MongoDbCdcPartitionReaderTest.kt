@@ -8,6 +8,7 @@ import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoDatabase
 import com.mongodb.client.model.changestream.ChangeStreamDocument
 import com.mongodb.client.model.changestream.OperationType
+import com.mongodb.client.model.changestream.UpdateDescription
 import io.airbyte.cdk.StreamIdentifier
 import io.airbyte.cdk.command.OpaqueStateValue
 import io.airbyte.cdk.discover.EmittedField
@@ -192,6 +193,69 @@ class MongoDbCdcPartitionReaderTest {
                         emit1Entered.countDown()
                         assertTrue(poll2Entered.await(5, TimeUnit.SECONDS))
                         // Producer should block in byte-budget acquire before polling event 3.
+                        assertEquals(false, poll3Entered.await(150, TimeUnit.MILLISECONDS))
+                        releaseEmit1.countDown()
+                    }
+                },
+            )
+
+        fixture.reader.run()
+
+        assertTrue(emit1Entered.await(1, TimeUnit.SECONDS))
+        assertTrue(releaseEmit1.await(1, TimeUnit.SECONDS))
+        assertTrue(poll3Entered.await(1, TimeUnit.SECONDS))
+        assertEquals(3, emitted)
+        assertEquals(3L, fixture.reader.checkpoint().numRecords)
+    }
+
+    @Test
+    fun testByteBudgetCountsUpdateDescriptionAndDocumentKeyWhenFullDocumentIsNull() = runBlocking {
+        val emit1Entered = CountDownLatch(1)
+        val releaseEmit1 = CountDownLatch(1)
+        val poll2Entered = CountDownLatch(1)
+        val poll3Entered = CountDownLatch(1)
+
+        val token0 = resumeToken(100, 1)
+        val targetTime = BsonTimestamp(105, 1)
+        val finalToken = resumeToken(105, 1)
+
+        val largeValue = "x".repeat(220)
+        val event1 = nullPostImageUpdateEvent(resumeToken(101, 1), BsonTimestamp(101, 1), "doc-1", largeValue)
+        val event2 = nullPostImageUpdateEvent(resumeToken(102, 1), BsonTimestamp(102, 1), "doc-2", largeValue)
+        val event3 = nullPostImageUpdateEvent(resumeToken(103, 1), BsonTimestamp(103, 1), "doc-3", largeValue)
+
+        val pollCount = AtomicInteger(0)
+        val cursor =
+            mockk<MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>>(relaxed = true) {
+                every { tryNext() } answers {
+                    when (pollCount.getAndIncrement()) {
+                        0 -> event1
+                        1 -> {
+                            poll2Entered.countDown()
+                            event2
+                        }
+                        2 -> {
+                            poll3Entered.countDown()
+                            event3
+                        }
+                        else -> null
+                    }
+                }
+                every { resumeToken } returns finalToken
+            }
+
+        var emitted = 0
+        val fixture =
+            createFixture(
+                priorToken = token0,
+                clusterTime = targetTime,
+                cursor = cursor,
+                // Fits one ~250-byte updateDescription + documentKey, but not two.
+                prefetchMaxBytes = 300,
+                onEmit = {
+                    if (++emitted == 1) {
+                        emit1Entered.countDown()
+                        assertTrue(poll2Entered.await(5, TimeUnit.SECONDS))
                         assertEquals(false, poll3Entered.await(150, TimeUnit.MILLISECONDS))
                         releaseEmit1.countDown()
                     }
@@ -454,8 +518,32 @@ class MongoDbCdcPartitionReaderTest {
             every { operationType } returns OperationType.INSERT
             every { fullDocument } returns raw
             every { fullDocumentBeforeChange } returns null
+            every { documentKey } returns null
+            every { updateDescription } returns null
         }
     }
+
+    private fun nullPostImageUpdateEvent(
+        token: BsonDocument,
+        clusterTime: BsonTimestamp,
+        id: String,
+        updatedValue: String,
+    ): ChangeStreamDocument<RawBsonDocument> =
+        mockk(relaxed = true) {
+            every { resumeToken } returns token
+            every { this@mockk.clusterTime } returns clusterTime
+            every { namespace } returns MongoNamespace(DB, COLL)
+            every { operationType } returns OperationType.UPDATE
+            every { fullDocument } returns null
+            every { fullDocumentBeforeChange } returns null
+            every { documentKey } returns BsonDocument("_id", BsonString(id))
+            every { updateDescription } returns
+                UpdateDescription(
+                    emptyList(),
+                    BsonDocument("blob", BsonString(updatedValue)),
+                    emptyList(),
+                )
+        }
 
     private fun resumeToken(seconds: Int, increment: Int): BsonDocument {
         val bytes =
