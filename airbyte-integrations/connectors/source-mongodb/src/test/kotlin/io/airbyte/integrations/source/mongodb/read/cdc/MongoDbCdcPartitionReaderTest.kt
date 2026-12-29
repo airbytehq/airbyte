@@ -36,6 +36,7 @@ import java.time.Clock
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
@@ -142,19 +143,174 @@ class MongoDbCdcPartitionReaderTest {
     }
 
     @Test
+    fun testByteBudgetBackpressuresProducerUntilConsumerEmits() = runBlocking {
+        val emit1Entered = CountDownLatch(1)
+        val releaseEmit1 = CountDownLatch(1)
+        val poll2Entered = CountDownLatch(1)
+        val poll3Entered = CountDownLatch(1)
+
+        val token0 = resumeToken(100, 1)
+        val targetTime = BsonTimestamp(105, 1)
+        val finalToken = resumeToken(105, 1)
+
+        val largeValue = "x".repeat(220)
+        val event1 = insertEvent(resumeToken(101, 1), BsonTimestamp(101, 1), "doc-1", largeValue)
+        val event2 = insertEvent(resumeToken(102, 1), BsonTimestamp(102, 1), "doc-2", largeValue)
+        val event3 = insertEvent(resumeToken(103, 1), BsonTimestamp(103, 1), "doc-3", largeValue)
+        val singleEventBytes = event1.fullDocument!!.byteBuffer.remaining()
+
+        val pollCount = AtomicInteger(0)
+        val cursor =
+            mockk<MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>>(relaxed = true) {
+                every { tryNext() } answers {
+                    when (pollCount.getAndIncrement()) {
+                        0 -> event1
+                        1 -> {
+                            poll2Entered.countDown()
+                            event2
+                        }
+                        2 -> {
+                            poll3Entered.countDown()
+                            event3
+                        }
+                        else -> null
+                    }
+                }
+                every { resumeToken } returns finalToken
+            }
+
+        var emitted = 0
+        val fixture =
+            createFixture(
+                priorToken = token0,
+                clusterTime = targetTime,
+                cursor = cursor,
+                // Budget fits one event in flight; event 2 must wait until event 1 finishes.
+                prefetchMaxBytes = singleEventBytes + 10,
+                onEmit = {
+                    if (++emitted == 1) {
+                        emit1Entered.countDown()
+                        assertTrue(poll2Entered.await(5, TimeUnit.SECONDS))
+                        // Producer should block in byte-budget acquire before polling event 3.
+                        assertEquals(false, poll3Entered.await(150, TimeUnit.MILLISECONDS))
+                        releaseEmit1.countDown()
+                    }
+                },
+            )
+
+        fixture.reader.run()
+
+        assertTrue(emit1Entered.await(1, TimeUnit.SECONDS))
+        assertTrue(releaseEmit1.await(1, TimeUnit.SECONDS))
+        assertTrue(poll3Entered.await(1, TimeUnit.SECONDS))
+        assertEquals(3, emitted)
+        assertEquals(3L, fixture.reader.checkpoint().numRecords)
+    }
+
+    @Test
+    fun testCheckpointDoesNotAdvancePastUnemittedPrefetchedEvents() = runBlocking {
+        val emit2Started = CountDownLatch(1)
+        val releaseEmit2 = CountDownLatch(1)
+        val event3Prefetched = CountDownLatch(1)
+
+        val token0 = resumeToken(100, 1)
+        val token1 = resumeToken(101, 1)
+        val token2 = resumeToken(102, 1)
+        val token3 = resumeToken(103, 1)
+        val targetTime = BsonTimestamp(105, 1)
+
+        val event1 = insertEvent(token1, BsonTimestamp(101, 1), "doc-1")
+        val event2 = insertEvent(token2, BsonTimestamp(102, 1), "doc-2")
+        val event3 = insertEvent(token3, BsonTimestamp(103, 1), "doc-3")
+
+        val pollCount = AtomicInteger(0)
+        val cursor =
+            mockk<MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>>(relaxed = true) {
+                every { tryNext() } answers {
+                    when (pollCount.getAndIncrement()) {
+                        0 -> event1
+                        1 -> event2
+                        2 -> {
+                            event3Prefetched.countDown()
+                            event3
+                        }
+                        else -> {
+                            try {
+                                Thread.sleep(5_000)
+                            } catch (_: InterruptedException) {
+                                // Expected on cancellation.
+                            }
+                            null
+                        }
+                    }
+                }
+                every { resumeToken } returns token3
+            }
+
+        var emitCount = 0
+        val fixture =
+            createFixture(
+                priorToken = token0,
+                clusterTime = targetTime,
+                cursor = cursor,
+                onEmit = {
+                    if (++emitCount == 2) {
+                        emit2Started.countDown()
+                        releaseEmit2.await(5, TimeUnit.SECONDS)
+                        throw CancellationException("cancelled before event 2 finished emitting")
+                    }
+                },
+            )
+
+        val job = launch(Dispatchers.Default) { fixture.reader.run() }
+
+        assertTrue(emit2Started.await(5, TimeUnit.SECONDS))
+        assertTrue(
+            event3Prefetched.await(5, TimeUnit.SECONDS),
+            "event 3 should be prefetched while event 2 is paused in emit",
+        )
+
+        // Mid-emission of event 2 (with event 3 already prefetched), checkpoint must still be event 1.
+        val midCheckpoint = fixture.reader.checkpoint()
+        assertEquals(1L, midCheckpoint.numRecords)
+        assertEquals(
+            token1,
+            MongoDbCdcState.fromOpaqueStateValue(midCheckpoint.opaqueStateValue)?.resumeTokenBson(),
+        )
+
+        // Cancel before event 2 completes; checkpoint must remain at event 1.
+        job.cancel()
+        releaseEmit2.countDown()
+        job.join()
+
+        val cancelledCheckpoint = fixture.reader.checkpoint()
+        assertEquals(1L, cancelledCheckpoint.numRecords)
+        assertEquals(
+            token1,
+            MongoDbCdcState.fromOpaqueStateValue(cancelledCheckpoint.opaqueStateValue)
+                ?.resumeTokenBson(),
+        )
+    }
+
+    @Test
     fun testCancellationClosesCursorAndUnblocksProducer() = runBlocking {
         val token0 = resumeToken(100, 1)
         val targetTime = BsonTimestamp(105, 1)
         val tryNextEntered = CountDownLatch(1)
+        val producerInterrupted = CountDownLatch(1)
         val cursorClosed = CountDownLatch(1)
 
         val cursor =
             mockk<MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>>(relaxed = true) {
                 every { tryNext() } answers {
                     tryNextEntered.countDown()
-                    // Simulate a blocking getMore that unblocks when cursor.close() is invoked.
-                    assertTrue(cursorClosed.await(5, TimeUnit.SECONDS))
-                    throw IllegalStateException("cursor closed")
+                    try {
+                        CountDownLatch(1).await(30, TimeUnit.SECONDS)
+                    } catch (e: InterruptedException) {
+                        producerInterrupted.countDown()
+                        throw e
+                    }
+                    null
                 }
                 every { close() } answers { cursorClosed.countDown() }
             }
@@ -170,6 +326,10 @@ class MongoDbCdcPartitionReaderTest {
         assertTrue(tryNextEntered.await(5, TimeUnit.SECONDS))
         job.cancelAndJoin()
 
+        assertTrue(
+            producerInterrupted.await(1, TimeUnit.SECONDS),
+            "cancellation should interrupt blocking cursor.tryNext()",
+        )
         assertTrue(cursorClosed.await(1, TimeUnit.SECONDS), "cancellation should close cursor")
         assertTrue(job.isCancelled)
     }
@@ -183,6 +343,7 @@ class MongoDbCdcPartitionReaderTest {
         priorToken: BsonDocument,
         clusterTime: BsonTimestamp,
         cursor: MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>,
+        prefetchMaxBytes: Int = MongoDbCdcPartitionReader.PREFETCH_MAX_BYTES,
         onEmit: (NativeRecordPayload) -> Unit = {},
     ): Fixture {
         val streamId =
@@ -271,7 +432,7 @@ class MongoDbCdcPartitionReaderTest {
                 every { streamProtoRecordConsumers(any()) } returns mapOf(streamId to recordConsumer)
             }
 
-        val reader = MongoDbCdcPartitionReader(sharedState, bootstrap)
+        val reader = MongoDbCdcPartitionReader(sharedState, bootstrap, prefetchMaxBytes)
         assertEquals(
             PartitionReader.TryAcquireResourcesStatus.READY_TO_RUN,
             reader.tryAcquireResources(),
@@ -283,14 +444,16 @@ class MongoDbCdcPartitionReaderTest {
         token: BsonDocument,
         clusterTime: BsonTimestamp,
         id: String,
+        payload: String = "v",
     ): ChangeStreamDocument<RawBsonDocument> {
-        val raw = RawBsonDocument.parse("""{"_id": "$id", "value": 1}""")
+        val raw = RawBsonDocument.parse("""{"_id": "$id", "value": "$payload"}""")
         return mockk(relaxed = true) {
             every { resumeToken } returns token
             every { this@mockk.clusterTime } returns clusterTime
             every { namespace } returns MongoNamespace(DB, COLL)
             every { operationType } returns OperationType.INSERT
             every { fullDocument } returns raw
+            every { fullDocumentBeforeChange } returns null
         }
     }
 
