@@ -50,6 +50,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-12-29 | [PRNO](https://github.com/airbytehq/airbyte/pull/PRNO) | New Source: Skip The Rest |
+| 0.1.0 | 2026-12-29 | [94657](https://github.com/airbytehq/airbyte/pull/94657) | New Source: Skip The Rest |
 
 </details>
