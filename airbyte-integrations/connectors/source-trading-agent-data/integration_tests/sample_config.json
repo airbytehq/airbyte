@@ -1,0 +1,5 @@
+{
+  "api_key": "demo",
+  "company_ids": ["0403091220.BE", "35942894.SK", "10234957.EE", "AAPL"],
+  "lines": ["revenue", "net_income", "equity"]
+}

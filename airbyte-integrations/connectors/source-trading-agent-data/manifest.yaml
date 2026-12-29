@@ -10,6 +10,9 @@ check:
   type: CheckStream
   stream_names:
     - companies
+  # A sync leaves out an ID without accounts; a set-up that reads nothing should say so.
+  config_overrides:
+    skip_unknown_companies: false
 
 definitions:
   base_requester:
@@ -21,39 +24,91 @@ definitions:
       type: BearerAuthenticator
       api_token: "{{ config['api_key'] }}"
     error_handler:
-      type: DefaultErrorHandler
-      max_retries: 5
-      response_filters:
-        - type: HttpResponseFilter
-          http_codes: [401]
-          action: FAIL
-          failure_type: config_error
-          error_message: The API key was not accepted. Check it at https://www.tradingagentapp.com/account/api-keys.
-        - type: HttpResponseFilter
-          http_codes: [403]
-          action: FAIL
-          failure_type: config_error
-          error_message: "The key does not read one of the companies. {{ response.get('message', '') }}"
-        - type: HttpResponseFilter
-          http_codes: [404]
-          action: IGNORE
-          error_message: No accounts under this company ID, so it was skipped.
-        - type: HttpResponseFilter
-          http_codes: [429]
-          action: RATE_LIMITED
-          error_message: Rate limit reached. Waiting before the next request.
-      backoff_strategies:
-        - type: WaitTimeFromHeader
-          header: Retry-After
-        - type: ExponentialBackoffStrategy
-          factor: 5
+      $ref: "#/definitions/error_handler_skip"
+  error_filters:
+    key_refused:
+      type: HttpResponseFilter
+      http_codes: [401]
+      action: FAIL
+      failure_type: config_error
+      error_message: The API key was not accepted. Check it at https://www.tradingagentapp.com/account/api-keys.
+    company_refused:
+      type: HttpResponseFilter
+      http_codes: [403]
+      action: FAIL
+      failure_type: config_error
+      error_message: "The key does not read one of the companies. {{ response.get('message', '') }}"
+    unknown_skip:
+      type: HttpResponseFilter
+      http_codes: [404]
+      action: IGNORE
+      error_message: No accounts under this company ID, so it was skipped.
+    unknown_fail:
+      type: HttpResponseFilter
+      http_codes: [404]
+      action: FAIL
+      failure_type: config_error
+      error_message: "There are no accounts under one of the company IDs. {{ response.get('message', '') }}"
+    rate_limited:
+      type: HttpResponseFilter
+      http_codes: [429]
+      action: RATE_LIMITED
+      error_message: Rate limit reached. Waiting before the next request.
+  backoff_strategies:
+    - type: WaitTimeFromHeader
+      header: Retry-After
+    - type: ExponentialBackoffStrategy
+      factor: 5
+  error_handler_skip:
+    type: DefaultErrorHandler
+    max_retries: 5
+    response_filters:
+      - $ref: "#/definitions/error_filters/key_refused"
+      - $ref: "#/definitions/error_filters/company_refused"
+      - $ref: "#/definitions/error_filters/unknown_skip"
+      - $ref: "#/definitions/error_filters/rate_limited"
+    backoff_strategies:
+      $ref: "#/definitions/backoff_strategies"
+  error_handler_fail:
+    type: DefaultErrorHandler
+    max_retries: 5
+    response_filters:
+      - $ref: "#/definitions/error_filters/key_refused"
+      - $ref: "#/definitions/error_filters/company_refused"
+      - $ref: "#/definitions/error_filters/unknown_fail"
+      - $ref: "#/definitions/error_filters/rate_limited"
+    backoff_strategies:
+      $ref: "#/definitions/backoff_strategies"
   company_router:
     type: ListPartitionRouter
-    values: "{{ config['company_ids'] }}"
+    values: "{{ config['company_ids'] | map('trim') | unique | list }}"
     cursor_field: company_id
-
-streams:
-  - type: DeclarativeStream
+  accounts_requester:
+    $ref: "#/definitions/base_requester"
+    request_parameters:
+      ticker: "{{ stream_partition.company_id }}"
+      format: csv
+      metric: "{{ config.get('lines', []) | join(',') }}"
+      from: "{{ config.get('period_end_from', '') }}"
+  accounts_retriever:
+    type: SimpleRetriever
+    requester:
+      $ref: "#/definitions/accounts_requester"
+    decoder:
+      type: GzipDecoder
+      decoder:
+        type: CsvDecoder
+        encoding: utf-8-sig
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path: []
+      schema_normalization: Default
+    partition_router:
+      $ref: "#/definitions/company_router"
+  accounts_stream:
+    type: DeclarativeStream
     name: accounts
     primary_key:
       - ticker
@@ -63,27 +118,7 @@ streams:
       - filed
       - basis
     retriever:
-      type: SimpleRetriever
-      requester:
-        $ref: "#/definitions/base_requester"
-        request_parameters:
-          ticker: "{{ stream_partition.company_id }}"
-          format: csv
-          metric: "{{ config.get('lines', []) | join(',') }}"
-          from: "{{ config.get('period_end_from', '') }}"
-      decoder:
-        type: GzipDecoder
-        decoder:
-          type: CsvDecoder
-          encoding: utf-8-sig
-      record_selector:
-        type: RecordSelector
-        extractor:
-          type: DpathExtractor
-          field_path: []
-        schema_normalization: Default
-      partition_router:
-        $ref: "#/definitions/company_router"
+      $ref: "#/definitions/accounts_retriever"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -131,27 +166,39 @@ streams:
           source_attribution:
             type: [string, "null"]
             description: The source notice. Keep it with the figures.
-
-  - type: DeclarativeStream
+  accounts_stream_strict:
+    $ref: "#/definitions/accounts_stream"
+    retriever:
+      $ref: "#/definitions/accounts_retriever"
+      requester:
+        $ref: "#/definitions/accounts_requester"
+        error_handler:
+          $ref: "#/definitions/error_handler_fail"
+  companies_requester:
+    $ref: "#/definitions/base_requester"
+    request_parameters:
+      ticker: "{{ stream_partition.company_id }}"
+      view: latest
+      metric: revenue
+  companies_retriever:
+    type: SimpleRetriever
+    requester:
+      $ref: "#/definitions/companies_requester"
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path:
+          - company
+    partition_router:
+      $ref: "#/definitions/company_router"
+  companies_stream:
+    type: DeclarativeStream
     name: companies
     primary_key:
       - ticker
     retriever:
-      type: SimpleRetriever
-      requester:
-        $ref: "#/definitions/base_requester"
-        request_parameters:
-          ticker: "{{ stream_partition.company_id }}"
-          view: latest
-          metric: revenue
-      record_selector:
-        type: RecordSelector
-        extractor:
-          type: DpathExtractor
-          field_path:
-            - company
-      partition_router:
-        $ref: "#/definitions/company_router"
+      $ref: "#/definitions/companies_retriever"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -182,6 +229,30 @@ streams:
             type: [object, "null"]
             description: Industry code as the source states it
             additionalProperties: true
+          status:
+            type: [object, "null"]
+            description: Status in the register, such as active or closed, where the source gives it
+            additionalProperties: true
+  companies_stream_strict:
+    $ref: "#/definitions/companies_stream"
+    retriever:
+      $ref: "#/definitions/companies_retriever"
+      requester:
+        $ref: "#/definitions/companies_requester"
+        error_handler:
+          $ref: "#/definitions/error_handler_fail"
+
+streams:
+  - type: ConditionalStreams
+    condition: "{{ config.get('skip_unknown_companies', true) }}"
+    streams:
+      - $ref: "#/definitions/accounts_stream"
+      - $ref: "#/definitions/companies_stream"
+  - type: ConditionalStreams
+    condition: "{{ not config.get('skip_unknown_companies', true) }}"
+    streams:
+      - $ref: "#/definitions/accounts_stream_strict"
+      - $ref: "#/definitions/companies_stream_strict"
 
 spec:
   type: Spec
@@ -208,6 +279,7 @@ spec:
         items:
           type: string
         minItems: 1
+        uniqueItems: true
         examples:
           - 0403091220.BE
           - 35942894.SK
@@ -233,3 +305,9 @@ spec:
         examples:
           - "2022-01-01"
         order: 3
+      skip_unknown_companies:
+        type: boolean
+        title: Skip Unknown Companies
+        description: On, a sync leaves out a company ID that has no accounts. Off, the sync stops and names it. The connection check always stops if the first ID in the list has no accounts.
+        default: true
+        order: 4

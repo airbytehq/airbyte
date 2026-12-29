@@ -15,16 +15,17 @@ Markets: Belgium, Denmark, Estonia, France, Latvia, Slovakia and Sweden (company
 2. Enter your **API Key**, or `demo`.
 3. Enter the **Company IDs**.
 4. Optional: name the **Lines** to sync, such as `revenue`, `net_income` and `equity`, and set the **First Period End**.
-5. Select **Set up source**. The connection check reads the first company in your list.
+5. Select **Set up source**. The connection check reads the first company in your list, and fails if there are no accounts under that ID.
 
 ## Configuration
 
 | Input | Type | Description | Default Value |
 |-------|------|-------------|---------------|
 | `api_key` | `string` | Your API key. The key `demo` reads the sample companies. | |
-| `company_ids` | `array` | Registration numbers with the country's ending, or US stock symbols. | |
+| `company_ids` | `array` | Registration numbers with the country's ending, or US stock symbols. Each ID once. | |
 | `lines` | `array` | The lines to sync. Empty syncs all of them. | |
 | `period_end_from` | `string` | Sync periods that end on or after this day (YYYY-MM-DD). | |
+| `skip_unknown_companies` | `boolean` | On, a sync leaves out a company ID that has no accounts. Off, the sync stops and names it. | `true` |
 
 ## Streams
 
@@ -38,7 +39,7 @@ Both streams make one request for each company.
 ### Stream notes
 
 - **accounts** has one record for each figure of each period. `metric` is the line, `value` and `unit` the figure and its currency, `period_end` the last day of the period, and `basis` tells group accounts (`consolidated`) from the company's own (`solo`).
-- `filed` is the date from which a figure counts as on file. To rebuild what was known on a past day, keep the records with `filed` on or before that day and take the latest for each line and period.
+- `filed` is the date from which a figure counts as on file. To rebuild what was known on a past day, keep the records with `filed` on or before that day. Then, for each `ticker`, `metric`, `period_end`, `fp` and `basis`, take the one with the latest `filed`.
 - A line the company did not state has no record. It is not zero.
 - **companies** has one record for each company: name, register, link to its page in the register, address and industry code where the source gives them.
 - Keep `source_attribution` with the figures. The sources ask for it.
@@ -46,7 +47,7 @@ Both streams make one request for each company.
 ### Error handling
 
 - 401 and 403 fail the sync as a configuration error, with the reason.
-- 404 skips the company.
+- 404 skips the company, unless **Skip Unknown Companies** is off. The connection check always reports it for the first company in the list.
 - 429 is retried after the time in `Retry-After`, and server errors with exponential backoff, up to 5 times.
 
 ## Limitations
