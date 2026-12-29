@@ -1,0 +1,381 @@
+# Skip The Rest source: Airbyte low-code (declarative) manifest.
+#
+# Skip The Rest (https://skiptherest.com) keeps the prices that makers of online
+# software publish. Its API needs no key and takes 120 requests a minute.
+#
+#   * software_costs    one request per tool and team size in `software`
+#   * software_changes  one request per tool, incremental on `day`
+#   * kinds             the kinds of software that the API covers
+#
+# Error semantics:
+#   * 404 (a tool that isn't there) -> FAIL the sync (config_error), in the API's own words
+#   * 429 / 5xx                     -> retry (Retry-After, else exponential)
+
+version: 7.49.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - software_costs
+
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 2
+  max_concurrency: 4
+
+api_budget:
+  type: HTTPAPIBudget
+  policies:
+    - type: MovingWindowCallRatePolicy
+      rates:
+        - limit: 100
+          interval: PT1M
+      matchers: []
+
+definitions:
+  requester:
+    type: HttpRequester
+    http_method: GET
+    request_headers:
+      Accept: application/json
+      User-Agent: airbyte-source-skip-the-rest
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 5
+      response_filters:
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: config_error
+          http_codes: [400, 404]
+          error_message: "Skip The Rest can't answer for an entry in Software: {{ response.get('error') }}"
+
+  software_costs:
+    type: DeclarativeStream
+    name: software_costs
+    primary_key: [tool, people, read_on]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/software_costs"
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        url: https://skiptherest.com/api/cost
+        request_parameters:
+          tool: "{{ stream_partition['asked']['tool'] }}"
+          people: "{{ stream_partition['asked']['people'] }}"
+          pay: "{{ {'Whatever costs least over a year': 'year', 'Only what can be stopped any month': 'month'}.get(config.get('pay'), '') }}"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: asked
+        values: "{{ config['software'] }}"
+    transformations:
+      # says, a_month, a_year, currency, plan .. move from `costs` to the row itself
+      - type: DpathFlattenFields
+        field_path: [costs]
+        delete_origin_value: true
+      - type: AddFields
+        fields:
+          - type: AddedFieldDefinition
+            path: [people]
+            value: "{{ stream_partition['asked']['people'] }}"
+            value_type: integer
+          - type: AddedFieldDefinition
+            path: [read_on]
+            value: "{{ today_utc() }}"
+            value_type: string
+      # `for` repeats `people` in words
+      - type: RemoveFields
+        field_pointers:
+          - [for]
+
+  software_changes:
+    type: DeclarativeStream
+    name: software_changes
+    primary_key: [tool, day, what, says]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/software_changes"
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        url: https://skiptherest.com/api/changed
+        request_parameters:
+          tool: "{{ stream_partition['asked'] }}"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [changes]
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: asked
+        values: "{{ config['software'] | map(attribute='tool') | unique | list }}"
+    incremental_sync:
+      type: DatetimeBasedCursor
+      cursor_field: day
+      cursor_datetime_formats: ["%Y-%m-%d"]
+      datetime_format: "%Y-%m-%d"
+      start_datetime:
+        type: MinMaxDatetime
+        # A fixed day: a default that moves with the clock would become a lower bound above an old
+        # saved state, and skip changes. The directory has recorded none from before this day.
+        datetime: "{{ config.get('start_date') or '2026-12-01' }}"
+        datetime_format: "%Y-%m-%d"
+      start_time_option:
+        type: RequestOption
+        inject_into: request_parameter
+        field_name: since
+
+  kinds:
+    type: DeclarativeStream
+    name: kinds
+    primary_key: [kind]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $ref: "#/schemas/kinds"
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        url: https://skiptherest.com/api/kinds
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [kinds]
+
+streams:
+  - "#/definitions/software_costs"
+  - "#/definitions/software_changes"
+  - "#/definitions/kinds"
+
+spec:
+  type: Spec
+  documentation_url: https://docs.airbyte.com/integrations/sources/skip-the-rest
+  connection_specification:
+    type: object
+    $schema: http://json-schema.org/draft-07/schema#
+    title: Skip The Rest Spec
+    required:
+      - software
+    additionalProperties: true
+    properties:
+      software:
+        type: array
+        title: Software
+        description: The online software your team uses, and for how many people. List a tool twice to compare two team sizes.
+        order: 0
+        minItems: 1
+        uniqueItems: true
+        items:
+          type: object
+          required:
+            - tool
+            - people
+          properties:
+            tool:
+              type: string
+              title: Tool
+              description: The name of the tool, or the address of its site.
+              examples:
+                - calendly
+                - acuityscheduling.com
+              order: 0
+            people:
+              type: integer
+              title: People
+              description: For how many people.
+              minimum: 1
+              examples:
+                - 7
+              order: 1
+      pay:
+        type: string
+        title: How You Pay
+        description: Leave empty for the price by the month.
+        enum:
+          - Whatever costs least over a year
+          - Only what can be stopped any month
+        order: 1
+      start_date:
+        type: string
+        title: Start Date
+        description: The day from which to read changes, as YYYY-MM-DD. Leave empty for every change on record.
+        format: date
+        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
+        examples:
+          - "2027-01-01"
+        order: 2
+
+schemas:
+  software_costs:
+    type: object
+    $schema: http://json-schema.org/schema#
+    additionalProperties: true
+    required: [tool, people, read_on]
+    properties:
+      tool:
+        type: string
+        description: The tool's name in the API
+      name:
+        type: [string, "null"]
+        description: The tool's name as people know it
+      people:
+        type: integer
+        description: The number of people the price is for
+      read_on:
+        type: string
+        format: date
+        description: The day of this sync, in UTC
+      says:
+        type: [string, "null"]
+        description: The price in words. Also "free", "on request" or "not known"
+      a_month:
+        type: [number, "null"]
+        description: What it comes to in a month, when known
+      a_year:
+        type: [number, "null"]
+        description: What it comes to in a year, when known
+      once:
+        type: [number, "null"]
+        description: The amount of something you pay for once
+      currency:
+        type: [string, "null"]
+        description: The currency the maker asks for. Nothing is converted
+      plan:
+        type: [string, "null"]
+        description: The plan that this number of people needs
+      paid:
+        type: [string, "null"]
+        description: By the month, a year at once, or once
+      how:
+        type: [string, "null"]
+        description: How the sum is made, or why the price isn't known
+      a_year_at_once:
+        type: [object, "null"]
+        description: What paying for a year at once costs, where that is cheaper
+        additionalProperties: true
+        properties:
+          says:
+            type: [string, "null"]
+          plan:
+            type: [string, "null"]
+          saves_a_year:
+            type: [number, "null"]
+          currency:
+            type: [string, "null"]
+      seen_at:
+        type: [array, "null"]
+        description: The maker's own pages that the price rests on
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            page:
+              type: [string, "null"]
+              description: The address of the page
+            words:
+              type: [string, "null"]
+              description: The words on that page
+            seen:
+              type: [string, "null"]
+              format: date
+              description: The day on which they were last seen there
+      sum:
+        type: [array, "null"]
+        description: The parts of the sum
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            says:
+              type: [string, "null"]
+            a_year:
+              type: [number, "null"]
+      with_more_or_less:
+        type: [array, "null"]
+        description: The price for other team sizes
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            for:
+              type: [string, "null"]
+            costs:
+              type: [string, "null"]
+            plan:
+              type: [string, "null"]
+      page:
+        type: [string, "null"]
+        description: The tool's page on Skip The Rest
+  software_changes:
+    type: object
+    $schema: http://json-schema.org/schema#
+    additionalProperties: true
+    required: [tool, day, what, says]
+    properties:
+      tool:
+        type: string
+        description: The tool's name in the API
+      name:
+        type: [string, "null"]
+        description: The tool's name as people know it
+      day:
+        type: string
+        format: date
+        description: The day on which the change was seen
+      what:
+        type: string
+        description: price, plan, limit, point, closed or name
+      says:
+        type: string
+        description: The change in words
+      was:
+        type: [string, "null"]
+        description: What it was before
+      now:
+        type: [string, "null"]
+        description: What it is now
+      dearer:
+        type: [boolean, "null"]
+        description: For a price, whether it went up
+      page:
+        type: [string, "null"]
+        description: The maker's page that shows it
+  kinds:
+    type: object
+    $schema: http://json-schema.org/schema#
+    additionalProperties: true
+    required: [kind]
+    properties:
+      kind:
+        type: string
+        description: The kind's name in the API
+      name:
+        type: [string, "null"]
+        description: The kind's name as people know it
+      is:
+        type: [string, "null"]
+        description: What this kind of software does
+      tools:
+        type: [integer, "null"]
+        description: How many tools of this kind the API covers
+      page:
+        type: [string, "null"]
+        description: The kind's page on Skip The Rest

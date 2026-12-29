@@ -1,0 +1,42 @@
+metadataSpecVersion: "1.0"
+data:
+  allowedHosts:
+    hosts:
+      - "skiptherest.com"
+  registryOverrides:
+    oss:
+      enabled: true
+    cloud:
+      enabled: true
+  remoteRegistries:
+    pypi:
+      enabled: false
+      packageName: airbyte-source-skip-the-rest
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/source-declarative-manifest:7.49.0@sha256:349bbed19f7f62315db4f04d87e2b0b52f9fd4b1131d78d6a981db1681d627ad
+  connectorSubtype: api
+  connectorType: source
+  definitionId: b8283d7f-2129-4501-8c54-1e178353dbbc
+  dockerImageTag: 0.1.0
+  dockerRepository: airbyte/source-skip-the-rest
+  githubIssueLabel: source-skip-the-rest
+  icon: icon.svg
+  license: ELv2
+  name: Skip The Rest
+  releaseDate: 2026-12-29
+  releaseStage: alpha
+  supportLevel: community
+  documentationUrl: https://docs.airbyte.com/integrations/sources/skip-the-rest
+  tags:
+    - language:manifest-only
+    - cdk:low-code
+  ab_internal:
+    ql: 100
+    sl: 100
+  externalDocumentationUrls:
+    - title: Skip The Rest API documentation
+      url: https://skiptherest.com/api
+      type: api_reference
+    - title: Skip The Rest OpenAPI specification
+      url: https://skiptherest.com/api/openapi.json
+      type: openapi_spec

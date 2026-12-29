@@ -1,0 +1,17 @@
+# See [Connector Acceptance Tests](https://docs.airbyte.com/connector-development/testing-connectors/connector-acceptance-tests-reference)
+# for more information about how to configure these tests
+connector_image: airbyte/source-skip-the-rest:dev
+acceptance_tests:
+  spec:
+    tests:
+      - spec_path: "manifest.yaml"
+  connection:
+    bypass_reason: "The API needs no key. unit_tests cover the streams against mocked answers"
+  discovery:
+    bypass_reason: "The API needs no key. unit_tests cover the streams against mocked answers"
+  basic_read:
+    bypass_reason: "The API needs no key. unit_tests cover the streams against mocked answers"
+  incremental:
+    bypass_reason: "The API needs no key. unit_tests cover the streams against mocked answers"
+  full_refresh:
+    bypass_reason: "The API needs no key. unit_tests cover the streams against mocked answers"
