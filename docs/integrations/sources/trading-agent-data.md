@@ -65,6 +65,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2026-12-30 | [PRNUMBER](https://github.com/airbytehq/airbyte/pull/PRNUMBER) | New Source: Trading Agent Data |
+| 0.1.0 | 2026-12-30 | [94655](https://github.com/airbytehq/airbyte/pull/94655) | New Source: Trading Agent Data |
 
 </details>
