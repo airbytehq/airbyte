@@ -1,0 +1,313 @@
+version: 7.48.0
+type: DeclarativeSource
+
+description: >-
+  Company accounts from official registers and regulators: revenue, profit, assets, equity and more, for about
+  4.3 million companies and other entities in 14 markets, most of them private companies. Every figure carries
+  its date and its source notice.
+
+check:
+  type: CheckStream
+  stream_names:
+    - companies
+  # A sync leaves out an ID without accounts; a set-up that reads nothing should say so.
+  config_overrides:
+    skip_unknown_companies: false
+
+definitions:
+  base_requester:
+    type: HttpRequester
+    url_base: https://www.tradingagentapp.com
+    path: /api/v1/fundamentals
+    http_method: GET
+    authenticator:
+      type: BearerAuthenticator
+      api_token: "{{ config['api_key'] }}"
+    error_handler:
+      $ref: "#/definitions/error_handler_skip"
+  error_filters:
+    key_refused:
+      type: HttpResponseFilter
+      http_codes: [401]
+      action: FAIL
+      failure_type: config_error
+      error_message: The API key was not accepted. Check it at https://www.tradingagentapp.com/account/api-keys.
+    company_refused:
+      type: HttpResponseFilter
+      http_codes: [403]
+      action: FAIL
+      failure_type: config_error
+      error_message: "The key does not read one of the companies. {{ response.get('message', '') }}"
+    unknown_skip:
+      type: HttpResponseFilter
+      http_codes: [404]
+      action: IGNORE
+      error_message: No accounts under this company ID, so it was skipped.
+    unknown_fail:
+      type: HttpResponseFilter
+      http_codes: [404]
+      action: FAIL
+      failure_type: config_error
+      error_message: "There are no accounts under one of the company IDs. {{ response.get('message', '') }}"
+    rate_limited:
+      type: HttpResponseFilter
+      http_codes: [429]
+      action: RATE_LIMITED
+      error_message: Rate limit reached. Waiting before the next request.
+  backoff_strategies:
+    - type: WaitTimeFromHeader
+      header: Retry-After
+    - type: ExponentialBackoffStrategy
+      factor: 5
+  error_handler_skip:
+    type: DefaultErrorHandler
+    max_retries: 5
+    response_filters:
+      - $ref: "#/definitions/error_filters/key_refused"
+      - $ref: "#/definitions/error_filters/company_refused"
+      - $ref: "#/definitions/error_filters/unknown_skip"
+      - $ref: "#/definitions/error_filters/rate_limited"
+    backoff_strategies:
+      $ref: "#/definitions/backoff_strategies"
+  error_handler_fail:
+    type: DefaultErrorHandler
+    max_retries: 5
+    response_filters:
+      - $ref: "#/definitions/error_filters/key_refused"
+      - $ref: "#/definitions/error_filters/company_refused"
+      - $ref: "#/definitions/error_filters/unknown_fail"
+      - $ref: "#/definitions/error_filters/rate_limited"
+    backoff_strategies:
+      $ref: "#/definitions/backoff_strategies"
+  company_router:
+    type: ListPartitionRouter
+    values: "{{ config['company_ids'] | map('trim') | unique | list }}"
+    cursor_field: company_id
+  accounts_requester:
+    $ref: "#/definitions/base_requester"
+    request_parameters:
+      ticker: "{{ stream_partition.company_id }}"
+      format: csv
+      metric: "{{ config.get('lines', []) | join(',') }}"
+      from: "{{ config.get('period_end_from', '') }}"
+  accounts_retriever:
+    type: SimpleRetriever
+    requester:
+      $ref: "#/definitions/accounts_requester"
+    decoder:
+      type: GzipDecoder
+      decoder:
+        type: CsvDecoder
+        encoding: utf-8-sig
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path: []
+      schema_normalization: Default
+    partition_router:
+      $ref: "#/definitions/company_router"
+  accounts_stream:
+    type: DeclarativeStream
+    name: accounts
+    primary_key:
+      - ticker
+      - metric
+      - period_end
+      - fp
+      - filed
+      - basis
+    retriever:
+      $ref: "#/definitions/accounts_retriever"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          market:
+            type: [string, "null"]
+            description: Country code
+          ticker:
+            type: string
+            description: The company ID
+          issuer_id:
+            type: [string, "null"]
+            description: The company's number in the register
+          metric:
+            type: string
+            description: The line, for example revenue
+          fy:
+            type: [integer, "null"]
+            description: Year
+          fp:
+            type: [string, "null"]
+            description: FY for a full year, or the quarter
+          period_end:
+            type: [string, "null"]
+            format: date
+            description: Last day of the period
+          filed:
+            type: [string, "null"]
+            format: date
+            description: The date from which the figure counts as on file
+          form:
+            type: [string, "null"]
+            description: Kind of filing
+          basis:
+            type: [string, "null"]
+            description: consolidated, solo or reported
+          value:
+            type: [number, "null"]
+          unit:
+            type: [string, "null"]
+            description: Currency
+          source_attribution:
+            type: [string, "null"]
+            description: The source notice. Keep it with the figures.
+  accounts_stream_strict:
+    $ref: "#/definitions/accounts_stream"
+    retriever:
+      $ref: "#/definitions/accounts_retriever"
+      requester:
+        $ref: "#/definitions/accounts_requester"
+        error_handler:
+          $ref: "#/definitions/error_handler_fail"
+  companies_requester:
+    $ref: "#/definitions/base_requester"
+    request_parameters:
+      ticker: "{{ stream_partition.company_id }}"
+      view: latest
+      metric: revenue
+  companies_retriever:
+    type: SimpleRetriever
+    requester:
+      $ref: "#/definitions/companies_requester"
+    record_selector:
+      type: RecordSelector
+      extractor:
+        type: DpathExtractor
+        field_path:
+          - company
+    partition_router:
+      $ref: "#/definitions/company_router"
+  companies_stream:
+    type: DeclarativeStream
+    name: companies
+    primary_key:
+      - ticker
+    retriever:
+      $ref: "#/definitions/companies_retriever"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          ticker:
+            type: string
+            description: The company ID
+          market:
+            type: [string, "null"]
+            description: Country code
+          name:
+            type: [string, "null"]
+          address:
+            type: [string, "null"]
+          activity_code:
+            type: [string, "null"]
+          basis:
+            type: [string, "null"]
+            description: consolidated, solo or reported
+          source:
+            type: [object, "null"]
+            description: The register, the company's number in it and the link to its page
+            additionalProperties: true
+          industry:
+            type: [object, "null"]
+            description: Industry code as the source states it
+            additionalProperties: true
+          status:
+            type: [object, "null"]
+            description: Status in the register, such as active or closed, where the source gives it
+            additionalProperties: true
+  companies_stream_strict:
+    $ref: "#/definitions/companies_stream"
+    retriever:
+      $ref: "#/definitions/companies_retriever"
+      requester:
+        $ref: "#/definitions/companies_requester"
+        error_handler:
+          $ref: "#/definitions/error_handler_fail"
+
+streams:
+  - type: ConditionalStreams
+    condition: "{{ config.get('skip_unknown_companies', true) }}"
+    streams:
+      - $ref: "#/definitions/accounts_stream"
+      - $ref: "#/definitions/companies_stream"
+  - type: ConditionalStreams
+    condition: "{{ not config.get('skip_unknown_companies', true) }}"
+    streams:
+      - $ref: "#/definitions/accounts_stream_strict"
+      - $ref: "#/definitions/companies_stream_strict"
+
+spec:
+  type: Spec
+  documentation_url: https://docs.airbyte.com/integrations/sources/trading-agent-data
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    title: Trading Agent Data Spec
+    type: object
+    required:
+      - api_key
+      - company_ids
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: Your key from https://www.tradingagentapp.com/account/api-keys. The public key demo reads the sample companies.
+        airbyte_secret: true
+        order: 0
+      company_ids:
+        type: array
+        title: Company IDs
+        description: Registration numbers with the country's ending, such as 0403091220.BE, or US stock symbols.
+        items:
+          type: string
+        minItems: 1
+        uniqueItems: true
+        examples:
+          - 0403091220.BE
+          - 35942894.SK
+          - AAPL
+        order: 1
+      lines:
+        type: array
+        title: Lines
+        description: The lines to sync. Leave empty for all of them.
+        items:
+          type: string
+        examples:
+          - revenue
+          - net_income
+          - equity
+        order: 2
+      period_end_from:
+        type: string
+        title: First Period End
+        description: Sync periods that end on or after this day (YYYY-MM-DD). Leave empty for all periods.
+        format: date
+        pattern: ^([0-9]{4}-[0-9]{2}-[0-9]{2})?$
+        examples:
+          - "2022-01-01"
+        order: 3
+      skip_unknown_companies:
+        type: boolean
+        title: Skip Unknown Companies
+        description: On, a sync leaves out a company ID that has no accounts. Off, the sync stops and names it. The connection check always stops if the first ID in the list has no accounts.
+        default: true
+        order: 4

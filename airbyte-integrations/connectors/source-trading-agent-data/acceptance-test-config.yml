@@ -1,0 +1,28 @@
+# See [Connector Acceptance Tests](https://docs.airbyte.com/connector-development/testing-connectors/connector-acceptance-tests-reference)
+# for more information about how to configure these tests
+connector_image: airbyte/source-trading-agent-data:dev
+acceptance_tests:
+  spec:
+    tests:
+      - spec_path: "manifest.yaml"
+  connection:
+    tests:
+      # The public key "demo" reads the sample companies, so the committed config is used instead of secrets/.
+      - config_path: "integration_tests/sample_config.json"
+        status: "succeed"
+      - config_path: "integration_tests/invalid_config.json"
+        status: "failed"
+  discovery:
+    tests:
+      - config_path: "integration_tests/sample_config.json"
+  basic_read:
+    tests:
+      - config_path: "integration_tests/sample_config.json"
+        configured_catalog_path: "integration_tests/configured_catalog.json"
+        empty_streams: []
+  incremental:
+    bypass_reason: "This connector does not implement incremental sync"
+  full_refresh:
+    tests:
+      - config_path: "integration_tests/sample_config.json"
+        configured_catalog_path: "integration_tests/configured_catalog.json"
