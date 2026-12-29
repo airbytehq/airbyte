@@ -1,0 +1,7 @@
+{
+  "node_urls": ["not-a-host-port"],
+  "username": "root",
+  "password": "root",
+  "database": "airbyte_iotdb_test",
+  "timestamp_precision": "auto"
+}

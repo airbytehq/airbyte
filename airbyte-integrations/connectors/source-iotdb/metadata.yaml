@@ -1,0 +1,64 @@
+data:
+  allowedHosts:
+    hosts:
+      - "*"
+  ab_internal:
+    ql: 100
+    sl: 100
+  connectorBuildOptions:
+    baseImage: docker.io/airbyte/python-connector-base:4.1.1@sha256:a268b44c733ae699a60f5fbc06a324945dba98945c6e2ab7f8609f2f895b0d28
+  connectorSubtype: database
+  connectorType: source
+  definitionId: 657ceaf9-3b66-442c-b541-8540ed9b6f13
+  dockerImageTag: 0.1.0
+  dockerRepository: airbyte/source-iotdb
+  documentationUrl: https://docs.airbyte.com/integrations/sources/iotdb
+  githubIssueLabel: source-iotdb
+  icon: icon.svg
+  license: ELv2
+  name: Apache IoTDB
+  releaseDate: 2026-12-29
+  releaseStage: alpha
+  supportLevel: community
+  tags:
+    - language:python
+    - cdk:python
+  remoteRegistries:
+    pypi:
+      enabled: true
+      packageName: airbyte-source-iotdb
+  registryOverrides:
+    cloud:
+      enabled: false
+    oss:
+      enabled: true
+  connectorTestSuitesOptions:
+    - suite: unitTests
+    # The integration and acceptance suites need a dedicated IoTDB test
+    # instance. Enable them after the Airbyte test-secret store contains
+    # SECRET_SOURCE-IOTDB__CREDS with a secrets/config.json compatible payload.
+    # - suite: integrationTests
+    #   testSecrets:
+    #     - name: SECRET_SOURCE-IOTDB__CREDS
+    #       fileName: config.json
+    #       secretStore:
+    #         type: GSM
+    #         alias: airbyte-connector-testing-secret-store
+    # - suite: acceptanceTests
+    #   testSecrets:
+    #     - name: SECRET_SOURCE-IOTDB__CREDS
+    #       fileName: config.json
+    #       secretStore:
+    #         type: GSM
+    #         alias: airbyte-connector-testing-secret-store
+  externalDocumentationUrls:
+    - title: Apache IoTDB documentation
+      url: https://iotdb.apache.org/UserGuide/latest-Table/QuickStart/QuickStart_apache.html
+      type: api_reference
+    - title: Apache IoTDB Python Native API
+      url: https://iotdb.apache.org/UserGuide/latest-Table/API/Programming-Python-Native-API_apache.html
+      type: api_reference
+    - title: Apache IoTDB query documentation
+      url: https://iotdb.apache.org/UserGuide/latest-Table/Basic-Concept/Query-Data_apache.html
+      type: sql_reference
+metadataSpecVersion: "1.0"

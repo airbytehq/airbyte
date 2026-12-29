@@ -1,0 +1,91 @@
+documentationUrl: https://docs.airbyte.com/integrations/sources/iotdb
+connectionSpecification:
+  $schema: http://json-schema.org/draft-07/schema#
+  title: Apache IoTDB Source Spec
+  type: object
+  required:
+    - node_urls
+    - username
+    - password
+    - database
+  additionalProperties: false
+  properties:
+    node_urls:
+      type: array
+      title: Node URLs
+      description: DataNode endpoints of the IoTDB cluster in host:port form. The native RPC port is usually 6667.
+      items:
+        type: string
+      minItems: 1
+      examples:
+        - - iotdb.example.com:6667
+      order: 0
+    database:
+      type: string
+      title: Database
+      description: Table-model database containing the tables to sync.
+      order: 1
+    username:
+      type: string
+      title: Username
+      description: IoTDB username with read access to the configured database.
+      order: 2
+    password:
+      type: string
+      title: Password
+      description: Password for the IoTDB user.
+      airbyte_secret: true
+      order: 3
+    tables:
+      type: array
+      title: Tables
+      description: Optional list of table names to sync. When omitted, all tables in the database are synced.
+      items:
+        type: string
+      order: 4
+    fetch_size:
+      type: integer
+      title: Fetch Size
+      minimum: 1
+      maximum: 100000
+      default: 5000
+      description: Maximum number of rows requested per query.
+      order: 5
+    use_ssl:
+      type: boolean
+      title: Use SSL/TLS
+      default: false
+      description: Connect to the IoTDB native RPC endpoint over TLS.
+      order: 6
+    ca_certificate_path:
+      type: string
+      title: CA Certificate Path
+      description: Optional path to the CA certificate used to verify the IoTDB server when TLS is enabled.
+      order: 7
+    client_certificate_path:
+      type: string
+      title: Client Certificate Path
+      description: Optional path to the client certificate for mutual TLS.
+      order: 8
+    client_key_path:
+      type: string
+      title: Client Private Key Path
+      description: Optional path to the client private key for mutual TLS.
+      order: 9
+    timestamp_precision:
+      type: string
+      title: Timestamp Precision
+      description: Timestamp precision of the IoTDB server. Leave as auto to detect it from the server.
+      enum:
+        - auto
+        - ms
+        - us
+        - ns
+      default: auto
+      order: 10
+    connection_timeout_ms:
+      type: integer
+      title: Connection Timeout (ms)
+      description: Optional timeout for opening the IoTDB session.
+      minimum: 1
+      order: 11
