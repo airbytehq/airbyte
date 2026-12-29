@@ -502,11 +502,9 @@ class RowsWithoutKeyWarning(RecordFilter):
     """
     Logs one warning for a report that has rows without a usable value in the column the primary key is built from.
 
-    A report can have the column and still have rows without a value in it: the cell is empty or has only whitespace,
-    or the row is shorter than the header, so that the decoder has no value for the column at all. Such rows are
-    emitted as they are, see `ReportColumnRequirement`. Rows with the same value in the column, for example two empty
-    ones, share a primary key within their marketplace, so a destination that deduplicates keeps one row for each
-    distinct value. The warning says how many rows of the report that concerns, by the two cases.
+    The warning counts rows whose cell is empty or contains only whitespace separately from rows that end before
+    that cell. The connector emits both kinds of rows. With the default primary key, identical values in the column
+    share a key within a marketplace. The destination decides how to handle duplicate keys and missing values.
 
     No record is filtered out. The rows are counted while the records of one report pass through: the CDK calls
     `filter_records` once for the records of a slice, and a slice of a report stream is one report of one marketplace.
@@ -542,10 +540,10 @@ class RowsWithoutKeyWarning(RecordFilter):
         logger.warning(
             f"The report {self.stream_name} of the marketplace {marketplace_id or 'unknown'} for the period {start or 'unknown'} to "
             f"{end or 'unknown'} has {rows_with_an_empty_value + rows_without_the_cell} rows without a usable {self.column}: "
-            f"{rows_with_an_empty_value} with an empty value, and {rows_without_the_cell} that are shorter than the header and have no "
-            f"value for the column. These rows were loaded. Rows with the same value in the column, for example two empty ones, share a "
-            "primary key within this marketplace, so a destination that deduplicates keeps one row for each distinct value. A sync "
-            "mode that appends keeps them all."
+            f"{rows_with_an_empty_value} with an empty or whitespace-only value and {rows_without_the_cell} that end before the "
+            f"{self.column} cell. The connector emitted these rows. With the default primary key, rows with the same {self.column} "
+            "share a key within this marketplace. A destination that deduplicates can merge them. Use Append without deduplication "
+            "to preserve every row."
         )
 
 

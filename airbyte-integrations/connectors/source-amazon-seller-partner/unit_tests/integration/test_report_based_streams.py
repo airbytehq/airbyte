@@ -3299,12 +3299,10 @@ class TestAdditionalMarketplaces:
         keys_of_these_rows: set,
     ) -> None:
         """
-        Only a report without the `listing-id` column is refused. A row whose `listing-id` is empty, or has only
-        whitespace, and a row that is shorter than the header, so that it has no cell for the column, are rows Amazon
-        has sent for that marketplace. They are emitted as they are. Rows with the same value in the column share a key
-        within their marketplace: an empty value, a value of two spaces and a missing cell are three different keys. So
-        the stream logs one warning for the report, with the marketplace and the number of rows of each kind. The report
-        of the other marketplace has no such row and gets no warning.
+        The report has a `listing-id` column. The connector emits rows whose cell is empty or contains only whitespace
+        and rows that end before that cell. One warning counts the two cases separately for the affected marketplace.
+        The test checks the values the connector emits. It does not run a destination or deduplicate the rows.
+        The report of the other marketplace has no such row and gets no warning.
         """
         header = "item-name\titem-description\tlisting-id\tseller-sku\tprice\tquantity"
         http_mocker.clear_all_matchers()
@@ -3328,14 +3326,14 @@ class TestAdditionalMarketplaces:
         without_listing_id = rows_with_an_empty_value + rows_without_the_cell
         rows_without_listing_id = [row for row in rows if not (row.get("listing-id") or "").strip()]
         assert len(rows_without_listing_id) == without_listing_id
-        # Not all of these rows share a key: there is one key for each distinct value of the column.
+        # Empty strings, spaces and missing cells remain distinct in the emitted records.
         assert {row.get("listing-id") for row in rows_without_listing_id} == keys_of_these_rows
         assert self._warnings_about_rows_without_listing_id(output) == [
             f"The report {self.listings_stream_name} of the marketplace {self.ca_marketplace_id} for the period {CONFIG_START_DATE} to "
-            f"{CONFIG_END_DATE} has {without_listing_id} rows without a usable listing-id: {rows_with_an_empty_value} with an empty value, "
-            f"and {rows_without_the_cell} that are shorter than the header and have no value for the column. These rows were loaded. "
-            "Rows with the same value in the column, for example two empty ones, share a primary key within this marketplace, so a "
-            "destination that deduplicates keeps one row for each distinct value. A sync mode that appends keeps them all."
+            f"{CONFIG_END_DATE} has {without_listing_id} rows without a usable listing-id: {rows_with_an_empty_value} with an empty or "
+            f"whitespace-only value and {rows_without_the_cell} that end before the listing-id cell. The connector emitted these rows. "
+            "With the default primary key, rows with the same listing-id share a key within this marketplace. A destination that "
+            "deduplicates can merge them. Use Append without deduplication to preserve every row."
         ]
 
     @pytest.mark.parametrize("additional_marketplaces", [[], ["CA"]], ids=["one_marketplace", "additional_marketplaces"])
