@@ -14,7 +14,7 @@ None. The [API](https://skiptherest.com/api) is free and needs no account and no
 |-------|------|-------------|---------------|
 | `software` | `array` | The tools your team uses. Each entry has `tool` (its name, or the address of its site) and `people` (for how many people). List a tool twice to compare two team sizes. | |
 | `pay` | `string` | How you pay. `Whatever costs least over a year` includes paying for a year at once. `Only what can be stopped any month` leaves that out. | The price by the month |
-| `start_date` | `string` | The day from which to read changes, as `YYYY-MM-DD`. | 30 days ago |
+| `start_date` | `string` | The day from which to read changes, as `YYYY-MM-DD`. | Every change on record |
 
 The API covers the [kinds of software](https://skiptherest.com/kinds) that small teams use, such as booking, CRM, help desks, invoicing, newsletters, and time tracking. If a tool isn't covered, the sync fails and names it.
 
