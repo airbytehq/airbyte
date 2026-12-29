@@ -81,7 +81,7 @@ class MsSqlSourceMetadataQuerier(
             base.conn.createStatement().use { stmt: Statement ->
                 stmt
                     .executeQuery(
-                        "SELECT servicename, status_desc FROM sys.dm_server_services WHERE servicename LIKE '%SQL Server Agent%' OR servicename LIKE '%SQL Server 代理%'",
+                        "SELECT servicename, status_desc FROM sys.dm_server_services WHERE filename LIKE '%SQLAGENT.EXE%'",
                     )
                     .use { rs: ResultSet ->
                         if (!rs.next()) {
