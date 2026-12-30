@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Any, Callable, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
 from iotdb.table_session import TableSession, TableSessionConfig
 from iotdb.utils.exception import StatementExecutionException
@@ -76,7 +76,7 @@ class IoTDBConnection:
                 record_data = {
                     column.name: field_to_airbyte_value(field, column.data_type, codec) for column, field in zip(schema.columns, fields)
                 }
-                tag_values = tuple(str(record_data[name]) for name in schema.tag_names)
+                tag_values = _tag_values(record_data, schema.tag_names)
                 result.append(
                     SourceRow(
                         record=record_data,
@@ -129,6 +129,16 @@ def _find_column(column_names: Sequence[str], expected: str) -> int:
         if name.casefold() == expected.casefold():
             return index
     raise ValueError(f"IoTDB response does not contain a {expected!r} column; got {list(column_names)!r}.")
+
+
+def _tag_values(record_data: Mapping[str, Any], tag_names: Sequence[str]) -> tuple[str | None, ...]:
+    values: list[str | None] = []
+    for name in tag_names:
+        value = record_data[name]
+        if value is not None and not isinstance(value, str):
+            raise ValueError(f"IoTDB TAG column {name!r} returned {type(value).__name__}; expected a string or null.")
+        values.append(value)
+    return tuple(values)
 
 
 def _create_session(config: IoTDBConfig) -> TableSession:

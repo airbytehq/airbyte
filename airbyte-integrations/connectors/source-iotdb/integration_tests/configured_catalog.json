@@ -13,10 +13,10 @@
               "airbyte_type": "timestamp_with_timezone"
             },
             "device_id": {
-              "type": "string"
+              "type": ["null", "string"]
             },
             "region": {
-              "type": "string"
+              "type": ["null", "string"]
             },
             "model": {
               "type": ["null", "string"]
@@ -47,7 +47,7 @@
               "description": "Base64-encoded binary value."
             }
           },
-          "required": ["time", "device_id", "region"]
+          "required": ["time"]
         },
         "supported_sync_modes": ["full_refresh", "incremental"],
         "source_defined_cursor": true,

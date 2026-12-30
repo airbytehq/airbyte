@@ -45,13 +45,14 @@ def test_schema_primary_key_and_schema(sensor_schema: TableSchema) -> None:
     assert sensor_schema.time_column_name == "time"
     assert sensor_schema.primary_key == ["time", "device_id", "region"]
     schema = build_json_schema(sensor_schema)
-    assert schema["required"] == ["time", "device_id", "region"]
+    assert schema["required"] == ["time"]
     assert schema["properties"]["time"] == {
         "type": "string",
         "format": "date-time",
         "airbyte_type": "timestamp_with_timezone",
     }
-    assert schema["properties"]["device_id"] == {"type": "string"}
+    assert schema["properties"]["device_id"] == {"type": ["null", "string"]}
+    assert schema["properties"]["region"] == {"type": ["null", "string"]}
     assert schema["properties"]["temperature"] == {"type": ["null", "number"]}
     assert schema["properties"]["reading_date"]["format"] == "date"
     assert schema["properties"]["payload"]["description"] == "Base64-encoded binary value."

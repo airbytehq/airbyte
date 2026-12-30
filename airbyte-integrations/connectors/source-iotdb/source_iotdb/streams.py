@@ -113,10 +113,12 @@ class TableStream(Stream, CheckpointMixin):
         tag_state = self._state.get(_TAG_STATE_KEY)
         if not isinstance(tag_state, Mapping):
             return build_time_floor_predicate(self._schema, time_raw)
-        tag_values: list[str] = []
+        tag_values: list[str | None] = []
         for tag_name in self._schema.tag_names:
-            tag_value = tag_state.get(tag_name)
-            if not isinstance(tag_value, str):
+            if tag_name not in tag_state:
+                return build_time_floor_predicate(self._schema, time_raw)
+            tag_value = tag_state[tag_name]
+            if tag_value is not None and not isinstance(tag_value, str):
                 return build_time_floor_predicate(self._schema, time_raw)
             tag_values.append(tag_value)
         return build_keyset_predicate(self._schema, time_raw, tuple(tag_values))

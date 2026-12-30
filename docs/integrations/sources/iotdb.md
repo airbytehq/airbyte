@@ -105,11 +105,15 @@ The connector reads each table with `ORDER BY` on its primary-key columns and a 
 | `DATE`                                    | `string` with `format: date`                                                  |
 | `BLOB`                                    | `string` (Base64-encoded)                                                     |
 
+All columns except the `TIME` column may contain `NULL` values. Columns in the table's primary key are still reported in the stream's `source_defined_primary_key`.
+
 ## Limitations & Troubleshooting
 
 ### Incremental reads
 
 Incremental state contains the last row's `TIME` value and `TAG` values. A row is read by an incremental sync only when its primary-key value is greater than the saved value. Rows added later with an older timestamp or lower tag values are not picked up by incremental syncs; use a full refresh to read them.
+
+`TAG` columns can contain `NULL`. For rows with the same `TIME`, `NULL` tag values sort after non-`NULL` values and are included in the saved state, so an incremental sync resumes after the last row without replaying it.
 
 ### Errors
 
@@ -129,8 +133,8 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request | Subject                                               |
-| ------- | ---------- | ------------ | ----------------------------------------------------- |
-| 0.1.0   | 2026-12-29 |              | Initial release of the Apache IoTDB source connector. |
+| Version | Date       | Pull Request                                             | Subject                                               |
+| ------- | ---------- | -------------------------------------------------------- | ----------------------------------------------------- |
+| 0.1.0   | 2026-12-29 | [94652](https://github.com/airbytehq/airbyte/pull/94652) | Initial release of the Apache IoTDB source connector. |
 
 </details>

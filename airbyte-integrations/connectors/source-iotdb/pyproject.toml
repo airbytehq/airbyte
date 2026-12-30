@@ -23,7 +23,7 @@ apache-iotdb = "2.0.12"
 source-iotdb = "source_iotdb.run:run"
 
 [tool.poetry.group.dev.dependencies]
-pytest = "^8.3.3"
+pytest = "^9.0.3"
 pytest-mock = "^3.14.0"
 ruff = "^0.11.0"
 mypy = "^1.15.0"

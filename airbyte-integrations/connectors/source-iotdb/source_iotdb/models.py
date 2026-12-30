@@ -103,7 +103,7 @@ class TableSchema:
 class SourceRow:
     record: dict[str, Any]
     time_raw: int
-    tag_values: tuple[str, ...]
+    tag_values: tuple[str | None, ...]
 
 
 def describe_rows_to_columns(rows: Iterable[Mapping[str, Any]]) -> list[Column]:

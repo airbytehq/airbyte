@@ -29,7 +29,7 @@ class FakeConnection:
         self.closed = True
 
 
-def _row(time_iso: str, time_raw: int, device_id: str, region: str) -> SourceRow:
+def _row(time_iso: str, time_raw: int, device_id: str | None, region: str | None) -> SourceRow:
     return SourceRow(
         record={"time": time_iso, "device_id": device_id, "region": region},
         time_raw=time_raw,
@@ -110,7 +110,32 @@ def test_incremental_read_resumes_from_composite_state(sensor_schema: TableSchem
     assert 'WHERE ("time" > 1000' in connection.queries[0]
     assert "\"device_id\" > 'd1'" in connection.queries[0]
     assert "\"region\" > 'east'" in connection.queries[0]
+    assert '("region" > \'east\' OR "region" IS NULL)' in connection.queries[0]
     assert stream.state["time"] == "1970-01-01T00:00:02.000Z"
+
+
+def test_incremental_read_resumes_from_null_tag_state(sensor_schema: TableSchema, parsed_config: IoTDBConfig) -> None:
+    connection = FakeConnection([[_row("1970-01-01T00:00:02.000Z", 2000, "d1", "west")]])
+    stream = _stream(sensor_schema, parsed_config, connection, fetch_size=2)
+    state = {
+        "time": "1970-01-01T00:00:01.000Z",
+        "_airbyte_iotdb_tags": {"device_id": None, "region": None},
+    }
+    _read(stream, sync_mode=SyncMode.incremental, state=state)
+    assert 'WHERE ("time" > 1000)' in connection.queries[0]
+    assert 'WHERE "time" >= 1000' not in connection.queries[0]
+
+
+def test_incremental_read_resumes_from_mixed_null_tag_state(sensor_schema: TableSchema, parsed_config: IoTDBConfig) -> None:
+    connection = FakeConnection([[_row("1970-01-01T00:00:02.000Z", 2000, "d1", "west")]])
+    stream = _stream(sensor_schema, parsed_config, connection, fetch_size=2)
+    state = {
+        "time": "1970-01-01T00:00:01.000Z",
+        "_airbyte_iotdb_tags": {"device_id": None, "region": "east"},
+    }
+    _read(stream, sync_mode=SyncMode.incremental, state=state)
+    assert '"device_id" IS NULL' in connection.queries[0]
+    assert '("region" > \'east\' OR "region" IS NULL)' in connection.queries[0]
 
 
 def test_incremental_state_without_tag_values_replays_the_time_boundary(sensor_schema: TableSchema, parsed_config: IoTDBConfig) -> None:
@@ -122,6 +147,27 @@ def test_incremental_state_without_tag_values_replays_the_time_boundary(sensor_s
         state={"time": "1970-01-01T00:00:01.000Z"},
     )
     assert 'WHERE "time" >= 1000' in connection.queries[0]
+
+
+def test_incremental_state_with_missing_tag_key_replays_the_time_boundary(sensor_schema: TableSchema, parsed_config: IoTDBConfig) -> None:
+    connection = FakeConnection([[_row("1970-01-01T00:00:02.000Z", 2000, "d1", "west")]])
+    stream = _stream(sensor_schema, parsed_config, connection, fetch_size=2)
+    state = {
+        "time": "1970-01-01T00:00:01.000Z",
+        "_airbyte_iotdb_tags": {"device_id": "d1"},
+    }
+    _read(stream, sync_mode=SyncMode.incremental, state=state)
+    assert 'WHERE "time" >= 1000' in connection.queries[0]
+
+
+def test_incremental_read_tracks_null_composite_state(sensor_schema: TableSchema, parsed_config: IoTDBConfig) -> None:
+    connection = FakeConnection([[_row("1970-01-01T00:00:01.000Z", 1000, None, None)]])
+    stream = _stream(sensor_schema, parsed_config, connection, fetch_size=2)
+    _read(stream, sync_mode=SyncMode.incremental)
+    assert stream.state == {
+        "time": "1970-01-01T00:00:01.000Z",
+        "_airbyte_iotdb_tags": {"device_id": None, "region": None},
+    }
 
 
 def test_incremental_read_without_tags(parsed_config: IoTDBConfig) -> None:
@@ -164,4 +210,4 @@ def test_stream_metadata(sensor_schema: TableSchema, parsed_config: IoTDBConfig)
     assert stream.name == "sensor_data"
     assert stream.primary_key == ["time", "device_id", "region"]
     assert stream.cursor_field == "time"
-    assert stream.get_json_schema()["required"] == ["time", "device_id", "region"]
+    assert stream.get_json_schema()["required"] == ["time"]

@@ -99,8 +99,9 @@ def main() -> None:
                     ],
                     ["d1", "west", "m1", -1.5, None, False, None, None, None, None],
                     ["d2", "east", None, 0.0, 0.0, True, "", 0, date(2024, 1, 3), b""],
+                    [None, None, None, 1.5, None, None, None, None, None, None],
                 ],
-                [base, base, base + 1_000 * factor],
+                [base, base, base + 1_000 * factor, base + 1_500 * factor],
                 [
                     ColumnType.TAG,
                     ColumnType.TAG,

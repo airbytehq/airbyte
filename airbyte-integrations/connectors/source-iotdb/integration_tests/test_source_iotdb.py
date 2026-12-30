@@ -124,6 +124,9 @@ def _insert_rows(table_session: TableSession, table_name: str, base_raw: int, fa
             date(2024, 1, 3),
             b"",
         ],
+        ["d2", None, None, 1.0, None, None, 10, None, None, None, None, None],
+        [None, "west", None, 2.0, None, None, 20, None, None, None, None, None],
+        [None, None, None, 3.0, None, None, 30, None, None, None, None, None],
     ]
     table_session.insert(
         Tablet(
@@ -131,7 +134,14 @@ def _insert_rows(table_session: TableSession, table_name: str, base_raw: int, fa
             column_names,
             data_types,
             values,
-            [base_raw, base_raw, base_raw + 1_000 * factor],
+            [
+                base_raw,
+                base_raw,
+                base_raw + 1_000 * factor,
+                base_raw + 1_000 * factor,
+                base_raw + 1_000 * factor,
+                base_raw + 1_000 * factor,
+            ],
             column_types,
         )
     )
@@ -185,6 +195,9 @@ def test_full_refresh_and_incremental_sync(
     assert stream.default_cursor_field == ["event_time"]
     assert stream.json_schema["properties"]["event_time"]["airbyte_type"] == "timestamp_with_timezone"
     assert stream.json_schema["properties"]["payload"]["description"] == "Base64-encoded binary value."
+    assert stream.json_schema["required"] == ["event_time"]
+    assert stream.json_schema["properties"]["device_id"] == {"type": ["null", "string"]}
+    assert stream.json_schema["properties"]["region"] == {"type": ["null", "string"]}
 
     base_iso = codec.format(base_raw)
     next_iso = codec.format(base_raw + 1_000 * factor)
@@ -234,6 +247,51 @@ def test_full_refresh_and_incremental_sync(
             "reading_date": "2024-01-03",
             "payload": "",
         },
+        {
+            "event_time": next_iso,
+            "device_id": "d2",
+            "region": None,
+            "model": None,
+            "temperature": 1.0,
+            "humidity": None,
+            "active": None,
+            "count": 10,
+            "total": None,
+            "note": None,
+            "received_at": None,
+            "reading_date": None,
+            "payload": None,
+        },
+        {
+            "event_time": next_iso,
+            "device_id": None,
+            "region": "west",
+            "model": None,
+            "temperature": 2.0,
+            "humidity": None,
+            "active": None,
+            "count": 20,
+            "total": None,
+            "note": None,
+            "received_at": None,
+            "reading_date": None,
+            "payload": None,
+        },
+        {
+            "event_time": next_iso,
+            "device_id": None,
+            "region": None,
+            "model": None,
+            "temperature": 3.0,
+            "humidity": None,
+            "active": None,
+            "count": 30,
+            "total": None,
+            "note": None,
+            "received_at": None,
+            "reading_date": None,
+            "payload": None,
+        },
     ]
 
     full_messages = list(
@@ -255,7 +313,7 @@ def test_full_refresh_and_incremental_sync(
     assert last_state is not None
     assert _state_value(first_states[-1]) == {
         "event_time": next_iso,
-        "_airbyte_iotdb_tags": {"device_id": "d2", "region": "east"},
+        "_airbyte_iotdb_tags": {"device_id": None, "region": None},
     }
 
     repeated_messages = list(source.read(LOGGER, source_config, incremental_catalog, state=[last_state]))

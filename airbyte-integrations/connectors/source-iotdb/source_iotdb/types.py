@@ -18,23 +18,20 @@ from source_iotdb.timestamps import TimestampCodec
 
 
 def build_json_schema(schema: TableSchema) -> Mapping[str, Any]:
-    properties: dict[str, Mapping[str, Any]] = {}
-    required: list[str] = []
-    for column in schema.columns:
-        properties[column.name] = _json_schema_for_column(column, required=column.name in schema.primary_key)
-        if column.name in schema.primary_key:
-            required.append(column.name)
+    properties: dict[str, Mapping[str, Any]] = {column.name: _json_schema_for_column(column) for column in schema.columns}
     return {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": properties,
-        "required": required,
+        # TAG values can be NULL in IoTDB. Airbyte omits None-valued fields when it
+        # serializes records, so nullable TAGs cannot be marked as required.
+        "required": [schema.time_column_name],
     }
 
 
-def _json_schema_for_column(column: Column, *, required: bool) -> Mapping[str, Any]:
+def _json_schema_for_column(column: Column) -> Mapping[str, Any]:
     def airbyte_type(type_name: str) -> Any:
-        return type_name if required else ["null", type_name]
+        return type_name if column.category == TIME_CATEGORY else ["null", type_name]
 
     if column.category == TIME_CATEGORY or column.data_type == "TIMESTAMP":
         return {
