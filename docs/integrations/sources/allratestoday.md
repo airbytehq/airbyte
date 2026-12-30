@@ -64,6 +64,6 @@ Each sync makes one request per central bank, one per base currency, and one for
 
 | Version | Date       | Pull Request | Subject |
 |---------|------------|--------------|---------|
-| 0.1.0   | 2026-12-30 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | New Source: AllRatesToday |
+| 0.1.0   | 2026-12-30 | [94664](https://github.com/airbytehq/airbyte/pull/94664) | New Source: AllRatesToday |
 
 </details>
