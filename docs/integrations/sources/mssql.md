@@ -378,6 +378,8 @@ GO
 
 - If you see something other than 'Running.' please follow the [Microsoft docs](https://docs.microsoft.com/en-us/sql/ssms/agent/start-stop-or-pause-the-sql-server-agent-service?view=sql-server-ver15) to start the service.
 
+For a self-managed SQL Server, Airbyte detects SQL Server Agent by its executable filename, which is independent of the localized service name.
+
 ## Host and JDBC URL parameters
 
 ### Host
@@ -640,6 +642,7 @@ Cloud without an [SSH tunnel](#connection-to-mssql-via-an-ssh-tunnel); Airbyte C
 
 | Version     | Date       | Pull Request                                                                                                      | Subject                                                                                                                                                 |
 |:------------|:-----------|:------------------------------------------------------------------------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 5.1.9 | 2026-12-30 | [84419](https://github.com/airbytehq/airbyte/pull/84419) | Detect SQL Server Agent by executable filename during CDC connection checks. |
 | 5.1.8       | 2026-12-08 | [94232](https://github.com/airbytehq/airbyte/pull/94232)                                                          | Validate **Host** and **Database** before connecting. Accept IPv6 addresses in **Host**. Accept only supported Microsoft JDBC driver properties in **JDBC URL Params**, and apply them the same way to regular reads and CDC. See [Host and JDBC URL parameters](#host-and-jdbc-url-parameters). |
 | 5.1.7       | 2026-12-02 | [85246](https://github.com/airbytehq/airbyte/pull/85246)                                                  | Update base image to java-connector-base 2.0.6. Keep the TLS cipher suites and handshake signature algorithms the connector accepted on the previous base. |
 | 5.1.6 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |

@@ -77,25 +77,24 @@ class MsSqlSourceMetadataQuerier(
                 }
             }
 
-            // For on-premises SQL Server, check if SQL Server Agent is running
-            base.conn.createStatement().use { stmt: Statement ->
-                stmt
-                    .executeQuery(
-                        "SELECT servicename, status_desc FROM sys.dm_server_services WHERE servicename LIKE '%SQL Server Agent%' OR servicename LIKE '%SQL Server 代理%'",
-                    )
-                    .use { rs: ResultSet ->
-                        if (!rs.next()) {
-                            throw ConfigErrorException(
-                                "SQL Server Agent service is not found. CDC requires SQL Server Agent to be running.",
-                            )
-                        }
-                        val status = rs.getString("status_desc")
-                        if (status != "Running") {
+            base.conn.createStatement().use { stmt ->
+                stmt.executeQuery(SQL_SERVER_AGENT_SERVICE_QUERY).use { rs ->
+                    while (rs.next()) {
+                        val filename = rs.getString("filename")?.trim() ?: continue
+                        if (!SQL_SERVER_AGENT_EXECUTABLE.matches(filename)) continue
+
+                        if (rs.getInt("status") != SQL_SERVER_AGENT_RUNNING_STATUS) {
+                            val status = rs.getString("status_desc")
                             throw ConfigErrorException(
                                 "SQL Server Agent is not running (status: $status). CDC requires SQL Server Agent to be running.",
                             )
                         }
+                        return
                     }
+                    throw ConfigErrorException(
+                        "SQL Server Agent service is not found. CDC requires SQL Server Agent to be running.",
+                    )
+                }
             }
         } catch (e: SQLException) {
             // Gracefully handle cases where sys.dm_server_services is not accessible
@@ -510,6 +509,18 @@ class MsSqlSourceMetadataQuerier(
     )
 
     companion object {
+
+        private const val SQL_SERVER_AGENT_SERVICE_QUERY =
+            "SELECT filename, status, status_desc FROM sys.dm_server_services"
+
+        private const val SQL_SERVER_AGENT_RUNNING_STATUS = 4
+
+        // Windows service rows can include an instance argument after a quoted or unquoted path.
+        private val SQL_SERVER_AGENT_EXECUTABLE =
+            Regex(
+                """(?:"(?:[^"]*[\\/])?sqlagent(?:\.exe)?"|(?:[^"]*[\\/])?sqlagent(?:\.exe)?)(?:\s+-i\s*(?:"[^"\\/]+"|[^\s"\\/]+))?""",
+                RegexOption.IGNORE_CASE,
+            )
 
         /**
          * SQL Server system schemas that should be excluded from auto-discovery. These schemas
