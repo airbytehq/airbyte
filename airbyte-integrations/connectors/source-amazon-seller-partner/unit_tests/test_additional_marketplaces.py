@@ -332,9 +332,9 @@ class TestVendorConnectionCheck:
             .build()
         )
         http_mocker.get(request, build_response({"payload": {"orders": [{"purchaseOrderNumber": "PO-1"}]}}, status_code=HTTPStatus.OK))
-        source = get_source(_config("US", additional_marketplaces, account_type="Vendor"))
 
         with assert_only_mocked_requests(http_mocker):
+            source = get_source(_config("US", additional_marketplaces, account_type="Vendor"))
             result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
@@ -447,11 +447,11 @@ class TestOrders:
         config = _config("US", additional_marketplaces)
         config["replication_start_date"] = self.check_window[0]
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
-        source = get_source(config)
 
         # The connection check of a Seller account reads the first record of the Orders stream, so a marketplace the
         # account cannot access fails the check.
         with assert_only_mocked_requests(http_mocker):
+            source = get_source(config)
             result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED

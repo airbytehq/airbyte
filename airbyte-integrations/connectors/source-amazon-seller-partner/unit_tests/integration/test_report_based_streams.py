@@ -2866,13 +2866,16 @@ class TestAdditionalMarketplaces:
             self._mock_report(http_mocker, self.stream_name, second_sync_request_body, report_suffix="-second-sync")
         self._mock_auth_and_report_lookup(http_mocker)
 
-        first_sync = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
-        state_of_first_sync = StateBuilder().with_stream_state(self.stream_name, first_sync.most_recent_state.stream_state.__dict__).build()
-        second_sync = self._read(
-            self.stream_name,
-            config().with_end_date(pendulum.parse(second_sync_end_date)).with_additional_marketplaces(["CA"]),
-            state=state_of_first_sync,
-        )
+        with assert_only_mocked_requests(http_mocker):
+            first_sync = self._read(self.stream_name, config().with_additional_marketplaces(["CA"]))
+            state_of_first_sync = (
+                StateBuilder().with_stream_state(self.stream_name, first_sync.most_recent_state.stream_state.__dict__).build()
+            )
+            second_sync = self._read(
+                self.stream_name,
+                config().with_end_date(pendulum.parse(second_sync_end_date)).with_additional_marketplaces(["CA"]),
+                state=state_of_first_sync,
+            )
 
         assert self._records_per_marketplace(second_sync) == dict.fromkeys(marketplace_ids, DEFAULT_EXPECTED_NUMBER_OF_RECORDS)
         cursors = self._cursors_per_marketplace(second_sync)
@@ -3529,13 +3532,14 @@ class TestAdditionalMarketplaces:
         mock_auth(http_mocker)
         config_builder = config().with_additional_marketplaces(["CA"])
 
-        output = self._read(stream_name, config_builder)
+        with assert_only_mocked_requests(http_mocker):
+            output = self._read(stream_name, config_builder)
+            primary_key = get_stream_by_name(stream_name, config_builder.build()).as_airbyte_stream().source_defined_primary_key
 
         # Both marketplaces have the same browse node ids, which only the marketplace tells apart.
         browse_nodes = sorted((record.record.data["browseNodeId"], record.record.data["marketplaceId"]) for record in output.records)
         assert browse_nodes == sorted((node_id, marketplace_id) for node_id in ("1000", "2000") for marketplace_id in marketplace_ids)
-        stream = get_stream_by_name(stream_name, config_builder.build())
-        assert stream.as_airbyte_stream().source_defined_primary_key == [["browseNodeId"], ["marketplaceId"]]
+        assert primary_key == [["browseNodeId"], ["marketplaceId"]]
 
     @HttpMocker()
     def test_given_single_marketplace_when_read_browse_tree_then_request_body_is_unchanged(self, http_mocker: HttpMocker) -> None:
@@ -3561,8 +3565,9 @@ class TestAdditionalMarketplaces:
             HttpResponse(body=self.browse_tree_document, status_code=HTTPStatus.OK),
         )
 
-        output = self._read(stream_name, config())
+        with assert_only_mocked_requests(http_mocker):
+            output = self._read(stream_name, config())
+            primary_key = get_stream_by_name(stream_name, config().build()).as_airbyte_stream().source_defined_primary_key
 
         assert self._records_per_marketplace(output) == {self.us_marketplace_id: 2}
-        stream = get_stream_by_name(stream_name, config().build())
-        assert stream.as_airbyte_stream().source_defined_primary_key == [["browseNodeId"]]
+        assert primary_key == [["browseNodeId"]]

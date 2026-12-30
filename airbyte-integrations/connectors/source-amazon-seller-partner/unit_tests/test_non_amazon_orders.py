@@ -215,9 +215,9 @@ class TestRead:
         orders = mock_orders(http_mocker, [NON_AMAZON_US], orders_per_marketplace=2)
         first_items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}", order_item_id="0")
         second_items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}-1", order_item_id="0")
-        primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
 
         with assert_only_mocked_requests(http_mocker):
+            primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
             output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
 
         assert output.errors == []
@@ -238,9 +238,9 @@ class TestRead:
         mock_auth(http_mocker)
         orders = mock_orders(http_mocker, [NON_AMAZON_US])
         items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}", order_item_id="0", items_per_order=2)
-        primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
 
         with assert_only_mocked_requests(http_mocker):
+            primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
             output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
 
         assert output.errors == []
@@ -285,10 +285,10 @@ class TestRead:
         config["replication_start_date"] = "2017-01-25T00:00:00Z"
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
         orders = mock_orders(http_mocker, [US], check_window=(config["replication_start_date"], "2017-02-23T23:59:59Z"))
-        source = get_source(config)
 
         # The check reads Orders, also with the option on: an account without Non-Amazon orders passes it as before.
         with assert_only_mocked_requests(http_mocker):
+            source = get_source(config)
             result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
