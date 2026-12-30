@@ -1,0 +1,473 @@
+# Automatio source: Airbyte low-code (declarative) manifest.
+#
+# Reads from the Automatio API (https://automatio.ai/api-docs): the results of
+# web searches, the text of web pages, and the account's agent tasks with their
+# results. Authentication is the API key as a Bearer token.
+#
+# Error semantics:
+#   * 401 / 402 / 403   -> FAIL (config_error, with the API's own sentence: the key
+#                          was refused, the credits ran out, the key lacks a right)
+#   * 429, 502-504      -> retry (Retry-After, else exponential)
+#   * pages: 400 / 500 with `success: false`
+#                       -> the page is left out and the log says why; the other
+#                          pages still load
+#   * otherwise 400     -> FAIL (config_error), 500 -> retry
+#
+# The connection check reads /api/v1/me, which is free.
+
+version: 7.53.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - api_key
+
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 2
+  max_concurrency: 4
+
+definitions:
+  # The filters every stream shares.
+  refused:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [401, 402, 403]
+    error_message: >-
+      Automatio refused the request: {{ response.get('error') }}
+      {{ (response.get('remedy') or {}).get('action') or '' }}
+  too_many:
+    type: HttpResponseFilter
+    action: RATE_LIMITED
+    http_codes: [429]
+    error_message: Automatio's rate limit is reached; retrying after the wait it asks for.
+  unavailable:
+    type: HttpResponseFilter
+    action: RETRY
+    http_codes: [500, 502, 503, 504]
+    error_message: Automatio is temporarily unavailable; retrying.
+  bad_request:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [400]
+    error_message: "Automatio could not use the request: {{ response.get('error') }}"
+
+  requester:
+    type: HttpRequester
+    http_method: GET
+    authenticator:
+      type: BearerAuthenticator
+      api_token: "{{ config['api_key'] }}"
+    request_headers:
+      Accept: application/json
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 4
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+        - type: ExponentialBackoffStrategy
+          factor: 2
+      response_filters:
+        - $ref: "#/definitions/refused"
+        - $ref: "#/definitions/too_many"
+        - $ref: "#/definitions/unavailable"
+        - $ref: "#/definitions/bad_request"
+
+  streams:
+    api_key:
+      type: DeclarativeStream
+      name: api_key
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://automatio.ai/api/v1/me
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            key:
+              type: [object, "null"]
+              description: The key's id, name and first characters.
+              additionalProperties: true
+            capabilities:
+              type: [object, "null"]
+              description: What the key may use.
+              additionalProperties: true
+            limits:
+              type: [object, "null"]
+              description: The key's budgets and what it has spent.
+              additionalProperties: true
+
+    search_results:
+      type: DeclarativeStream
+      name: search_results
+      primary_key: [query, url]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://automatio.ai/api/v1/tools/web_search
+          http_method: POST
+          # One expression for the whole body, so that country and language go
+          # only when they are set: the API refuses an empty code.
+          request_body_json: >-
+            {{ dict([['query', stream_partition.query]]
+                    + ([['country', config['country']]] if config.get('country') else [])
+                    + ([['language', config['language']]] if config.get('language') else [])) }}
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: [data, results]
+        partition_router:
+          type: ListPartitionRouter
+          cursor_field: query
+          values: "{{ config.get('queries') or [] }}"
+      transformations:
+        - type: AddFields
+          fields:
+            - path: [query]
+              value: "{{ stream_partition.query }}"
+              value_type: string
+            - path: [searched_at]
+              value: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+              value_type: string
+        # Always empty in a search result; the pages stream has the text.
+        - type: RemoveFields
+          field_pointers:
+            - [content]
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            query: { type: string, description: The search. }
+            url: { type: string, description: Address of the page. }
+            title: { type: [string, "null"], description: Title of the result. }
+            description:
+              {
+                type: [string, "null"],
+                description: Short preview of the page.,
+              }
+            date:
+              {
+                type: [string, "null"],
+                description: "Date of the page, as the search shows it.",
+              }
+            searched_at:
+              {
+                type: string,
+                format: date-time,
+                description: When the search ran.,
+              }
+
+    pages:
+      type: DeclarativeStream
+      name: pages
+      primary_key: [requested_url]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://automatio.ai/api/v1/tools/web_read_url
+          http_method: POST
+          request_body_json:
+            url: "{{ stream_partition.requested_url }}"
+          error_handler:
+            type: DefaultErrorHandler
+            max_retries: 4
+            backoff_strategies:
+              - type: WaitTimeFromHeader
+                header: Retry-After
+              - type: ExponentialBackoffStrategy
+                factor: 2
+            response_filters:
+              - $ref: "#/definitions/refused"
+              - $ref: "#/definitions/too_many"
+              # The API reached a verdict about this one page.
+              - type: HttpResponseFilter
+                action: IGNORE
+                predicate: "{{ response.get('success') == false and response.get('error') is string }}"
+                error_message: "Automatio could not read a page, so it is left out: {{ response.get('error') }}"
+              - $ref: "#/definitions/unavailable"
+              - $ref: "#/definitions/bad_request"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+        partition_router:
+          type: ListPartitionRouter
+          cursor_field: requested_url
+          values: "{{ config.get('urls') or [] }}"
+      transformations:
+        - type: AddFields
+          fields:
+            - path: [requested_url]
+              value: "{{ stream_partition.requested_url }}"
+              value_type: string
+            - path: [read_at]
+              value: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+              value_type: string
+        - type: AddFields
+          condition: "{{ record.get('data') is mapping }}"
+          fields:
+            - path: [url]
+              value: "{{ record['data'].get('url') }}"
+              value_type: string
+            - path: [title]
+              value: "{{ record['data'].get('title') }}"
+              value_type: string
+            - path: [content]
+              value: "{{ record['data'].get('content') }}"
+              value_type: string
+            - path: [length]
+              value: "{{ record['data'].get('length') }}"
+              value_type: integer
+        - type: RemoveFields
+          field_pointers:
+            - [data]
+            - [images]
+            - [success]
+            - [metadata]
+            - [code]
+            - [automatio]
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            requested_url:
+              { type: string, description: The address from the URLs setting. }
+            url:
+              {
+                type: [string, "null"],
+                description: The address that was read.,
+              }
+            title: { type: [string, "null"], description: Title of the page. }
+            content:
+              {
+                type: [string, "null"],
+                description: "Main content of the page, as Markdown.",
+              }
+            length:
+              { type: [integer, "null"], description: Characters in content. }
+            read_at:
+              {
+                type: string,
+                format: date-time,
+                description: When the page was read.,
+              }
+
+    tasks:
+      type: DeclarativeStream
+      name: tasks
+      primary_key: [jobId]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: https://automatio.ai/api/v1/agent/jobs
+          request_parameters:
+            limit: "100"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: [jobs]
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: cursor
+          pagination_strategy:
+            type: CursorPagination
+            cursor_value: "{{ response.get('nextCursor') }}"
+            stop_condition: "{{ not response.get('nextCursor') }}"
+      # The list is newest first and has no date filter, so every page is read
+      # and the tasks that did not change since the last sync are left out here.
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: updatedAt
+        is_client_side_incremental: true
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%fZ"
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S.%fZ"
+          - "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ config.get('start_date') or '2017-01-01T00:00:00Z' }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      transformations:
+        # A task that never changed has no updatedAt.
+        - type: AddFields
+          condition: "{{ not record.get('updatedAt') }}"
+          fields:
+            - path: [updatedAt]
+              value: "{{ record['createdAt'] }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            jobId: { type: string, description: The task's id. }
+            title:
+              {
+                type: [string, "null"],
+                description: The first words of the goal.,
+              }
+            status:
+              type: string
+              description: "running, awaiting_input, completed, failed or cancelled."
+            creditsSpent:
+              { type: [number, "null"], description: Credits spent. }
+            model:
+              {
+                type: [string, "null"],
+                description: The model the task ran on.,
+              }
+            createdAt:
+              {
+                type: string,
+                format: date-time,
+                description: When the task started.,
+              }
+            updatedAt:
+              {
+                type: string,
+                format: date-time,
+                description: When the task last changed.,
+              }
+
+    task_results:
+      type: DeclarativeStream
+      name: task_results
+      primary_key: [jobId]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://automatio.ai/api/v1/agent/{{ stream_partition.job_id }}"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+          # Only an ended task has a result.
+          record_filter:
+            type: RecordFilter
+            condition: "{{ record.get('status') == 'completed' }}"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              parent_key: jobId
+              partition_field: job_id
+              stream:
+                $ref: "#/definitions/streams/tasks"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            jobId: { type: string, description: The task's id. }
+            status: { type: string, description: The task's status. }
+            result: { type: [string, "null"], description: The agent's answer. }
+            resultWithheld:
+              type: [string, "null"]
+              description: "Why the answer is not here, when it was kept back."
+            creditsSpent:
+              { type: [number, "null"], description: Credits spent. }
+            model:
+              {
+                type: [string, "null"],
+                description: The model the task ran on.,
+              }
+
+streams:
+  - $ref: "#/definitions/streams/api_key"
+  - $ref: "#/definitions/streams/search_results"
+  - $ref: "#/definitions/streams/pages"
+  - $ref: "#/definitions/streams/tasks"
+  - $ref: "#/definitions/streams/task_results"
+
+spec:
+  type: Spec
+  documentation_url: https://docs.airbyte.com/integrations/sources/automatio
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: Automatio
+    required:
+      - api_key
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API Key
+        description: >-
+          Your Automatio API key, made under
+          <a href="https://automatio.ai/integrations?tab=api-keys">Integrations, API keys</a>.
+          The streams tasks and task_results need a key with agent runs switched on.
+        airbyte_secret: true
+        order: 0
+      queries:
+        type: array
+        title: Queries
+        description: The searches to run for the stream search_results. Each costs 1 credit per sync.
+        items:
+          type: string
+        uniqueItems: true
+        order: 1
+      urls:
+        type: array
+        title: URLs
+        description: The pages to read for the stream pages. Each costs 1 credit per sync.
+        items:
+          type: string
+        uniqueItems: true
+        examples: ["https://example.com"]
+        order: 2
+      country:
+        type: string
+        title: Country
+        description: Optional. Two-letter country code for the searches, such as us or de.
+        pattern: "^[A-Za-z]{2}$"
+        order: 3
+      language:
+        type: string
+        title: Language
+        description: Optional. Two-letter language code for the searches, such as en or de.
+        pattern: "^[A-Za-z]{2}$"
+        order: 4
+      start_date:
+        type: string
+        title: Start date
+        description: Optional. Leave out tasks that last changed before this date.
+        format: date-time
+        pattern: "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$"
+        examples: ["2027-01-01T00:00:00Z"]
+        order: 5
