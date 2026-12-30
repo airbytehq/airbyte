@@ -28,7 +28,7 @@ This page contains the setup guide and reference information for the PrestaShop 
 
 ## Supported sync modes
 
-The PrestaShop source connector supports the following [ sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The PrestaShop source connector supports the following [ sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -111,6 +111,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                              | Subject                                                                         |
 | :------ | :--------- | :-------------------------------------------------------- | :------------------------------------------------------------------------------ |
+| 1.2.8 | 2026-12-21 | [91424](https://github.com/airbytehq/airbyte/pull/91424) | Upgrade base image to source-declarative-manifest 7.52.0 |
 | 1.2.7 | 2025-09-07 | [64127](https://github.com/airbytehq/airbyte/pull/64127) | Change user agent string |
 | 1.2.6 | 2025-05-24 | [60072](https://github.com/airbytehq/airbyte/pull/60072) | Update dependencies |
 | 1.2.5 | 2025-05-04 | [59516](https://github.com/airbytehq/airbyte/pull/59516) | Update dependencies |

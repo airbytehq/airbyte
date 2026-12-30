@@ -1064,6 +1064,11 @@ schemas:
         type:
           - string
           - "null"
+      file_url_expires_at:
+        type:
+          - string
+          - "null"
+        format: date-time
       invoice_type:
         type:
           - string
@@ -1142,6 +1147,15 @@ schemas:
         type:
           - number
           - "null"
+      xml_url:
+        type:
+          - string
+          - "null"
+      xml_url_expires_at:
+        type:
+          - string
+          - "null"
+        format: date-time
     required:
       - lago_id
   customers:

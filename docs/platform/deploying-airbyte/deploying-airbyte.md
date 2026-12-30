@@ -82,7 +82,7 @@ Each integration can be configured to suit your specific needs. The linked guide
 Before you can configure this stuff in a cloud provider, you need to set up your policies:
 
 - [AWS Policies](./infrastructure/aws.md#policies)
-- [GCP Policies](./infrastructure/gcp.md#policies)
+- [GCP Policies](./infrastructure/gcp.md)
 
 After your policies are set up, here's a list of customizations.
 

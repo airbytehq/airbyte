@@ -8,8 +8,12 @@ from conftest import get_source
 from integration.config import ConfigBuilder
 
 
+def _resolved_manifest() -> Dict[str, Any]:
+    return get_source(ConfigBuilder().build()).resolved_manifest
+
+
 def _resolved_definitions() -> Dict[str, Any]:
-    return get_source(ConfigBuilder().build()).resolved_manifest["definitions"]
+    return _resolved_manifest()["definitions"]
 
 
 def _walk_error_handlers(node: Any) -> List[Dict[str, Any]]:
@@ -48,3 +52,18 @@ def test_base_requester_ignores_403_400_and_404() -> None:
 def test_bank_accounts_full_refresh_requester_ignores_403_and_404_but_not_400() -> None:
     requester = _resolved_definitions()["streams"]["bank_accounts"]["full_refresh_stream"]["retriever"]["requester"]
     assert _ignored_codes(requester["error_handler"]) == [403, 404]
+
+
+def test_hydrated_requesters_ignore_only_404() -> None:
+    # A hydration reread of a deleted object 404s and is skipped; 400/403 there must fail instead of dropping records.
+    manifest = _resolved_manifest()
+    requesters = [
+        manifest["definitions"][name]["retriever"]["requester"]
+        for name in ("hydrated_events_based_stream", "hydrated_events_based_collection_stream")
+    ]
+    # Per-stream entries may override the requester (expand[]), so check every resolved hydrated requester too.
+    entries = manifest["dynamic_streams"][0]["components_resolver"]["stream_parameters"]["list_of_parameters_for_stream"]
+    requesters += [entry["hydrated_incremental_stream"]["retriever"]["requester"] for entry in entries]
+    assert len(requesters) == 2 + len(entries) > 2
+    for requester in requesters:
+        assert _ignored_codes(requester["error_handler"]) == [404]

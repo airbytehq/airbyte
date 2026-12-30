@@ -10,6 +10,7 @@ import io.airbyte.cdk.load.command.DestinationStream
 import io.airbyte.cdk.load.util.Jsons
 import io.mockk.every
 import io.mockk.mockk
+import java.nio.file.Path
 import java.util.UUID
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -20,10 +21,8 @@ class S3CopyMetadataTest {
     fun `schemas and batch headers carry the same full run identity`() {
         val config =
             FusionConfiguration(
-                roleArn = "role",
-                externalId = null,
                 bucket = "bucket",
-                region = "region",
+                tokenFile = Path.of("/unused-token.json"),
                 connectionId = UUID(0, 4),
                 workspaceId = UUID(0, 2),
                 sourceId = UUID(0, 3),

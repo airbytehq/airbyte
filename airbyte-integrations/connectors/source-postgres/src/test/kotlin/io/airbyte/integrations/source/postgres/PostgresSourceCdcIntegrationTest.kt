@@ -39,7 +39,7 @@ class PostgresSourceCdcIntegrationTest {
     val configSpec = config(testdb.container, listOf(schema))
     val executor = JdbcTestDbExecutor(schema, jdbcConfig)
     private val jdbcConfig: JdbcSourceConfiguration
-        get() = PostgresSourceConfigurationFactory().make(configSpec)
+        get() = PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(configSpec)
 
     companion object {
         fun config(
@@ -70,7 +70,9 @@ class PostgresSourceCdcIntegrationTest {
         val config: PostgresSourceConfigurationSpecification = config(testdb.container)
 
         val connectionFactory: JdbcConnectionFactory by lazy {
-            JdbcConnectionFactory(PostgresSourceConfigurationFactory().make(config))
+            JdbcConnectionFactory(
+                PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(config),
+            )
         }
 
         fun getConfiguredCatalog(): ConfiguredAirbyteCatalog {
@@ -84,7 +86,10 @@ class PostgresSourceCdcIntegrationTest {
                 )
             val stream: AirbyteStream =
                 PostgresSourceStreamFactory(connectionFactory)
-                    .create(PostgresSourceConfigurationFactory().make(config), discoveredStream)
+                    .create(
+                        PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(config),
+                        discoveredStream,
+                    )
 
             val configuredStream: ConfiguredAirbyteStream =
                 CatalogHelpers.toDefaultConfiguredStream(stream)

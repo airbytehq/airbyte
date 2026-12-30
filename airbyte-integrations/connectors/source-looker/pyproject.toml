@@ -3,7 +3,7 @@ requires = [ "poetry-core>=1.0.0",]
 build-backend = "poetry.core.masonry.api"
 
 [tool.poetry]
-version = "1.0.34"
+version = "1.0.35"
 name = "source-looker"
 description = "Source implementation for looker."
 authors = [ "Airbyte <contact@airbyte.io>",]
@@ -12,11 +12,12 @@ readme = "README.md"
 documentation = "https://docs.airbyte.com/integrations/sources/looker"
 homepage = "https://airbyte.com"
 repository = "https://github.com/airbytehq/airbyte"
-packages = [ { include = "source_looker" }, { include = "main.py" } ]
+packages = [ { include = "source_looker" } ]
 
 [tool.poetry.dependencies]
-python = "^3.10"
-airbyte-cdk = "^4.0.1"
+python = "^3.11,<3.12"
+airbyte-cdk = "^7"
+pendulum = "2.1.2"
 pytz = "^2024.1"
 
 [tool.poetry.scripts]

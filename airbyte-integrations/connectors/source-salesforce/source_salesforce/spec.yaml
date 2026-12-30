@@ -23,9 +23,9 @@ connectionSpecification:
         How Airbyte authenticates with Salesforce. <b>ClientCredentials</b> (Use your own External Client App): connect with your own Salesforce External Client App using the OAuth 2.0 client credentials flow; requires your My Domain URL. <b>Client</b> (Airbyte Connected App): sign in with Salesforce through Airbyte's Connected App.
       type: string
       enum:
-        - ClientCredentials
         - Client
-      default: ClientCredentials
+        - ClientCredentials
+      default: Client
       order: 0
       always_show: true
     domain_url:

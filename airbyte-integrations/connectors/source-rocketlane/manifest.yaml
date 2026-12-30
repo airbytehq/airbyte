@@ -26,6 +26,8 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: /api/1.0/tasks
           http_method: GET
+          request_parameters:
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -62,6 +64,8 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: /api/1.0/users
           http_method: GET
+          request_parameters:
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -98,6 +102,8 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: /api/1.0/projects
           http_method: GET
+          request_parameters:
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -134,6 +140,8 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: /api/1.0/fields
           http_method: GET
+          request_parameters:
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -170,6 +178,8 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: /api/1.0/time-offs
           http_method: GET
+          request_parameters:
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -254,6 +264,7 @@ definitions:
           http_method: GET
           request_parameters:
             projectId: "{{ stream_partition.project }}"
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -298,6 +309,8 @@ definitions:
           $ref: "#/definitions/base_requester"
           path: /api/1.0/time-entries
           http_method: GET
+          request_parameters:
+            includeAllFields: "true"
         record_selector:
           type: RecordSelector
           extractor:
@@ -412,15 +425,15 @@ spec:
 
 metadata:
   autoImportSchema:
-    tasks: true
-    users: true
-    projects: true
-    fields: true
-    time-offs: true
+    tasks: false
+    users: false
+    projects: false
+    fields: false
+    time-offs: false
     spaces: true
-    phases: true
-    time-entries: true
-    space-documents: true
+    phases: false
+    time-entries: false
+    space-documents: false
   testedStreams:
     tasks:
       streamHash: f42abcda6d23be242fcdfd02fa69d7f813784337
@@ -498,6 +511,91 @@ schemas:
         type:
           - boolean
           - "null"
+      assignees:
+        type:
+          - object
+          - "null"
+        properties:
+          members:
+            type:
+              - array
+              - "null"
+            items:
+              type:
+                - object
+                - "null"
+              properties:
+                emailId:
+                  type:
+                    - string
+                    - "null"
+                firstName:
+                  type:
+                    - string
+                    - "null"
+                lastName:
+                  type:
+                    - string
+                    - "null"
+                userId:
+                  type:
+                    - number
+                    - "null"
+          placeholders:
+            type:
+              - array
+              - "null"
+            items:
+              type:
+                - object
+                - "null"
+              properties:
+                placeholderId:
+                  type:
+                    - number
+                    - "null"
+                placeholderName:
+                  type:
+                    - string
+                    - "null"
+                role:
+                  type:
+                    - object
+                    - "null"
+                  properties:
+                    roleId:
+                      type:
+                        - number
+                        - "null"
+                    roleName:
+                      type:
+                        - string
+                        - "null"
+      atRisk:
+        type:
+          - boolean
+          - "null"
+      billable:
+        type:
+          - boolean
+          - "null"
+      budgets:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            budgetId:
+              type:
+                - number
+                - "null"
+            budgetName:
+              type:
+                - string
+                - "null"
       createdAt:
         type:
           - number
@@ -523,13 +621,153 @@ schemas:
             type:
               - number
               - "null"
+      csatEnabled:
+        type:
+          - boolean
+          - "null"
+      dependencies:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            taskId:
+              type:
+                - number
+                - "null"
+            taskName:
+              type:
+                - string
+                - "null"
       dueDate:
+        type:
+          - string
+          - "null"
+      dueDateActual:
+        type:
+          - string
+          - "null"
+      effortInMinutes:
+        type:
+          - number
+          - "null"
+      externalReferenceId:
         type:
           - string
           - "null"
       fields:
         type:
           - array
+          - "null"
+      followers:
+        type:
+          - object
+          - "null"
+        properties:
+          members:
+            type:
+              - array
+              - "null"
+            items:
+              type:
+                - object
+                - "null"
+              properties:
+                emailId:
+                  type:
+                    - string
+                    - "null"
+                firstName:
+                  type:
+                    - string
+                    - "null"
+                lastName:
+                  type:
+                    - string
+                    - "null"
+                userId:
+                  type:
+                    - number
+                    - "null"
+          placeholders:
+            type:
+              - array
+              - "null"
+            items:
+              type:
+                - object
+                - "null"
+              properties:
+                placeholderId:
+                  type:
+                    - number
+                    - "null"
+                placeholderName:
+                  type:
+                    - string
+                    - "null"
+                role:
+                  type:
+                    - object
+                    - "null"
+                  properties:
+                    roleId:
+                      type:
+                        - number
+                        - "null"
+                    roleName:
+                      type:
+                        - string
+                        - "null"
+      parent:
+        type:
+          - object
+          - "null"
+        properties:
+          taskId:
+            type:
+              - number
+              - "null"
+          taskName:
+            type:
+              - string
+              - "null"
+      phase:
+        type:
+          - object
+          - "null"
+        properties:
+          phaseId:
+            type:
+              - number
+              - "null"
+          phaseName:
+            type:
+              - string
+              - "null"
+      priority:
+        type:
+          - object
+          - "null"
+        properties:
+          label:
+            type:
+              - string
+              - "null"
+          value:
+            type:
+              - number
+              - "null"
+      private:
+        type:
+          - boolean
+          - "null"
+      progress:
+        type:
+          - number
           - "null"
       project:
         type:
@@ -544,7 +782,48 @@ schemas:
             type:
               - string
               - "null"
+      revRecRecognisedAmount:
+        type:
+          - number
+          - "null"
+      revRecRecognisedPercentage:
+        type:
+          - number
+          - "null"
+      revenueRecognitionDetails:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            budgetId:
+              type:
+                - number
+                - "null"
+            budgetName:
+              type:
+                - string
+                - "null"
+            recognisedAmount:
+              type:
+                - number
+                - "null"
+            recognisedPercentage:
+              type:
+                - number
+                - "null"
+      revenueRecognitionTask:
+        type:
+          - boolean
+          - "null"
       startDate:
+        type:
+          - string
+          - "null"
+      startDateActual:
         type:
           - string
           - "null"
@@ -568,6 +847,31 @@ schemas:
       taskId:
         type: number
       taskName:
+        type:
+          - string
+          - "null"
+      taskPrivateNote:
+        type:
+          - string
+          - "null"
+      timeEntryCategory:
+        type:
+          - object
+          - "null"
+        properties:
+          categoryId:
+            type:
+              - number
+              - "null"
+          categoryName:
+            type:
+              - string
+              - "null"
+      totalAllocatedMins:
+        type:
+          - number
+          - "null"
+      type:
         type:
           - string
           - "null"
@@ -607,6 +911,23 @@ schemas:
         type:
           - string
           - "null"
+      capacityInMinutes:
+        type:
+          - number
+          - "null"
+      company:
+        type:
+          - object
+          - "null"
+        properties:
+          companyId:
+            type:
+              - number
+              - "null"
+          companyName:
+            type:
+              - string
+              - "null"
       createdAt:
         type:
           - number
@@ -644,10 +965,53 @@ schemas:
         type:
           - string
           - "null"
+      holidayCalendar:
+        type:
+          - object
+          - "null"
+        properties:
+          calenderId:
+            type:
+              - number
+              - "null"
+          calenderName:
+            type:
+              - string
+              - "null"
       lastName:
         type:
           - string
           - "null"
+      permission:
+        type:
+          - object
+          - "null"
+        properties:
+          permissionId:
+            type:
+              - number
+              - "null"
+          permissionName:
+            type:
+              - string
+              - "null"
+      profilePictureUrl:
+        type:
+          - string
+          - "null"
+      role:
+        type:
+          - object
+          - "null"
+        properties:
+          roleId:
+            type:
+              - number
+              - "null"
+          roleName:
+            type:
+              - string
+              - "null"
       status:
         type:
           - string
@@ -686,9 +1050,37 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
+      allocatedHours:
+        type:
+          - number
+          - "null"
+      allocatedMinutes:
+        type:
+          - number
+          - "null"
+      annualizedRecurringRevenue:
+        type:
+          - number
+          - "null"
       archived:
         type:
           - boolean
+          - "null"
+      autoAllocation:
+        type:
+          - boolean
+          - "null"
+      billableHours:
+        type:
+          - number
+          - "null"
+      billableMinutes:
+        type:
+          - number
+          - "null"
+      budgetedHours:
+        type:
+          - number
           - "null"
       createdAt:
         type:
@@ -732,6 +1124,23 @@ schemas:
             type:
               - string
               - "null"
+      currentPhases:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            phaseId:
+              type:
+                - number
+                - "null"
+            phaseName:
+              type:
+                - string
+                - "null"
       customer:
         type:
           - object
@@ -745,7 +1154,27 @@ schemas:
             type:
               - string
               - "null"
+          companyUrl:
+            type:
+              - string
+              - "null"
+      customersInvited:
+        type:
+          - number
+          - "null"
+      customersJoined:
+        type:
+          - number
+          - "null"
       dueDate:
+        type:
+          - string
+          - "null"
+      dueDateActual:
+        type:
+          - string
+          - "null"
+      externalReferenceId:
         type:
           - string
           - "null"
@@ -753,6 +1182,190 @@ schemas:
         type:
           - array
           - "null"
+      financials:
+        type:
+          - object
+          - "null"
+        properties:
+          contractType:
+            type:
+              - string
+              - "null"
+          fixedFeeContract:
+            type:
+              - object
+              - "null"
+            properties:
+              fixedFee:
+                type:
+                  - number
+                  - "null"
+          metrics:
+            type:
+              - object
+              - "null"
+            properties:
+              actualCost:
+                type:
+                  - number
+                  - "null"
+              actualProfit:
+                type:
+                  - number
+                  - "null"
+              actualProfitMargin:
+                type:
+                  - number
+                  - "null"
+              actualRevenue:
+                type:
+                  - number
+                  - "null"
+              estimateAtCompletion:
+                type:
+                  - number
+                  - "null"
+              estimatedCost:
+                type:
+                  - number
+                  - "null"
+              estimatedProfit:
+                type:
+                  - number
+                  - "null"
+              estimatedProfitMargin:
+                type:
+                  - number
+                  - "null"
+              estimatedRevenue:
+                type:
+                  - number
+                  - "null"
+              estimationToCompletionInHours:
+                type:
+                  - number
+                  - "null"
+          revenueRecognitionType:
+            type:
+              - string
+              - "null"
+          subscriptionContract:
+            type:
+              - object
+              - "null"
+            properties:
+              noOfPeriods:
+                type:
+                  - number
+                  - "null"
+              periodBudget:
+                type:
+                  - number
+                  - "null"
+              periodMinutes:
+                type:
+                  - number
+                  - "null"
+              subscriptionFrequency:
+                type:
+                  - string
+                  - "null"
+              subscriptionStartDate:
+                type:
+                  - string
+                  - "null"
+          timeAndMaterialContract:
+            type:
+              - object
+              - "null"
+            properties:
+              projectBudget:
+                type:
+                  - number
+                  - "null"
+              rateCard:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  rateCardId:
+                    type:
+                      - number
+                      - "null"
+                  rateCardName:
+                    type:
+                      - string
+                      - "null"
+      inferredProgress:
+        type:
+          - string
+          - "null"
+      nonBillableHours:
+        type:
+          - number
+          - "null"
+      nonBillableMinutes:
+        type:
+          - number
+          - "null"
+      notes:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            createdAt:
+              type:
+                - number
+                - "null"
+            fieldId:
+              type:
+                - number
+                - "null"
+            fieldLabel:
+              type:
+                - string
+                - "null"
+            noteId:
+              type:
+                - number
+                - "null"
+            noteText:
+              type:
+                - string
+                - "null"
+            noteTitle:
+              type:
+                - string
+                - "null"
+            tags:
+              type:
+                - array
+                - "null"
+              items:
+                type:
+                  - object
+                  - "null"
+                properties:
+                  color:
+                    type:
+                      - string
+                      - "null"
+                  label:
+                    type:
+                      - string
+                      - "null"
+                  tagId:
+                    type:
+                      - number
+                      - "null"
+            updatedAt:
+              type:
+                - number
+                - "null"
       owner:
         type:
           - object
@@ -766,6 +1379,10 @@ schemas:
             type:
               - string
               - "null"
+          lastName:
+            type:
+              - string
+              - "null"
           userId:
             type:
               - number
@@ -774,13 +1391,74 @@ schemas:
         type:
           - array
           - "null"
+      percentageBudgetConsumed:
+        type:
+          - number
+          - "null"
+      percentageBudgetedHoursConsumed:
+        type:
+          - number
+          - "null"
+      plannedDurationInDays:
+        type:
+          - number
+          - "null"
+      progressPercentage:
+        type:
+          - number
+          - "null"
+      projectAgeInDays:
+        type:
+          - number
+          - "null"
+      projectFee:
+        type:
+          - number
+          - "null"
       projectId:
         type: number
       projectName:
         type:
           - string
           - "null"
+      remainingHours:
+        type:
+          - number
+          - "null"
+      remainingMinutes:
+        type:
+          - number
+          - "null"
+      sources:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            prefix:
+              type:
+                - string
+                - "null"
+            startDate:
+              type:
+                - string
+                - "null"
+            templateId:
+              type:
+                - number
+                - "null"
+            templateName:
+              type:
+                - string
+                - "null"
       startDate:
+        type:
+          - string
+          - "null"
+      startDateActual:
         type:
           - string
           - "null"
@@ -802,6 +1480,27 @@ schemas:
           - object
           - "null"
         properties:
+          customerChampion:
+            type:
+              - object
+              - "null"
+            properties:
+              emailId:
+                type:
+                  - string
+                  - "null"
+              firstName:
+                type:
+                  - string
+                  - "null"
+              lastName:
+                type:
+                  - string
+                  - "null"
+              userId:
+                type:
+                  - number
+                  - "null"
           customers:
             type:
               - array
@@ -852,6 +1551,14 @@ schemas:
                   type:
                     - number
                     - "null"
+      trackedHours:
+        type:
+          - number
+          - "null"
+      trackedMinutes:
+        type:
+          - number
+          - "null"
       updatedAt:
         type:
           - number
@@ -888,9 +1595,38 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
+      createdAt:
+        type:
+          - number
+          - "null"
+      createdBy:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
       enabled:
         type:
           - boolean
+          - "null"
+      fieldDescription:
+        type:
+          - string
           - "null"
       fieldId:
         type: number
@@ -898,6 +1634,27 @@ schemas:
         type:
           - string
           - "null"
+      fieldOptions:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            optionColor:
+              type:
+                - string
+                - "null"
+            optionLabel:
+              type:
+                - string
+                - "null"
+            optionValue:
+              type:
+                - number
+                - "null"
       fieldType:
         type:
           - string
@@ -909,6 +1666,10 @@ schemas:
       private:
         type:
           - boolean
+          - "null"
+      ratingScale:
+        type:
+          - string
           - "null"
       updatedAt:
         type:
@@ -950,6 +1711,27 @@ schemas:
         type:
           - number
           - "null"
+      createdBy:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
       durationInMinutes:
         type:
           - number
@@ -958,6 +1740,44 @@ schemas:
         type:
           - string
           - "null"
+      note:
+        type:
+          - string
+          - "null"
+      notifyUsers:
+        type:
+          - object
+          - "null"
+        properties:
+          others:
+            type:
+              - array
+              - "null"
+            items:
+              type:
+                - object
+                - "null"
+              properties:
+                emailId:
+                  type:
+                    - string
+                    - "null"
+                firstName:
+                  type:
+                    - string
+                    - "null"
+                lastName:
+                  type:
+                    - string
+                    - "null"
+                userId:
+                  type:
+                    - number
+                    - "null"
+          projectOwners:
+            type:
+              - boolean
+              - "null"
       startDate:
         type:
           - string
@@ -974,6 +1794,10 @@ schemas:
               - string
               - "null"
           firstName:
+            type:
+              - string
+              - "null"
+          lastName:
             type:
               - string
               - "null"
@@ -1068,6 +1892,23 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
+      budgets:
+        type:
+          - array
+          - "null"
+        items:
+          type:
+            - object
+            - "null"
+          properties:
+            budgetId:
+              type:
+                - number
+                - "null"
+            budgetName:
+              type:
+                - string
+                - "null"
       createdAt:
         type:
           - number
@@ -1097,6 +1938,14 @@ schemas:
         type:
           - string
           - "null"
+      dueDateActual:
+        type:
+          - string
+          - "null"
+      phaseDescription:
+        type:
+          - string
+          - "null"
       phaseId:
         type: number
       phaseName:
@@ -1121,6 +1970,10 @@ schemas:
               - string
               - "null"
       startDate:
+        type:
+          - string
+          - "null"
+      startDateActual:
         type:
           - string
           - "null"
@@ -1169,10 +2022,91 @@ schemas:
     $schema: http://json-schema.org/schema#
     additionalProperties: true
     properties:
+      activityName:
+        type:
+          - string
+          - "null"
+      approvedAt:
+        type:
+          - number
+          - "null"
+      approvedBy:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
+      billRate:
+        type:
+          - object
+          - "null"
+        properties:
+          currency:
+            type:
+              - string
+              - "null"
+          rate:
+            type:
+              - number
+              - "null"
       billable:
         type:
           - boolean
           - "null"
+      budget:
+        type:
+          - object
+          - "null"
+        properties:
+          budgetId:
+            type:
+              - number
+              - "null"
+          budgetName:
+            type:
+              - string
+              - "null"
+      category:
+        type:
+          - object
+          - "null"
+        properties:
+          categoryId:
+            type:
+              - number
+              - "null"
+          categoryName:
+            type:
+              - string
+              - "null"
+      costRate:
+        type:
+          - object
+          - "null"
+        properties:
+          currency:
+            type:
+              - string
+              - "null"
+          rate:
+            type:
+              - number
+              - "null"
       createdAt:
         type:
           - number
@@ -1190,6 +2124,10 @@ schemas:
             type:
               - string
               - "null"
+          lastName:
+            type:
+              - string
+              - "null"
           userId:
             type:
               - number
@@ -1198,9 +2136,21 @@ schemas:
         type:
           - string
           - "null"
+      deleted:
+        type:
+          - boolean
+          - "null"
+      fields:
+        type:
+          - array
+          - "null"
       minutes:
         type:
           - number
+          - "null"
+      notes:
+        type:
+          - string
           - "null"
       project:
         type:
@@ -1215,8 +2165,113 @@ schemas:
             type:
               - string
               - "null"
+      projectPhase:
+        type:
+          - object
+          - "null"
+        properties:
+          phaseId:
+            type:
+              - number
+              - "null"
+          phaseName:
+            type:
+              - string
+              - "null"
+      rejectedAt:
+        type:
+          - number
+          - "null"
+      rejectedBy:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
+      sourceType:
+        type:
+          - string
+          - "null"
+      status:
+        type:
+          - string
+          - "null"
+      submittedAt:
+        type:
+          - number
+          - "null"
+      submittedBy:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
+      task:
+        type:
+          - object
+          - "null"
+        properties:
+          taskId:
+            type:
+              - number
+              - "null"
+          taskName:
+            type:
+              - string
+              - "null"
       timeEntryId:
         type: number
+      timesheetApprover:
+        type:
+          - object
+          - "null"
+        properties:
+          emailId:
+            type:
+              - string
+              - "null"
+          firstName:
+            type:
+              - string
+              - "null"
+          lastName:
+            type:
+              - string
+              - "null"
+          userId:
+            type:
+              - number
+              - "null"
       updatedAt:
         type:
           - number
@@ -1231,6 +2286,10 @@ schemas:
               - string
               - "null"
           firstName:
+            type:
+              - string
+              - "null"
+          lastName:
             type:
               - string
               - "null"
@@ -1291,6 +2350,10 @@ schemas:
             type:
               - number
               - "null"
+      private:
+        type:
+          - boolean
+          - "null"
       source:
         type:
           - object

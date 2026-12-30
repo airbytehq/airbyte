@@ -38,7 +38,7 @@ Access Token (which acts as bearer token) and linked accounts tokens are mandate
 
 ## Supported sync modes
 
-The Merge source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Merge source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                       | Supported? |
 | :---------------------------- | :--------- |

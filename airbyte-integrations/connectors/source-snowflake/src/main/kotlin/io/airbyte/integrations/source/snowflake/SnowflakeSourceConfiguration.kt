@@ -2,21 +2,20 @@
 package io.airbyte.integrations.source.snowflake
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.ssh.SshConnectionOptions
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.SshTunnelMethodConfiguration
-import io.github.oshai.kotlinlogging.KotlinLogging
+import jakarta.inject.Inject
 import jakarta.inject.Singleton
-import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
 import java.time.Duration
-
-private val log = KotlinLogging.logger {}
 
 /** Snowflake-specific implementation of [SourceConfiguration] */
 data class SnowflakeSourceConfiguration(
@@ -31,7 +30,9 @@ data class SnowflakeSourceConfiguration(
             kotlin.time.Duration.ZERO,
         ),
     override val jdbcUrlFmt: String,
-    override val jdbcProperties: Map<String, String>,
+    override val connectorJdbcProperties: Map<String, String>,
+    override val jdbcUrlParams: String? = null,
+    override val featureFlags: Set<FeatureFlag>,
     override val namespaces: Set<String> = emptySet(),
     val schema: String? = null,
     val incremental: IncrementalConfiguration,
@@ -41,18 +42,59 @@ data class SnowflakeSourceConfiguration(
     override val checkPrivileges: Boolean,
 ) : JdbcSourceConfiguration {
     override val global = false
+    override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN
     override val maxSnapshotReadDuration: Duration? =
         when (incremental) {
             UserDefinedCursorIncrementalConfiguration -> null
         }
 }
 
+/**
+ * `jdbc_url_params` names accepted on Airbyte Cloud: timeouts, retries, session keep-alive, result
+ * fetching and memory, and session labels. Names that change how values are read, what the
+ * connector validates, where the driver connects or how it authenticates are not accepted.
+ */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        "loginTimeout",
+        "networkTimeout",
+        "queryTimeout",
+        "IMPLICIT_SERVER_SIDE_QUERY_TIMEOUT",
+        "HTTP_CLIENT_CONNECTION_TIMEOUT",
+        "HTTP_CLIENT_SOCKET_TIMEOUT",
+        "maxHttpRetries",
+        "retryTimeout",
+        "putGetMaxRetries",
+        "STATEMENT_TIMEOUT_IN_SECONDS",
+        "STATEMENT_QUEUED_TIMEOUT_IN_SECONDS",
+        "LOCK_TIMEOUT",
+        "HYBRID_TABLE_LOCK_TIMEOUT",
+        "CLIENT_SESSION_KEEP_ALIVE",
+        "CLIENT_SESSION_KEEP_ALIVE_HEARTBEAT_FREQUENCY",
+        "CLIENT_MEMORY_LIMIT",
+        "CLIENT_PREFETCH_THREADS",
+        "CLIENT_RESULT_CHUNK_SIZE",
+        "CLIENT_ENABLE_CONSERVATIVE_MEMORY_USAGE",
+        "CLIENT_CONSERVATIVE_MEMORY_ADJUST_STEP",
+        "JDBC_EFFICIENT_CHUNK_STORAGE",
+        "gzipDisabled",
+        "disableQueryContextCache",
+        "QUERY_TAG",
+        "application",
+        "snowflakeClientInfo",
+    )
+
 sealed interface IncrementalConfiguration
 
 data object UserDefinedCursorIncrementalConfiguration : IncrementalConfiguration
 
 @Singleton
-class SnowflakeSourceConfigurationFactory :
+class SnowflakeSourceConfigurationFactory
+@Inject
+constructor(
+    val featureFlags: Set<FeatureFlag>,
+) :
     SourceConfigurationFactory<
         SnowflakeSourceConfigurationSpecification,
         SnowflakeSourceConfiguration,
@@ -136,22 +178,6 @@ class SnowflakeSourceConfigurationFactory :
         pojo.schema?.let { jdbcProperties["schema"] = it }
         pojo.role.let { jdbcProperties["role"] = it }
 
-        // Parse URL parameters.
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
-            }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-            }
-        }
-
         // Load Snowflake JDBC driver
         Class.forName("net.snowflake.client.jdbc.SnowflakeDriver")
 
@@ -168,17 +194,23 @@ class SnowflakeSourceConfigurationFactory :
         }
         val incrementalConfiguration: IncrementalConfiguration =
             UserDefinedCursorIncrementalConfiguration
-        return SnowflakeSourceConfiguration(
-            realHost = realHost,
-            jdbcUrlFmt = jdbcUrlFmt,
-            jdbcProperties = jdbcProperties,
-            namespaces = setOf(pojo.database),
-            schema = pojo.schema,
-            incremental = incrementalConfiguration,
-            checkpointTargetInterval = checkpointTargetInterval,
-            maxConcurrency = maxConcurrency,
-            checkPrivileges = pojo.checkPrivileges ?: true,
-        )
+        val configuration =
+            SnowflakeSourceConfiguration(
+                realHost = realHost,
+                jdbcUrlFmt = jdbcUrlFmt,
+                connectorJdbcProperties = jdbcProperties,
+                jdbcUrlParams = pojo.jdbcUrlParams,
+                featureFlags = featureFlags,
+                namespaces = setOf(pojo.database),
+                schema = pojo.schema,
+                incremental = incrementalConfiguration,
+                checkpointTargetInterval = checkpointTargetInterval,
+                maxConcurrency = maxConcurrency,
+                checkPrivileges = pojo.checkPrivileges ?: true,
+            )
+        // Refuse invalid JDBC URL parameters now rather than at the first connection.
+        configuration.jdbcProperties
+        return configuration
     }
 
     /**

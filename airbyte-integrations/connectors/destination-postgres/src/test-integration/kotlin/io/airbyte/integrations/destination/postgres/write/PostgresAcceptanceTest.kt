@@ -43,7 +43,7 @@ class PostgresAcceptanceTest :
         dataDumper =
             PostgresDataDumper { spec ->
                 val configOverrides = buildConfigOverridesForTestContainer()
-                PostgresConfigurationFactory()
+                PostgresConfigurationFactory(featureFlags = emptySet())
                     .makeWithOverrides(spec as PostgresSpecification, configOverrides)
             },
         destinationCleaner = PostgresDataCleaner,

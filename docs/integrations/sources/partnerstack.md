@@ -35,7 +35,7 @@ PartnerStack provides separate test and production API keys. Test keys create te
 
 ## Supported sync modes
 
-The PartnerStack source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The PartnerStack source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental - Append
@@ -76,6 +76,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                     |
 |:--------|:-----------|:---------------------------------------------------------|:--------------------------------------------|
+| 0.3.14 | 2026-12-21 | [94446](https://github.com/airbytehq/airbyte/pull/94446) | Upgrade to `source-declarative-manifest` `7.52.0` |
 | 0.3.13 | 2026-06-02 | [78876](https://github.com/airbytehq/airbyte/pull/78876) | Update dependencies |
 | 0.3.12 | 2026-03-10 | [74086](https://github.com/airbytehq/airbyte/pull/74086) | Add missing fields (test, metadata) to Transactions stream schema |
 | 0.3.11 | 2025-05-24 | [60453](https://github.com/airbytehq/airbyte/pull/60453) | Update dependencies |

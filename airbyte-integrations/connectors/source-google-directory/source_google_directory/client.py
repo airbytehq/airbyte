@@ -3,31 +3,28 @@
 #
 
 
-from typing import Any, Generator, Mapping, Tuple
+from typing import Any, Dict, Generator, Mapping, Tuple
 
-from airbyte_cdk.models import AirbyteStream
-from airbyte_cdk.sources.deprecated.client import BaseClient
+from airbyte_cdk.models import AirbyteStream, SyncMode
+from airbyte_cdk.sources.utils.schema_helpers import ResourceSchemaLoader
 
 from .api import API, GroupMembersAPI, GroupsAPI, UsersAPI
 
 
-class Client(BaseClient):
+class Client:
+    """Reads the streams through the Google Directory API.
+
+    The CDK removed `airbyte_cdk.sources.deprecated.client.BaseClient`, so this class keeps the parts of it
+    that the connector used: stream discovery from the `schemas/` folder and full refresh reads.
+    """
+
     def __init__(self, credentials: Mapping[str, Any] = None, credentials_json: str = None, email: str = None):
         # supporting old config format
         if not credentials:
             credentials = {"credentials_json": credentials_json, "email": email}
         self._api = API(credentials)
         self._apis = {"users": UsersAPI(self._api), "groups": GroupsAPI(self._api), "group_members": GroupMembersAPI(self._api)}
-        super().__init__()
-
-    def get_stream_state(self, name: str) -> Any:
-        pass
-
-    def set_stream_state(self, name: str, state: Any):
-        pass
-
-    def _enumerate_methods(self) -> Mapping[str, callable]:
-        return {name: api.list for name, api in self._apis.items()}
+        self._schema_loader = ResourceSchemaLoader(__name__.split(".")[0])
 
     def health_check(self) -> Tuple[bool, str]:
         alive = True
@@ -42,8 +39,20 @@ class Client(BaseClient):
 
         return alive, error_msg
 
+    def read_stream(self, stream: AirbyteStream) -> Generator[Dict[str, Any], None, None]:
+        api = self._apis.get(stream.name)
+        if not api:
+            raise ValueError(f"Client does not know how to read stream `{stream.name}`")
+        for record in api.list(fields=list(stream.json_schema.get("properties", {}).keys())):
+            yield dict(record)
+
     @property
     def streams(self) -> Generator[AirbyteStream, None, None]:
-        for stream in super().streams:
-            stream.source_defined_primary_key = [["id"]]
-            yield stream
+        for name in self._apis:
+            yield AirbyteStream(
+                name=name,
+                json_schema=self._schema_loader.get_schema(name),
+                supported_sync_modes=[SyncMode.full_refresh],
+                source_defined_cursor=False,
+                source_defined_primary_key=[["id"]],
+            )

@@ -72,7 +72,7 @@ To authenticate the connector in **Airbyte Open Source**, you need an access tok
 
 ## Supported sync modes
 
-The Intercom source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Intercom source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental

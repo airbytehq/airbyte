@@ -34,8 +34,8 @@ def test_auth_type_default_and_enum_order():
     connection_spec = _load_connection_spec()
     auth_type = connection_spec["properties"]["auth_type"]
 
-    assert auth_type["enum"] == ["ClientCredentials", "Client"]
-    assert auth_type["default"] == "ClientCredentials"
+    assert auth_type["enum"] == ["Client", "ClientCredentials"]
+    assert auth_type["default"] == "Client"
     assert auth_type["always_show"] is True
     assert auth_type["order"] == 0
     assert connection_spec["required"] == ["client_id", "client_secret"]

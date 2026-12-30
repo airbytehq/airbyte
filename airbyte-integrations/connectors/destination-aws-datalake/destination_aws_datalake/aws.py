@@ -80,13 +80,20 @@ class AssumeRoleProvider(object):
 
     @staticmethod
     def assume_role_refreshable(
-        session: botocore.session.Session, role_arn: str, duration: int = 3600, session_name: str = None
+        session: botocore.session.Session,
+        role_arn: str,
+        duration: int = 3600,
+        session_name: str = None,
+        external_id: Optional[str] = None,
     ) -> botocore.session.Session:
+        extra_args = {"DurationSeconds": duration, "RoleSessionName": session_name}
+        if external_id:
+            extra_args["ExternalId"] = external_id
         fetcher = AssumeRoleCredentialFetcher(
             session.create_client,
             session.get_credentials(),
             role_arn,
-            extra_args={"DurationSeconds": duration, "RoleSessionName": session_name},
+            extra_args=extra_args,
             cache=JSONFileCache(),
         )
         role_session = botocore.session.Session()
@@ -117,8 +124,14 @@ class AwsHandler:
             )
 
         elif self._config.credentials_type == CredentialsType.IAM_ROLE:
+            base_session = botocore.session.Session()
+            if self._config.assume_role_access_key and self._config.assume_role_secret_key:
+                base_session.set_credentials(self._config.assume_role_access_key, self._config.assume_role_secret_key)
             botocore_session = AssumeRoleProvider.assume_role_refreshable(
-                session=botocore.session.Session(), role_arn=self._config.role_arn, session_name="airbyte-destination-aws-datalake"
+                session=base_session,
+                role_arn=self._config.role_arn,
+                session_name="airbyte-destination-aws-datalake",
+                external_id=self._config.assume_role_external_id,
             )
             self._session = boto3.session.Session(region_name=self._config.region, botocore_session=botocore_session)
 

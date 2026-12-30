@@ -17,6 +17,7 @@ from airbyte_cdk.models import (
     ConfiguredAirbyteCatalogSerializer,
     StreamDescriptor,
     SyncMode,
+    Type,
 )
 from airbyte_cdk.sources.types import Record
 from airbyte_cdk.test.entrypoint_wrapper import discover, read
@@ -250,6 +251,7 @@ def test_crm_full_refresh_reads_list_endpoint_and_merges_property_chunks(
     ]
     assert len(list_requests) > 1
     assert all(parse_qs(urlparse(request.url).query)["archived"] == ["false"] for request in list_requests)
+    assert all(len(request.url) < 10_000 for request in list_requests)
     assert not search_requests
     assert len(output.records) == 1
     record = output.records[0].record.data
@@ -308,6 +310,150 @@ def test_crm_incremental_with_state_uses_search_endpoint(requests_mock, config, 
     assert not any(
         request.method == "GET" and urlparse(request.url).path == f"/crm/v3/objects/{entity}" for request in requests_mock.request_history
     )
+
+
+def _mock_companies_search(requests_mock, records_by_updated_at, failing_updated_at=None):
+    """Mock the companies CRM Search endpoint. Returns the records whose updatedAt falls inside the request's
+    hs_lastmodifieddate bounds and records each request's (GTE, LTE) bounds. A request whose bounds contain
+    `failing_updated_at` gets a 400 response, which fails the stream."""
+    mock_dynamic_schema_requests_with_skip(requests_mock, ["company"])
+    mock_v3_properties(requests_mock, "company", [{"name": "hs_lastmodifieddate", "type": "datetime"}])
+    requests_mock.get(
+        "https://api.hubapi.com/properties/v2/company/properties",
+        json=[{"name": "hs_lastmodifieddate", "type": "datetime"}],
+    )
+    requests_mock.post("https://api.hubapi.com/crm/v4/associations/company/contacts/batch/read", json={"results": []})
+    bounds = []
+
+    def to_ms(value):
+        return int(datetime.datetime.fromisoformat(value.replace("Z", "+00:00")).timestamp() * 1000)
+
+    def search_response(request, context):
+        filters = request.json()["filters"]
+        lower = int(next(f["value"] for f in filters if f["propertyName"] == "hs_lastmodifieddate" and f["operator"] == "GTE"))
+        upper = int(next(f["value"] for f in filters if f["propertyName"] == "hs_lastmodifieddate" and f["operator"] == "LTE"))
+        min_id = int(next(f["value"] for f in filters if f["propertyName"] == "hs_object_id"))
+        bounds.append((lower, upper))
+        if failing_updated_at is not None and lower <= to_ms(failing_updated_at) <= upper:
+            context.status_code = 400
+            return {"status": "error", "message": "simulated failure inside this window"}
+        results = [
+            {
+                "id": str(index),
+                "createdAt": "2022-01-01T00:00:00Z",
+                "updatedAt": updated_at,
+                "properties": {"hs_lastmodifieddate": updated_at},
+            }
+            for index, updated_at in enumerate(records_by_updated_at, start=1)
+            if lower <= to_ms(updated_at) <= upper and index >= min_id
+        ]
+        return {"results": results}
+
+    requests_mock.post("https://api.hubapi.com/crm/v3/objects/company/search", json=search_response)
+    return bounds
+
+
+# The search API budget allows 5 calls per second and time is frozen here, so each case stays at 5 windows or fewer.
+@pytest.mark.parametrize(
+    "window_days, state_cursor, expected_windows",
+    [
+        pytest.param(None, "2022-03-01T00:00:00.000Z", 1, id="default_30_days"),
+        pytest.param(7, "2022-03-01T00:00:00.000Z", 2, id="7_days"),
+        pytest.param(1, "2022-03-08T00:00:00.000Z", 3, id="1_day"),
+    ],
+)
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_crm_search_window_size_follows_config(requests_mock, config, window_days, state_cursor, expected_windows):
+    bounds = _mock_companies_search(requests_mock, [])
+    config["num_worker"] = 1
+    if window_days is not None:
+        config["crm_search_window_days"] = window_days
+
+    state = StateBuilder().with_stream_state("companies", {"updatedAt": state_cursor}).build()
+    read_from_stream(config, "companies", SyncMode.incremental, state)
+
+    assert len(bounds) == expected_windows, f"CRM Search windows: {bounds}"
+    if window_days is not None:
+        assert all(upper - lower < window_days * 24 * 60 * 60 * 1000 for lower, upper in bounds)
+
+
+@pytest.mark.parametrize(
+    "window_days, expect_checkpoint_inside_range",
+    [
+        pytest.param(None, False, id="default_30_days_saves_once_at_end"),
+        pytest.param(7, True, id="7_days_saves_after_first_window"),
+    ],
+)
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_crm_search_smaller_window_saves_progress_before_last_window(requests_mock, config, window_days, expect_checkpoint_inside_range):
+    first_window_record = "2022-03-05T00:00:00.000Z"
+    last_window_record = "2022-03-09T00:00:00.000Z"
+    _mock_companies_search(requests_mock, [first_window_record, last_window_record])
+    config["num_worker"] = 1
+    if window_days is not None:
+        config["crm_search_window_days"] = window_days
+
+    state = StateBuilder().with_stream_state("companies", {"updatedAt": "2022-03-01T00:00:00.000Z"}).build()
+    output = read_from_stream(config, "companies", SyncMode.incremental, state)
+
+    assert [record.record.data["updatedAt"] for record in output.records] == [first_window_record, last_window_record]
+
+    def parse(value):
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    saved_cursors = [parse(message.state.stream.stream_state.__dict__["updatedAt"]) for message in output.state_messages]
+    assert saved_cursors[-1] == parse(last_window_record)
+    assert (parse(first_window_record) in saved_cursors) is expect_checkpoint_inside_range, f"Saved cursors: {saved_cursors}"
+
+
+@pytest.mark.parametrize(
+    "window_days, expect_first_window_saved",
+    [
+        pytest.param(None, False, id="default_30_days_saves_nothing"),
+        pytest.param(7, True, id="7_days_keeps_first_window"),
+    ],
+)
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_crm_search_failure_in_last_window_keeps_earlier_windows(requests_mock, config, window_days, expect_first_window_saved):
+    first_window_record = "2022-03-05T00:00:00.000Z"
+    failing_time = "2022-03-09T00:00:00.000Z"
+    _mock_companies_search(requests_mock, [first_window_record], failing_updated_at=failing_time)
+    config["num_worker"] = 1
+    if window_days is not None:
+        config["crm_search_window_days"] = window_days
+
+    state = StateBuilder().with_stream_state("companies", {"updatedAt": "2022-03-01T00:00:00.000Z"}).build()
+    output = read_from_stream(config, "companies", SyncMode.incremental, state, expecting_exception=True)
+
+    def parse(value):
+        return datetime.datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+    # Saved cursors emitted before the stream's first error, in output order.
+    saved_before_error = []
+    for message in output.get_message_iterator():
+        if message.type == Type.TRACE and message.trace.error is not None:
+            break
+        if message.type == Type.STATE:
+            saved_before_error.append(parse(message.state.stream.stream_state.__dict__["updatedAt"]))
+
+    assert output.errors, "the read should fail in the window that contains the failing time"
+    assert (parse(first_window_record) in saved_before_error) is expect_first_window_saved, f"Saved cursors: {saved_before_error}"
+
+
+@freezegun.freeze_time("2022-03-10T14:42:00Z")
+def test_custom_object_search_ignores_crm_search_window_days(requests_mock, config, custom_object_schema):
+    """Custom object streams have no `step`: each incremental sync is a single CRM Search window, whatever
+    `crm_search_window_days` is. The docs say the setting does not apply to them; update them if this changes."""
+    mock_dynamic_schema_requests_with_skip(requests_mock, [])
+    requests_mock.get("https://api.hubapi.com/crm/v3/schemas", json={"results": [custom_object_schema]})
+    search = requests_mock.post("https://api.hubapi.com/crm/v3/objects/p19936848_Animal/search", json={"results": []})
+    config["num_worker"] = 1
+    config["crm_search_window_days"] = 1
+
+    state = StateBuilder().with_stream_state("animals", {"updatedAt": "2022-03-01T00:00:00.000Z"}).build()
+    read_from_stream(config, "animals", SyncMode.incremental, state)
+
+    assert search.call_count == 1
 
 
 @freezegun.freeze_time("2022-03-10T14:42:00Z", as_kwarg="clock")

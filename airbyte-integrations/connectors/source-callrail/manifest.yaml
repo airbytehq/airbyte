@@ -1,4 +1,4 @@
-version: 4.5.4
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -247,6 +247,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["account_id"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[0-9]{9}|ACC[0-9A-Fa-f]{32}"
+          error_message: Invalid CallRail Account ID. Enter the nine-digit ID from the CallRail dashboard or the ACC-prefixed ID from the API, not a domain or URL.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

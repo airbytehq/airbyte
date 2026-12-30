@@ -86,3 +86,17 @@ def test_impression_device_stream_query_properties_match_shared_list():
     assert impression_device_fields["type"] == "QueryProperties"
     assert impression_device_fields["property_list"] == campaign_fields["property_list"]
     assert impression_device_fields["property_list"] == resolved["definitions"]["analytics_query_properties"]["property_list"]
+
+
+def test_exposed_streams_declare_the_fields_they_add():
+    # Typed destinations only create columns for declared properties, so an undeclared AddFields output is dropped.
+    resolved = ManifestReferenceResolver().preprocess_manifest(yaml.safe_load(_MANIFEST_PATH.read_text()))
+    undeclared = [
+        f"{stream['name']}.{field['path'][0]}"
+        for stream in resolved["streams"]
+        for transformation in stream.get("transformations", [])
+        if transformation["type"] == "AddFields"
+        for field in transformation["fields"]
+        if field["path"][0] not in stream["schema_loader"]["schema"]["properties"]
+    ]
+    assert not undeclared, f"AddFields outputs missing from the stream schema: {undeclared}"

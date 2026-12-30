@@ -19,10 +19,6 @@ class ZendeskChatRequestBuilder:
         return cls("agents", subdomain, access_token)
 
     @classmethod
-    def agent_timeline_endpoint(cls, subdomain: str, access_token: str) -> "ZendeskChatRequestBuilder":
-        return cls("incremental/agent_timeline", subdomain, access_token)
-
-    @classmethod
     def bans_endpoint(cls, subdomain: str, access_token: str) -> "ZendeskChatRequestBuilder":
         return cls("bans", subdomain, access_token)
 

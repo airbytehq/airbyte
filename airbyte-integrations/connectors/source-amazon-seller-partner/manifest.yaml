@@ -5521,6 +5521,11 @@ schemas:
         - 'null'
         - string
         format: date-time
+      Store:
+        description: The Amazon store associated with the inventory event
+        type:
+        - 'null'
+        - string
       dataEndTime:
         description: End time of the data collection period
         type:
@@ -5636,6 +5641,11 @@ schemas:
         - string
       Location:
         description: Location of the warehouse
+        type:
+        - 'null'
+        - string
+      Store:
+        description: The Amazon store associated with the inventory balance
         type:
         - 'null'
         - string
@@ -7452,6 +7462,31 @@ schemas:
       afn-future-supply-buyable:
         description: The quantity of FBA inventory that is on order but not yet received
           by Amazon
+        type:
+        - 'null'
+        - string
+      afn-fulfillable-quantity-local:
+        description: The quantity of fulfillable FBA inventory in fulfillment centers in the marketplace's own country (European marketplaces)
+        type:
+        - 'null'
+        - string
+      afn-fulfillable-quantity-remote:
+        description: The quantity of fulfillable FBA inventory in fulfillment centers in other countries that serve the marketplace (European marketplaces)
+        type:
+        - 'null'
+        - string
+      afn-fc-transfer-quantity:
+        description: The quantity of FBA inventory being transferred between fulfillment centers
+        type:
+        - 'null'
+        - string
+      afn-onhand-buyable-quantity:
+        description: The quantity of FBA inventory on hand and available for purchase
+        type:
+        - 'null'
+        - string
+      store:
+        description: The Amazon store associated with the inventory record
         type:
         - 'null'
         - string

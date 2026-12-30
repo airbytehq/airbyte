@@ -8,7 +8,9 @@ import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.node.ObjectNode
 import io.airbyte.cdk.ClockFactory
 import io.airbyte.cdk.StreamIdentifier
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.OpaqueStateValue
 import io.airbyte.cdk.command.TableFilter
 import io.airbyte.cdk.data.IntCodec
@@ -145,8 +147,16 @@ object TestFixtures {
         override val jdbcUrlFmt: String
             get() = TODO("Not yet implemented")
 
-        override val jdbcProperties: Map<String, String>
+        override val connectorJdbcProperties: Map<String, String>
             get() = TODO("Not yet implemented")
+
+        override val jdbcUrlParams: String? = null
+
+        override val allowedJdbcUrlParams: Set<String> = emptySet()
+
+        override val featureFlags: Set<FeatureFlag> = emptySet()
+
+        override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.FAIL
 
         override val namespaces: Set<String>
             get() = TODO("Not yet implemented")

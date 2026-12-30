@@ -34,6 +34,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | ------------------ | ------------ | --- | ---------------- |
+| 0.0.70 | 2026-12-08 | [94303](https://github.com/airbytehq/airbyte/pull/94303) | Validate `podcast_id` before building request URLs and update to `source-declarative-manifest` `7.50.5`. |
 | 0.0.69 | 2026-11-17 | [93097](https://github.com/airbytehq/airbyte/pull/93097) | Update dependencies |
 | 0.0.68 | 2026-11-10 | [91371](https://github.com/airbytehq/airbyte/pull/91371) | Update dependencies |
 | 0.0.67 | 2026-11-03 | [90337](https://github.com/airbytehq/airbyte/pull/90337) | Simplify rate-limit error handling configuration with no change in retry behavior |

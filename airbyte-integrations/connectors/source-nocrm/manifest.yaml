@@ -1,4 +1,4 @@
-version: 6.4.0
+version: 7.50.5
 
 type: DeclarativeSource
 
@@ -362,6 +362,15 @@ streams:
 
 spec:
   type: Spec
+  config_normalization_rules:
+    type: ConfigNormalizationRules
+    validations:
+      - type: DpathValidator
+        field_path: ["subdomain"]
+        validation_strategy:
+          type: ValidateRegex
+          pattern: "[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?"
+          error_message: Enter only your noCRM subdomain (for example, 'yourcompany'), using letters, digits, or internal hyphens. Do not include https:// or .nocrm.io.
   connection_specification:
     type: object
     $schema: http://json-schema.org/draft-07/schema#

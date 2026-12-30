@@ -10,9 +10,6 @@ on:
         default: airbytehq/airbyte
         options:
           - airbytehq/airbyte
-      gitref:
-        description: "The git ref to check out from the specified repository."
-        required: false
       comment-id:
         description: "Optional comment-id of the slash command. Ignore if not applicable."
         required: false

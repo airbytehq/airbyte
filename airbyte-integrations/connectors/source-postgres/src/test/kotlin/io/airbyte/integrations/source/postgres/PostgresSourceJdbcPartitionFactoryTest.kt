@@ -375,7 +375,9 @@ class PostgresSourceJdbcPartitionFactoryTest {
             sshConnectionOptions =
                 SshConnectionOptions(1.seconds, 2.seconds, kotlin.time.Duration.ZERO),
             jdbcUrlFmt = "jdbc:postgresql://%s:%d/",
-            jdbcProperties = mapOf(),
+            connectorJdbcProperties = mapOf(),
+            jdbcUrlParams = null,
+            featureFlags = emptySet(),
             database = "db",
             namespaces = setOf("public"),
             incrementalConfiguration =

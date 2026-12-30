@@ -42,8 +42,9 @@ This destination does not support [namespaces](https://docs.airbyte.com/platform
 <details>
   <summary>Expand to review</summary>
 
-| Version | Date       | Pull Request                                           | Subject                       |
-|:--------| :--------- | :----------------------------------------------------- | :---------------------------- |
+| Version | Date | Pull Request | Subject |
+| :------ | :--------- | :----------------------------------------------------- | :---------------------------- |
+| 0.2.23 | 2026-12-08 | [94240](https://github.com/airbytehq/airbyte/pull/94240) | Validate service account key fields and use Google's token endpoint |
 | 0.2.22 | 2025-05-10 | [59845](https://github.com/airbytehq/airbyte/pull/59845) | Update dependencies |
 | 0.2.21 | 2025-05-03 | [59334](https://github.com/airbytehq/airbyte/pull/59334) | Update dependencies |
 | 0.2.20 | 2025-04-26 | [58266](https://github.com/airbytehq/airbyte/pull/58266) | Update dependencies |

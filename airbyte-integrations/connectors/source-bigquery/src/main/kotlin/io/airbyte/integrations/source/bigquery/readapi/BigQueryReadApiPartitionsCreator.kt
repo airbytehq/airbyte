@@ -88,7 +88,7 @@ class BigQueryReadApiPartitionsCreator(
     /**
      * The state emitted once every read stream is complete, as decided from the plan; for an
      * incremental stream it is recomputed from the progress when the creator had to take a new
-     * snapshot (see [terminalStateFor]).
+     * snapshot (see [terminalStateFromProgress]).
      */
     private val terminalState: OpaqueStateValue,
     /** Logical size of the table in bytes, for sizing the read streams; null when unknown. */
@@ -109,13 +109,18 @@ class BigQueryReadApiPartitionsCreator(
     override suspend fun run(): List<PartitionReader> {
         if (plan is BigQueryReadApiPlan.Complete) {
             log.info { "'${stream.label}' is complete." }
-            return listOf(CheckpointOnlyPartitionReader())
+            return listOf(BigQueryReadApiTerminalStateReader(streamFeedBootstrap, terminalState))
         }
         val progress: BigQueryReadApiTableProgress = progress()
         registry.put(stream.id, progress)
         if (progress.isComplete) {
             log.info { "Every read stream of '${stream.label}' is complete." }
-            return listOf(CheckpointOnlyPartitionReader())
+            return listOf(
+                BigQueryReadApiTerminalStateReader(
+                    streamFeedBootstrap,
+                    terminalStateFromProgress(progress),
+                ),
+            )
         }
         val remaining: List<BigQueryReadApiState.ReadStreamWork> = progress.remainingWork()
         log.info {
@@ -129,7 +134,7 @@ class BigQueryReadApiPartitionsCreator(
                 progress,
                 clients.readClient,
                 resourceAcquirer,
-                terminalStateFor(progress),
+                terminalStateFromProgress(progress),
                 config.jobProjectId,
                 constants,
             )
@@ -141,7 +146,9 @@ class BigQueryReadApiPartitionsCreator(
      * initial snapshot, exactly what the `extract-jdbc` path emits when its snapshot completes, so
      * that the next sync reads the deltas through the query API; else the plan's terminal state.
      */
-    private fun terminalStateFor(progress: BigQueryReadApiTableProgress): OpaqueStateValue {
+    private fun terminalStateFromProgress(
+        progress: BigQueryReadApiTableProgress,
+    ): OpaqueStateValue {
         val c: EmittedField = cursor ?: return terminalState
         val bound: BigQueryReadApiState.CursorBound =
             progress.cursorUpperBound ?: return terminalState
@@ -276,24 +283,52 @@ class BigQueryReadApiPartitionsCreator(
             )
         }
     }
+}
 
-    /** Emits the terminal state of a table with nothing (left) to read. */
-    inner class CheckpointOnlyPartitionReader : PartitionReader {
-        override fun tryAcquireResources(): PartitionReader.TryAcquireResourcesStatus =
-            PartitionReader.TryAcquireResourcesStatus.READY_TO_RUN
+/**
+ * The one round that publishes the terminal state of a table whose read streams all completed in
+ * this READ, when the state the CDK applied last is still a session checkpoint.
+ *
+ * The CDK applies partition checkpoints in partition order, not finish order. That works for JDBC,
+ * where partitions are ordered primary key ranges, so applying their checkpoints in order always
+ * moves the state forward. Here, read streams are independent and each checkpoint is a snapshot of
+ * the whole table's progress, so the last partition's checkpoint is not always the most recent.
+ * When a later partition finishes before an earlier one, its older snapshot is applied last and the
+ * stream's state goes stale: completed read streams show old offsets, and the terminal state is
+ * never saved. This final round fixes that.
+ */
+class BigQueryReadApiTerminalStateCreator(
+    private val streamFeedBootstrap: StreamFeedBootstrap,
+    private val terminalState: OpaqueStateValue,
+) : PartitionsCreator {
+    override fun tryAcquireResources(): PartitionsCreator.TryAcquireResourcesStatus =
+        PartitionsCreator.TryAcquireResourcesStatus.READY_TO_RUN
 
-        override suspend fun run() {}
+    override suspend fun run(): List<PartitionReader> =
+        listOf(BigQueryReadApiTerminalStateReader(streamFeedBootstrap, terminalState))
 
-        override fun checkpoint(): PartitionReadCheckpoint =
-            PartitionReadCheckpoint(
-                terminalState,
-                0,
-                when (streamFeedBootstrap.dataChannelMedium) {
-                    SOCKET -> generatePartitionId(4)
-                    STDIO -> null
-                },
-            )
+    override fun releaseResources() {}
+}
 
-        override fun releaseResources() {}
-    }
+/** Emits the terminal state of a table with nothing (left) to read. Needs no resources. */
+class BigQueryReadApiTerminalStateReader(
+    private val streamFeedBootstrap: StreamFeedBootstrap,
+    val terminalState: OpaqueStateValue,
+) : PartitionReader {
+    override fun tryAcquireResources(): PartitionReader.TryAcquireResourcesStatus =
+        PartitionReader.TryAcquireResourcesStatus.READY_TO_RUN
+
+    override suspend fun run() {}
+
+    override fun checkpoint(): PartitionReadCheckpoint =
+        PartitionReadCheckpoint(
+            terminalState,
+            0,
+            when (streamFeedBootstrap.dataChannelMedium) {
+                SOCKET -> generatePartitionId(4)
+                STDIO -> null
+            },
+        )
+
+    override fun releaseResources() {}
 }

@@ -190,6 +190,12 @@ both behaviors: the InMail tests use the body captured from the live API, a `UGC
 body naming a share URN must fail the stream, and the null-reference test mocks no `posts/None`
 request, so it fails if that request is ever sent.
 
+Each `videos` record carries `post_urn`, taken from the parent slice (`stream_slice.parent_slice.post_urn`), not
+from the `id` the Posts API returns, so it always equals the creative's `content.reference` it joins to. The
+stream emits one record per creative reference, and the primary key stays `id` (a key change would be
+breaking): in Overwrite + Deduped a video reused across posts keeps a single, arbitrary `post_urn`.
+`test_videos.py` pins the value and `test_exposed_streams_declare_the_fields_they_add` the schema declaration.
+
 ## 9. Stock Components for Connection Checks
 
 The `accounts` check stream must stay on stock CDK components so connection checks do not import

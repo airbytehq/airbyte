@@ -22,6 +22,7 @@ from urllib.parse import urlparse
 import requests
 
 from airbyte_cdk.models import FailureType
+from airbyte_cdk.sources.declarative.auth.declarative_authenticator import DeclarativeAuthenticator
 from airbyte_cdk.sources.declarative.extractors.record_extractor import RecordExtractor
 from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
@@ -79,6 +80,31 @@ def _is_rate_limited_response(response: requests.Response) -> bool:
 
     errors = body.get("errors")
     return isinstance(errors, list) and any(isinstance(error, Mapping) and error.get("type") == "RATE_LIMITED" for error in errors)
+
+
+def _graphql_response_body(response: requests.Response) -> Mapping[str, Any]:
+    """Parse a GraphQL page for pagination, failing loudly when the body is not a JSON object.
+
+    `unparseable_json_body_retry_filter` retries these before a paginator sees them; this covers a
+    body that reaches it anyway (for example without a JSON `Content-Type`). Returning no next page
+    would end the partition early and report success with records missing (airbytehq/oncall#13264).
+    """
+    try:
+        body = response.json()
+    except ValueError:
+        body = None
+    if isinstance(body, Mapping):
+        return body
+    raise AirbyteTracedException(
+        message=(
+            "GitHub returned a GraphQL response that is not a JSON object (most likely cut off in transit), "
+            "so the next page could not be determined. The next sync attempt retries it."
+        ),
+        internal_message=(
+            f"Unparseable GraphQL response body from {response.url} (HTTP {response.status_code}, {len(response.content or b'')} bytes)"
+        ),
+        failure_type=FailureType.transient_error,
+    )
 
 
 @dataclass
@@ -334,7 +360,7 @@ class NestedGraphQLPaginationStrategy(PaginationStrategy):
         pending = [list(item) for item in previous.get("pending", [])]
         list_after = previous.get("list_after")
 
-        repository = (response.json().get("data") or {}).get("repository")
+        repository = (_graphql_response_body(response).get("data") or {}).get("repository")
         if repository:
             if self.list_connection in repository:
                 connection = repository[self.list_connection] or {}
@@ -463,7 +489,7 @@ class DeepNestedGraphQLPaginationStrategy(PaginationStrategy):
         pending = [list(item) for item in previous.get("pending", [])]
         sequence = previous.get("sequence", 0)
 
-        data = response.json().get("data") or {}
+        data = _graphql_response_body(response).get("data") or {}
 
         repository = data.get("repository")
         if repository:
@@ -702,9 +728,46 @@ class WorkflowRunAttemptsRetriever(SimpleRetriever):
         )
 
 
+UNAUTHORIZED_MESSAGE = (
+    "GitHub authentication failed (HTTP 401). Please verify your Personal Access Token or OAuth credentials are valid and not expired."
+)
+
+
+class FailOnRefreshTokenAuthenticator(DeclarativeAuthenticator):
+    """Return the wrapped token authenticator with a token refresh hook that fails at once.
+
+    `unauthorized_fail_filter` answers every 401 with `REFRESH_TOKEN_THEN_RETRY`, so the refreshing
+    OAuth authenticator gets a new token and retries once. The token authenticator cannot refresh;
+    without this hook the CDK would fall back to an ordinary retry and fail a revoked token only
+    after the whole backoff. The hook raises the config error the filter used to raise itself, which
+    the CDK re-raises at once. Error handlers get no config, so the 401 action cannot depend on the
+    authenticator; the authenticator decides instead. The instance is returned unchanged otherwise, the
+    same `__new__` approach as the CDK's `SelectiveAuthenticator`.
+    """
+
+    authenticator: DeclarativeAuthenticator  # the factory passes only annotated fields
+
+    def __new__(cls, authenticator: DeclarativeAuthenticator, **kwargs: Any) -> DeclarativeAuthenticator:  # type: ignore[misc]
+        def refresh_and_set_access_token() -> None:
+            raise AirbyteTracedException(
+                message=UNAUTHORIZED_MESSAGE,
+                internal_message="GitHub rejected the token (HTTP 401) and the token authenticator cannot refresh it.",
+                failure_type=FailureType.config_error,
+            )
+
+        authenticator.refresh_and_set_access_token = refresh_and_set_access_token  # type: ignore[attr-defined]
+        # Before the hook the CDK compares the request's header with `get_auth_header()` and, if they
+        # differ, retries instead (`HttpClient._auth_header_changed_since`). With several tokens the
+        # authenticator may have rotated by then, which would skip the hook and fail on the next 401
+        # with the CDK's OAuth message. `__call__` sets the real header on every request, so the
+        # header the requester gets from `get_auth_header()` is not needed.
+        authenticator.get_auth_header = dict  # type: ignore[method-assign]
+        return authenticator
+
+
 @dataclass
 class ConfigNormalization(ConfigTransformation):
-    """Default/normalize `api_url` and convert the legacy `repository`/`branch` strings to collections."""
+    """Default/normalize `api_url`, convert the legacy `repository`/`branch` strings to lists and pick the authenticator."""
 
     def __init__(self, **kwargs: Any) -> None:
         pass
@@ -719,10 +782,59 @@ class ConfigNormalization(ConfigTransformation):
             config["api_url"] = "https://api.github.com"
         if not config["api_url"].endswith("/"):
             config["api_url"] = config["api_url"] + "/"
+        # Sorted lists, not sets: the token refresh emits this config as a CONNECTOR_CONFIG message,
+        # and a set is not JSON-serializable.
         if not config.get("repositories") and config.get("repository"):
-            config["repositories"] = set(filter(None, config["repository"].split(" ")))
+            config["repositories"] = sorted(set(filter(None, config["repository"].split(" "))))
         if not config.get("branches") and config.get("branch"):
-            config["branches"] = set(filter(None, config["branch"].split(" ")))
+            config["branches"] = sorted(set(filter(None, config["branch"].split(" "))))
+        # A platform without `optional_extract_output` support writes an OAuth output the token response
+        # did not have as null. The OAuth authenticator, which the selector builds for every config, cannot
+        # parse a null expiry date. Both outputs are dropped, so the saved config holds no null OAuth fields.
+        credentials = config.get("credentials")
+        if isinstance(credentials, MutableMapping):
+            for key in ("refresh_token", "token_expiry_date"):
+                if key in credentials and credentials[key] is None:
+                    del credentials[key]
+            # Same for an expiry date that is not a date: the OAuth authenticator parses it while the
+            # streams are built, so it would fail every config, personal access tokens included. A missing
+            # expiry date counts as expired, so a refreshing source refreshes once.
+            if credentials.get("token_expiry_date") and not self._is_parseable_date(credentials["token_expiry_date"]):
+                del credentials["token_expiry_date"]
+        # Selects the manifest's authenticator. Recomputed on every run, so a saved value is never trusted.
+        config["oauth_token_refresh"] = "enabled" if self._can_refresh_oauth_token(config) else "disabled"
+
+    @staticmethod
+    def _is_parseable_date(value: Any) -> bool:
+        try:
+            ab_datetime_parse(str(value))
+        except ValueError:
+            return False
+        return True
+
+    @staticmethod
+    def _can_refresh_oauth_token(config: Mapping[str, Any]) -> bool:
+        """Whether the config holds everything a token refresh needs and nothing that outranks it.
+
+        A root-level `access_token` (legacy) wins over `credentials`, so it keeps the token
+        authenticator. The refresh endpoint is on github.com, so any other `api_url` host keeps it
+        too: the client secret and refresh token are never sent to a host the config does not name.
+        A config on the personal access token option keeps it as well, even when it still holds OAuth
+        fields from an earlier setup: the spec does not close either option, so they can linger. The
+        same goes the other way: a config on the OAuth option can still hold a `personal_access_token`,
+        and the token authenticator would send the OAuth access token anyway, so the option wins.
+        """
+        credentials = config.get("credentials")
+        if not isinstance(credentials, Mapping):
+            return False
+        option_title = credentials.get("option_title")
+        return (
+            "access_token" not in config
+            and option_title != "PAT Credentials"
+            and (option_title == "OAuth Credentials" or not credentials.get("personal_access_token"))
+            and all(credentials.get(key) for key in ("refresh_token", "client_id", "client_secret"))
+            and urlparse(config["api_url"]).hostname == "api.github.com"
+        )
 
 
 class MigrateStringToArray(ConfigTransformation):

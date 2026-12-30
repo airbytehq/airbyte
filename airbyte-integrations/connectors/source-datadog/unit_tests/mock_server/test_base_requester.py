@@ -27,6 +27,7 @@ STREAMS = [
     ("incident_teams", DatadogRequestBuilder.incident_teams_endpoint, None),
     ("incidents", DatadogRequestBuilder.incidents_endpoint, "incident_read"),
     ("logs", DatadogRequestBuilder.logs_endpoint, "logs_read_data"),
+    ("metric_timeseries_jobs", DatadogRequestBuilder.metric_timeseries_endpoint, "timeseries_query"),
     ("metrics", DatadogRequestBuilder.metrics_endpoint, "metrics_read"),
     ("monitors", DatadogRequestBuilder.monitors_endpoint, "monitors_read"),
     ("service_level_objectives", DatadogRequestBuilder.service_level_objectives_endpoint, "slos_read"),
@@ -34,6 +35,8 @@ STREAMS = [
     ("users", DatadogRequestBuilder.users_endpoint, "user_access_read"),
 ]
 STREAM_IDS = [stream for stream, *_ in STREAMS]
+# `metric_timeseries_jobs` exists only when the config holds its query.
+CONFIG_WITH_QUERY = ConfigBuilder().with_metric_query("jobs", "sum:jobs.finished{*}.rollup(sum, 3600)").build()
 ROOT_LIST_STREAMS = {"downtimes", "monitors"}
 
 # Read from the spec, so a site that is added there is tested here as well.
@@ -83,7 +86,7 @@ def test_every_stream_sends_both_keys(stream: str, endpoint: Callable[[], Datado
     with HttpMocker() as http_mocker:
         http_mocker.get(endpoint().with_any_query_params().build(), HttpResponse(empty_answer))
 
-        output = read_stream(stream)
+        output = read_stream(stream, config=CONFIG_WITH_QUERY)
 
     assert output.errors == []
 
@@ -91,7 +94,7 @@ def test_every_stream_sends_both_keys(stream: str, endpoint: Callable[[], Datado
 @pytest.mark.parametrize("site", SITES)
 @pytest.mark.parametrize(("stream", "endpoint"), [(stream, endpoint) for stream, endpoint, _ in STREAMS], ids=STREAM_IDS)
 def test_every_stream_calls_only_a_host_of_the_allow_list(site: str, stream: str, endpoint: Callable[[], DatadogRequestBuilder]) -> None:
-    config = ConfigBuilder().with_site(site).build()
+    config = {**CONFIG_WITH_QUERY, "site": site}
     empty_answer = "[]" if stream in ROOT_LIST_STREAMS else "{}"
     with HttpMocker() as http_mocker:
         # A request to any other host finds no mock, and the read fails.
@@ -115,7 +118,7 @@ def test_missing_permission_names_the_permission_and_not_the_keys(
     with HttpMocker() as http_mocker:
         http_mocker.get(endpoint().with_any_query_params().build(), datadog_error(403, MISSING_PERMISSION))
 
-        output = read_stream(stream, expecting_error=True)
+        output = read_stream(stream, config=CONFIG_WITH_QUERY, expecting_error=True)
 
     errors = stream_errors(output, stream)
     assert errors
@@ -130,7 +133,7 @@ def test_any_other_403_names_the_keys_and_not_a_permission(stream: str, endpoint
     with HttpMocker() as http_mocker:
         http_mocker.get(endpoint().with_any_query_params().build(), datadog_error(403, REJECTED_KEYS))
 
-        output = read_stream(stream, expecting_error=True)
+        output = read_stream(stream, config=CONFIG_WITH_QUERY, expecting_error=True)
 
     errors = stream_errors(output, stream)
     assert errors

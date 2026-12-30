@@ -15,6 +15,7 @@ import pendulum
 import psutil
 import pytz
 import smart_open
+from botocore import UNSIGNED
 from botocore.client import BaseClient
 from botocore.client import Config as ClientConfig
 from botocore.credentials import RefreshableCredentials
@@ -22,13 +23,13 @@ from botocore.exceptions import ClientError
 from botocore.session import get_session
 from typing_extensions import override
 
-from airbyte_cdk import FailureType
+from airbyte_cdk import FailureType, is_cloud_environment
 from airbyte_cdk.models import AirbyteRecordMessageFileReference
 from airbyte_cdk.sources.file_based.exceptions import CustomFileBasedException, ErrorListingFiles, FileBasedSourceError, FileSizeLimitError
 from airbyte_cdk.sources.file_based.file_based_stream_reader import AbstractFileBasedStreamReader, FileReadMode
 from airbyte_cdk.sources.file_based.file_record_data import FileRecordData
 from airbyte_cdk.sources.file_based.remote_file import RemoteFile
-from source_s3.v4.config import Config, IAMRoleCredentials, IAMUserCredentials
+from source_s3.v4.config import Config, DefaultCredentials, IAMRoleCredentials, IAMUserCredentials
 from source_s3.v4.zip_reader import DecompressedStream, RemoteFileInsideArchive, ZipContentReader, ZipFileHandler
 
 
@@ -84,8 +85,16 @@ class SourceS3StreamReader(AbstractFileBasedStreamReader):
                     aws_secret_access_key=credentials.aws_secret_access_key,
                     **client_kv_args,
                 )
-            else:
+            elif isinstance(credentials, DefaultCredentials):
+                if is_cloud_environment():
+                    # The default credential chain belongs to whoever operates the deployment. On Airbyte Cloud that is not
+                    # the user, so this option means anonymous access there.
+                    unsigned = ClientConfig(signature_version=UNSIGNED)
+                    client_config = client_kv_args.get("config")
+                    client_kv_args["config"] = client_config.merge(unsigned) if client_config else unsigned
                 self._s3_client = boto3.client("s3", **client_kv_args)
+            else:
+                raise ValueError("Unsupported credentials type; cannot create the S3 client.")
 
         return self._s3_client
 

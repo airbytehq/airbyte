@@ -20,7 +20,7 @@ def test_spec():
 
 def test_streams():
     config = json.loads(Path("integration_tests/sample_config.json").read_text())
-    streams = SourceBraintree().streams(config)
+    streams = SourceBraintree(config=config).streams(config)
 
     assert {stream.name for stream in streams} == {
         "customer_stream",
@@ -58,4 +58,10 @@ def test_discount_extractor_record_parity():
         for record in records
     ]
 
-    assert [json.loads(message)["record"]["data"] for message in messages] == [expected_record["data"]]
+    # The extractor returns JSON values only, with every field that the old connector emitted.
+    assert records == [expected_record["data"]]
+    assert [type(value) for value in records[0].values()] == [type(value) for value in expected_record["data"].values()]
+    # CDK 7 drops top-level `null` fields when it serializes a record.
+    assert [json.loads(message)["record"]["data"] for message in messages] == [
+        {field: value for field, value in expected_record["data"].items() if value is not None}
+    ]

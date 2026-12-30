@@ -48,21 +48,5 @@
       "type": ["string", "null"]
     }
   },
-  "required": [
-    "abbreviation",
-    "adjustedCases7Days",
-    "adjustedIncidence7Days",
-    "adjustedLowerCases7Days",
-    "adjustedLowerIncidence7Days",
-    "adjustedUpperCases7Days",
-    "adjustedUpperIncidence7Days",
-    "cases7Days",
-    "date",
-    "fixedCases7Days",
-    "fixedIncidence7Days",
-    "incidence7Days",
-    "name",
-    "updatedCases7Days",
-    "updatedIncidence7Days"
-  ]
+  "required": ["cases7Days"]
 }

@@ -71,7 +71,7 @@ airbyte:
             group: Postgres SQL Exception
             output: Encountered an error while reading the database, will retry.
 
-          - pattern: (?i).*an i/o error occured while sending to the backend.*
+          - pattern: (?i).*an i/o error occurred while sending to the backend.*
             input-example: "org.postgresql.util.PSQLException: An I/O error occurred while sending to the backend."
             error: transient
             group: Postgres SQL Exception
@@ -156,10 +156,40 @@ airbyte:
             group: Postgres Debezium Connection Error
             output: The sync encountered an unexpected error in the change event producer and has stopped. Please check the logs for details and troubleshoot accordingly.
 
+          # Connection timeout rules. These are often intermittent (DB load, pooler queueing,
+          # network blips), so a sync retries them; a failed connection test is still reported as a
+          # config error because CHECK forces CONFIG_ERROR. The wording must work for both.
+          # Rules are matched against every exception in the cause chain and the first rule wins,
+          # so the connect timeout rule must stay above "The connection attempt failed." below,
+          # which PgJDBC wraps around the SocketTimeoutException.
+          - pattern: (?i).*\bconnect timed out\b.*
+            input-example: "java.net.SocketTimeoutException: Connect timed out"
+            error: transient
+            output: >-
+              Timed out connecting to the database at the configured host and port.
+              If this keeps happening, check that the host and port are correct
+              and that your firewall or security group allows Airbyte's IP addresses.
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+
+          # Thrown by org.postgresql.Driver when a loginTimeout is set (e.g. via JDBC URL params)
+          # and the connection is not established within it. It carries no cause, so it covers any
+          # slow phase of the connection setup (DNS, TCP, TLS, authentication).
+          - pattern: (?i).*Connection attempt timed out\..*
+            input-example: "org.postgresql.util.PSQLException: Connection attempt timed out."
+            error: transient
+            output: >-
+              Timed out connecting to the database at the configured host and port.
+              If this keeps happening, check that the host and port are correct
+              and that your firewall or security group allows Airbyte's IP addresses.
+            reference-links:
+              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
+
           # Unreachable host rules. The same rule serves a failed connection test (CHECK) and a
           # failed sync, so the wording must work for both. PgJDBC wraps every I/O failure during
           # connect (unknown host, connect timeout, no route to host) in "The connection attempt
-          # failed." and a refused TCP connection in "Connection to host:port refused".
+          # failed." and a refused TCP connection in "Connection to host:port refused". Connect
+          # timeouts are caught by the transient rule above before reaching this one.
           - pattern: (?i).*The connection attempt failed\..*
             input-example: "org.postgresql.util.PSQLException: The connection attempt failed."
             error: config
@@ -173,19 +203,6 @@ airbyte:
 
           - pattern: (?i).*Connection to \S+ refused\. Check that the hostname and port are correct.*
             input-example: "org.postgresql.util.PSQLException: Connection to localhost:5433 refused. Check that the hostname and port are correct and that the postmaster is accepting TCP/IP connections."
-            error: config
-            output: >-
-              Airbyte could not reach the database at the configured host and port.
-              Check the host and port, that Postgres accepts remote connections (listen_addresses, pg_hba.conf),
-              and that your firewall or security group allows Airbyte's IP addresses.
-            reference-links:
-              - https://docs.airbyte.com/platform/operating-airbyte/ip-allowlist
-              - https://docs.airbyte.com/integrations/sources/postgres
-
-          # Thrown by org.postgresql.Driver when a loginTimeout is set (e.g. via JDBC URL params)
-          # and the connection is not established within it.
-          - pattern: (?i).*Connection attempt timed out\..*
-            input-example: "org.postgresql.util.PSQLException: Connection attempt timed out."
             error: config
             output: >-
               Airbyte could not reach the database at the configured host and port.

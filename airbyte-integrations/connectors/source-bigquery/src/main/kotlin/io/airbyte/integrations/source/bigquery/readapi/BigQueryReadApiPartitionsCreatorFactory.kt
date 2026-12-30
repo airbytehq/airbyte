@@ -98,11 +98,23 @@ class BigQueryReadApiPartitionsCreatorFactory(
         }
         registry.get(stream.id)?.let { progress: BigQueryReadApiTableProgress ->
             if (progress.isComplete) {
-                // A later round of the READ that finished the table: the terminal state is out and
-                // must not be re-read by either path (the query API would read the cursor delta
-                // from the checkpoint, inclusive, and duplicate the boundary rows).
-                log.info { "'${stream.label}' was read to completion in this sync." }
-                return CreateNoPartitions
+                // A later round of the READ that finished the table: it must not be re-read by
+                // either path (the query API would read the cursor delta from the checkpoint,
+                // inclusive, and duplicate the boundary rows).
+                if (BigQueryReadApiState.parseOrNull(feedBootstrap.currentState) == null) {
+                    log.info { "'${stream.label}' was read to completion in this sync." }
+                    return CreateNoPartitions
+                }
+                // The CDK applies checkpoints in partition order, so the snapshot applied last
+                // can predate the completion of other read streams.
+                log.info {
+                    "'${stream.label}' was read to completion in this sync but the last applied " +
+                        "checkpoint predates it; emitting the terminal state."
+                }
+                return BigQueryReadApiTerminalStateCreator(
+                    feedBootstrap,
+                    terminalStateFromCompletedProgress(stream, progress),
+                )
             }
         }
         val cursor: EmittedField? =
@@ -161,7 +173,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
             clients,
             registry,
             resourceAcquirer,
-            terminalState = terminalStateFor(cursor, plan, feedBootstrap.currentState),
+            terminalState = terminalStateFromPlan(cursor, plan, feedBootstrap.currentState),
             numBytes = facts.numBytes,
             cursor = cursor,
             snapshotQueries = snapshotQueries,
@@ -198,7 +210,7 @@ class BigQueryReadApiPartitionsCreatorFactory(
      * of the snapshot time>}}`, so that the next sync continues on the query API's delta path; for
      * a full refresh the toolkit's completed snapshot `{"primary_key":{},"cursors":{}}`.
      */
-    private fun terminalStateFor(
+    private fun terminalStateFromPlan(
         cursor: EmittedField?,
         plan: BigQueryReadApiPlan,
         state: OpaqueStateValue?,
@@ -213,6 +225,23 @@ class BigQueryReadApiPartitionsCreatorFactory(
                 is BigQueryReadApiPlan.Decline -> null
             }
         return if (bound == null) DefaultJdbcStreamStateValue.snapshotCompleted
+        else DefaultJdbcStreamStateValue.cursorIncrementalCheckpoint(cursor, bound.value)
+    }
+
+    /**
+     * The terminal state of a table read to completion in this READ, the same as the one its
+     * partition readers emit (see [BigQueryReadApiPartitionsCreator.terminalStateFromProgress]).
+     */
+    private fun terminalStateFromCompletedProgress(
+        stream: Stream,
+        progress: BigQueryReadApiTableProgress,
+    ): OpaqueStateValue {
+        val cursor: EmittedField? =
+            (stream.configuredCursor as? EmittedField).takeIf {
+                stream.configuredSyncMode == ConfiguredSyncMode.INCREMENTAL
+            }
+        val bound: BigQueryReadApiState.CursorBound? = progress.cursorUpperBound
+        return if (cursor == null || bound == null) DefaultJdbcStreamStateValue.snapshotCompleted
         else DefaultJdbcStreamStateValue.cursorIncrementalCheckpoint(cursor, bound.value)
     }
 

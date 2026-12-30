@@ -39,6 +39,33 @@ import org.junit.jupiter.params.provider.ValueSource
 
 class SnowflakeStreamCompletionTest {
     @Test
+    fun `successful teardown writes one completion marker for each stream in a run`() =
+        runBlocking {
+            val fixture = Fixture(0)
+            val secondFixture = Fixture(1)
+            secondFixture.copy.close()
+            val second = secondFixture.stream
+            every { second.unmappedName } returns "another"
+            every { second.mappedDescriptor } returns
+                DestinationStream.Descriptor("public", "another")
+            fixture.copy.use { copy ->
+                val streams = listOf(fixture.stream, second)
+                copy.prepare(DestinationCatalog(streams))
+                streams.forEach { stream ->
+                    val delegate =
+                        mockk<io.airbyte.cdk.load.write.StreamLoader>(relaxed = true) {
+                            every { this@mockk.stream } returns stream
+                        }
+                    SnowflakeCopyStreamLoader(delegate, copy).teardown(completedSuccessfully = true)
+                }
+                assertEquals(
+                    streams.map { copy.context(it)!!.runPath + "batches/stream_complete.json" },
+                    fixture.uploader.keys.filter { it.endsWith("/stream_complete.json") },
+                )
+            }
+        }
+
+    @Test
     fun `refresh setup writes only schema and empty completion contains job and cutoff`() =
         runBlocking {
             val fixture = Fixture(42)
@@ -399,10 +426,8 @@ class SnowflakeStreamCompletionTest {
         val copy =
             EnabledSnowflakeS3Copy(
                 FusionConfiguration(
-                    roleArn = "role",
-                    externalId = null,
                     bucket = "bucket",
-                    region = "us-west-2",
+                    tokenFile = Path.of("/unused-token.json"),
                     connectionId = UUID(0, 4),
                     workspaceId = UUID(0, 2),
                     sourceId = UUID(0, 3),

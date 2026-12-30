@@ -46,7 +46,7 @@ If there are more endpoints you'd like Airbyte to support, [create an issue](htt
 
 ## Supported sync modes
 
-The Amplitude source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Amplitude source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental

@@ -52,7 +52,7 @@ You don't need to change anything for this to work. If your account has a high t
 
 ## Supported sync modes
 
-The PayPal Transaction source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The PayPal Transaction source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature                   | Supported? |
 | :------------------------ | :--------- |

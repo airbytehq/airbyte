@@ -69,7 +69,7 @@ class MongoDbSnapshotPartitionReader(
     @Volatile private var lastId: Any? = null
     @Volatile private var finished = false
 
-    override suspend fun run() {
+    override suspend fun read() {
         val emit: RecordAcceptor =
             checkNotNull(recordAcceptorFor(stream.id)) { "No record acceptor for ${stream.id}" }
         if (sharedState.logStreamStart(stream.id)) warnIfIdTypesAreMixed()

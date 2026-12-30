@@ -16,14 +16,11 @@ on:
         required: false
 
       # These must be declared, but they are unused and ignored.
-      # TODO: Infer 'repo' and 'gitref' from PR number on other workflows, so we can remove these.
+      # TODO: Infer 'repo' from PR number on other workflows, so we can remove this input.
       repo:
         description: "Repo (Ignored)"
         required: false
         default: "airbytehq/airbyte"
-      gitref:
-        description: "Ref (Ignored)"
-        required: false
 
 run-name: "Force Merge PR #${{ github.event.inputs.pr }}"
 

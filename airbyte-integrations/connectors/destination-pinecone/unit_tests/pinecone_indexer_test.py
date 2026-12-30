@@ -337,6 +337,15 @@ def test_pinecone_check(describe_mock, index_list, describe_throws, reported_dim
         assert error_message in result
 
 
+@pytest.mark.parametrize("as_bytes", [False, True])
+def test_pinecone_check_bounds_http_error_body(as_bytes: bool) -> None:
+    body = "Invalid\r\n\t response " + "x" * 500 + "\nend"
+    response = urllib3.HTTPResponse(status=401, body=body.encode("utf-8") if as_bytes else body)
+    indexer = create_pinecone_indexer(side_effect=exceptions.UnauthorizedException(http_resp=response))
+
+    assert indexer.check() == "Invalid response " + "x" * 471 + " [truncated]"
+
+
 def test_metadata_normalization():
     indexer = create_pinecone_indexer()
 

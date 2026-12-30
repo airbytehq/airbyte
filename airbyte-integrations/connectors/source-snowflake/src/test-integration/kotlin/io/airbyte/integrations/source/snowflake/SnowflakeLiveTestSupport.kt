@@ -82,7 +82,7 @@ object SnowflakeLiveTestSupport {
     }
 
     fun config(spec: SnowflakeSourceConfigurationSpecification): SnowflakeSourceConfiguration =
-        SnowflakeSourceConfigurationFactory().makeWithoutExceptionHandling(spec)
+        SnowflakeSourceConfigurationFactory(emptySet()).makeWithoutExceptionHandling(spec)
 
     /** A plain driver connection (the CDK's factory forces read-only, which we do not want). */
     fun connect(spec: SnowflakeSourceConfigurationSpecification): Connection {

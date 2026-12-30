@@ -25,6 +25,7 @@ env:
 jobs:
   publish-bulk-cdk-load:
     name: Publish Bulk CDK Load
+    environment: bulk-cdk-publish
     runs-on: linux-24.04-large
     timeout-minutes: 30
     permissions:

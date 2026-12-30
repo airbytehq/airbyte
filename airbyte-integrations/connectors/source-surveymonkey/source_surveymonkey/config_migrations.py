@@ -6,8 +6,11 @@
 import logging
 from typing import Any, List, Mapping
 
+import orjson
+
 from airbyte_cdk.config_observation import create_connector_config_control_message
 from airbyte_cdk.entrypoint import AirbyteEntrypoint
+from airbyte_cdk.models import AirbyteMessageSerializer
 from airbyte_cdk.sources import Source
 from airbyte_cdk.sources.message import InMemoryMessageRepository, MessageRepository
 
@@ -43,7 +46,7 @@ class MigrateAccessTokenToCredentials:
         return config | migrated_config
 
     @classmethod
-    def modify_and_save(cls, config_path: str, source: Source, config: Mapping[str, Any]) -> Mapping[str, Any]:
+    def modify_and_save(cls, config_path: str, source: type[Source] | Source, config: Mapping[str, Any]) -> Mapping[str, Any]:
         """Modifies and saves the configuration."""
         migrated_config = cls.transform(config)
         source.write_config(migrated_config, config_path)
@@ -51,14 +54,14 @@ class MigrateAccessTokenToCredentials:
 
     @classmethod
     def emit_control_message(cls, migrated_config: Mapping[str, Any]) -> None:
-        print(create_connector_config_control_message(migrated_config).json(exclude_unset=True))
+        print(orjson.dumps(AirbyteMessageSerializer.dump(create_connector_config_control_message(migrated_config))).decode())
 
     @classmethod
-    def migrate(cls, args: List[str], source: Source) -> None:
+    def migrate(cls, args: List[str], source: type[Source] | Source) -> None:
         """
         Checks the input arguments, migrates the configuration if necessary, and emits the CONTROL message.
         """
-        config_path = AirbyteEntrypoint(source).extract_config(args)
+        config_path = AirbyteEntrypoint.extract_config(args)
         if config_path:
             config = source.read_config(config_path)
             if cls.should_migrate(config):

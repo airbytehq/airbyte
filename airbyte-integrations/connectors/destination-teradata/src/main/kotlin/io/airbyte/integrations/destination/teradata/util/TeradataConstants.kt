@@ -29,6 +29,9 @@ interface TeradataConstants {
         const val LOG_MECH: String = "logmech"
         const val AUTH_TYPE: String = "auth_type"
         const val TD2_LOG_MECH: String = "TD2"
-        const val BROWSER_LOG_MECH: String = "BROWSER"
+        const val LDAP_LOG_MECH: String = "LDAP"
+
+        /** The Authorization Mechanism values of the connector specification. */
+        val SUPPORTED_LOG_MECHS: Set<String> = setOf(TD2_LOG_MECH, LDAP_LOG_MECH)
     }
 }

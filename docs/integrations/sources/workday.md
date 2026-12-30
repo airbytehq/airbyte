@@ -6,7 +6,7 @@ This premium connector is available to Enterprise customers at an additional cos
 
 Airbyte's [Workday](https://workday.com) enterprise source connector currently offers the following features:
 
-- Incremental as well as Full Refresh [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes). Note that incremental syncs are only supported for specific streams.
+- Incremental as well as Full Refresh [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode). Note that incremental syncs are only supported for specific streams.
 - Reliable replication at any size with [checkpointing](https://docs.airbyte.com/understanding-airbyte/airbyte-protocol/#state--checkpointing).
 - Support for both REST API and Workday Report-as-a-Service (RaaS) streams. Each provided Report ID can be used as a separate stream with an auto-detected schema. Note that a separate Source must be created to use RaaS streams in addition to REST API streams.
 
@@ -65,7 +65,7 @@ Airbyte's [Workday](https://workday.com) enterprise source connector currently o
 
 ## Supported sync modes
 
-The Workday source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts/#connection-sync-modes):
+The Workday source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh
 - Incremental for the following REST API streams:

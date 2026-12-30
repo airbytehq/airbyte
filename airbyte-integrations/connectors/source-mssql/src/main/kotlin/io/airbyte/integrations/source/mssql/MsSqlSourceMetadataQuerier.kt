@@ -77,16 +77,31 @@ class MsSqlSourceMetadataQuerier(
                 }
             }
 
-            // For on-premises SQL Server, check if SQL Server Agent is running
-            base.conn.createStatement().use { stmt: Statement ->
-                stmt.executeQuery(SQL_SERVER_AGENT_SERVICE_QUERY).use { rs: ResultSet ->
+            val config = base.config as? MsSqlServerSourceConfiguration
+            val cdcConfig =
+                config?.incrementalReplicationConfiguration as? CdcIncrementalConfiguration
+            val serviceName = cdcConfig?.sqlServerAgentServiceName
+            val query =
+                if (serviceName == null) SQL_SERVER_AGENT_SERVICE_QUERY
+                else SQL_SERVER_AGENT_SERVICE_BY_NAME_QUERY
+            base.conn.prepareStatement(query).use { stmt ->
+                if (serviceName != null) {
+                    stmt.setNString(1, serviceName)
+                }
+                stmt.executeQuery().use { rs ->
                     if (!rs.next()) {
+                        val detail =
+                            if (serviceName == null) {
+                                "SQL Server Agent service is not found. If the service uses a localized name, set SQL Server Agent Service Name in the CDC settings."
+                            } else {
+                                "SQL Server Agent service '$serviceName' is not found. Check that SQL Server Agent Service Name matches the full name in sys.dm_server_services."
+                            }
                         throw ConfigErrorException(
-                            "SQL Server Agent service is not found. CDC requires SQL Server Agent to be running.",
+                            "$detail CDC requires SQL Server Agent to be running.",
                         )
                     }
-                    val status = rs.getString("status_desc")
-                    if (status != "Running") {
+                    if (rs.getInt("status") != SQL_SERVER_AGENT_RUNNING_STATUS) {
+                        val status = rs.getString("status_desc")
                         throw ConfigErrorException(
                             "SQL Server Agent is not running (status: $status). CDC requires SQL Server Agent to be running.",
                         )
@@ -507,20 +522,19 @@ class MsSqlSourceMetadataQuerier(
 
     companion object {
 
-        // Agent-only prefixes. Do not use '%SQL Server%Agent%' — that also matches a
-        // database-engine row named 'SQL Server (Agent)', and checkSqlServerAgentRunning()
-        // reads only the first unordered row.
-        internal const val SQL_SERVER_AGENT_EN_LIKE_PATTERN = "SQL Server Agent%"
-        internal const val SQL_SERVER_AGENT_DE_LIKE_PATTERN = "SQL Server-Agent%"
-        internal const val SQL_SERVER_AGENT_EN_DOUBLE_SPACE_LIKE_PATTERN = "SQL Server  Agent%"
-        internal const val SQL_SERVER_AGENT_CJK_LIKE_PATTERN = "%SQL Server 代理%"
-
+        // Match the service-name prefix so an instance name such as Agent cannot match.
         internal const val SQL_SERVER_AGENT_SERVICE_QUERY =
-            "SELECT servicename, status_desc FROM sys.dm_server_services " +
-                "WHERE servicename LIKE '$SQL_SERVER_AGENT_EN_LIKE_PATTERN' " +
-                "OR servicename LIKE '$SQL_SERVER_AGENT_DE_LIKE_PATTERN' " +
-                "OR servicename LIKE '$SQL_SERVER_AGENT_EN_DOUBLE_SPACE_LIKE_PATTERN' " +
-                "OR servicename LIKE '$SQL_SERVER_AGENT_CJK_LIKE_PATTERN'"
+            "SELECT status, status_desc FROM sys.dm_server_services " +
+                "WHERE servicename LIKE 'SQL Server Agent%' " +
+                "OR servicename LIKE 'SQL Server-Agent%' " +
+                "OR servicename LIKE 'SQL Server  Agent%' " +
+                "OR servicename LIKE N'SQL Server 代理%' " +
+                "OR servicename LIKE 'Agente SQL Server%'"
+
+        private const val SQL_SERVER_AGENT_RUNNING_STATUS = 4
+
+        private const val SQL_SERVER_AGENT_SERVICE_BY_NAME_QUERY =
+            "SELECT status, status_desc FROM sys.dm_server_services WHERE servicename = ?"
 
         /**
          * SQL Server system schemas that should be excluded from auto-discovery. These schemas

@@ -112,7 +112,7 @@ class ClickhouseSpecificationOss : ClickhouseSpecification() {
         "Warning: Tuning this parameter can impact the performances. The maximum number of records that should be written to a batch. The batch size limit is still limited to 70 Mb",
     )
     @get:JsonProperty("record_window_size")
-    @get:JsonSchemaInject(json = """{"order": 8}""")
+    @get:JsonSchemaInject(json = """{"order": 8, "default": $RECORDS_PER_AGGREGATE}""")
     override val recordWindowSize: Long? = RECORDS_PER_AGGREGATE
 
     @get:JsonSchemaTitle("Enable Replication")
@@ -215,7 +215,7 @@ open class ClickhouseSpecificationCloud : ClickhouseSpecification() {
         "Warning: Tuning this parameter can impact the performances. The maximum number of records that should be written to a batch. The batch size limit is still limited to 70 Mb",
     )
     @get:JsonProperty("record_window_size")
-    @get:JsonSchemaInject(json = """{"order": 8}""")
+    @get:JsonSchemaInject(json = """{"order": 8, "default": $RECORDS_PER_AGGREGATE}""")
     override val recordWindowSize: Long? = RECORDS_PER_AGGREGATE
 
     @get:JsonIgnore override val useReplicatedEngines: Boolean? = false

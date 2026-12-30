@@ -118,8 +118,8 @@
       "type": ["null", "string"]
     },
     "source_campaign_id": {
-      "description": "The ID of the source campaign, if any.",
-      "type": ["null", "number"]
+      "description": "The ID of the campaign this campaign was copied from, or \"0\" if it was not copied.",
+      "type": ["null", "string"]
     },
     "special_ad_category": {
       "description": "The special ad category associated with the campaign.",

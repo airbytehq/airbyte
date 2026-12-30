@@ -34,7 +34,7 @@ import java.sql.SQLException
 import java.sql.Statement
 import javax.sql.DataSource
 import kotlinx.coroutines.runBlocking
-import net.snowflake.client.jdbc.SnowflakeSQLException
+import net.snowflake.client.api.exception.SnowflakeSQLException
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach

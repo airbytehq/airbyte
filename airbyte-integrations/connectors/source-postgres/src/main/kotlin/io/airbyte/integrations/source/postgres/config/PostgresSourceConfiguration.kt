@@ -10,7 +10,9 @@ import com.azure.identity.ClientSecretCredentialBuilder
 import io.airbyte.cdk.ConfigErrorException
 import io.airbyte.cdk.command.CdcSourceConfiguration
 import io.airbyte.cdk.command.ConfigurationSpecificationSupplier
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.command.JdbcSourceConfiguration
+import io.airbyte.cdk.command.JdbcUrlParams
 import io.airbyte.cdk.command.SourceConfiguration
 import io.airbyte.cdk.command.SourceConfigurationFactory
 import io.airbyte.cdk.jdbc.SSLCertificateUtils
@@ -28,7 +30,6 @@ import jakarta.inject.Singleton
 import java.net.MalformedURLException
 import java.net.URI
 import java.net.URL
-import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
@@ -55,7 +56,9 @@ data class PostgresSourceConfiguration(
     override val sshTunnel: SshTunnelMethodConfiguration?,
     override val sshConnectionOptions: SshConnectionOptions,
     override val jdbcUrlFmt: String,
-    override val jdbcProperties: Map<String, String>,
+    override val connectorJdbcProperties: Map<String, String>,
+    override val jdbcUrlParams: String?,
+    override val featureFlags: Set<FeatureFlag>,
     val database: String,
     override val namespaces: Set<String>,
     val incrementalConfiguration: IncrementalConfiguration,
@@ -66,6 +69,10 @@ data class PostgresSourceConfiguration(
     override val debeziumHeartbeatInterval: Duration = Duration.ofSeconds(10),
 ) : JdbcSourceConfiguration, CdcSourceConfiguration {
     val cdc: CdcIncrementalConfiguration? = incrementalConfiguration as? CdcIncrementalConfiguration
+
+    override val allowedJdbcUrlParams: Set<String> = ALLOWED_JDBC_URL_PARAMS
+    // TODO: change to FAIL on next major release
+    override val jdbcUrlParamsEnforcement = JdbcUrlParams.Enforcement.IGNORE_AND_WARN
 
     override val global: Boolean = cdc != null
     override val maxSnapshotReadDuration: Duration? = cdc?.initialLoadTimeout
@@ -84,6 +91,36 @@ data class PostgresSourceConfiguration(
         ) = factory.make(supplier.get())
     }
 }
+
+/**
+ * `jdbc_url_params` names accepted on Airbyte Cloud. pgjdbc matches names case-sensitively and
+ * ignores unknown ones, so names that only affect writes or need a newer driver are left out.
+ */
+internal val ALLOWED_JDBC_URL_PARAMS: Set<String> =
+    setOf(
+        "connectTimeout",
+        "loginTimeout",
+        "socketTimeout",
+        "cancelSignalTimeout",
+        "sslResponseTimeout",
+        "tcpKeepAlive",
+        "tcpNoDelay",
+        "receiveBufferSize",
+        "sendBufferSize",
+        "maxSendBufferSize",
+        "defaultRowFetchSize",
+        "adaptiveFetch",
+        "adaptiveFetchMaximum",
+        "adaptiveFetchMinimum",
+        "maxResultBuffer",
+        "prepareThreshold",
+        "preparedStatementCacheQueries",
+        "preparedStatementCacheSizeMiB",
+        "databaseMetadataCacheFields",
+        "databaseMetadataCacheFieldsMiB",
+        "logServerErrorDetail",
+        "ApplicationName",
+    )
 
 sealed interface IncrementalConfiguration
 
@@ -111,13 +148,12 @@ constructor(
     @Value("\${${DATA_CHANNEL_PROPERTY_PREFIX}.medium}") val dataChannelMedium: String = STDIO.name,
     @Value("\${${DATA_CHANNEL_PROPERTY_PREFIX}.socket-paths}")
     val socketPaths: List<String> = emptyList(),
+    val featureFlags: Set<FeatureFlag>,
 ) :
     SourceConfigurationFactory<
         PostgresSourceConfigurationSpecification,
         PostgresSourceConfiguration,
     > {
-
-    constructor() : this(STDIO.name, emptyList())
 
     override fun makeWithoutExceptionHandling(
         pojo: PostgresSourceConfigurationSpecification,
@@ -127,22 +163,6 @@ constructor(
         val jdbcProperties = mutableMapOf<String, String>()
         jdbcProperties["user"] = pojo.username
         passwordOrToken(pojo)?.let { jdbcProperties["password"] = it }
-
-        // Parse URL parameters.
-        val pattern = "^([^=]+)=(.*)$".toRegex()
-        for (pair in (pojo.jdbcUrlParams ?: "").trim().split("&".toRegex())) {
-            if (pair.isBlank()) {
-                continue
-            }
-            val result: MatchResult? = pattern.matchEntire(pair)
-            if (result == null) {
-                log.warn { "ignoring invalid JDBC URL param '$pair'" }
-            } else {
-                val key: String = result.groupValues[1].trim()
-                val urlEncodedValue: String = result.groupValues[2].trim()
-                jdbcProperties[key] = URLDecoder.decode(urlEncodedValue, StandardCharsets.UTF_8)
-            }
-        }
 
         // Configure SSH tunneling.
         val sshTunnel: SshTunnelMethodConfiguration? = pojo.getTunnelMethodValue()
@@ -191,29 +211,32 @@ constructor(
             pojo.schemas?.filter { it.isNotBlank() }?.toSet()?.takeUnless { it.isEmpty() }
                 ?: setOf()
 
-        return PostgresSourceConfiguration(
-            realHost = realHost,
-            realPort = realPort,
-            sshTunnel = sshTunnel,
-            sshConnectionOptions = sshOpts,
-            jdbcUrlFmt = jdbcUrlFmt,
-            jdbcProperties = jdbcProperties,
-            database = pojo.database,
-            namespaces = namespaces,
-            incrementalConfiguration = incremental,
-            maxConcurrency = maxConcurrency,
-            checkpointTargetInterval = checkpointTargetInterval,
-            checkPrivileges = pojo.checkPrivileges ?: true,
-        )
+        val configuration =
+            PostgresSourceConfiguration(
+                realHost = realHost,
+                realPort = realPort,
+                sshTunnel = sshTunnel,
+                sshConnectionOptions = sshOpts,
+                jdbcUrlFmt = jdbcUrlFmt,
+                connectorJdbcProperties = jdbcProperties,
+                jdbcUrlParams = pojo.jdbcUrlParams,
+                featureFlags = featureFlags,
+                database = pojo.database,
+                namespaces = namespaces,
+                incrementalConfiguration = incremental,
+                maxConcurrency = maxConcurrency,
+                checkpointTargetInterval = checkpointTargetInterval,
+                checkPrivileges = pojo.checkPrivileges ?: true,
+            )
+        // Refuse invalid JDBC URL parameters now rather than at the first connection.
+        configuration.jdbcProperties
+        return configuration
     }
 
     private fun applyDefaultJdbcProperties(jdbcProperties: MutableMap<String, String>) {
-        jdbcProperties.putIfAbsent(
-            CONNECT_TIMEOUT.getName(),
-            CONNECT_TIMEOUT.defaultValue.toString(),
-        )
-        jdbcProperties.putIfAbsent(PREPARE_THRESHOLD.getName(), "0")
-        jdbcProperties.putIfAbsent(TCP_KEEP_ALIVE.getName(), "true")
+        jdbcProperties[CONNECT_TIMEOUT.getName()] = CONNECT_TIMEOUT.defaultValue.toString()
+        jdbcProperties[PREPARE_THRESHOLD.getName()] = "0"
+        jdbcProperties[TCP_KEEP_ALIVE.getName()] = "true"
     }
 
     private fun fromIncrementalSpec(

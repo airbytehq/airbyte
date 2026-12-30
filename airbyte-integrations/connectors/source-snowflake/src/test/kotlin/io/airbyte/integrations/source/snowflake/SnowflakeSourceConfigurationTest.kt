@@ -5,6 +5,7 @@
 package io.airbyte.integrations.source.snowflake
 
 import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -12,7 +13,7 @@ import org.junit.jupiter.api.Test
 
 class SnowflakeSourceConfigurationTest {
 
-    private val factory = SnowflakeSourceConfigurationFactory()
+    private val factory = SnowflakeSourceConfigurationFactory(emptySet())
 
     @Test
     fun testSchemaFilteringWithSpecifiedSchema() {
@@ -345,5 +346,57 @@ class SnowflakeSourceConfigurationTest {
 
         assertEquals("false", config.jdbcProperties["disablePlatformDetection"])
         assertEquals("false", config.jdbcProperties["validateDefaultParameters"])
+    }
+
+    private fun specWithJdbcUrlParams(params: String?) =
+        SnowflakeSourceConfigurationSpecification().apply {
+            host = "test.snowflakecomputing.com"
+            role = "TEST_ROLE"
+            warehouse = "TEST_WAREHOUSE"
+            database = "TEST_DATABASE"
+            jdbcUrlParams = params
+            credentials =
+                UsernamePasswordCredentialsSpecification(
+                    username = "testuser",
+                    password = "testpass",
+                )
+        }
+
+    private val cloudFactory =
+        SnowflakeSourceConfigurationFactory(setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
+
+    @Test
+    fun testJdbcUrlParamNotInAllowListIsIgnoredOnCloud() {
+        val config =
+            cloudFactory.makeWithoutExceptionHandling(
+                specWithJdbcUrlParams("validateDefaultParameters=false"),
+            )
+
+        assertEquals("true", config.jdbcProperties["validateDefaultParameters"])
+    }
+
+    @Test
+    fun testAllowedJdbcUrlParamsAreAcceptedOnCloudInAnyCase() {
+        val config =
+            cloudFactory.makeWithoutExceptionHandling(
+                specWithJdbcUrlParams("query_tag=nightly&CLIENT_SESSION_KEEP_ALIVE=true"),
+            )
+
+        assertEquals("nightly", config.jdbcProperties["query_tag"])
+        assertEquals("true", config.jdbcProperties["CLIENT_SESSION_KEEP_ALIVE"])
+    }
+
+    @Test
+    fun testNoJdbcUrlParamsIsAcceptedOnCloud() {
+        val config = cloudFactory.makeWithoutExceptionHandling(specWithJdbcUrlParams(null))
+
+        assertEquals("true", config.jdbcProperties["validateDefaultParameters"])
+    }
+
+    @Test
+    fun testMalformedJdbcUrlParamsAreRefused() {
+        assertThrows(ConfigErrorException::class.java) {
+            factory.makeWithoutExceptionHandling(specWithJdbcUrlParams("application"))
+        }
     }
 }

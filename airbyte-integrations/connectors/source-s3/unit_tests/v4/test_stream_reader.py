@@ -10,7 +10,10 @@ from itertools import product
 from typing import Any, Dict, List, Optional, Set
 from unittest.mock import ANY, MagicMock, Mock, PropertyMock, patch
 
+import boto3
 import pytest
+from botocore import UNSIGNED
+from botocore.awsrequest import AWSResponse
 from botocore.exceptions import ClientError, EndpointConnectionError
 from botocore.stub import Stubber
 from moto import mock_sts
@@ -368,6 +371,93 @@ def test_s3_client_uses_selected_non_role_credentials(boto3_client_mock, credent
     reader.s3_client
 
     boto3_client_mock.assert_called_once_with("s3", **expected_kwargs)
+
+
+@pytest.mark.parametrize(
+    "endpoint, expected_addressing_style",
+    [
+        pytest.param(None, None, id="aws"),
+        pytest.param("https://s3.example.com", "auto", id="custom-endpoint"),
+    ],
+)
+@patch("source_s3.v4.stream_reader.is_cloud_environment", return_value=True)
+@patch("source_s3.v4.stream_reader.boto3.client")
+def test_s3_client_is_unsigned_for_default_credentials_on_cloud(boto3_client_mock, _, endpoint, expected_addressing_style):
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials={"auth_type": "default_credentials"}, streams=[], endpoint=endpoint)
+
+    reader.s3_client
+
+    boto3_client_mock.assert_called_once()
+    client_config = boto3_client_mock.call_args.kwargs["config"]
+    assert client_config.signature_version is UNSIGNED
+    assert (client_config.s3 or {}).get("addressing_style") == expected_addressing_style
+    assert boto3_client_mock.call_args.kwargs.get("endpoint_url") == endpoint
+
+
+@patch("source_s3.v4.stream_reader.is_cloud_environment", return_value=True)
+@patch("source_s3.v4.stream_reader.boto3.client")
+def test_s3_client_keeps_the_configured_keys_for_iam_user_on_cloud(boto3_client_mock, _):
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials=_iam_user_credentials(), streams=[])
+
+    reader.s3_client
+
+    boto3_client_mock.assert_called_once_with("s3", aws_access_key_id="test", aws_secret_access_key="test")
+
+
+def test_s3_client_rejects_an_unknown_credentials_type():
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", credentials=_iam_user_credentials(), streams=[])
+    reader.config.credentials = object()
+
+    with pytest.raises(ValueError, match="Unsupported credentials type"):
+        reader.s3_client
+
+
+class _EmptyListingBody:
+    def stream(self, *args, **kwargs):
+        return iter(
+            [
+                b'<?xml version="1.0"?><ListBucketResult xmlns="http://s3.amazonaws.com/doc/2006-03-01/">'
+                b"<Name>test</Name><KeyCount>0</KeyCount><IsTruncated>false</IsTruncated></ListBucketResult>"
+            ]
+        )
+
+
+@pytest.mark.parametrize(
+    "is_cloud, expect_signed_with_environment_keys",
+    [
+        pytest.param(True, False, id="cloud-sends-anonymous-requests"),
+        pytest.param(False, True, id="self-managed-uses-the-default-credential-chain"),
+    ],
+)
+def test_default_credentials_request_signing_with_keys_in_the_environment(monkeypatch, is_cloud, expect_signed_with_environment_keys):
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIAENVIRONMENTKEY00")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "environment-secret")
+    monkeypatch.delenv("AWS_SESSION_TOKEN", raising=False)
+    monkeypatch.delenv("AWS_PROFILE", raising=False)
+    # boto3.client() reuses a module-level session that caches the credentials it resolved first.
+    monkeypatch.setattr(boto3, "DEFAULT_SESSION", None)
+    sent_requests = []
+
+    def answer_without_network(request, **kwargs):
+        sent_requests.append(request)
+        return AWSResponse(request.url, 200, {"content-type": "application/xml"}, _EmptyListingBody())
+
+    reader = SourceS3StreamReader()
+    reader.config = Config(bucket="test", region_name="us-east-1", credentials={"auth_type": "default_credentials"}, streams=[])
+
+    with patch("source_s3.v4.stream_reader.is_cloud_environment", return_value=is_cloud):
+        reader.s3_client.meta.events.register("before-send.s3.*", answer_without_network)
+        reader.check_bucket_access(logger)
+
+    assert len(sent_requests) == 1
+    authorization = sent_requests[0].headers.get("Authorization")
+    if expect_signed_with_environment_keys:
+        assert b"AKIAENVIRONMENTKEY00" in authorization
+    else:
+        assert authorization is None
 
 
 def test_s3_client_uses_assume_role_for_iam_role(mocker):

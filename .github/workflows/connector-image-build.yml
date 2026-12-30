@@ -134,7 +134,7 @@ jobs:
             spec
 
       - name: Run ${{ inputs.connector }} Image Vulnerability Scan
-        uses: anchore/scan-action@1638637db639e0ade3258b51db49a9a137574c3e # v6.5.1
+        uses: anchore/scan-action@v7.4.3
         with:
           image: "${{ steps.vars.outputs.image-build-num-tag }}"
           output-format: "table"

@@ -5,30 +5,28 @@
     "title" : "Iceberg V2 Destination Specification",
     "type" : "object",
     "additionalProperties" : true,
-    "description" : "Defines the configurations required to connect to an Iceberg catalog, including warehouse location, main branch name, and catalog type specifics.",
+    "description" : "Configures S3 storage, AWS authentication, and an Iceberg catalog.",
     "properties" : {
       "access_key_id" : {
         "type" : "string",
         "description" : "The AWS Access Key ID with permissions for S3 and Glue operations.",
         "title" : "AWS Access Key ID",
         "airbyte_secret" : true,
-        "always_show" : true,
-        "order" : 0
+        "airbyte_hidden" : true
       },
       "secret_access_key" : {
         "type" : "string",
         "description" : "The AWS Secret Access Key paired with the Access Key ID for AWS authentication.",
         "title" : "AWS Secret Access Key",
         "airbyte_secret" : true,
-        "always_show" : true,
-        "order" : 1
+        "airbyte_hidden" : true
       },
       "s3_bucket_name" : {
         "type" : "string",
         "description" : "The name of the S3 bucket that will host the Iceberg data.",
         "title" : "S3 Bucket Name",
         "always_show" : true,
-        "order" : 2
+        "order" : 0
       },
       "s3_bucket_region" : {
         "type" : "string",
@@ -37,13 +35,13 @@
         "title" : "S3 Bucket Region",
         "always_show" : true,
         "examples" : [ "us-east-1" ],
-        "order" : 3
+        "order" : 1
       },
       "s3_endpoint" : {
         "type" : "string",
         "description" : "Your S3 endpoint url. Read more <a href=\"https://docs.aws.amazon.com/general/latest/gr/s3.html#:~:text=Service%20endpoints-,Amazon%20S3%20endpoints,-When%20you%20use\">here</a>",
         "title" : "S3 Endpoint",
-        "order" : 4
+        "order" : 2
       },
       "warehouse_location" : {
         "type" : "string",
@@ -51,18 +49,47 @@
         "title" : "Warehouse Location",
         "examples" : [ "s3://your-bucket/path/to/store/files/in" ],
         "always_show" : true,
-        "order" : 5
+        "order" : 3
       },
       "main_branch_name" : {
         "type" : "string",
         "default" : "main",
         "description" : "The primary or default branch name in the catalog. Most query engines will use \"main\" by default. See <a href=\"https://iceberg.apache.org/docs/latest/branching/\">Iceberg documentation</a> for more information.",
         "title" : "Main Branch Name",
-        "always_show" : true,
-        "order" : 6
+        "airbyte_hidden" : true
       },
       "catalog_type" : {
         "oneOf" : [ {
+          "title" : "Glue Catalog",
+          "type" : "object",
+          "additionalProperties" : true,
+          "description" : "Configuration details for connecting to an AWS Glue-based Iceberg catalog.",
+          "properties" : {
+            "catalog_type" : {
+              "type" : "string",
+              "enum" : [ "GLUE" ],
+              "default" : "GLUE"
+            },
+            "glue_id" : {
+              "type" : "string",
+              "description" : "The AWS Account ID associated with the Glue service used by the Iceberg catalog.",
+              "title" : "AWS Account ID",
+              "order" : 1
+            },
+            "role_arn" : {
+              "type" : "string",
+              "description" : "The ARN of the AWS role to assume. Only usable in Airbyte Cloud.",
+              "title" : "Role ARN",
+              "airbyte_hidden" : true
+            },
+            "database_name" : {
+              "type" : "string",
+              "description" : "The Glue database name. This will ONLY be used if the `Destination Namespace` setting for the connection is set to `Destination-defined` or `Source-defined`",
+              "title" : "Default database"
+            }
+          },
+          "required" : [ "catalog_type", "glue_id", "database_name" ]
+        }, {
           "title" : "Nessie Catalog",
           "type" : "object",
           "additionalProperties" : true,
@@ -90,59 +117,6 @@
             "namespace" : {
               "type" : "string",
               "description" : "The Nessie namespace to be used in the Table identifier. \n           This will ONLY be used if the `Destination Namespace` setting for the connection is set to\n           `Destination-defined` or `Source-defined`",
-              "title" : "Default namespace"
-            }
-          },
-          "required" : [ "catalog_type", "server_uri", "namespace" ]
-        }, {
-          "title" : "Glue Catalog",
-          "type" : "object",
-          "additionalProperties" : true,
-          "description" : "Configuration details for connecting to an AWS Glue-based Iceberg catalog.",
-          "properties" : {
-            "catalog_type" : {
-              "type" : "string",
-              "enum" : [ "GLUE" ],
-              "default" : "GLUE"
-            },
-            "glue_id" : {
-              "type" : "string",
-              "description" : "The AWS Account ID associated with the Glue service used by the Iceberg catalog.",
-              "title" : "AWS Account ID",
-              "order" : 1
-            },
-            "role_arn" : {
-              "type" : "string",
-              "description" : "The ARN of the AWS role to assume. Only usable in Airbyte Cloud.",
-              "title" : "Role ARN"
-            },
-            "database_name" : {
-              "type" : "string",
-              "description" : "The Glue database name. This will ONLY be used if the `Destination Namespace` setting for the connection is set to `Destination-defined` or `Source-defined`",
-              "title" : "Default database"
-            }
-          },
-          "required" : [ "catalog_type", "glue_id", "database_name" ]
-        }, {
-          "title" : "Rest Catalog",
-          "type" : "object",
-          "additionalProperties" : true,
-          "description" : "Configuration details for connecting to a REST catalog.",
-          "properties" : {
-            "catalog_type" : {
-              "type" : "string",
-              "enum" : [ "REST" ],
-              "default" : "REST"
-            },
-            "server_uri" : {
-              "type" : "string",
-              "description" : "The base URL of the Rest server used to connect to the Rest catalog.",
-              "title" : "Rest Server URI",
-              "order" : 1
-            },
-            "namespace" : {
-              "type" : "string",
-              "description" : "The namespace to be used in the Table identifier. \n           This will ONLY be used if the `Destination Namespace` setting for the connection is set to\n           `Destination-defined` or `Source-defined`",
               "title" : "Default namespace"
             }
           },
@@ -208,11 +182,35 @@
             }
           },
           "required" : [ "catalog_type", "server_uri", "catalog_name", "client_id", "client_secret", "scope", "namespace" ]
+        }, {
+          "title" : "Rest Catalog",
+          "type" : "object",
+          "additionalProperties" : true,
+          "description" : "Configuration details for connecting to a REST catalog.",
+          "properties" : {
+            "catalog_type" : {
+              "type" : "string",
+              "enum" : [ "REST" ],
+              "default" : "REST"
+            },
+            "server_uri" : {
+              "type" : "string",
+              "description" : "The base URL of the Rest server used to connect to the Rest catalog.",
+              "title" : "Rest Server URI",
+              "order" : 1
+            },
+            "namespace" : {
+              "type" : "string",
+              "description" : "The namespace to be used in the Table identifier. \n           This will ONLY be used if the `Destination Namespace` setting for the connection is set to\n           `Destination-defined` or `Source-defined`",
+              "title" : "Default namespace"
+            }
+          },
+          "required" : [ "catalog_type", "server_uri", "namespace" ]
         } ],
         "description" : "Specifies the type of Iceberg catalog (e.g., NESSIE, GLUE, REST, POLARIS) and its associated configuration.",
         "title" : "Catalog Type",
         "always_show" : true,
-        "order" : 7,
+        "order" : 5,
         "type" : "object"
       },
       "flush_batch_size_mb" : {
@@ -230,9 +228,63 @@
         "title" : "Normalize Column Names",
         "default" : false,
         "order" : 9
+      },
+      "aws_authentication" : {
+        "oneOf" : [ {
+          "title" : "Access Key",
+          "type" : "object",
+          "additionalProperties" : true,
+          "properties" : {
+            "authentication_type" : {
+              "type" : "string",
+              "enum" : [ "access_key" ],
+              "default" : "access_key"
+            },
+            "access_key_id" : {
+              "type" : "string",
+              "description" : "The access key ID with permissions for S3 and, if selected, AWS Glue.",
+              "title" : "AWS Access Key ID",
+              "airbyte_secret" : true,
+              "minLength" : 1,
+              "order" : 0
+            },
+            "secret_access_key" : {
+              "type" : "string",
+              "description" : "The secret access key paired with the AWS Access Key ID.",
+              "title" : "AWS Secret Access Key",
+              "airbyte_secret" : true,
+              "minLength" : 1,
+              "order" : 1
+            }
+          },
+          "required" : [ "authentication_type", "access_key_id", "secret_access_key" ]
+        }, {
+          "title" : "IAM Role",
+          "type" : "object",
+          "additionalProperties" : true,
+          "properties" : {
+            "authentication_type" : {
+              "type" : "string",
+              "enum" : [ "iam_role" ],
+              "default" : "iam_role"
+            },
+            "role_arn" : {
+              "type" : "string",
+              "description" : "The ARN of the AWS IAM role Airbyte assumes to access S3 and Glue. Requires the Glue catalog.",
+              "title" : "Role ARN",
+              "minLength" : 1
+            }
+          },
+          "required" : [ "authentication_type", "role_arn" ]
+        } ],
+        "description" : "The credentials Airbyte uses for S3 and, when selected, AWS Glue.",
+        "title" : "AWS Authentication",
+        "always_show" : true,
+        "order" : 4,
+        "type" : "object"
       }
     },
-    "required" : [ "s3_bucket_name", "s3_bucket_region", "warehouse_location", "main_branch_name", "catalog_type" ]
+    "required" : [ "s3_bucket_name", "s3_bucket_region", "warehouse_location", "catalog_type" ]
   },
   "supportsIncremental" : true,
   "supportsNormalization" : false,

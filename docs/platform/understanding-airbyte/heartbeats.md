@@ -32,7 +32,7 @@ Airbyte Cloud has identical heartbeat monitoring and alerting as Airbyte Open So
 
 If these issues show up on Airbyte Cloud,
 
-1. Please read [Known Causes](#known-causes). In many cases, the issue is with the source, the destination or the connection set up, and not with Airbyte.
+1. Please read [Known Causes](#known-heartbeat-error-causes). In many cases, the issue is with the source, the destination or the connection set up, and not with Airbyte.
 2. Reach out to Airbyte Support for help.
 
 ## Technical Details

@@ -223,6 +223,8 @@ class AirbyteJavaConnectorPlugin implements Plugin<Project> {
 
             // Always re-run integration tests no matter what.
             outputs.upToDateWhen { false }
+            // Test output can hold secrets: never store it in the Gradle build cache, which CI caches save.
+            outputs.cacheIf { false }
         }
         integrationTestJava.configure {
             mustRunAfter project.tasks.named('check')
@@ -250,6 +252,8 @@ class AirbyteJavaConnectorPlugin implements Plugin<Project> {
             }
 
             outputs.upToDateWhen { false }
+            // Test output can hold secrets: never store it in the Gradle build cache, which CI caches save.
+            outputs.cacheIf { false }
             maxHeapSize = '3g'
         }
         performanceTestJava.configure {

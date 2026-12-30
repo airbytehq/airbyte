@@ -507,15 +507,19 @@ class MySqlSourceJdbcPartitionFactory(
                 false -> type.jsonDecoder.decode(lowerBound[0])
             }
 
-        return calculateBoundaries(opaqueStateValues, lowerBound, upperBound)?.map { (l, u) ->
-            MySqlSourceJdbcSplittableRfrSnapshotPartition(
-                selectQueryGenerator,
-                streamState,
-                checkpointColumns,
-                listOf(stateValueToJsonNode(checkpointColumns[0], l.toString())),
-                u?.let { listOf(stateValueToJsonNode(checkpointColumns[0], u.toString())) },
-            )
-        }
+        return calculateBoundaries(opaqueStateValues, lowerBound, upperBound)
+            ?.entries
+            ?.mapIndexed { index, (l, u) ->
+                MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                    selectQueryGenerator,
+                    streamState,
+                    checkpointColumns,
+                    listOf(stateValueToJsonNode(checkpointColumns[0], l.toString())),
+                    u?.let { listOf(stateValueToJsonNode(checkpointColumns[0], u.toString())) },
+                    // The first partition includes the lower bound
+                    isLowerBoundIncluded = index == 0,
+                )
+            }
     }
 
     private fun MySqlSourceJdbcCdcRfrSnapshotPartition.split(
@@ -530,15 +534,19 @@ class MySqlSourceJdbcPartitionFactory(
                 false -> type.jsonDecoder.decode(lowerBound[0])
             }
 
-        return calculateBoundaries(opaqueStateValues, lowerBound, upperBound)?.map { (l, u) ->
-            MySqlSourceJdbcSplittableRfrSnapshotPartition(
-                selectQueryGenerator,
-                streamState,
-                checkpointColumns,
-                listOf(stateValueToJsonNode(checkpointColumns[0], l.toString())),
-                u?.let { listOf(stateValueToJsonNode(checkpointColumns[0], u.toString())) },
-            )
-        }
+        return calculateBoundaries(opaqueStateValues, lowerBound, upperBound)
+            ?.entries
+            ?.mapIndexed { index, (l, u) ->
+                MySqlSourceJdbcSplittableRfrSnapshotPartition(
+                    selectQueryGenerator,
+                    streamState,
+                    checkpointColumns,
+                    listOf(stateValueToJsonNode(checkpointColumns[0], l.toString())),
+                    u?.let { listOf(stateValueToJsonNode(checkpointColumns[0], u.toString())) },
+                    // The first partition includes the lower bound
+                    isLowerBoundIncluded = index == 0,
+                )
+            }
     }
 
     private fun MySqlSourceJdbcCdcSnapshotPartition.split(

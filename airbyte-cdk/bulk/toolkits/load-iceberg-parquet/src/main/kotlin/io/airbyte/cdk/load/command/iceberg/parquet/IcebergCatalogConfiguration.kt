@@ -82,7 +82,10 @@ data class NessieCatalogConfiguration(
            `Destination-defined` or `Source-defined`""",
     )
     val namespace: String,
-) : CatalogConfiguration
+) : CatalogConfiguration {
+    override fun toString() =
+        "NessieCatalogConfiguration(serverUri=$serverUri, accessToken=<redacted>, namespace=$namespace)"
+}
 
 /**
  * Rest catalog configuration details.

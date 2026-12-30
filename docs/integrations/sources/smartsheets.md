@@ -51,7 +51,7 @@ You'll also need the ID of the Spreadsheet you'd like to sync. Unlike Google She
 
 ## Supported sync modes
 
-The Smartsheets source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Smartsheets source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - Full Refresh | Overwrite
 - Full Refresh | Append
@@ -121,6 +121,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                   |
 | :------ | :--------- | :------------------------------------------------------- | :-------------------------------------------------------- |
+| 1.1.47 | 2026-12-22 | [89541](https://github.com/airbytehq/airbyte/pull/89541) | Upgrade to airbyte-cdk 7 and Python 3.13 base image |
 | 1.1.46 | 2025-05-25 | [60558](https://github.com/airbytehq/airbyte/pull/60558) | Update dependencies |
 | 1.1.45 | 2025-05-11 | [60205](https://github.com/airbytehq/airbyte/pull/60205) | Update dependencies |
 | 1.1.44 | 2025-05-04 | [59584](https://github.com/airbytehq/airbyte/pull/59584) | Update dependencies |

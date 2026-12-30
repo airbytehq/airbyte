@@ -28,7 +28,7 @@ private val RETENTION_PERIOD = Period.ofDays(1)
 object SnowflakeDataCleaner : DestinationCleaner {
     override fun cleanup() {
         val config =
-            SnowflakeConfigurationFactory()
+            SnowflakeConfigurationFactory(featureFlags = emptySet())
                 .make(
                     SnowflakeMigratingConfigurationSpecificationSupplier(
                             Files.readString(CONFIG_PATH),

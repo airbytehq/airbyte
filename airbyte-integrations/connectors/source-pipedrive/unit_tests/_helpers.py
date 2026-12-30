@@ -39,6 +39,7 @@ _DEALS_QUERY = {
     "sort_by": "update_time",
     "sort_direction": "asc",
     "status": "open,won,lost,deleted",
+    "include_fields": "source_lead_id",
     "updated_since": "2024-01-01T00:00:00Z",
 }
 

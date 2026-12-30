@@ -113,4 +113,5 @@ jobs:
         with:
           name: ${{ inputs.connector }}-repro
           path: /tmp/${{ inputs.connector }}-repro
+          retention-days: 3
           if-no-files-found: ignore

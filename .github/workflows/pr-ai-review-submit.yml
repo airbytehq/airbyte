@@ -45,21 +45,11 @@ jobs:
           echo "result=$RESULT" >> $GITHUB_OUTPUT
           echo "head_sha=$HEAD_SHA" >> $GITHUB_OUTPUT
 
-      - name: Authenticate as GitHub App
-        if: steps.parse-marker.outputs.result == 'FAIL'
-        uses: actions/create-github-app-token@v3.0.0
-        id: get-app-token
-        with:
-          owner: "airbytehq"
-          repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
-
       - name: Check for override and escalation labels
         if: steps.parse-marker.outputs.result == 'FAIL'
         id: check-labels
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
         run: |
           PR_NUMBER="${EVENT_ISSUE_NUMBER}"
@@ -94,7 +84,7 @@ jobs:
         if: steps.parse-marker.outputs.result == 'FAIL' && steps.check-labels.outputs.skip != 'true'
         id: check-existing
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
           STEP_PARSE_MARKER_HEAD_SHA: ${{ steps.parse-marker.outputs.head_sha }}
         run: |
@@ -127,7 +117,7 @@ jobs:
           steps.check-labels.outputs.skip != 'true' &&
           steps.check-existing.outputs.skip != 'true'
         env:
-          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           EVENT_ISSUE_NUMBER: ${{ github.event.issue.number }}
           STEP_PARSE_MARKER_HEAD_SHA: ${{ steps.parse-marker.outputs.head_sha }}
         run: |

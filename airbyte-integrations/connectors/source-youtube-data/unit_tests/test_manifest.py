@@ -77,8 +77,7 @@ def _manifest() -> dict:
 
 
 def _base_requester_filters(manifest: dict) -> list:
-    error_handlers = manifest["definitions"]["base_requester"]["error_handler"]["error_handlers"]
-    return [f for handler in error_handlers for f in handler.get("response_filters", [])]
+    return manifest["definitions"]["base_requester"]["error_handler"]["response_filters"]
 
 
 def test_api_budget_windows_bounded_below_token_lifetime():

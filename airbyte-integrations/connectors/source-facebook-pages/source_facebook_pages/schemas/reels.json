@@ -1,0 +1,68 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": ["null", "object"],
+  "properties": {
+    "id": {
+      "type": ["null", "string"]
+    },
+    "created_time": {
+      "type": ["null", "string"],
+      "format": "date-time"
+    },
+    "updated_time": {
+      "type": ["null", "string"],
+      "format": "date-time"
+    },
+    "description": {
+      "type": ["null", "string"]
+    },
+    "content_category": {
+      "type": ["null", "string"]
+    },
+    "icon": {
+      "type": ["null", "string"]
+    },
+    "length": {
+      "type": ["null", "number"]
+    },
+    "permalink_url": {
+      "type": ["null", "string"]
+    },
+    "source": {
+      "type": ["null", "string"]
+    },
+    "title": {
+      "type": ["null", "string"]
+    },
+    "published": {
+      "type": ["null", "boolean"]
+    },
+    "is_instagram_eligible": {
+      "type": ["null", "boolean"]
+    },
+    "backdated_time": {
+      "type": ["null", "string"],
+      "format": "date-time"
+    },
+    "backdated_time_granularity": {
+      "type": ["null", "string"]
+    },
+    "universal_video_id": {
+      "type": ["null", "string"]
+    },
+    "live_status": {
+      "type": ["null", "string"]
+    },
+    "from": {
+      "type": ["null", "object"],
+      "properties": {
+        "id": {
+          "type": ["null", "string"]
+        },
+        "name": {
+          "type": ["null", "string"]
+        }
+      }
+    }
+  }
+}

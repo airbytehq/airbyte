@@ -38,7 +38,7 @@ tyntec issues separate API keys for trial and live environments. Use the key for
 
 ## Supported sync modes
 
-The Tyntec SMS source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Tyntec SMS source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 | Feature           | Supported? |
 | :---------------- | :--------- |

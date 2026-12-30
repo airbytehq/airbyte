@@ -3,26 +3,15 @@
  */
 package io.airbyte.cdk.fusion
 
+import java.nio.file.InvalidPathException
+import java.nio.file.Path
 import java.util.UUID
+import org.slf4j.LoggerFactory
 
-/**
- * Fusion is enabled and configured solely by the platform environment.
- *
- * AWS clients also read standard SDK settings directly from the process environment. For local
- * testing, injected AWS_ENDPOINT_URL (all services), AWS_ENDPOINT_URL_S3, and AWS_ENDPOINT_URL_STS
- * automatically configure client endpoints; they do not need fields or parsing here.
- * Service-specific endpoint variables take precedence over AWS_ENDPOINT_URL. Passing these settings
- * only in the map supplied to fromEnvironment does not configure the clients.
- */
 class FusionConfiguration(
-    // AWS credentials and role assumption settings.
-    val roleArn: String,
-    val externalId: String?,
-    val accessKeyId: String? = null,
-    val secretAccessKey: String? = null,
-    // Airbyte identity and archive destination settings.
     val bucket: String,
-    val region: String,
+    val tokenFile: Path,
+    val endpoint: String? = null,
     val connectionId: UUID,
     val workspaceId: UUID,
     val sourceId: UUID,
@@ -30,19 +19,19 @@ class FusionConfiguration(
     val organizationId: UUID,
     val destinationId: UUID,
 ) {
-    init {
-        require((accessKeyId == null) == (secretAccessKey == null)) {
-            "AWS_ASSUME_ROLE_ACCESS_KEY_ID and AWS_ASSUME_ROLE_SECRET_ACCESS_KEY must be provided together"
-        }
-    }
+    val objectPrefix: String
+        get() =
+            "$prefix/organizations/$organizationId/workspaces/$workspaceId/sources/$sourceId/connections/$connectionId/destinations/$destinationId/syncs/"
 
     companion object {
+        private val log = LoggerFactory.getLogger(FusionConfiguration::class.java)
+
         @JvmStatic
         fun fromEnvironment(env: Map<String, String>): FusionConfiguration? {
-            if (!env["AIRBYTE_FUSION_ENABLED"].equals("true", ignoreCase = true)) return null
+            if (!env["AIRBYTE_FUSION_GCS_ENABLED"].equals("true", ignoreCase = true)) return null
             fun required(name: String): String =
                 env[name]?.takeIf { it.isNotBlank() }
-                    ?: error("$name is required when AIRBYTE_FUSION_ENABLED=true")
+                    ?: error("$name is required when AIRBYTE_FUSION_GCS_ENABLED=true")
             fun id(name: String): UUID {
                 val envName = "AIRBYTE_${name}_ID"
                 val value = required(envName)
@@ -52,23 +41,42 @@ class FusionConfiguration(
                 }
                 return parsed
             }
-            val prefix = (env["AIRBYTE_FUSION_S3_PREFIX"] ?: "fusion").trim('/')
-            require(prefix.isNotBlank()) { "AIRBYTE_FUSION_S3_PREFIX must not be empty" }
+            val pathVariable = "AIRBYTE_FUSION_GCS_TOKEN_FILE"
+            val tokenFileValue = required(pathVariable)
+            val tokenFile =
+                try {
+                    Path.of(tokenFileValue)
+                } catch (_: InvalidPathException) {
+                    throw IllegalArgumentException("$pathVariable must be an absolute path")
+                }
+            require(tokenFile.isAbsolute) { "$pathVariable must be an absolute path" }
+            val connectionId = id("CONNECTION")
+            val workspaceId = id("WORKSPACE")
+            val sourceId = id("SOURCE")
+            val organizationId = id("ORGANIZATION")
+            val destinationId = id("DESTINATION")
+            val token = FusionGcsCredentials.readAtStartup(tokenFile)
+            if (token is FusionGcsCredentials.Disabled) {
+                log.info("Fusion copy disabled by Platform: {}", token.reason)
+                return null
+            }
+            token as FusionGcsCredentials.Token
             return FusionConfiguration(
-                roleArn = required("AIRBYTE_FUSION_S3_ROLE_ARN"),
-                externalId = env["AWS_ASSUME_ROLE_EXTERNAL_ID"]?.takeIf { it.isNotBlank() },
-                accessKeyId = env["AWS_ASSUME_ROLE_ACCESS_KEY_ID"]?.takeIf { it.isNotBlank() },
-                secretAccessKey =
-                    env["AWS_ASSUME_ROLE_SECRET_ACCESS_KEY"]?.takeIf { it.isNotBlank() },
-                bucket = required("AIRBYTE_FUSION_S3_BUCKET"),
-                region = required("AIRBYTE_FUSION_S3_REGION"),
-                connectionId = id("CONNECTION"),
-                workspaceId = id("WORKSPACE"),
-                sourceId = id("SOURCE"),
-                prefix = prefix,
-                organizationId = id("ORGANIZATION"),
-                destinationId = id("DESTINATION"),
-            )
+                    bucket = token.bucket,
+                    tokenFile = tokenFile,
+                    endpoint = env["AIRBYTE_FUSION_GCS_ENDPOINT"],
+                    connectionId = connectionId,
+                    workspaceId = workspaceId,
+                    sourceId = sourceId,
+                    prefix = token.objectPrefix.substringBefore("/organizations/"),
+                    organizationId = organizationId,
+                    destinationId = destinationId,
+                )
+                .also {
+                    require(token.objectPrefix == it.objectPrefix) {
+                        "Fusion token scope ${token.objectPrefix} does not cover ${it.objectPrefix}"
+                    }
+                }
         }
     }
 }

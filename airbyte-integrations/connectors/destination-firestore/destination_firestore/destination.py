@@ -8,6 +8,7 @@ from typing import Any, Iterable, Mapping
 
 from airbyte_cdk.destinations import Destination
 from airbyte_cdk.models import AirbyteConnectionStatus, AirbyteMessage, ConfiguredAirbyteCatalog, DestinationSyncMode, Status, Type
+from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 from .writer import FirestoreWriter
 
@@ -63,5 +64,7 @@ class DestinationFirestore(Destination):
             writer = FirestoreWriter(**config)
             writer.check()
             return AirbyteConnectionStatus(status=Status.SUCCEEDED)
+        except AirbyteTracedException as e:
+            return AirbyteConnectionStatus(status=Status.FAILED, message=e.message)
         except Exception as e:
             return AirbyteConnectionStatus(status=Status.FAILED, message=f"An exception occurred: {repr(e)}")

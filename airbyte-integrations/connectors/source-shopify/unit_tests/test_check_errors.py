@@ -1,13 +1,17 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
+import json
 import logging
+from urllib.parse import parse_qs
 
 import pytest
 from source_shopify.source import SourceShopify
 from source_shopify.streams.streams import Shop
 from source_shopify.utils import ShopifyWrongShopNameError
 
-from airbyte_cdk.models import FailureType
+from airbyte_cdk.models import FailureType, SyncMode
+from airbyte_cdk.test.catalog_builder import CatalogBuilder
+from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils import AirbyteTracedException
 
 
@@ -79,3 +83,55 @@ def test_invalid_shop_fails_before_request(basic_config, requests_mock, shop) ->
     with pytest.raises(ShopifyWrongShopNameError) as raised:
         SourceShopify.get_shop_name(config)
     assert raised.value.failure_type == FailureType.config_error
+
+
+def _check(config) -> None:
+    assert SourceShopify().check_connection(logging.getLogger("airbyte"), config) == (True, None)
+
+
+def _read(config) -> None:
+    output = read(SourceShopify(), config, CatalogBuilder().with_stream("shop", SyncMode.full_refresh).build())
+    assert [message.record.data["id"] for message in output.records] == [1]
+
+
+@pytest.mark.parametrize(
+    "token_expiry_date",
+    [
+        pytest.param("2020-01-01T00:00:00Z", id="expired"),
+        # `token_expiry_date` is `airbyte_hidden`, so an Open Source config with a refresh token usually has none.
+        pytest.param(None, id="no_expiry"),
+    ],
+)
+@pytest.mark.parametrize("run_command", [_check, _read], ids=["check", "read"])
+def test_expired_oauth_token_is_refreshed_and_used(requests_mock, capsys, run_command, token_expiry_date) -> None:
+    credentials = {
+        "auth_method": "oauth2.0",
+        "client_id": "client-id",
+        "client_secret": "client-secret",
+        "access_token": "expired-token",
+        "refresh_token": "refresh-token",
+    }
+    if token_expiry_date is not None:
+        credentials["token_expiry_date"] = token_expiry_date
+    # A full-URL `shop` also pins that `get_shop_name()` normalizes the handle before the refresh endpoint is built.
+    config = {"shop": "https://test-shop.myshopify.com/", "credentials": credentials}
+    refresh = requests_mock.post(
+        "https://test-shop.myshopify.com/admin/oauth/access_token",
+        json={"access_token": "new-token", "expires_in": 3600, "refresh_token": "rotated-refresh-token"},
+    )
+    requests_mock.get(f"https://test-shop.myshopify.com/admin/api/{Shop.api_version}/shop.json", json={"shop": {"id": 1}})
+    requests_mock.get(
+        "https://test-shop.myshopify.com/admin/oauth/access_scopes.json", json={"access_scopes": [{"handle": "read_products"}]}
+    )
+
+    run_command(config)
+
+    assert refresh.call_count == 1
+    assert parse_qs(refresh.last_request.text)["refresh_token"] == ["refresh-token"]
+    sent_tokens = {request.headers.get("X-Shopify-Access-Token") for request in requests_mock.request_history if request.method == "GET"}
+    assert sent_tokens == {"new-token"}
+    # The CDK prints the CONNECTOR_CONFIG control message straight to stdout, outside the entrypoint output.
+    control_messages = [json.loads(line) for line in capsys.readouterr().out.splitlines() if line.startswith('{"type":"CONTROL"')]
+    assert [message["control"]["connectorConfig"]["config"]["credentials"]["refresh_token"] for message in control_messages] == [
+        "rotated-refresh-token"
+    ]

@@ -266,6 +266,7 @@ jobs:
         with:
           name: registry-compiled-indexes
           path: ${{ env.COMPILE_OUTPUT_DIR }}/registries/v0/*.json
+          retention-days: 3
           if-no-files-found: ignore
 
       - name: Upload Production Registry Snapshot
@@ -282,6 +283,7 @@ jobs:
         with:
           name: comparison-report.txt
           path: ${{ env.REPORT_DIR }}/report.txt
+          retention-days: 3
           archive: false
           if-no-files-found: ignore
 
@@ -291,5 +293,6 @@ jobs:
         with:
           name: comparison-report.html
           path: ${{ env.REPORT_DIR }}/report.html
+          retention-days: 3
           archive: false
           if-no-files-found: ignore

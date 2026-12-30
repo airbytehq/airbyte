@@ -13,8 +13,8 @@ To use the Teradata destination connector, you'll need:
 You'll need the following information to configure the Teradata destination:
 
 - **Host** - The host name of the Teradata Vantage instance.
-- **Authorization Mechanism** - Specifies the Logon Mechanism, which determines the connection's authentication and encryption capabilities. The default value is `TD2`. This connector supports TD2, LDAP and BROWSER authentication mechanisms.
-- **User** - The username to use to connect to the Teradata Vantage instance. The user must have the necessary permissions to create tables and write data. 
+- **Authorization Mechanism** - Specifies the Logon Mechanism, which determines the connection's authentication and encryption capabilities. The default value is `TD2`. This connector supports TD2 and LDAP authentication mechanisms.
+- **User** - The username to use to connect to the Teradata Vantage instance. The user must have the necessary permissions to create tables and write data.
 - **Password** - The password to use to connect to the Teradata Vantage instance.
 - **SSL modes** - Specifies the mode for connections to the database. Refer to the [Teradata JDBC documentation](https://teradata-docs.s3.amazonaws.com/doc/connectivity/jdbc/reference/current/jdbcug_chapter_2.html#URL_SSLMODE) for more information. Enable SSL Connection option to use SSL mode.
 - **Default Schema Name** - Specify the schema (or several schemas separated by commas) to be set in the search-path. These schemas will be used to resolve unqualified object names used in statements executed over this connection.
@@ -121,6 +121,8 @@ This destination supports [namespaces](https://docs.airbyte.com/platform/using-a
 
 | Version | Date       | Pull Request                                     | Subject                                                  |
 |:--------|:-----------|:-------------------------------------------------|:---------------------------------------------------------|
+| 1.0.2   | 2026-12-08 | https://github.com/airbytehq/airbyte/pull/94233  | Validate Authorization Mechanism and CODE_APPEND_FILE    |
+| 1.0.1   | 2026-12-08 | https://github.com/airbytehq/airbyte/pull/94228  | Validate Host and reject three JDBC URL parameters       |
 | 1.0.0   | 2025-04-03 | https://github.com/airbytehq/airbyte/pull/56985  | Upgrade to DV2 output format                             |
 | 0.2.1   | 2025-03-26 | https://github.com/airbytehq/airbyte/pull/56414  | Migrated unit and integration tests to Kotlin            |
 | 0.2.0   | 2025-03-24 | https://github.com/airbytehq/airbyte/pull/56362  | Added LDAP and SSO authentication mechanism              |

@@ -159,4 +159,4 @@ Nested streams, subresources, or streams that depend on other streams can be imp
 - [Incremental streams](../../cdk-python/incremental-stream.md)
 - [Stream slices](../../cdk-python/stream-slices.md)
 
-[^1] This is a slight oversimplification. See [update cursor section](#cursor-update) for more details on how the cursor is updated.
+[^1] This is a slight oversimplification. See [update cursor section](./incremental-syncs.md#datetimebasedcursor) for more details on how the cursor is updated.

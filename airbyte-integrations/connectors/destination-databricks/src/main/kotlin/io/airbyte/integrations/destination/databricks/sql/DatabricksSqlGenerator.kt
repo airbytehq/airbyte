@@ -317,10 +317,10 @@ class DatabricksSqlGenerator(
             |      ROW_NUMBER() OVER (
             |        PARTITION BY $pkList
             |        ORDER BY $cursorOrderClause ${COLUMN_NAME_AB_EXTRACTED_AT.quote()} DESC
-            |      ) AS row_number
+            |      ) AS _airbyte_row_number
             |    FROM ${fullyQualifiedName(sourceTableName)}
             |  ) AS deduplicated
-            |  WHERE row_number = 1
+            |  WHERE _airbyte_row_number = 1
         """
             .trimMargin()
     }

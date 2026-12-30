@@ -63,7 +63,9 @@ internal class SnowflakeMigratingConfigurationSpecificationSupplierTest {
                 val spec = ValidatedJsonUtils.parseOne(SnowflakeSpecification::class.java, migrated)
                 assertEquals(
                     endpoint,
-                    SnowflakeConfigurationFactory().makeWithoutExceptionHandling(spec).host,
+                    SnowflakeConfigurationFactory(featureFlags = emptySet())
+                        .makeWithoutExceptionHandling(spec)
+                        .host,
                 )
             }
         }
@@ -284,7 +286,9 @@ internal class SnowflakeMigratingConfigurationSpecificationSupplierTest {
                     .programmaticAccessToken,
             )
 
-            val config = SnowflakeConfigurationFactory().makeWithoutExceptionHandling(spec)
+            val config =
+                SnowflakeConfigurationFactory(featureFlags = emptySet())
+                    .makeWithoutExceptionHandling(spec)
             assertEquals(
                 ProgrammaticAccessTokenAuthConfiguration("test-programmatic-access-token"),
                 config.authType,
@@ -348,7 +352,9 @@ internal class SnowflakeMigratingConfigurationSpecificationSupplierTest {
         val spec = supplier.get()
         assertNull(spec.numberDataTypeConversion)
 
-        val config = SnowflakeConfigurationFactory().makeWithoutExceptionHandling(spec)
+        val config =
+            SnowflakeConfigurationFactory(featureFlags = emptySet())
+                .makeWithoutExceptionHandling(spec)
         assertEquals(NumberDataType.FLOAT, config.numberDataTypeConversion)
     }
 
@@ -364,7 +370,9 @@ internal class SnowflakeMigratingConfigurationSpecificationSupplierTest {
         val spec = supplier.get()
         assertEquals(NumberDataType.NUMBER_38_9, spec.numberDataTypeConversion)
 
-        val config = SnowflakeConfigurationFactory().makeWithoutExceptionHandling(spec)
+        val config =
+            SnowflakeConfigurationFactory(featureFlags = emptySet())
+                .makeWithoutExceptionHandling(spec)
         assertEquals(NumberDataType.NUMBER_38_9, config.numberDataTypeConversion)
     }
 

@@ -38,7 +38,7 @@ application {
 val hikariCpVersion = "7.0.2"
 val junitVersion = "5.13.4"
 val junitPlatformVersion = "1.13.4"
-val snowflakeJdbcThinVersion = "3.26.1"
+val snowflakeJdbcThinVersion = "4.4.1"
 val bouncyCastleVersion = "1.86"
 
 dependencies {
@@ -50,12 +50,13 @@ dependencies {
 
     constraints {
         implementation("org.jsoup:jsoup:1.23.2") {
-            because("CVE-2026-75140: snowflake-jdbc-thin $snowflakeJdbcThinVersion pulls jsoup 1.15.3")
+            because("CVE-2026-75140: snowflake-jdbc-thin pulled jsoup 1.15.3")
         }
     }
 
     testImplementation("org.bouncycastle:bcpkix-jdk18on:$bouncyCastleVersion")
     testImplementation("io.mockk:mockk:1.14.11")
+    testImplementation("uk.org.webcompere:system-stubs-jupiter:2.1.7")
     testImplementation("org.junit.jupiter:junit-jupiter-api:$junitVersion")
     testImplementation("org.junit.jupiter:junit-jupiter:$junitVersion")
     testRuntimeOnly("org.junit.platform:junit-platform-engine:$junitPlatformVersion")

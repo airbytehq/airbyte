@@ -6,13 +6,13 @@ import json
 import pytest
 import requests
 import responses
+from conftest import read_partitions
 from source_iterable.source import SourceIterable
 from source_iterable.streams import Campaigns, CampaignsMetrics, Templates
 from source_iterable.utils import dateutil_parse
 
 from airbyte_cdk import AirbyteTracedException
 from airbyte_cdk.models import SyncMode
-from airbyte_cdk.sources.declarative.types import StreamSlice
 
 
 @pytest.mark.parametrize(
@@ -47,10 +47,9 @@ def test_campaigns_paginates_from_first_request(config):
         match=[responses.matchers.query_param_matcher({"page": "2", "pageSize": "1000"})],
     )
 
-    stream = next(filter(lambda item: item.name == "campaigns", SourceIterable().streams(config=config)))
-    stream.retriever.cursor = None
+    stream = next(filter(lambda item: item.name == "campaigns", SourceIterable(config=config).streams(config=config)))
 
-    records = list(stream.read_records(sync_mode=SyncMode.full_refresh))
+    records = list(read_partitions(stream))
 
     assert [record.data for record in records] == page_one + page_two
     assert len(responses.calls) == 2
@@ -95,19 +94,16 @@ def test_campaigns_metrics_request_params():
 @responses.activate
 def test_stream_stops_on_401(config):
     responses.get("https://api.iterable.com/api/lists", json={"lists": [{"id": 1}, {"id": 2}]})
-    users_stream = next(filter(lambda x: x.name == "list_users", SourceIterable().streams(config=config)))
+    users_stream = next(filter(lambda x: x.name == "list_users", SourceIterable(config=config).streams(config=config)))
     responses.add(responses.GET, "https://api.iterable.com/api/lists/getUsers?listId=1", json={}, status=401)
     responses.add(responses.GET, "https://api.iterable.com/api/lists/getUsers?listId=2", json={}, status=401)
-    slices = 0
     with pytest.raises(AirbyteTracedException):
-        for slice_ in users_stream.stream_slices(sync_mode=SyncMode.full_refresh):
-            slices += 1
-            _ = list(users_stream.read_records(stream_slice=slice_, sync_mode=SyncMode.full_refresh))
+        _ = list(read_partitions(users_stream))
 
 
 @responses.activate
 def test_listuser_stream_keep_working_on_500(config):
-    stream = next(filter(lambda x: x.name == "list_users", SourceIterable().streams(config=config)))
+    stream = next(filter(lambda x: x.name == "list_users", SourceIterable(config=config).streams(config=config)))
 
     msg_error = "An error occurred. Please try again later. If problem persists, please contact your CSM"
     generic_error1 = {"msg": msg_error, "code": "GenericError"}
@@ -131,23 +127,13 @@ def test_listuser_stream_keep_working_on_500(config):
         {"email": "two@d2.com", "listId": 3000},
         {"email": "three@d2.com", "listId": 3000},
     ]
-    stream_slices = [
-        StreamSlice(partition={"list_id": 1000}, cursor_slice={}),
-        StreamSlice(partition={"list_id": 2000}, cursor_slice={}),
-        StreamSlice(partition={"list_id": 3000}, cursor_slice={}),
-    ]
-    records = []
-    for stream_slice in stream_slices:
-        slice_records = list(
-            map(lambda record: record.data, stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice))
-        )
-        records.extend(slice_records)
+    records = [record.data for record in read_partitions(stream)]
     assert records == expected_records
 
 
 @responses.activate
 def test_events_read_full_refresh(config):
-    stream = next(filter(lambda x: x.name == "events", SourceIterable().streams(config=config)))
+    stream = next(filter(lambda x: x.name == "events", SourceIterable(config=config).streams(config=config)))
 
     responses.get("https://api.iterable.com/api/lists", json={"lists": [{"id": 1}]})
     responses.get("https://api.iterable.com/api/lists/getUsers?listId=1", body="user1\nuser2\nuser3\nuser4")
@@ -160,19 +146,7 @@ def test_events_read_full_refresh(config):
     responses.get("https://api.iterable.com/api/export/userEvents?email=user3&includeCustomEvents=true", body=get_body(["user3"]))
     responses.get("https://api.iterable.com/api/export/userEvents?email=user4&includeCustomEvents=true", body=get_body(["user4"]))
 
-    stream_slices = [
-        StreamSlice(partition={"email": "user1", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-        StreamSlice(partition={"email": "user2", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-        StreamSlice(partition={"email": "user3", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-        StreamSlice(partition={"email": "user4", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-    ]
-
-    records = []
-    for stream_slice in stream_slices:
-        slice_records = list(
-            map(lambda record: record.data, stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice))
-        )
-        records.extend(slice_records)
+    records = [record.data for record in read_partitions(stream)]
 
     assert [r["email"] for r in records] == ["user1", "user2", "user3", "user4"]
 
@@ -181,7 +155,7 @@ def test_events_read_full_refresh(config):
 @pytest.mark.limit_memory("20 MB")
 def test_events_memory_limit(config, large_events_response):
     lines_in_response, file_path = large_events_response
-    stream = next(filter(lambda x: x.name == "events", SourceIterable().streams(config=config)))
+    stream = next(filter(lambda x: x.name == "events", SourceIterable(config=config).streams(config=config)))
 
     responses.get("https://api.iterable.com/api/lists", json={"lists": [{"id": 1}]})
     responses.get("https://api.iterable.com/api/lists/getUsers?listId=1", body="user1\nuser2\nuser3\nuser4")
@@ -194,18 +168,11 @@ def test_events_memory_limit(config, large_events_response):
     responses.get("https://api.iterable.com/api/export/userEvents?email=user3&includeCustomEvents=true", body=get_body())
     responses.get("https://api.iterable.com/api/export/userEvents?email=user4&includeCustomEvents=true", body=get_body())
 
-    stream_slices = [
-        StreamSlice(partition={"email": "user1", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-        StreamSlice(partition={"email": "user2", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-        StreamSlice(partition={"email": "user3", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-        StreamSlice(partition={"email": "user4", "parent_slice": {"list_id": 111111, "parent_slice": {}}}, cursor_slice={}),
-    ]
-
     counter = 0
-    for stream_slice in stream_slices:
-        for _ in stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice):
-            counter += 1
-    assert counter == lines_in_response * len(stream_slices)
+    for _ in read_partitions(stream):
+        counter += 1
+    # one partition per user of list 1
+    assert counter == lines_in_response * 4
 
 
 @responses.activate

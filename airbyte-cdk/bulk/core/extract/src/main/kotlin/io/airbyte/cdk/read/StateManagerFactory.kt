@@ -189,7 +189,12 @@ class StateManagerFactory(
             decoratedStreams.associateWith { stream: Stream ->
                 when (stream.configuredSyncMode) {
                     ConfiguredSyncMode.INCREMENTAL -> inputState?.globalStreams?.get(stream.id)
-                    ConfiguredSyncMode.FULL_REFRESH -> inputState?.nonGlobalStreams?.get(stream.id)
+                    // StateManager checkpoints every stream into the GLOBAL message, full
+                    // refresh streams included, so that's where a retry finds their progress.
+                    // STREAM-type states are still honored as a fallback.
+                    ConfiguredSyncMode.FULL_REFRESH ->
+                        inputState?.globalStreams?.get(stream.id)
+                            ?: inputState?.nonGlobalStreams?.get(stream.id)
                 }
             }
         return StateManager(

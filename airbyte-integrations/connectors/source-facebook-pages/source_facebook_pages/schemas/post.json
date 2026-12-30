@@ -26,6 +26,13 @@
     "attachments": {
       "type": ["null", "object"],
       "properties": {
+        "data": {
+          "type": ["null", "array"],
+          "items": {
+            "type": ["null", "object"],
+            "additionalProperties": true
+          }
+        },
         "description": {
           "type": ["null", "string"]
         },

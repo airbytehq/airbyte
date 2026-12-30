@@ -23,7 +23,7 @@ class PostgresSourceCursorBasedSyncTest : CursorBasedSyncTest() {
     override val configSpec = config(testdb.container, listOf(schema))
     override val executor = JdbcTestDbExecutor(schema, jdbcConfig)
     private val jdbcConfig: JdbcSourceConfiguration
-        get() = PostgresSourceConfigurationFactory().make(configSpec)
+        get() = PostgresSourceConfigurationFactory(featureFlags = emptySet()).make(configSpec)
 
     override val testCases: List<TestCase> = buildList {
         // Numeric types

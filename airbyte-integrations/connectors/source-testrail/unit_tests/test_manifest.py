@@ -1,8 +1,14 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 
+import logging
+from pathlib import Path
+
+import pytest
 import requests
 from _helpers import get_source
+from requests_mock import Mocker
 
+from airbyte_cdk.models import FailureType, Status
 from airbyte_cdk.sources.declarative.models import DefaultErrorHandler as DefaultErrorHandlerModel
 from airbyte_cdk.sources.declarative.parsers.model_to_component_factory import ModelToComponentFactory
 from airbyte_cdk.sources.declarative.requesters.error_handlers.backoff_strategies.exponential_backoff_strategy import (
@@ -10,6 +16,7 @@ from airbyte_cdk.sources.declarative.requesters.error_handlers.backoff_strategie
 )
 from airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler import DefaultErrorHandler
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ResponseAction
+from airbyte_cdk.utils import AirbyteTracedException
 
 
 _CONFIG = {
@@ -18,6 +25,44 @@ _CONFIG = {
     "domain_name": "test",
     "start_date": "2024-01-01T00:00:00Z",
 }
+_LOGGER = logging.getLogger("airbyte")
+_INVALID_DOMAIN_MESSAGE = (
+    "Configuration field 'domain_name' does not match the required format. "
+    "Enter only the TestRail subdomain in Domain name, using letters, digits, and internal hyphens. Omit https:// and .testrail.io."
+)
+
+
+@pytest.mark.parametrize("domain_name", ["a/b", "a?b", "a#b", "a@b", "https://x.testrail.io", "x.testrail.io"])
+def test_invalid_domain_name_is_rejected_without_http(domain_name: str, requests_mock: Mocker) -> None:
+    config = {**_CONFIG, "domain_name": domain_name}
+    source = get_source(config)
+    result = source.check(_LOGGER, config)
+
+    assert result.status == Status.FAILED
+    assert result.message is not None and _INVALID_DOMAIN_MESSAGE in result.message
+
+    with pytest.raises(AirbyteTracedException) as error:
+        source.discover(_LOGGER, config)
+
+    assert error.value.failure_type == FailureType.config_error
+    assert error.value.message == _INVALID_DOMAIN_MESSAGE
+    assert requests_mock.call_count == 0
+
+
+@pytest.mark.parametrize("domain_name", ["test", "Team-123", "a", "a" * 63])
+def test_check_accepts_valid_domain_name(domain_name: str, requests_mock: Mocker, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("REQUEST_CACHE_PATH", str(tmp_path))
+    config = {**_CONFIG, "domain_name": domain_name}
+    projects = requests_mock.get(
+        f"https://{domain_name.lower()}.testrail.io/index.php?/api/v2/get_projects&limit=50&offset=0",
+        complete_qs=True,
+        json={"projects": [{"id": 1}]},
+    )
+
+    result = get_source(config).check(_LOGGER, config)
+
+    assert result.status == Status.SUCCEEDED, result.message
+    assert projects.call_count == 1
 
 
 def _error_handlers(node):

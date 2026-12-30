@@ -4,6 +4,8 @@
 
 package io.airbyte.integrations.destination.redshift.config
 
+import io.airbyte.cdk.ConfigErrorException
+import io.airbyte.cdk.command.FeatureFlag
 import io.airbyte.cdk.ssh.SshKeyAuthTunnelMethod
 import io.airbyte.cdk.ssh.SshNoTunnelMethod
 import io.airbyte.cdk.ssh.SshPasswordAuthTunnelMethod
@@ -15,10 +17,15 @@ import org.junit.jupiter.api.Assertions.assertNotNull
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.params.ParameterizedTest
+import org.junit.jupiter.params.provider.CsvSource
 
 class RedshiftConfigurationFactoryTest {
 
-    private val factory = RedshiftConfigurationFactory()
+    private val factory = RedshiftConfigurationFactory(emptySet())
+    private val cloudFactory =
+        RedshiftConfigurationFactory(setOf(FeatureFlag.AIRBYTE_CLOUD_DEPLOYMENT))
 
     private fun spec(
         host: String = "my-cluster.redshift.amazonaws.com",
@@ -28,7 +35,7 @@ class RedshiftConfigurationFactoryTest {
         username: String = "admin",
         password: String = "secret123",
         jdbcUrlParams: String? = null,
-        hasUploadingMethod: Boolean = false,
+        uploadingMethod: S3StagingConfiguration? = null,
         tunnelMethodValue: SshTunnelMethodConfiguration? = SshNoTunnelMethod,
         dropCascade: Boolean? = false,
     ): RedshiftSpecification = mockk {
@@ -39,10 +46,23 @@ class RedshiftConfigurationFactoryTest {
         every { this@mockk.username } returns username
         every { this@mockk.password } returns password
         every { this@mockk.jdbcUrlParams } returns jdbcUrlParams
-        every { this@mockk.uploadingMethod } returns if (hasUploadingMethod) mockk() else null
+        every { this@mockk.uploadingMethod } returns uploadingMethod
         every { getTunnelMethodValue() } returns tunnelMethodValue
         every { this@mockk.dropCascade } returns dropCascade
     }
+
+    private fun staging(
+        accessKeyId: String? = null,
+        secretAccessKey: String? = null,
+        iamRoleArn: String? = null,
+    ) =
+        S3StagingConfiguration(
+            s3BucketName = "bucket",
+            s3BucketRegion = "us-east-1",
+            accessKeyId = accessKeyId,
+            secretAccessKey = secretAccessKey,
+            iamRoleArn = iamRoleArn,
+        )
 
     @Test
     fun `maps all fields from specification to configuration`() {
@@ -55,7 +75,7 @@ class RedshiftConfigurationFactoryTest {
                 username = "etl_user",
                 password = "p@ssw0rd!",
                 jdbcUrlParams = "ssl=true&timeout=30",
-                hasUploadingMethod = true,
+                uploadingMethod = staging(accessKeyId = "AKIA", secretAccessKey = "secret"),
                 tunnelMethodValue = SshNoTunnelMethod,
                 dropCascade = true,
             )
@@ -79,7 +99,7 @@ class RedshiftConfigurationFactoryTest {
         val spec =
             spec(
                 jdbcUrlParams = null,
-                hasUploadingMethod = false,
+                uploadingMethod = null,
                 tunnelMethodValue = null,
             )
 
@@ -150,5 +170,70 @@ class RedshiftConfigurationFactoryTest {
         assertEquals(5439, config.port)
         assertEquals("public", config.schema)
         assertEquals(false, config.dropCascade)
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        nullValues = ["NULL"],
+        value = ["NULL, NULL", "'', ''", "' ', '\t'", "AKIA, NULL", "NULL, secret", "AKIA, ' '"],
+    )
+    fun `on Airbyte Cloud S3 staging without a complete access key pair is rejected`(
+        accessKeyId: String?,
+        secretAccessKey: String?,
+    ) {
+        val spec = spec(uploadingMethod = staging(accessKeyId, secretAccessKey))
+
+        val e =
+            assertThrows<ConfigErrorException> { cloudFactory.makeWithoutExceptionHandling(spec) }
+
+        assertEquals(CLOUD_S3_ACCESS_KEY_REQUIRED_MESSAGE, e.message)
+    }
+
+    @Test
+    fun `on Airbyte Cloud S3 staging with an access key pair is accepted`() {
+        val spec = spec(uploadingMethod = staging(accessKeyId = "AKIA", secretAccessKey = "secret"))
+
+        val config = cloudFactory.makeWithoutExceptionHandling(spec)
+
+        assertEquals(
+            S3AuthMode.StaticCredentials("AKIA", "secret"),
+            config.uploadingMethod!!.authMode,
+        )
+    }
+
+    @Test
+    fun `on a self-managed deployment S3 staging without keys uses the cluster IAM role`() {
+        val withRole = staging(iamRoleArn = "arn:aws:iam::123456789012:role/copy")
+
+        assertEquals(
+            S3AuthMode.ClusterDefaultRole,
+            factory
+                .makeWithoutExceptionHandling(spec(uploadingMethod = staging()))
+                .uploadingMethod!!
+                .authMode,
+        )
+        assertEquals(
+            S3AuthMode.IamRole("arn:aws:iam::123456789012:role/copy"),
+            factory
+                .makeWithoutExceptionHandling(spec(uploadingMethod = withRole))
+                .uploadingMethod!!
+                .authMode,
+        )
+    }
+
+    @ParameterizedTest
+    @CsvSource(
+        nullValues = ["NULL"],
+        value = ["AKIA, NULL", "AKIA, ' '", "NULL, secret", "'', secret"],
+    )
+    fun `on a self-managed deployment an incomplete access key pair is rejected`(
+        accessKeyId: String?,
+        secretAccessKey: String?,
+    ) {
+        val spec = spec(uploadingMethod = staging(accessKeyId, secretAccessKey))
+
+        val e = assertThrows<ConfigErrorException> { factory.makeWithoutExceptionHandling(spec) }
+
+        assertEquals(INCOMPLETE_S3_ACCESS_KEY_MESSAGE, e.message)
     }
 }

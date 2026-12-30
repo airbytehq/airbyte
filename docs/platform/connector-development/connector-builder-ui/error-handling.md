@@ -45,8 +45,8 @@ The API documentation will usually cover when to reattempt a failed request that
 
 - [Constant](#constant)
 - [Exponential](#exponential)
-- [Wait time from header](#wait-time-from-header)
-- [Wait until time from header](#wait-until-time-from-header)
+- [Wait time from header](#wait-time-extracted-from-response-header)
+- [Wait until time from header](#wait-until-time-defined-in-response-header)
 
 ### Constant
 

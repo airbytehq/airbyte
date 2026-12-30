@@ -15,7 +15,7 @@ import requests
 import responses
 import source_mixpanel
 from source_mixpanel import SourceMixpanel
-from source_mixpanel.components import iter_dicts
+from source_mixpanel.components import EngagePaginationStrategy, iter_dicts
 from source_mixpanel.streams import Export, MixpanelStreamBackoffStrategy
 from source_mixpanel.utils import read_full_refresh
 
@@ -31,7 +31,6 @@ from airbyte_cdk.models import (
     StreamDescriptor,
     SyncMode,
 )
-from airbyte_cdk.sources.declarative.types import StreamSlice
 from airbyte_cdk.test.entrypoint_wrapper import read
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
@@ -94,11 +93,9 @@ def test_cohorts_stream_incremental(requests_mock, cohorts_response, config_raw)
     config_raw["start_date"] = "2022-01-01T00:00:00Z"
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "cohorts/list", cohorts_response)
 
-    cohorts_stream = init_stream("cohorts", config=config_raw)
+    output = read_incremental("cohorts", config_raw, stream_state={"created": "2022-04-19 23:22:01"}, cursor_field=["created"])
 
-    records = read_incremental(cohorts_stream, stream_state={"created": "2022-04-19 23:22:01"}, cursor_field=["created"])
-
-    assert len(list(records)) == 1
+    assert len(output.records) == 1
 
 
 @pytest.fixture
@@ -152,13 +149,11 @@ def test_engage_stream_incremental(requests_mock, engage_response, config_raw):
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage/properties", json=engage_properties)
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage?", engage_response)
 
-    stream = init_stream("engage", config=config_raw)
-
     stream_state = {"last_seen": "2024-02-11T11:20:47"}
-    records = list(read_incremental(stream, stream_state=stream_state, cursor_field=["last_seen"]))
+    output = read_incremental("engage", config_raw, stream_state=stream_state, cursor_field=["last_seen"])
 
-    assert len(records) == 1
-    assert stream.get_updated_state(current_stream_state=stream_state, latest_record=records[-1]) == {"last_seen": "2024-03-01T11:20:47"}
+    assert len(output.records) == 1
+    assert output.state_messages[-1].state.stream.stream_state.last_seen == "2024-03-01T11:20:47"
 
 
 @pytest.mark.parametrize(
@@ -277,13 +272,10 @@ def test_cohort_members_stream_incremental(requests_mock, engage_response, confi
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage/properties", json=engage_properties)
     requests_mock.register_uri("POST", MIXPANEL_BASE_URL + "engage?", engage_response)
 
-    stream = init_stream("cohort_members", config=config_raw)
+    output = read_incremental("cohort_members", config_raw, stream_state=state, cursor_field=["last_seen"])
 
-    records = list(read_incremental(stream, stream_state=state, cursor_field=["last_seen"]))
-
-    assert len(records) == record_count
-    new_updated_state = stream.get_updated_state(current_stream_state=state, latest_record=records[-1] if records else None)
-    assert new_updated_state["states"] == updated_state["states"]
+    assert len(output.records) == record_count
+    assert output.state_messages[-1].state.stream.stream_state.states == updated_state["states"]
 
 
 def test_cohort_members_stream_pagination(requests_mock, engage_response, config_raw):
@@ -303,69 +295,70 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
         ],
     )
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "engage/properties", json=engage_properties)
-    requests_mock.register_uri(
-        "POST",
-        MIXPANEL_BASE_URL + "engage",
-        [
-            {  # initial request for 71000 cohort
-                "status_code": 200,
-                "json": {"page": 0, "page_size": 1000, "session_id": "1234567890", "status": "ok", "total": 0, "results": []},
-            },
-            {  # initial request for 71111 cohort and further pagination
-                "status_code": 200,
-                "json": {
-                    "page": 0,
-                    "page_size": 1000,
-                    "session_id": "1234567890",
-                    "status": "ok",
-                    "total": 2002,
-                    "results": [
-                        {
-                            "$distinct_id": "71111_1",
-                            "$properties": {
-                                "$created": "2024-03-01T11:20:47",
-                                "$last_seen": "2024-03-01T11:20:47",
-                            },
+
+    def matches_cohort(cohort_id):
+        return lambda request: json.loads(request.json()["filter_by_cohort"])["id"] == cohort_id
+
+    for cohort_id in (71000, 73333):
+        requests_mock.post(
+            MIXPANEL_BASE_URL + "engage",
+            additional_matcher=matches_cohort(cohort_id),
+            json={"page": 0, "page_size": 1000, "session_id": "1234567890", "status": "ok", "total": 0, "results": []},
+        )
+    first_pages = {
+        71111: {
+            "status_code": 200,
+            "json": {
+                "page": 0,
+                "page_size": 1000,
+                "session_id": "1234567890",
+                "status": "ok",
+                "total": 2002,
+                "results": [
+                    {
+                        "$distinct_id": "71111_1",
+                        "$properties": {
+                            "$created": "2024-03-01T11:20:47",
+                            "$last_seen": "2024-03-01T11:20:47",
                         },
-                        {
-                            "$distinct_id": "71111_2",
-                            "$properties": {
-                                "$created": "2024-02-01T11:20:47",
-                                "$last_seen": "2024-02-01T11:20:47",
-                            },
+                    },
+                    {
+                        "$distinct_id": "71111_2",
+                        "$properties": {
+                            "$created": "2024-02-01T11:20:47",
+                            "$last_seen": "2024-02-01T11:20:47",
                         },
-                    ],
-                },
+                    },
+                ],
             },
-            {  # initial request for 72222 cohort without further pagination
-                "status_code": 200,
-                "json": {
-                    "page": 0,
-                    "page_size": 1000,
-                    "session_id": "1234567890",
-                    "status": "ok",
-                    "total": 1,
-                    "results": [
-                        {
-                            "$distinct_id": "72222_1",
-                            "$properties": {
-                                "$created": "2024-02-01T11:20:47",
-                                "$last_seen": "2024-02-01T11:20:47",
-                            },
-                        }
-                    ],
-                },
+        },
+        72222: {
+            "status_code": 200,
+            "json": {
+                "page": 0,
+                "page_size": 1000,
+                "session_id": "1234567890",
+                "status": "ok",
+                "total": 1,
+                "results": [
+                    {
+                        "$distinct_id": "72222_1",
+                        "$properties": {
+                            "$created": "2024-02-01T11:20:47",
+                            "$last_seen": "2024-02-01T11:20:47",
+                        },
+                    }
+                ],
             },
-            {  # initial request for 73333 cohort
-                "status_code": 200,
-                "json": {"page": 0, "page_size": 1000, "session_id": "1234567890", "status": "ok", "total": 0, "results": []},
-            },
-        ],
-    )
+        },
+    }
+    for cohort_id, response in first_pages.items():
+        requests_mock.post(MIXPANEL_BASE_URL + "engage", additional_matcher=matches_cohort(cohort_id), **response)
     # request for 1 page for 71111 cohort
     requests_mock.register_uri(
         "POST",
         MIXPANEL_BASE_URL + "engage?page_size=1000&session_id=1234567890&page=1",
+        additional_matcher=matches_cohort(71111),
         json={
             "page": 1,
             "session_id": "1234567890",
@@ -385,6 +378,7 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
     requests_mock.register_uri(
         "POST",
         MIXPANEL_BASE_URL + "engage?page_size=1000&session_id=1234567890&page=2",
+        additional_matcher=matches_cohort(71111),
         json={
             "page": 2,
             "session_id": "1234567890",
@@ -401,15 +395,38 @@ def test_cohort_members_stream_pagination(requests_mock, engage_response, config
         },
     )
 
-    stream = init_stream("cohort_members", config=config_raw)
-
-    records = list(read_incremental(stream, stream_state={}, cursor_field=["last_seen"]))
-    assert len(records) == 5
-    new_updated_state = stream.get_updated_state(current_stream_state={}, latest_record=records[-1] if records else None)
-    assert new_updated_state["states"] == [
+    output = read_incremental("cohort_members", config_raw, stream_state={}, cursor_field=["last_seen"])
+    assert len(output.records) == 5
+    assert all("total" not in request.qs for request in requests_mock.request_history)
+    states = output.state_messages[-1].state.stream.stream_state.states
+    assert sorted(states, key=lambda entry: entry["partition"]["id"]) == [
+        {"cursor": {"last_seen": "2024-02-01T00:00:00"}, "partition": {"id": 71000, "parent_slice": {}}},
         {"cursor": {"last_seen": "2024-03-01T11:20:47"}, "partition": {"id": 71111, "parent_slice": {}}},
         {"cursor": {"last_seen": "2024-02-01T11:20:47"}, "partition": {"id": 72222, "parent_slice": {}}},
+        {"cursor": {"last_seen": "2024-02-01T00:00:00"}, "partition": {"id": 73333, "parent_slice": {}}},
     ]
+
+
+def test_read_incremental_rejects_captured_errors(requests_mock, config_raw):
+    requests_mock.get(MIXPANEL_BASE_URL + "cohorts/list", status_code=400)
+
+    with pytest.raises(AssertionError, match="cohorts"):
+        read_incremental("cohorts", config_raw, stream_state={}, cursor_field=["created"])
+
+
+def test_engage_pagination_keeps_totals_in_each_cohort_token():
+    strategy = EngagePaginationStrategy(config={}, page_size=1000, parameters={})
+
+    def next_token(payload, previous_token=None):
+        return strategy.next_page_token(MagicMock(json=lambda: payload), 0, None, previous_token)
+
+    first_cohort_token = next_token({"page": 0, "session_id": "first", "total": 2002})
+    assert next_token({"page": 0, "session_id": "second", "total": 1}) is None
+    assert next_token({"page": 1, "session_id": "first"}, first_cohort_token) == {
+        "session_id": "first",
+        "page": 2,
+        "total": 2002,
+    }
 
 
 @pytest.fixture
@@ -456,15 +473,66 @@ def test_funnels_stream(requests_mock, config, funnels_response, funnel_ids_resp
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels/list", funnel_ids_response)
     requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels", funnels_response)
 
-    stream_slices = list(stream.stream_slices(sync_mode=SyncMode.incremental))
-    assert len(stream_slices) > 3
-    assert {"funnel_id": stream_slices[0]["funnel_id"], "name": stream_slices[0]["funnel_name"]} == {
+    partitions = list(stream.generate_partitions())
+    assert len(partitions) > 3
+    first_slice = partitions[0].to_slice()
+    assert {"funnel_id": first_slice["funnel_id"], "name": first_slice["funnel_name"]} == {
         "funnel_id": "36152117",
         "name": "test",
     }
-    records = stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slices[0])
+    records = partitions[0].read()
     records = list(records)
     assert len(records) == 2
+
+
+@pytest.mark.parametrize(
+    "config_start_date,config_end_date",
+    [
+        pytest.param("2024-01-25", "2024-02-05", id="date_only"),
+        pytest.param("2024-01-25T00:00:00Z", "2024-02-05T00:00:00Z", id="datetime"),
+    ],
+)
+def test_funnels_read_accepts_spec_date_formats(
+    requests_mock, funnels_response, funnel_ids_response, config_raw, config_start_date, config_end_date
+):
+    config_raw.update(start_date=config_start_date, end_date=config_end_date)
+    requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels/list", funnel_ids_response)
+    funnels = requests_mock.register_uri("GET", MIXPANEL_BASE_URL + "funnels", funnels_response)
+
+    output = read_incremental("funnels", config_raw, stream_state={}, cursor_field=["date"])
+
+    assert [request.qs for request in funnels.request_history] == [
+        {"funnel_id": ["36152117"], "from_date": ["2024-01-25"], "to_date": ["2024-02-05"], "unit": ["day"]}
+    ]
+    assert sorted(message.record.data["date"] for message in output.records) == ["2024-01-26", "2024-02-04"]
+
+
+@pytest.mark.parametrize(
+    "stream_state",
+    [
+        pytest.param({"states": [{"partition": {"funnel_id": "36152117"}, "cursor": {"date": "2024-02-10"}}]}, id="per_partition_state"),
+        pytest.param({"36152117": {"date": "2024-02-10"}}, id="legacy_state"),
+    ],
+)
+def test_funnels_resume_from_state(requests_mock, config_raw, stream_state):
+    config_raw.update(start_date="2024-01-01T00:00:00Z", end_date="2024-02-20T00:00:00Z", attribution_window=0)
+    requests_mock.get(MIXPANEL_BASE_URL + "funnels/list", json=[{"funnel_id": 36152117, "name": "test"}])
+    funnels = requests_mock.get(
+        MIXPANEL_BASE_URL + "funnels",
+        json={"meta": {"dates": ["2024-02-10"]}, "data": {"2024-02-10": {"steps": [], "analysis": {"completion": 1}}}},
+    )
+
+    output = read_incremental("funnels", config_raw, stream_state=stream_state, cursor_field=["date"])
+
+    assert [(request.qs["funnel_id"], request.qs["from_date"], request.qs["to_date"]) for request in funnels.request_history] == [
+        (["36152117"], ["2024-02-10"], ["2024-02-20"])
+    ]
+    assert [(message.record.data["funnel_id"], message.record.data["name"], message.record.data["date"]) for message in output.records] == [
+        (36152117, "test", "2024-02-10")
+    ]
+    assert output.state_messages[-1].state.stream.stream_state.states == [
+        {"partition": {"funnel_id": "36152117"}, "cursor": {"date": "2024-02-10"}}
+    ]
 
 
 @pytest.fixture
@@ -561,12 +629,11 @@ def annotations_response():
 
 
 def test_annotations_stream(requests_mock, annotations_response, config_raw):
+    config_raw.update(start_date="2021-01-25T00:00:00Z", end_date="2021-07-25T00:00:00Z")
     stream = init_stream("annotations", config=config_raw)
     requests_mock.register_uri("GET", "https://mixpanel.com/api/query/annotations", annotations_response)
 
-    stream_slice = StreamSlice(partition={}, cursor_slice={"start_time": "2021-01-25", "end_time": "2021-07-25"})
-    # read records for single slice
-    records = stream.read_records(sync_mode=SyncMode.full_refresh, stream_slice=stream_slice)
+    records = next(stream.generate_partitions()).read()
     records = list(records)
     records_length = sum(1 for _ in records)
     assert records_length == 2
@@ -799,6 +866,66 @@ def test_export_incremental_read(export_config, engage_response):
     output = read(SourceMixpanel(config=config, catalog=catalog, state=state), config, catalog, state)
     assert len(output.records) == 1
     assert output.state_messages[-1].state.stream.stream_state.time == "2022-04-18T21:59:59Z"
+
+
+def test_mixed_catalog_resumes_export_and_cohorts(requests_mock, export_config):
+    config = {
+        **export_config,
+        "start_date": "2024-01-01",
+        "end_date": "2024-01-04",
+        "attribution_window": 0,
+        "export_lookback_window": 0,
+        "date_window_size": 30,
+    }
+    cursors = {"export": "time", "cohorts": "created"}
+    initial_timestamp = "2024-01-02T00:00:00Z"
+    new_timestamp = "2024-01-03T00:00:00Z"
+    initial_state = {"export": initial_timestamp, "cohorts": "2024-01-02 06:00:00"}
+    catalog = ConfiguredAirbyteCatalog(
+        streams=[
+            ConfiguredAirbyteStream(
+                stream=AirbyteStream(name=name, json_schema={}, supported_sync_modes=[SyncMode.incremental]),
+                sync_mode=SyncMode.incremental,
+                destination_sync_mode=DestinationSyncMode.append,
+                cursor_field=[cursor],
+            )
+            for name, cursor in cursors.items()
+        ]
+    )
+    state = [
+        AirbyteStateMessage(
+            type=AirbyteStateType.STREAM,
+            stream=AirbyteStreamState(
+                stream_descriptor=StreamDescriptor(name=name),
+                stream_state=AirbyteStateBlob(**{cursor: initial_state[name]}),
+            ),
+        )
+        for name, cursor in cursors.items()
+    ]
+    requests_mock.get(MIXPANEL_BASE_URL + "engage/properties", json={"results": {}})
+    requests_mock.get(MIXPANEL_BASE_URL + "events/properties/top", json={})
+    requests_mock.get(
+        MIXPANEL_BASE_URL + "cohorts/list",
+        json=[
+            {"id": 1, "name": "already synced", "created": "2024-01-02 03:00:00"},
+            {"id": 2, "name": "new", "created": "2024-01-03 00:00:00"},
+        ],
+    )
+    export = requests_mock.get(
+        "https://data.mixpanel.com/api/2.0/export",
+        json={"event": "new", "properties": {"time": int(pendulum.parse(new_timestamp).timestamp())}},
+    )
+
+    output = read(SourceMixpanel(catalog, config, state), config, catalog, state)
+
+    assert not output.errors, output.get_formatted_error_message()
+    assert sorted(message.record.stream for message in output.records) == ["cohorts", "export"]
+    assert next(message.record.data["id"] for message in output.records if message.record.stream == "cohorts") == 2
+    checkpoints = {message.state.stream.stream_descriptor.name: message.state.stream.stream_state for message in output.state_messages}
+    assert checkpoints["cohorts"].created == "2024-01-03 00:00:00"
+    assert checkpoints["export"].time == new_timestamp
+    assert export.call_count == 1
+    assert export.last_request.qs["where"] == [f'properties["$time"]>=datetime({int(pendulum.parse(initial_timestamp).timestamp())})']
 
 
 def test_export_stream_lookback_window(requests_mock, export_response, config_raw, mocker):

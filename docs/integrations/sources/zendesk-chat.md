@@ -6,7 +6,7 @@ This page contains the setup guide and reference information for the Zendesk Cha
 Zendesk [stops serving its Incremental Exports API to third-party integrations](https://support.zendesk.com/hc/en-us/articles/11275429993498) such as Airbyte between December 2, 2026 and January 19, 2027. Blocked requests return HTTP 403.
 
 - The `chats` stream no longer uses incremental exports as of connector version 2.0.0 and keeps working. See the [migration guide](zendesk-chat-migrations.md#upgrading-to-200).
-- The `agent_timeline` stream has no replacement endpoint and still reads the incremental export. Zendesk has not said whether agent timeline exports are included in the shutdown. If the stream fails with a 403 error, request the 60-day partner extension in Zendesk Admin Center under **Apps and integrations > APIs > API configuration**, or deselect the stream.
+- The `agent_timeline` stream is removed in connector version 3.0.0. Zendesk includes the agent timeline export in the shutdown and lists no alternative endpoint for it. See the [migration guide](zendesk-chat-migrations.md#upgrading-to-300).
 :::
 
 ## Prerequisites
@@ -49,7 +49,7 @@ Zendesk [stops serving its Incremental Exports API to third-party integrations](
 
 ## Supported sync modes
 
-The Zendesk Chat source connector supports the following [sync modes](https://docs.airbyte.com/cloud/core-concepts#connection-sync-modes):
+The Zendesk Chat source connector supports the following [sync modes](https://docs.airbyte.com/platform/using-airbyte/core-concepts#sync-mode):
 
 - [Full Refresh - Overwrite](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-overwrite/)
 - [Full Refresh - Append](https://docs.airbyte.com/understanding-airbyte/connections/full-refresh-append)
@@ -60,7 +60,6 @@ The Zendesk Chat source connector supports the following [sync modes](https://do
 
 - [Accounts](https://developer.zendesk.com/api-reference/live-chat/chat-api/accounts/#show-account)
 - [Agents](https://developer.zendesk.com/api-reference/live-chat/chat-api/agents/#list-agents) \(Incremental\)
-- [Agent Timelines](https://developer.zendesk.com/api-reference/live-chat/chat-api/incremental_export/#incremental-agent-timeline-export) \(Incremental\). Still read from the incremental export; see the notice at the top of this page.
 - [Chats](https://developer.zendesk.com/api-reference/live-chat/chat-api/chats/#list-chats) \(Incremental\). Chats are found with [Search Chats](https://developer.zendesk.com/api-reference/live-chat/chat-api/chats/#search-chats) in 30-day windows of their last update time, then fetched in full 50 chats per request. The cursor field is `timestamp`. The fields `deleted`, `update_timestamp` and `engagements` are not available from these endpoints, and deleted chats are not reported.
 - [Shortcuts](https://developer.zendesk.com/api-reference/live-chat/chat-api/shortcuts/#list-shortcuts)
 - [Triggers](https://developer.zendesk.com/api-reference/live-chat/chat-api/triggers/#list-triggers)
@@ -96,10 +95,6 @@ A `404 Not Found` response to a search request of the `chats` stream fails the s
 
 A `404 Not Found` response to a request that fetches chats by id fails the sync with the message `Zendesk List Chats request returned HTTP 404. The chats requested by id cannot be read.` Zendesk answers a chat id it no longer has with an empty entry, not with a 404, so a 404 means none of the requested chats was read. The next sync searches and fetches them again from the saved state.
 
-### Zendesk rejected the incremental export request for stream agent_timeline with HTTP 403
-
-Zendesk [is withdrawing incremental exports from third-party integrations](https://support.zendesk.com/hc/en-us/articles/11275429993498) such as Airbyte, and the `agent_timeline` stream has no other endpoint to read from. The export also requires the authorizing user to have the Owner or Administrator role, so a 403 can also mean that the user who authorized Airbyte lost that role. Request the 60-day partner extension in Zendesk Admin Center under **Apps and integrations > APIs > API configuration**, check the role of the authorizing user, or deselect the `agent_timeline` stream in the connection.
-
 ### Zendesk returns at most 10,000 chats per search
 
 The `chats` stream finds chats with the Search Chats endpoint 30 days at a time, and Zendesk returns at most 10,000 results per search. When a window holds 10,000 or more updated chats, the connector splits it into shorter windows (down to about 42 minutes) until each one fits, so the sync continues. The sync only fails with this message when 10,000 or more chats were updated within one such short window, which cannot be read completely. Contact Airbyte support if you hit this limit.
@@ -124,6 +119,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                                                                                                                                                |
 |:--------|:-----------|:---------------------------------------------------------|:-----------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 3.0.0 | 2026-12-10 | [94208](https://github.com/airbytehq/airbyte/pull/94208) | Breaking: remove the `agent_timeline` stream. Zendesk ends its incremental agent timeline export for third-party integrations and lists no alternative endpoint. See the [migration guide](zendesk-chat-migrations.md#upgrading-to-300). |
 | 2.0.0 | 2026-11-12 | [90874](https://github.com/airbytehq/airbyte/pull/90874) | Breaking: read `chats` through Search Chats and List Chats instead of the incremental export Zendesk ends for third-party integrations on 2026-12-02; cursor becomes `timestamp` with state migration; drop `deleted`, `update_timestamp` and `engagements` from the `chats` schema; fail the sync when a `chats` search or fetch by id returns 404; report a configuration error when the incremental export behind `agent_timeline` returns 403 |
 | 1.3.34 | 2026-11-10 | [91778](https://github.com/airbytehq/airbyte/pull/91778) | Update dependencies |
 | 1.3.33 | 2026-11-03 | [90807](https://github.com/airbytehq/airbyte/pull/90807) | Update dependencies |

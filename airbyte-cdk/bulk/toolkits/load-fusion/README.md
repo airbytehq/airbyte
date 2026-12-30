@@ -1,55 +1,39 @@
 # Fusion archive toolkit
 
-Shared environment configuration, S3 run paths, metadata and uploads for destination archives.
+Shared environment configuration, object paths, metadata and Google Cloud Storage (GCS) uploads for destination archives.
 This module has no dependency on either legacy or bulk CDK core/protocol models. Connectors
 retain their serialization, schema descriptor, hashing, batching and success lifecycle logic.
 
-## Consumption and prerelease builds
-
-For the dependent connector PRs, merge the common CDK commit into each branch, then add an
-explicit dependency (Kotlin DSL shown; Groovy uses the same project path):
-
-```kotlin
-implementation(project(":airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-load-fusion"))
-```
-
-Keep existing `cdkVersion` / `cdkVersionRequired` unchanged. Fusion is published with the bulk
-load CDK and uses the load CDK version.
-
-The connector prerelease workflow checks out `refs/pull/{pr}/head`, then the Java publishing
-script runs the connector's Gradle `assemble` task from the full repository checkout. The
-explicit project dependency builds this toolkit and includes its JAR and runtime dependencies
-in the connector distribution/image. The shared commit must therefore be present in each
-connector PR's branch; a sibling worktree or local Maven publication is insufficient.
-
-This toolkit is published as the normal load CDK artifact
-`io.airbyte.bulk-cdk:bulk-cdk-toolkit-load-fusion:<load-cdk-version>`. It is included in the existing
-load CDK build and publication tasks:
-
-```sh
-./gradlew :airbyte-cdk:bulk:loadCdkBuild
-./gradlew :airbyte-cdk:bulk:loadCdkPublish
-```
-
-After the load CDK artifact has been published, connectors can replace the project dependency
-with those Maven coordinates. No separate Fusion publication is required.
+The toolkit is published at `io.airbyte.bulk-cdk:bulk-cdk-toolkit-load-fusion:<load-cdk-version>`.
+Use load CDK 1.2.0 or later for GCS.
 
 ## Configuration and APIs
 
-`FusionConfiguration.fromEnvironment(env)` returns null unless `AIRBYTE_FUSION_ENABLED` is
-`true` (case-insensitive). When enabled, it requires `AIRBYTE_FUSION_S3_ROLE_ARN`,
-`AIRBYTE_FUSION_S3_BUCKET`, `AIRBYTE_FUSION_S3_REGION`, and canonical UUIDs in
-`AIRBYTE_{ORGANIZATION,WORKSPACE,SOURCE,CONNECTION,DESTINATION}_ID`.
-There are no specification overrides or invented identity values.
-`AIRBYTE_FUSION_S3_PREFIX` defaults to `fusion`. No legacy environment variable names are read.
+`FusionConfiguration.fromEnvironment(env)` returns null unless `AIRBYTE_FUSION_GCS_ENABLED`
+is `true` (case-insensitive). When enabled, it requires an absolute path in
+`AIRBYTE_FUSION_GCS_TOKEN_FILE` and canonical UUIDs in
+`AIRBYTE_{ORGANIZATION,WORKSPACE,SOURCE,CONNECTION,DESTINATION}_ID`. Only tests set
+`AIRBYTE_FUSION_GCS_ENDPOINT` to point at a fake.
 
-`AWS_ASSUME_ROLE_EXTERNAL_ID` supplies the STS external ID. If the paired
-`AWS_ASSUME_ROLE_ACCESS_KEY_ID` and `AWS_ASSUME_ROLE_SECRET_ACCESS_KEY` are provided, they
-bootstrap STS. If both are absent, the AWS default credentials provider chain is used.
-A partially supplied pair fails configuration validation. Secrets are not included in a
-generated configuration `toString`.
+Platform supplies the token file on a read-only mount. The file has one of these forms:
 
-`FusionPaths.run(config, namespace: String?, streamName, runId, epochSeconds)` and returns:
+```json
+{"access_token":"<token>","expires_at":"2026-12-01T12:30:00Z","bucket":"<bucket>","object_prefix":"fusion/organizations/<org>/workspaces/<ws>/sources/<src>/connections/<conn>/destinations/<dest>/syncs/"}
+```
+
+```json
+{"disabled":true,"reason":"<reason>"}
+```
+
+The disabled form turns off copies for the run. Otherwise, the bucket and base prefix come
+from the file, and the scope must match the five IDs through the end of `syncs/`.
+Unknown fields are ignored. A missing file at startup is retried for up to five minutes.
+During a sync, Platform atomically replaces the token file. The uploader rereads it within
+five minutes of the recorded expiration and waits for a usable token when at most one minute
+remains. If no usable token arrives within ten minutes after expiry, the upload fails.
+There is no fallback to an ambient identity.
+
+`FusionPaths.run(config, namespace: String?, streamName, runId, epochSeconds)` returns:
 
 ```text
 {prefix}/organizations/{id}/workspaces/{id}/sources/{id}/connections/{id}/destinations/{id}/syncs/streams/{escaped_namespace}/{escaped_name}/runs/{run_id}/{epoch}/
@@ -89,10 +73,13 @@ map with the connector descriptor.
 - `streamComplete(jobId, minGenerationId = null)`: returns `job_id` and adds
   `min_generation_id` when the minimum generation is zero or greater.
 - `batch(streamKey, generationId, syncId, schemaId, recordCount: Long, batchId)`:
-  shared S3 metadata headers.
+  shared GCS custom metadata.
 
-`FusionUploader` exposes asynchronous file and JSON byte uploads. `S3FusionUploader(config,
-contentType = "application/gzip")` assumes the configured role and owns/closes its clients.
+`FusionUploader` exposes asynchronous file and JSON byte uploads. `GcsFusionUploader(config)`
+writes file objects as `application/gzip` without a content encoding and JSON objects as
+`application/json`. Every upload is create-only (`ifGenerationMatch=0`) and sends a CRC32C.
+An existing object fails the upload unless the immediately preceding attempt may have
+succeeded without a response. The scoped token can't overwrite, read, list, or delete objects.
 Serialize metadata with the connector's existing JSON mapper. Await uploads before emitting
 successful state and write `{runPath}batches/stream_complete.json` only after successful
 stream completion, including empty streams.
@@ -103,7 +90,7 @@ The Java test fixtures variant provides a Kotlin helper with Java concurrency pr
 and no dependency on core CDK or coroutines:
 
 ```kotlin
-testImplementation(testFixtures(project(":airbyte-cdk:bulk:toolkits:bulk-cdk-toolkit-load-fusion")))
+testImplementation(testFixtures("io.airbyte.bulk-cdk:bulk-cdk-toolkit-load-fusion:<load-cdk-version>"))
 ```
 
 Inject `io.airbyte.cdk.fusion.testing.ControlledFusionUploader` into the connector's real

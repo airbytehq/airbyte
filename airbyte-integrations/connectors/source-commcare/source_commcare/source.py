@@ -4,18 +4,47 @@
 
 import re
 from abc import ABC
-from datetime import datetime
-from typing import Any, Iterable, List, Mapping, MutableMapping, Optional, Tuple
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from typing import Any, Iterable, Iterator, List, Mapping, MutableMapping, Optional, Tuple, Union
 from urllib.parse import parse_qs
 
 import requests
 from flatten_json import flatten
 
-from airbyte_cdk.models import SyncMode
+from airbyte_cdk.models import AirbyteMessage, AirbyteStateMessage, ConfiguredAirbyteCatalog, SyncMode, Type
 from airbyte_cdk.sources import AbstractSource
 from airbyte_cdk.sources.streams import IncrementalMixin, Stream
 from airbyte_cdk.sources.streams.http import HttpStream
+from airbyte_cdk.sources.streams.http.error_handlers import BackoffStrategy
 from airbyte_cdk.sources.streams.http.requests_native_auth import TokenAuthenticator
+
+
+# Wait time for a rate limit response that has no Retry-After header
+DEFAULT_RATE_LIMIT_WAIT_SECONDS = 60.0
+
+
+class RateLimitBackoffStrategy(BackoffStrategy):
+    def backoff_time(
+        self, response_or_exception: Optional[Union[requests.Response, requests.RequestException]], attempt_count: int
+    ) -> Optional[float]:
+        if not isinstance(response_or_exception, requests.Response) or response_or_exception.status_code != 429:
+            return None
+        return self._retry_after_seconds(response_or_exception.headers.get("Retry-After"))
+
+    @staticmethod
+    def _retry_after_seconds(retry_after: Optional[str]) -> float:
+        # Retry-After is a number of seconds or an HTTP date
+        if not retry_after:
+            return DEFAULT_RATE_LIMIT_WAIT_SECONDS
+        try:
+            seconds = float(retry_after)
+        except ValueError:
+            try:
+                seconds = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+            except (TypeError, ValueError):
+                return DEFAULT_RATE_LIMIT_WAIT_SECONDS
+        return max(seconds, 0.0)
 
 
 # Basic full refresh stream
@@ -43,6 +72,9 @@ class CommcareStream(HttpStream, ABC):
     def scrubUnwantedFields(self, form):
         newform = {k: v for k, v in form.items() if not self.unwantedfields.match(k)}
         return newform
+
+    def get_backoff_strategy(self) -> BackoffStrategy:
+        return RateLimitBackoffStrategy()
 
     def next_page_token(self, response: requests.Response) -> Optional[Mapping[str, Any]]:
         try:
@@ -97,7 +129,8 @@ class IncrementalStream(CommcareStream, IncrementalMixin):
 
     @state.setter
     def state(self, value: Mapping[str, Any]):
-        self._cursor_value = datetime.strptime(value[self.cursor_field], self.dateformat)
+        if value and value.get(self.cursor_field):
+            self._cursor_value = datetime.strptime(value[self.cursor_field], self.dateformat)
 
     @property
     def sync_mode(self):
@@ -133,6 +166,9 @@ class IncrementalStream(CommcareStream, IncrementalMixin):
         return None
 
 
+CASE_STREAM_NAME = "zzz_case"
+
+
 class Case(IncrementalStream):
     """
     docs: https://www.commcarehq.org/a/[domain]/api/[version]/case/
@@ -154,7 +190,7 @@ class Case(IncrementalStream):
         # Airbyte orders streams in alpha order but since we have dependent peers and we need to
         # pull all forms before cases, we name this stream to
         # ensure this stream gets pulled last (assuming ascii stream names only)
-        return "zzz_case"
+        return CASE_STREAM_NAME
 
     def path(
         self, stream_state: Mapping[str, Any] = None, stream_slice: Mapping[str, Any] = None, next_page_token: Mapping[str, Any] = None
@@ -208,12 +244,12 @@ class Form(IncrementalStream):
     primary_key = "id"
 
     def __init__(self, start_date, app_id, name, xmlns, schema, **kwargs):
-        super().__init__(**kwargs)
-        self.app_id = app_id
-        self._cursor_value = datetime.strptime(start_date, "%Y-%m-%dT%H:%M:%SZ")
         self.streamname = name
+        self.app_id = app_id
         self.xmlns = xmlns
         self.schema = schema
+        super().__init__(**kwargs)
+        self._cursor_value = datetime.strptime(start_date, "%Y-%m-%dT%H:%M:%SZ")
 
     @property
     def name(self):
@@ -265,6 +301,48 @@ class Form(IncrementalStream):
 
 # Source
 class SourceCommcare(AbstractSource):
+    @property
+    def raise_exception_on_missing_stream(self) -> bool:
+        # Form streams get their names from the forms of the app. A renamed form leaves the old name in the catalog.
+        # Fail the sync, so that the user refreshes the schema.
+        return True
+
+    @property
+    def stop_sync_on_stream_failure(self) -> bool:
+        # Case keeps only the cases linked to forms read in the same sync. Stop before zzz_case when a stream fails,
+        # so that its cursor does not move past the cases of forms that were not read.
+        return True
+
+    def read(
+        self,
+        logger,
+        config: Mapping[str, Any],
+        catalog: ConfiguredAirbyteCatalog,
+        state: Optional[List[AirbyteStateMessage]] = None,
+    ) -> Iterator[AirbyteMessage]:
+        messages = super().read(logger, config, catalog, state)
+        if not any(configured_stream.stream.name == CASE_STREAM_NAME for configured_stream in catalog.streams):
+            yield from messages
+            return
+
+        # Case keeps only the cases linked to forms read in the same sync. Keep the state of the form streams back until
+        # zzz_case emits its state. A failed attempt then saves no form state, so the next attempt reads the same forms again
+        # and zzz_case gets their cases.
+        held_form_states: List[AirbyteMessage] = []
+        case_state_emitted = False
+        for message in messages:
+            if message.type != Type.STATE or case_state_emitted or not message.state.stream:
+                yield message
+            elif message.state.stream.stream_descriptor.name == CASE_STREAM_NAME:
+                case_state_emitted = True
+                yield from held_form_states
+                held_form_states = []
+                yield message
+            else:
+                held_form_states.append(message)
+        # The read ended with no error and with no zzz_case state. Do not lose the form states.
+        yield from held_form_states
+
     def check_connection(self, logger, config) -> Tuple[bool, any]:
         if "api_key" not in config:
             return False, None

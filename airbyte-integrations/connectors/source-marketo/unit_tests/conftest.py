@@ -5,16 +5,23 @@
 import os.path
 import sys
 import time
+from pathlib import Path
 from typing import Any, Mapping
 
 import pendulum
 import pytest
-from source_marketo.source import Activities, MarketoAuthenticator, SourceMarketo
+from source_marketo.source import Activities, MarketoAuthenticator
 
-from airbyte_cdk.sources.declarative.declarative_stream import DeclarativeStream
+from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarativeSource
+from airbyte_cdk.sources.streams.concurrent.abstract_stream import AbstractStream
 
 
 START_DATE = pendulum.now().subtract(days=75)
+
+
+@pytest.fixture(autouse=True)
+def isolate_request_cache(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.setenv("REQUEST_CACHE_PATH", str(tmp_path))
 
 
 @pytest.fixture(autouse=True)
@@ -101,9 +108,10 @@ def file_generator(faker):
     return _generator
 
 
-def get_stream_by_name(stream_name: str, config: Mapping[str, Any]) -> DeclarativeStream:
-    source = SourceMarketo()
-    matches_by_name = [stream_config for stream_config in source._get_declarative_streams(config) if stream_config.name == stream_name]
+def get_stream_by_name(stream_name: str, config: Mapping[str, Any]) -> AbstractStream:
+    manifest_path = Path(__file__).resolve().parents[1] / "source_marketo" / "manifest.yaml"
+    source = YamlDeclarativeSource(path_to_yaml=str(manifest_path), config=config)
+    matches_by_name = [stream for stream in source.streams(config) if stream.name == stream_name]
     if not matches_by_name:
         raise ValueError("Please provide a valid stream name.")
     return matches_by_name[0]

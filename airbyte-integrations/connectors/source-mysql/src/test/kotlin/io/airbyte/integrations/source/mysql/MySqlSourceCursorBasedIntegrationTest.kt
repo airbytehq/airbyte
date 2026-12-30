@@ -188,7 +188,9 @@ class MySqlSourceCursorBasedIntegrationTest {
             MySqlContainerFactory.config(dbContainer)
 
         val connectionFactory: JdbcConnectionFactory by lazy {
-            JdbcConnectionFactory(MySqlSourceConfigurationFactory().make(config))
+            JdbcConnectionFactory(
+                MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config),
+            )
         }
 
         fun getConfiguredCatalog(): ConfiguredAirbyteCatalog {
@@ -203,7 +205,7 @@ class MySqlSourceCursorBasedIntegrationTest {
             val stream: AirbyteStream =
                 MySqlSourceOperations()
                     .create(
-                        MySqlSourceConfigurationFactory().make(config),
+                        MySqlSourceConfigurationFactory(featureFlags = emptySet()).make(config),
                         discoveredStream,
                     )
             val configuredStream: ConfiguredAirbyteStream =

@@ -2,11 +2,39 @@
 # Copyright (c) 2023 Airbyte, Inc., all rights reserved.
 #
 
+import copy
 from datetime import datetime
 from typing import Any, Iterable, List, Mapping, MutableMapping, Optional
+from uuid import UUID
+
+from azure.data.tables import EntityProperty
 
 from airbyte_cdk.models import AirbyteMessage, AirbyteRecordMessage, SyncMode, Type
 from airbyte_cdk.sources.streams import Stream
+
+from . import constants
+
+
+def _to_json_value(value: Any) -> Any:
+    """
+    The Azure SDK returns `TablesEntityDatetime` for `Edm.DateTime`, `bytes` for `Edm.Binary`, `UUID` for `Edm.Guid`
+    and the `EntityProperty` tuple for `Edm.Int64`. The CDK cannot serialize every combination of these types,
+    so emit the JSON values that the connector emitted before CDK 7: an ISO 8601 string, the UTF-8 text,
+    the GUID string and a `[value, type]` list. Binary data that is not UTF-8 raises `UnicodeDecodeError`, as before.
+    """
+    if isinstance(value, datetime):
+        return value.isoformat()
+    if isinstance(value, bytes):
+        return value.decode()
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, EntityProperty):
+        return list(value)
+    return value
+
+
+def _to_record_data(row: Mapping[str, Any]) -> Mapping[str, Any]:
+    return {key: _to_json_value(value) for key, value in row.items()}
 
 
 class AzureTableStream(Stream):
@@ -22,6 +50,13 @@ class AzureTableStream(Stream):
     @property
     def name(self):
         return self.stream_name
+
+    def get_json_schema(self) -> Mapping[str, Any]:
+        return copy.deepcopy(constants.table_json_schema)
+
+    @property
+    def is_resumable(self) -> bool:
+        return bool(self.cursor_field)
 
     def get_updated_state(self, current_stream_state: MutableMapping[str, Any], latest_record: Mapping[str, Any]):
         return {self.cursor_field[0]: latest_record.data.get(self.cursor_field[0])}
@@ -45,7 +80,9 @@ class AzureTableStream(Stream):
             for row in self.azure_table_reader.read_table(table_client, filter_query=None):
                 yield AirbyteMessage(
                     type=Type.RECORD,
-                    record=AirbyteRecordMessage(stream=self.stream_name, data=row, emitted_at=int(datetime.now().timestamp()) * 1000),
+                    record=AirbyteRecordMessage(
+                        stream=self.stream_name, data=_to_record_data(row), emitted_at=int(datetime.now().timestamp()) * 1000
+                    ),
                 )
         if sync_mode == SyncMode.incremental:
             cursor_field = cursor_field[0]
@@ -54,7 +91,9 @@ class AzureTableStream(Stream):
             for row in rows:
                 yield AirbyteMessage(
                     type=Type.RECORD,
-                    record=AirbyteRecordMessage(stream=self.stream_name, data=row, emitted_at=int(datetime.now().timestamp()) * 1000),
+                    record=AirbyteRecordMessage(
+                        stream=self.stream_name, data=_to_record_data(row), emitted_at=int(datetime.now().timestamp()) * 1000
+                    ),
                 )
 
             if len(list(rows)) > 0:

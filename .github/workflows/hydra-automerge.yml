@@ -330,7 +330,7 @@ jobs:
           && steps.validate-paths.outputs.valid == 'true'
           && steps.validate-paths.outputs.auto_merge_eligible == 'true'
         id: required-checks
-        uses: actions/github-script@v7
+        uses: actions/github-script@v7.1.0
         with:
           github-token: ${{ steps.get-hoard-token.outputs.token }}
           script: |
@@ -355,7 +355,7 @@ jobs:
           && steps.validate-paths.outputs.valid == 'true'
           && steps.validate-paths.outputs.auto_merge_eligible == 'true'
         id: verify-checks
-        uses: actions/github-script@v7
+        uses: actions/github-script@v7.1.0
         env:
           REQUIRED_CHECKS_JSON: ${{ steps.required-checks.outputs.checks }}
         with:
@@ -438,7 +438,7 @@ jobs:
           && steps.validate-paths.outputs.auto_merge_eligible == 'true'
           && steps.verify-checks.outputs.ready == 'true'
         id: devin
-        uses: airbytehq/devin-action@main
+        uses: airbytehq/devin-action@v1.1.3
         with:
           devin-token: ${{ secrets.DEVIN_AI_API_KEY }}
           github-token: ${{ steps.get-hoard-token.outputs.token }}

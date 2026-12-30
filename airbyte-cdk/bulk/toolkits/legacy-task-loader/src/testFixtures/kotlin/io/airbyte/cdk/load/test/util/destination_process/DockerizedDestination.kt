@@ -190,13 +190,17 @@ class DockerizedDestination(
                 "MICRONAUT_ENVIRONMENTS=test,docker,cli,destination,connector",
             )
 
+        // Env vars can contain secrets. Pass them to docker by name only (`-e KEY`), and put the
+        // values in the docker CLI's own environment (see the ProcessBuilder below). This keeps
+        // the values off the command line, out of `docker inspect` args, and out of the logged
+        // command.
         val additionalEnvEntries =
-            envVars.flatMap { (key, value) ->
+            envVars.keys.flatMap { key ->
                 logger.info { "Env vars: $key loaded" }
-                listOf("-e", "$key=$value")
+                listOf("-e", key)
             } + micronautEnvEnvVar + socketPathEnvVarsMaybe
 
-        // DANGER: env vars can contain secrets, so you MUST NOT log this command.
+        // This command MUST NOT contain secret values: it is logged below.
         val cmd: MutableList<String> =
             (listOf(
                     "docker",
@@ -247,7 +251,9 @@ class DockerizedDestination(
         catalog?.let { addInput("catalog", catalog.serializeToJsonBytes()) }
 
         logger.info { "Running destination with command: $cmd" }
-        return ProcessBuilder(cmd).start()
+        val processBuilder = ProcessBuilder(cmd)
+        processBuilder.environment().putAll(envVars)
+        return processBuilder.start()
     }
 
     private fun startSidecar(sidecarPort: Int, socketPath: String, index: Int): Process {

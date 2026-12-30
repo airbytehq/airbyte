@@ -29,7 +29,7 @@ def create_reader(
         config = SourceGoogleDriveSpec(
             folder_url="https://drive.google.com/drive/folders/1Z2Q3",
             streams=[FileBasedStreamConfig(name="test", format=JsonlFormat())],
-            credentials=ServiceAccountCredentials(auth_type="Service", service_account_info='{"test": "abc"}'),
+            credentials=ServiceAccountCredentials(auth_type="Service", service_account_info='{"type": "service_account"}'),
             **({"exclude_trashed_files": exclude_trashed_files} if exclude_trashed_files is not None else {}),
         )
     elif exclude_trashed_files is not None:
@@ -1196,7 +1196,7 @@ def create_file_transfer_reader():
         SourceGoogleDriveSpec(
             folder_url="https://drive.google.com/drive/folders/1Z2Q3",
             streams=[FileBasedStreamConfig(name="test", format=JsonlFormat())],
-            credentials=ServiceAccountCredentials(auth_type="Service", service_account_info='{"test": "abc"}'),
+            credentials=ServiceAccountCredentials(auth_type="Service", service_account_info='{"type": "service_account"}'),
             delivery_method=DeliverRawFiles(),
         )
     )
@@ -1352,7 +1352,7 @@ def test_records_mode_does_not_append_extension(mock_build_service, mock_service
     config = SourceGoogleDriveSpec(
         folder_url="https://drive.google.com/drive/folders/1Z2Q3",
         streams=[FileBasedStreamConfig(name="test", format=JsonlFormat())],
-        credentials=ServiceAccountCredentials(auth_type="Service", service_account_info='{"test": "abc"}'),
+        credentials=ServiceAccountCredentials(auth_type="Service", service_account_info='{"type": "service_account"}'),
         delivery_method=DeliverRecords(),
     )
     mock_build_service.return_value = _mock_listing_service(

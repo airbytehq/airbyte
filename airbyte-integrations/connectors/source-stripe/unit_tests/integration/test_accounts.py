@@ -239,6 +239,18 @@ class AccountsIncrementalTest(TestCase):
         assert _bookmark(output) == str(record_created)
 
     @HttpMocker()
+    def test_given_hydrated_mode_when_read_then_still_query_accounts_endpoint_with_created_window(self, http_mocker: HttpMocker) -> None:
+        # event_based_incremental_sync_mode does not apply to accounts: no events or per-account detail requests.
+        record_created = int(datetime(2010, 3, 10, tzinfo=timezone.utc).timestamp())
+        http_mocker.get(_incremental_request(_STATE_DATETIME).build(), _a_page_with(_create_record().with_cursor(record_created)))
+
+        config = _config_2010().with_event_based_incremental_sync_mode("hydrated_events").build()
+        output = _read_incremental(config, _a_state(_STATE_DATETIME))
+
+        assert len(output.records) == 1
+        assert _bookmark(output) == str(record_created)
+
+    @HttpMocker()
     def test_given_state_and_lookback_window_when_read_then_created_gte_is_state_minus_lookback(self, http_mocker: HttpMocker) -> None:
         record_created = int(datetime(2010, 3, 3, tzinfo=timezone.utc).timestamp())
         http_mocker.get(

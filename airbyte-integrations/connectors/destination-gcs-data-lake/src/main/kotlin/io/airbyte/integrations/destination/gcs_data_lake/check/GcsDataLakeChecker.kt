@@ -57,7 +57,7 @@ class GcsDataLakeChecker(
     private fun catalogValidation() {
         val catalogProperties = gcsDataLakeCatalogUtil.toCatalogProperties(config)
         val catalog =
-            icebergUtil.createCatalog(
+            gcsDataLakeCatalogUtil.createCatalog(
                 io.airbyte.integrations.destination.gcs_data_lake.spec.DEFAULT_CATALOG_NAME,
                 catalogProperties,
             )

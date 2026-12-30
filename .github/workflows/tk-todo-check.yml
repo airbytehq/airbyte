@@ -18,3 +18,8 @@ jobs:
 
       - name: Check for TK-TODO markers # IGNORE:TK
         uses: aaronsteers/tk-todo-check-action@v1.0.0 # IGNORE:TK
+        with:
+          # The lock file itself contains this action's name.
+          # Need manual exclusion until this action is updated to
+          # natively ignore actions.lock.
+          exclude-patterns: .github/workflows/actions.lock

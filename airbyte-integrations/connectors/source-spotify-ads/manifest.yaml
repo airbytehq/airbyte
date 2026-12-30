@@ -40,7 +40,7 @@ description: >-
 
   OAuth 2.0 credentials (Client ID, Client Secret, Refresh Token)
 
-  Valid Spotify Ad Account ID
+  One or more valid Spotify Ad Account IDs
 
 check:
   type: CheckStream
@@ -58,13 +58,15 @@ definitions:
         type: SimpleRetriever
         requester:
           $ref: "#/definitions/base_requester"
-          path: /ads/v3/ad_accounts/{{ config['ad_account_id'] }}
+          path: /ads/v3/ad_accounts/{{ stream_partition.ad_account_id }}
           http_method: GET
         record_selector:
           type: RecordSelector
           extractor:
             type: DpathExtractor
             field_path: []
+        partition_router:
+          $ref: "#/definitions/ad_account_partition_router"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -78,7 +80,7 @@ definitions:
         type: SimpleRetriever
         requester:
           $ref: "#/definitions/base_requester"
-          path: /ads/v3/ad_accounts/{{ config['ad_account_id'] }}/campaigns
+          path: /ads/v3/ad_accounts/{{ stream_partition.ad_account_id }}/campaigns
           http_method: GET
         record_selector:
           type: RecordSelector
@@ -99,6 +101,14 @@ definitions:
           pagination_strategy:
             type: OffsetIncrement
             page_size: 50
+        partition_router:
+          $ref: "#/definitions/ad_account_partition_router"
+      transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - ad_account_id
+              value: "{{ stream_partition.ad_account_id }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -113,7 +123,7 @@ definitions:
         type: SimpleRetriever
         requester:
           $ref: "#/definitions/base_requester"
-          path: /ads/v3/ad_accounts/{{ config['ad_account_id'] }}/aggregate_reports
+          path: /ads/v3/ad_accounts/{{ stream_partition.parent_slice.ad_account_id }}/aggregate_reports
           http_method: GET
           request_parameters:
             granularity: DAY
@@ -121,12 +131,15 @@ definitions:
             entity_ids: "{{ stream_slice.campaign_id }}"
             entity_ids_type: CAMPAIGN
             fields: "{{ ','.join(config['fields']) }}"
+            report_start: "{{ stream_interval.start_time[:10] }}T00:00:00Z"
+            report_end: "{{ stream_interval.end_time[:10] }}T00:00:00Z"
         record_selector:
           type: RecordSelector
           extractor:
             type: DpathExtractor
             field_path:
               - rows
+          schema_normalization: Default
         paginator:
           type: DefaultPaginator
           page_token_option:
@@ -155,14 +168,6 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ config['start_date'] }}"
           datetime_format: "%Y-%m-%d"
-        start_time_option:
-          type: RequestOption
-          inject_into: request_parameter
-          field_name: report_start
-        end_time_option:
-          type: RequestOption
-          inject_into: request_parameter
-          field_name: report_end
         end_datetime:
           type: MinMaxDatetime
           datetime: "{{ now_utc().strftime('%Y-%m-%d') }}"
@@ -170,6 +175,11 @@ definitions:
         step: P1D
         cursor_granularity: P1D
       transformations:
+        - type: AddFields
+          fields:
+            - path:
+                - ad_account_id
+              value: "{{ stream_partition.parent_slice.ad_account_id }}"
         - type: AddFields
           fields:
             - path:
@@ -197,42 +207,42 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'IMPRESSIONS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - clicks
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'CLICKS')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - spend
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'SPEND') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - ctr
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'CTR') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - reach
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'REACH') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - frequency
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'FREQUENCY') | map(attribute='field_value') | first | default(0)
+                'FREQUENCY') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -241,14 +251,14 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'COMPLETION_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - completes
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'COMPLETES') | map(attribute='field_value') | first | default(0)
+                'COMPLETES') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -257,21 +267,21 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'CONVERSION_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - e_cpm
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'E_CPM') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - e_cpcl
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'E_CPCL')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -279,7 +289,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'FIRST_QUARTILES') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -287,14 +297,14 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'INTENT_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - listeners
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'LISTENERS') | map(attribute='field_value') | first | default(0)
+                'LISTENERS') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -302,7 +312,7 @@ definitions:
                 - midpoints
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
-                'MIDPOINTS') | map(attribute='field_value') | first | default(0)
+                'MIDPOINTS') | map(attribute='field_value') | first | default(None)
                 }}
         - type: AddFields
           fields:
@@ -311,7 +321,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'NEW_LISTENERS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -319,7 +329,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'NEW_LISTENER_CONVERSION_RATE') | map(attribute='field_value') |
-                first | default(0) }}
+                first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -327,7 +337,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'NEW_LISTENER_STREAMS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -335,7 +345,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'OFF_SPOTIFY_IMPRESSIONS') | map(attribute='field_value') |
-                first | default(0) }}
+                first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -343,7 +353,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'PAID_LISTENS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -351,7 +361,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'PAID_LISTENS_FREQUENCY') | map(attribute='field_value') | first
-                | default(0) }}
+                | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -359,28 +369,28 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'PAID_LISTENS_REACH') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - skips
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'SKIPS') |
-                map(attribute='field_value') | first | default(0) }}
+                map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - starts
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'STARTS')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
                 - streams
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'STREAMS')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -388,7 +398,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'STREAMS_PER_NEW_LISTENER') | map(attribute='field_value') |
-                first | default(0) }}
+                first | default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -396,7 +406,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'STREAMS_PER_USER') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -404,7 +414,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'THIRD_QUARTILES') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -412,7 +422,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'VIDEO_VIEWS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -420,7 +430,7 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'VIDEO_EXPANDS') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
@@ -428,14 +438,14 @@ definitions:
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto',
                 'VIDEO_EXPAND_RATE') | map(attribute='field_value') | first |
-                default(0) }}
+                default(None) }}
         - type: AddFields
           fields:
             - path:
                 - unmutes
               value: >-
                 {{ record.stats | selectattr('field_type', 'equalto', 'UNMUTES')
-                | map(attribute='field_value') | first | default(0) }}
+                | map(attribute='field_value') | first | default(None) }}
         - type: RemoveFields
           field_pointers:
             - - stats
@@ -455,6 +465,12 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/campaign_performance"
+  ad_account_partition_router:
+    type: ListPartitionRouter
+    cursor_field: ad_account_id
+    values: >-
+      {{ ((config.get('ad_account_ids') or []) + ([config['ad_account_id']] if
+      config.get('ad_account_id') else [])) | unique | list }}
   base_requester:
     type: HttpRequester
     url_base: https://api-partner.spotify.com
@@ -481,7 +497,6 @@ spec:
       - client_id
       - client_secret
       - refresh_token
-      - ad_account_id
       - start_date
       - fields
     properties:
@@ -507,12 +522,30 @@ spec:
         order: 2
       ad_account_id:
         type: string
-        description: The ID of the Spotify Ad Account you want to sync data from.
+        description: >-
+          The ID of a single Spotify Ad Account to sync data from. To sync
+          several accounts, use Ad Account IDs instead. Set at least one of the
+          two; if both are set, every listed account is synced.
         title: Ad Account ID
         pattern: ^[a-zA-Z0-9\-]+$
         examples:
           - 03561a07-cb0a-4354-b751-88512a6f4d79
         order: 3
+      ad_account_ids:
+        type: array
+        description: >-
+          The IDs of the Spotify Ad Accounts to sync data from. Every account
+          must be accessible with the credentials above. Accounts added to an
+          existing connection sync Campaign Performance only from the last
+          synced day; refresh that stream to backfill them.
+        title: Ad Account IDs
+        items:
+          type: string
+          pattern: ^[a-zA-Z0-9\-]+$
+        examples:
+          - - 03561a07-cb0a-4354-b751-88512a6f4d79
+            - 7b2e1f4a-9c3d-4e5f-8a6b-1c2d3e4f5a6b
+        order: 4
       start_date:
         type: string
         description: The date to start syncing data from, in YYYY-MM-DD format.
@@ -520,7 +553,7 @@ spec:
         pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}$
         examples:
           - "2024-01-01"
-        order: 4
+        order: 5
       fields:
         type: array
         description: >-
@@ -578,7 +611,7 @@ spec:
           - - STREAMS
             - NEW_LISTENERS
             - PAID_LISTENS
-        order: 5
+        order: 6
     additionalProperties: true
 
 metadata:
@@ -615,14 +648,336 @@ schemas:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
-    properties: {}
+    required:
+      - id
+    properties:
+      id:
+        type: string
+      business_id:
+        type:
+          - string
+          - "null"
+      created_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      updated_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      country_code:
+        type:
+          - string
+          - "null"
+      industry:
+        type:
+          - string
+          - "null"
+      website:
+        type:
+          - string
+          - "null"
+      billing_address:
+        type:
+          - object
+          - "null"
+        additionalProperties: true
+        properties:
+          name:
+            type:
+              - string
+              - "null"
+          street:
+            type:
+              - string
+              - "null"
+          city:
+            type:
+              - string
+              - "null"
+          region:
+            type:
+              - string
+              - "null"
+          postal_code:
+            type:
+              - string
+              - "null"
+          region_geo_id:
+            type:
+              - string
+              - "null"
+          tax_region:
+            type:
+              - string
+              - "null"
+      legal_entity_name:
+        type:
+          - string
+          - "null"
+      status:
+        type:
+          - string
+          - "null"
+      status_reason:
+        type:
+          - string
+          - "null"
+      name:
+        type:
+          - string
+          - "null"
+      ad_account_role:
+        type:
+          - string
+          - "null"
+      tax_id:
+        type:
+          - string
+          - "null"
+      tax_ids:
+        type:
+          - array
+          - "null"
+        items:
+          type: object
+          additionalProperties: true
+          properties:
+            id:
+              type:
+                - string
+                - "null"
+            type:
+              type:
+                - string
+                - "null"
+      currency_code:
+        type:
+          - string
+          - "null"
+      test_account_type:
+        type:
+          - string
+          - "null"
   campaigns:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
-    properties: {}
+    required:
+      - id
+    properties:
+      id:
+        type: string
+      ad_account_id:
+        type:
+          - string
+          - "null"
+      name:
+        type:
+          - string
+          - "null"
+      created_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      updated_at:
+        type:
+          - string
+          - "null"
+        format: date-time
+      purchase_order:
+        type:
+          - string
+          - "null"
+      status:
+        type:
+          - string
+          - "null"
+      objective:
+        type:
+          - string
+          - "null"
+      delivery_goal_group:
+        type:
+          - string
+          - "null"
+      delivery:
+        type:
+          - string
+          - "null"
+      derived_status:
+        type:
+          - string
+          - "null"
+      salesforce_sales_order:
+        type:
+          - string
+          - "null"
   campaign_performance:
     type: object
     $schema: http://json-schema.org/draft-07/schema#
     additionalProperties: true
-    properties: {}
+    required:
+      - day
+      - campaign_id
+    properties:
+      day:
+        type: string
+        format: date
+      ad_account_id:
+        type:
+          - string
+          - "null"
+      campaign_id:
+        type: string
+      campaign_name:
+        type:
+          - string
+          - "null"
+      campaign_status:
+        type:
+          - string
+          - "null"
+      entity_id:
+        type:
+          - string
+          - "null"
+      entity_name:
+        type:
+          - string
+          - "null"
+      entity_status:
+        type:
+          - string
+          - "null"
+      impressions:
+        type:
+          - integer
+          - "null"
+      clicks:
+        type:
+          - integer
+          - "null"
+      spend:
+        type:
+          - number
+          - "null"
+      ctr:
+        type:
+          - number
+          - "null"
+      reach:
+        type:
+          - integer
+          - "null"
+      frequency:
+        type:
+          - number
+          - "null"
+      completion_rate:
+        type:
+          - number
+          - "null"
+      completes:
+        type:
+          - integer
+          - "null"
+      conversion_rate:
+        type:
+          - number
+          - "null"
+      e_cpm:
+        type:
+          - number
+          - "null"
+      e_cpcl:
+        type:
+          - number
+          - "null"
+      first_quartiles:
+        type:
+          - integer
+          - "null"
+      intent_rate:
+        type:
+          - number
+          - "null"
+      listeners:
+        type:
+          - integer
+          - "null"
+      midpoints:
+        type:
+          - integer
+          - "null"
+      new_listeners:
+        type:
+          - integer
+          - "null"
+      new_listener_conversion_rate:
+        type:
+          - number
+          - "null"
+      new_listener_streams:
+        type:
+          - number
+          - "null"
+      off_spotify_impressions:
+        type:
+          - integer
+          - "null"
+      paid_listens:
+        type:
+          - integer
+          - "null"
+      paid_listens_frequency:
+        type:
+          - number
+          - "null"
+      paid_listens_reach:
+        type:
+          - integer
+          - "null"
+      skips:
+        type:
+          - integer
+          - "null"
+      starts:
+        type:
+          - integer
+          - "null"
+      streams:
+        type:
+          - integer
+          - "null"
+      streams_per_new_listener:
+        type:
+          - number
+          - "null"
+      streams_per_user:
+        type:
+          - number
+          - "null"
+      third_quartiles:
+        type:
+          - integer
+          - "null"
+      video_views:
+        type:
+          - integer
+          - "null"
+      video_expands:
+        type:
+          - integer
+          - "null"
+      video_expand_rate:
+        type:
+          - number
+          - "null"
+      unmutes:
+        type:
+          - integer
+          - "null"

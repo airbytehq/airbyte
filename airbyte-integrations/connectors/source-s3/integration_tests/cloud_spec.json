@@ -512,7 +512,7 @@
                 "type": "string"
               }
             },
-            "description": "Use for public buckets, or to rely on the default AWS credential chain (instance profile, IRSA, or environment variables).",
+            "description": "Use for public buckets. Airbyte Cloud reads them with anonymous requests. To read a private bucket, use IAM User or IAM Role.",
             "required": ["auth_type"]
           }
         ]
