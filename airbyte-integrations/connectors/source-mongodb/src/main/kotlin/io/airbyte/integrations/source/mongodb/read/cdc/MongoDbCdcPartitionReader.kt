@@ -30,29 +30,12 @@ import io.airbyte.integrations.source.mongodb.read.snapshot.MongoDbStreamStateVa
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.time.Instant
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.NonCancellable
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
-import org.bson.BsonBinaryWriter
 import org.bson.BsonDocument
 import org.bson.BsonTimestamp
 import org.bson.RawBsonDocument
-import org.bson.codecs.BsonDocumentCodec
-import org.bson.codecs.EncoderContext
 import org.bson.conversions.Bson
-import org.bson.io.BasicOutputBuffer
 
 private val log = KotlinLogging.logger {}
 
@@ -65,8 +48,6 @@ private val log = KotlinLogging.logger {}
 class MongoDbCdcPartitionReader(
     sharedState: MongoDbSharedState,
     private val feedBootstrap: GlobalFeedBootstrap,
-    private val prefetchMaxBytes: Int = PREFETCH_MAX_BYTES,
-    private val teardownTimeoutMs: Long = DEFAULT_TEARDOWN_TIMEOUT_MS,
 ) : MongoDbPartitionReaderBase(sharedState, feedBootstrap), UnlimitedTimePartitionReader {
 
     private val configuration: MongoDbSourceConfiguration = sharedState.configuration
@@ -151,7 +132,42 @@ class MongoDbCdcPartitionReader(
             val target: BsonTimestamp = clusterTimeNow()
             val changeStream: ChangeStreamIterable<RawBsonDocument> =
                 openChangeStream().resumeAfter(resumeAfter)
-            drainCursor(changeStream, target)
+            changeStream.cursor().use { cursor ->
+                var emptyPolls = 0
+                while (true) {
+                    currentCoroutineContext().ensureActive()
+                    val event: ChangeStreamDocument<RawBsonDocument>? = cursor.tryNext()
+                    if (event == null) {
+                        // An empty batch is "drained" only once the post-batch token has reached
+                        // the target. Through `mongos` the token is the minimum over the shards
+                        // and an event is held back until every shard has passed it, so an empty
+                        // batch can precede events that are already committed; poll on until the
+                        // idle shard's periodic no-op moves it, within a bound.
+                        resumeToken = cursor.resumeToken
+                        val position: BsonTimestamp? = resumeToken?.let {
+                            MongoDbResumeTokens.timestamp(it)
+                        }
+                        if (position == null || position >= target) break
+                        if (++emptyPolls >= MAX_EMPTY_POLLS) {
+                            log.warn {
+                                "The change stream position ($position) did not reach the " +
+                                    "target ($target) after $emptyPolls empty polls; stopping " +
+                                    "here, the rest is read by the next sync."
+                            }
+                            break
+                        }
+                        continue
+                    }
+                    emptyPolls = 0
+                    if (emit(event)) {
+                        numRecords++
+                        event.namespace?.let { changesByNamespace.merge(it, 1L, Long::plus) }
+                    } else discarded += 1L
+                    resumeToken = event.resumeToken
+                    val clusterTime: BsonTimestamp? = event.clusterTime
+                    if (clusterTime != null && clusterTime > target) break
+                }
+            }
         }
         cdcSyncedUntil =
             Instant.ofEpochSecond(
@@ -169,185 +185,6 @@ class MongoDbCdcPartitionReader(
                                 "${ns.fullName} $n"
                             } +
                             ".")
-        }
-    }
-
-    private sealed interface PolledItem {
-        data class Event(val document: ChangeStreamDocument<RawBsonDocument>, val bytes: Int) :
-            PolledItem
-
-        data class EmptyPoll(val resumeToken: BsonDocument?) : PolledItem
-    }
-
-    /**
-     * Cancellable byte budget for prefetched BSON payloads. The producer suspends once buffered
-     * bytes reach [maxBytes] (always admitting an event when empty so a single document larger than
-     * [maxBytes] still makes progress) and the consumer releases bytes after dequeuing each event.
-     */
-    private class PrefetchByteBudget(private val maxBytes: Int) {
-        private val bufferedBytes = AtomicInteger(0)
-        private val spaceAvailable = Channel<Unit>(Channel.CONFLATED)
-
-        suspend fun acquire(bytes: Int) {
-            val size = bytes.coerceAtLeast(0)
-            if (size == 0) return
-            while (true) {
-                val current = bufferedBytes.get()
-                if (current == 0 || current + size <= maxBytes) {
-                    if (bufferedBytes.compareAndSet(current, current + size)) return
-                } else {
-                    spaceAvailable.receive()
-                }
-            }
-        }
-
-        fun release(bytes: Int) {
-            val size = bytes.coerceAtLeast(0)
-            if (size == 0) return
-            bufferedBytes.addAndGet(-size)
-            spaceAvailable.trySend(Unit)
-        }
-
-        fun close() {
-            spaceAvailable.close()
-        }
-    }
-
-    private fun eventBytes(event: ChangeStreamDocument<RawBsonDocument>): Int {
-        val fullDocBytes = event.fullDocument?.byteBuffer?.remaining() ?: 0
-        val preImageBytes = event.fullDocumentBeforeChange?.byteBuffer?.remaining() ?: 0
-        val keyBytes = bsonDocumentBytes(event.documentKey)
-        val updateDesc = event.updateDescription
-        val updatedFieldsBytes = bsonDocumentBytes(updateDesc?.updatedFields)
-        val removedFieldsBytes = updateDesc?.removedFields?.sumOf { it.length } ?: 0
-        return fullDocBytes + preImageBytes + keyBytes + updatedFieldsBytes + removedFieldsBytes
-    }
-
-    private fun bsonDocumentBytes(doc: BsonDocument?): Int {
-        if (doc == null || doc.isEmpty()) return 0
-        if (doc is RawBsonDocument) return doc.byteBuffer.remaining()
-        val buffer = BasicOutputBuffer()
-        BsonBinaryWriter(buffer).use { writer ->
-            BSON_DOCUMENT_CODEC.encode(writer, doc, EncoderContext.builder().build())
-        }
-        return buffer.size
-    }
-
-    /**
-     * Prefetches change-stream events on [Dispatchers.IO] into a [Channel] bounded by both event
-     * count ([PREFETCH_BUFFER_CAPACITY]) and retained BSON bytes ([prefetchMaxBytes]) so MongoDB
-     * `getMore` round-trips overlap with record conversion and emission without risking heap
-     * exhaustion on large documents. The producer runs on a detached scope and owns the cursor
-     * lifecycle so teardown wait is bounded by [teardownTimeoutMs] even if the sync driver's
-     * blocking socket read ignores thread interruption. [resumeToken] is advanced only on the
-     * consumer side after each event is emitted.
-     */
-    private suspend fun drainCursor(
-        changeStream: ChangeStreamIterable<RawBsonDocument>,
-        target: BsonTimestamp,
-    ) {
-        val channel = Channel<PolledItem>(capacity = PREFETCH_BUFFER_CAPACITY)
-        val budget = PrefetchByteBudget(prefetchMaxBytes)
-        val producerScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val producer =
-            producerScope.launch {
-                try {
-                    changeStream.cursor().use { cursor ->
-                        var emptyPolls = 0
-                        while (isActive) {
-                            val event: ChangeStreamDocument<RawBsonDocument>? =
-                                runInterruptible(Dispatchers.IO) { cursor.tryNext() }
-                            if (event == null) {
-                                val token: BsonDocument? = cursor.resumeToken
-                                channel.send(PolledItem.EmptyPoll(token))
-                                val position: BsonTimestamp? = token?.let {
-                                    MongoDbResumeTokens.timestamp(it)
-                                }
-                                if (position == null || position >= target) break
-                                if (++emptyPolls >= MAX_EMPTY_POLLS) break
-                                continue
-                            }
-                            emptyPolls = 0
-                            val bytes = eventBytes(event)
-                            budget.acquire(bytes)
-                            try {
-                                channel.send(PolledItem.Event(event, bytes))
-                            } catch (e: Throwable) {
-                                budget.release(bytes)
-                                throw e
-                            }
-                            val clusterTime: BsonTimestamp? = event.clusterTime
-                            if (clusterTime != null && clusterTime > target) break
-                        }
-                    }
-                    channel.close()
-                } catch (e: CancellationException) {
-                    channel.close(e)
-                    throw e
-                } catch (e: Throwable) {
-                    channel.close(e)
-                }
-            }
-        try {
-            var emptyPolls = 0
-            for (item in channel) {
-                currentCoroutineContext().ensureActive()
-                when (item) {
-                    is PolledItem.EmptyPoll -> {
-                        // An empty batch is "drained" only once the post-batch token has reached
-                        // the target. Through `mongos` the token is the minimum over the shards
-                        // and an event is held back until every shard has passed it, so an empty
-                        // batch can precede events that are already committed; poll on until the
-                        // idle shard's periodic no-op moves it, within a bound.
-                        resumeToken = item.resumeToken
-                        val position: BsonTimestamp? = resumeToken?.let {
-                            MongoDbResumeTokens.timestamp(it)
-                        }
-                        if (position == null || position >= target) break
-                        if (++emptyPolls >= MAX_EMPTY_POLLS) {
-                            log.warn {
-                                "The change stream position ($position) did not reach the " +
-                                    "target ($target) after $emptyPolls empty polls; stopping " +
-                                    "here, the rest is read by the next sync."
-                            }
-                            break
-                        }
-                    }
-                    is PolledItem.Event -> {
-                        try {
-                            emptyPolls = 0
-                            val event: ChangeStreamDocument<RawBsonDocument> = item.document
-                            if (emit(event)) {
-                                numRecords++
-                                event.namespace?.let {
-                                    changesByNamespace.merge(it, 1L, Long::plus)
-                                }
-                            } else discarded += 1L
-                            resumeToken = event.resumeToken
-                            val clusterTime: BsonTimestamp? = event.clusterTime
-                            if (clusterTime != null && clusterTime > target) break
-                        } finally {
-                            budget.release(item.bytes)
-                        }
-                    }
-                }
-            }
-        } finally {
-            producer.cancel()
-            channel.cancel()
-            budget.close()
-            val joined =
-                withContext(NonCancellable) {
-                    withTimeoutOrNull(teardownTimeoutMs) { producer.join() }
-                }
-            if (joined == null) {
-                log.warn {
-                    "CDC prefetch producer did not stop within ${teardownTimeoutMs}ms " +
-                        "(blocking socket read); returning promptly and letting the producer " +
-                        "close its cursor when the read returns."
-                }
-            }
-            producerScope.cancel()
         }
     }
 
@@ -541,15 +378,8 @@ class MongoDbCdcPartitionReader(
          * minutes trying to fill a 16 MB response on a large oplog.
          */
         const val DEFAULT_CDC_BATCH_SIZE = 1_000
-        /** Number of prefetched change-stream items buffered while emitting the current batch. */
-        const val PREFETCH_BUFFER_CAPACITY = 1_024
-        /** Maximum retained BSON payload bytes (16 MiB) in the prefetch buffer under backpressure. */
-        const val PREFETCH_MAX_BYTES = 16 * 1024 * 1024
         /** Server-side await bound for idle change-stream `getMore` polls. */
         const val DEFAULT_MAX_AWAIT_TIME_MS = 1_000L
-        /** Maximum time teardown waits for a blocked `SocketStream.read()` producer before returning. */
-        const val DEFAULT_TEARDOWN_TIMEOUT_MS = 2_000L
-        private val BSON_DOCUMENT_CODEC = BsonDocumentCodec()
         /** Namespaces listed by name in the start-of-read line before "and N more". */
         const val NAMESPACES_LOGGED = 20
     }

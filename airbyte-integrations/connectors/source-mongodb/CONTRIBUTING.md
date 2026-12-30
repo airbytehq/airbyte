@@ -295,10 +295,9 @@ docker run --rm -v $PWD/secrets:/secrets airbyte/source-mongodb:dev check --conf
   `testStreamAddedToAWarmConnectionIsSnapshottedOnceNotReplayedToo`); with nothing to watch, on a
   cold start, the match names no namespace; watched streams are grouped by database into
   `{ "ns.db": db, "ns.coll": { $in: [...] } }` (with `$or` only across distinct databases) for
-  oplog-level `$match` pushdown; `batchSize` is bounded (`DEFAULT_CDC_BATCH_SIZE`) and events are
-  prefetched asynchronously on `Dispatchers.IO` into a channel bounded by both event count and
-  retained BSON bytes (`PREFETCH_MAX_BYTES`) so `getMore` overlaps with record emission; the cursor
-  carries the comment
+  oplog-level `$match` pushdown; `batchSize` is bounded (`DEFAULT_CDC_BATCH_SIZE`) and
+  `maxAwaitTime` is set explicitly (`DEFAULT_MAX_AWAIT_TIME_MS`) so `getMore` returns promptly;
+  the cursor carries the comment
   `airbyte-source-mongodb` for `currentOp`. **Legacy v2 state is read
   as-is:** `MongoDbCdcState.fromOpaqueStateValue` also understands v2's Debezium offset map
   (`{"state": {<key>: "{\"sec\":..,\"ord\":..,\"resume_token\":\"<token>\"}"}, "schema_enforced": ..}`)

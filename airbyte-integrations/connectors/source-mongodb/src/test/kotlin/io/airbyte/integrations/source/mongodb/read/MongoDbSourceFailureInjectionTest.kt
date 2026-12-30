@@ -4,20 +4,7 @@ package io.airbyte.integrations.source.mongodb.read
 import com.mongodb.client.MongoClient
 import com.mongodb.client.MongoClients
 import com.mongodb.client.model.Filters
-import io.airbyte.cdk.StreamIdentifier
-import io.airbyte.cdk.discover.EmittedField
 import io.airbyte.cdk.output.BufferingOutputConsumer
-import io.airbyte.cdk.output.DataChannelFormat
-import io.airbyte.cdk.output.DataChannelMedium
-import io.airbyte.cdk.read.FeedBootstrap
-import io.airbyte.cdk.read.Global
-import io.airbyte.cdk.read.GlobalFeedBootstrap
-import io.airbyte.cdk.read.PartitionReader
-import io.airbyte.cdk.read.Resource
-import io.airbyte.cdk.read.ResourceType
-import io.airbyte.cdk.read.SocketResource
-import io.airbyte.cdk.read.Stream
-import io.airbyte.cdk.util.Jsons
 import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport
 import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport.CHECKPOINT_INTERVAL_PROPERTY
 import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport.CONNECTOR_APP_NAME
@@ -40,30 +27,13 @@ import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport.withFailPoi
 import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport.withFailingGetMore
 import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport.withProperty
 import io.airbyte.integrations.source.mongodb.MongoDbReadTestSupport.withSnapshotBatchSize
-import io.airbyte.integrations.source.mongodb.config.InvalidCdcCursorPositionBehavior
-import io.airbyte.integrations.source.mongodb.config.MongoDbSourceConfiguration
 import io.airbyte.integrations.source.mongodb.config.MongoDbSourceConfigurationSpecification
-import io.airbyte.integrations.source.mongodb.discover.MongoDbFieldType
-import io.airbyte.integrations.source.mongodb.read.cdc.MongoDbCdcPartitionReader
-import io.airbyte.integrations.source.mongodb.read.cdc.MongoDbCdcState
-import io.airbyte.integrations.source.mongodb.read.record.MongoDbSharedState
 import io.airbyte.integrations.source.mongodb.read.snapshot.MongoDbSnapshotStatus
 import io.airbyte.protocol.models.v0.AirbyteErrorTraceMessage.FailureType
 import io.airbyte.protocol.models.v0.ConfiguredAirbyteCatalog
-import io.airbyte.protocol.models.v0.StreamDescriptor
 import io.airbyte.protocol.models.v0.SyncMode
-import io.mockk.every
-import io.mockk.mockk
-import java.time.Clock
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
-import org.bson.BsonDocument
-import org.bson.BsonString
 import org.bson.Document
 import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.AfterEach
@@ -184,120 +154,6 @@ class MongoDbSourceFailureInjectionTest {
         val resumed: BufferingOutputConsumer = read(config(), catalog, sync1.states())
         Assertions.assertEquals(listOf(1001, 1002, 1003), ids(resumed))
         Assertions.assertNotEquals(token, lastResumeTokenData(resumed))
-    }
-
-    /**
-     * Cancelling [MongoDbCdcPartitionReader] while the real MongoDB driver is blocked inside a
-     * change-stream `getMore` interrupts the polling thread and exits promptly rather than waiting
-     * for the server-side block to expire.
-     */
-    @Test
-    fun testCancellationDuringBlockedChangeStreamGetMoreTerminatesPromptly() {
-        val catalog: ConfiguredAirbyteCatalog = incrementalCatalog()
-        val sync1: BufferingOutputConsumer = read(config(), catalog)
-        val token: String = checkNotNull(lastResumeTokenData(sync1))
-        insert(1001)
-
-        val sep = if ("?" in replicaSet.connectionString) "&" else "?"
-        val taggedUri = "${replicaSet.connectionString}${sep}appName=$CONNECTOR_APP_NAME"
-        MongoClients.create(taggedUri).use { client ->
-            val streamId =
-                StreamIdentifier.from(StreamDescriptor().withNamespace(TEST_DB).withName(PEOPLE))
-            val stream =
-                mockk<Stream>(relaxed = true) {
-                    every { id } returns streamId
-                    every { namespace } returns TEST_DB
-                    every { name } returns PEOPLE
-                    every { schema } returns setOf(EmittedField("_id", MongoDbFieldType.STRING))
-                }
-            val globalFeed = mockk<Global>(relaxed = true) { every { streams } returns listOf(stream) }
-            val priorState =
-                MongoDbCdcState.of(
-                        resumeToken = BsonDocument("_data", BsonString(token)),
-                        schemaEnforced = false,
-                        cdcSyncedUntil = null,
-                        prior = null,
-                    )
-                    .toOpaqueStateValue()
-            val config =
-                mockk<MongoDbSourceConfiguration>(relaxed = true) {
-                    every { databases } returns listOf(TEST_DB)
-                    every { schemaEnforced } returns false
-                    every { invalidCdcCursorPositionBehavior } returns
-                        InvalidCdcCursorPositionBehavior.FAIL_SYNC
-                }
-            val sharedState =
-                mockk<MongoDbSharedState>(relaxed = true) {
-                    every { configuration } returns config
-                    every { this@mockk.client } returns client
-                    every { supportsPreImages } returns false
-                    every { tryAcquireResourcesForReader(any()) } returns
-                        mapOf(
-                            ResourceType.RESOURCE_DB_CONNECTION to mockk<Resource.Acquired>(relaxed = true),
-                            ResourceType.RESOURCE_OUTPUT_SOCKET to
-                                SocketResource.AcquiredSocket(mockk(relaxed = true)),
-                        )
-                }
-            val bootstrap =
-                mockk<GlobalFeedBootstrap>(relaxed = true) {
-                    every { feed } returns globalFeed
-                    every { currentState } returns priorState
-                    every { currentState(stream) } returns
-                        Jsons.readTree("""{"status":"COMPLETE","idType":"OBJECT_ID"}""")
-                    every { dataChannelMedium } returns DataChannelMedium.SOCKET
-                    every { dataChannelFormat } returns DataChannelFormat.PROTOBUF
-                    every { clock } returns Clock.systemUTC()
-                    every { bufferByteSizeThresholdForFlush } returns 1024
-                    every { outputConsumer } returns mockk(relaxed = true)
-                    every { streamProtoRecordConsumers(any()) } returns
-                        mapOf(
-                            streamId to
-                                mockk<FeedBootstrap<Global>.ProtoEfficientStreamRecordConsumer>(
-                                    relaxed = true,
-                                ),
-                        )
-                }
-            val reader = MongoDbCdcPartitionReader(sharedState, bootstrap)
-            Assertions.assertEquals(
-                PartitionReader.TryAcquireResourcesStatus.READY_TO_RUN,
-                reader.tryAcquireResources(),
-            )
-
-            withFailPoint(replicaSet, times(1), blocking("getMore", millis = 20_000)) {
-                runBlocking {
-                    val job = launch(Dispatchers.Default) { reader.run() }
-                    waitForConnectorChangeStreamGetMore()
-                    withTimeout(5_000) { job.cancelAndJoin() }
-                    Assertions.assertTrue(job.isCancelled)
-                }
-            }
-        }
-    }
-
-    /** Polls `$currentOp` until the connector's change-stream `getMore` is active on the server. */
-    private fun waitForConnectorChangeStreamGetMore() {
-        MongoClients.create(replicaSet.connectionString).use { client: MongoClient ->
-            val deadline = System.currentTimeMillis() + 30_000
-            while (System.currentTimeMillis() < deadline) {
-                val running: Boolean =
-                    client
-                        .getDatabase("admin")
-                        .aggregate(
-                            listOf(
-                                Document("\$currentOp", Document("allUsers", true)),
-                                Document(
-                                    "\$match",
-                                    Document("appName", CONNECTOR_APP_NAME)
-                                        .append("command.getMore", Document("\$exists", true)),
-                                ),
-                            ),
-                        )
-                        .first() != null
-                if (running) return
-                Thread.sleep(100)
-            }
-            error("the connector's change-stream getMore never showed up in \$currentOp")
-        }
     }
 
     /**
