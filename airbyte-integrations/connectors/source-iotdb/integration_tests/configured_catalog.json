@@ -1,0 +1,63 @@
+{
+  "streams": [
+    {
+      "stream": {
+        "name": "sensor_reading",
+        "json_schema": {
+          "$schema": "http://json-schema.org/draft-07/schema#",
+          "type": "object",
+          "properties": {
+            "time": {
+              "type": "string",
+              "format": "date-time",
+              "airbyte_type": "timestamp_with_timezone"
+            },
+            "device_id": {
+              "type": ["null", "string"]
+            },
+            "region": {
+              "type": ["null", "string"]
+            },
+            "model": {
+              "type": ["null", "string"]
+            },
+            "temperature": {
+              "type": ["null", "number"]
+            },
+            "humidity": {
+              "type": ["null", "number"]
+            },
+            "active": {
+              "type": ["null", "boolean"]
+            },
+            "note": {
+              "type": ["null", "string"]
+            },
+            "received_at": {
+              "type": ["null", "string"],
+              "format": "date-time",
+              "airbyte_type": "timestamp_with_timezone"
+            },
+            "reading_date": {
+              "type": ["null", "string"],
+              "format": "date"
+            },
+            "payload": {
+              "type": ["null", "string"],
+              "description": "Base64-encoded binary value."
+            }
+          },
+          "required": ["time"]
+        },
+        "supported_sync_modes": ["full_refresh", "incremental"],
+        "source_defined_cursor": true,
+        "default_cursor_field": ["time"],
+        "source_defined_primary_key": [["time"], ["device_id"], ["region"]],
+        "is_resumable": true
+      },
+      "sync_mode": "incremental",
+      "cursor_field": ["time"],
+      "destination_sync_mode": "append"
+    }
+  ]
+}

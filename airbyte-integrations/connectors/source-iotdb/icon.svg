@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-labelledby="title">
+  <title id="title">Apache IoTDB</title>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0b2a3a"/>
+      <stop offset="1" stop-color="#0b7285"/>
+    </linearGradient>
+    <linearGradient id="db" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f8fbff"/>
+      <stop offset="1" stop-color="#b8e7f2"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+  <g fill="none" stroke="#7ce0f5" stroke-width="2" opacity="0.55">
+    <path d="M9 46h10l4-9h10"/>
+    <path d="M9 54h18l5-11h10"/>
+    <path d="M55 18v10h-8"/>
+  </g>
+  <g>
+    <path d="M20 17c0-3 5.4-5 12-5s12 2 12 5v24c0 3-5.4 5-12 5s-12-2-12-5z" fill="url(#db)"/>
+    <ellipse cx="32" cy="17" rx="12" ry="5" fill="#e8f8fc"/>
+    <path d="M20 27c0 2.8 5.4 5 12 5s12-2.2 12-5" fill="none" stroke="#4bb6cd" stroke-width="2"/>
+    <path d="M20 36c0 2.8 5.4 5 12 5s12-2.2 12-5" fill="none" stroke="#4bb6cd" stroke-width="2"/>
+  </g>
+  <g fill="#ffe08a">
+    <circle cx="44" cy="25" r="2"/>
+    <circle cx="49" cy="31" r="1.5"/>
+    <circle cx="44" cy="39" r="1.5"/>
+  </g>
+</svg>
