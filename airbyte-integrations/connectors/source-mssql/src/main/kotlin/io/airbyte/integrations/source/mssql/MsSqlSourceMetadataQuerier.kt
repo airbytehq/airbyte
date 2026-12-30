@@ -77,35 +77,23 @@ class MsSqlSourceMetadataQuerier(
                 }
             }
 
-            val config = base.config as? MsSqlServerSourceConfiguration
-            val cdcConfig =
-                config?.incrementalReplicationConfiguration as? CdcIncrementalConfiguration
-            val serviceName = cdcConfig?.sqlServerAgentServiceName
-            val query =
-                if (serviceName == null) SQL_SERVER_AGENT_SERVICE_QUERY
-                else SQL_SERVER_AGENT_SERVICE_BY_NAME_QUERY
-            base.conn.prepareStatement(query).use { stmt ->
-                if (serviceName != null) {
-                    stmt.setNString(1, serviceName)
-                }
-                stmt.executeQuery().use { rs ->
-                    if (!rs.next()) {
-                        val detail =
-                            if (serviceName == null) {
-                                "SQL Server Agent service is not found. If the service uses a localized name, set SQL Server Agent Service Name in the CDC settings."
-                            } else {
-                                "SQL Server Agent service '$serviceName' is not found. Check that SQL Server Agent Service Name matches the full name in sys.dm_server_services."
-                            }
-                        throw ConfigErrorException(
-                            "$detail CDC requires SQL Server Agent to be running.",
-                        )
+            base.conn.createStatement().use { stmt ->
+                stmt.executeQuery(SQL_SERVER_AGENT_SERVICE_QUERY).use { rs ->
+                    while (rs.next()) {
+                        val filename = rs.getString("filename")?.trim() ?: continue
+                        if (!SQL_SERVER_AGENT_EXECUTABLE.matches(filename)) continue
+
+                        if (rs.getInt("status") != SQL_SERVER_AGENT_RUNNING_STATUS) {
+                            val status = rs.getString("status_desc")
+                            throw ConfigErrorException(
+                                "SQL Server Agent is not running (status: $status). CDC requires SQL Server Agent to be running.",
+                            )
+                        }
+                        return
                     }
-                    if (rs.getInt("status") != SQL_SERVER_AGENT_RUNNING_STATUS) {
-                        val status = rs.getString("status_desc")
-                        throw ConfigErrorException(
-                            "SQL Server Agent is not running (status: $status). CDC requires SQL Server Agent to be running.",
-                        )
-                    }
+                    throw ConfigErrorException(
+                        "SQL Server Agent service is not found. CDC requires SQL Server Agent to be running.",
+                    )
                 }
             }
         } catch (e: SQLException) {
@@ -522,19 +510,17 @@ class MsSqlSourceMetadataQuerier(
 
     companion object {
 
-        // Match the service-name prefix so an instance name such as Agent cannot match.
-        internal const val SQL_SERVER_AGENT_SERVICE_QUERY =
-            "SELECT status, status_desc FROM sys.dm_server_services " +
-                "WHERE servicename LIKE 'SQL Server Agent%' " +
-                "OR servicename LIKE 'SQL Server-Agent%' " +
-                "OR servicename LIKE 'SQL Server  Agent%' " +
-                "OR servicename LIKE N'SQL Server 代理%' " +
-                "OR servicename LIKE 'Agente SQL Server%'"
+        private const val SQL_SERVER_AGENT_SERVICE_QUERY =
+            "SELECT filename, status, status_desc FROM sys.dm_server_services"
 
         private const val SQL_SERVER_AGENT_RUNNING_STATUS = 4
 
-        private const val SQL_SERVER_AGENT_SERVICE_BY_NAME_QUERY =
-            "SELECT status, status_desc FROM sys.dm_server_services WHERE servicename = ?"
+        // Windows service rows can include an instance argument after a quoted or unquoted path.
+        private val SQL_SERVER_AGENT_EXECUTABLE =
+            Regex(
+                """(?:"(?:[^"]*[\\/])?sqlagent(?:\.exe)?"|(?:[^"]*[\\/])?sqlagent(?:\.exe)?)(?:\s+-i\s*(?:"[^"\\/]+"|[^\s"\\/]+))?""",
+                RegexOption.IGNORE_CASE,
+            )
 
         /**
          * SQL Server system schemas that should be excluded from auto-discovery. These schemas

@@ -149,7 +149,6 @@ data class CdcIncrementalConfiguration(
     val initialLoadTimeout: Duration,
     val pollIntervalMs: Int,
     val maxIterationTransactions: Int,
-    val sqlServerAgentServiceName: String? = null,
 ) : IncrementalConfiguration
 
 enum class InvalidCdcCursorPositionBehavior {
@@ -268,9 +267,6 @@ constructor(
                         initialLoadTimeout,
                         pollIntervalMs,
                         maxIterationTransactions,
-                        incrementalSpec.sqlServerAgentServiceName?.trim()?.takeIf {
-                            it.isNotEmpty()
-                        },
                     )
                 }
             }

@@ -393,14 +393,6 @@ class Cdc : IncrementalConfigurationSpecification {
     @JsonSchemaInject(json = """{"order":5, "min": 0, "always_show": true}""")
     var maxIterationTransactions: Int? =
         MsSqlServerSourceConfigurationSpecification.DEFAULT_MAX_ITERATION_TRANSACTIONS
-
-    @JsonProperty("sql_server_agent_service_name")
-    @JsonSchemaTitle("SQL Server Agent Service Name (Advanced)")
-    @JsonPropertyDescription(
-        "Optional. Enter the full SQL Server Agent name shown in sys.dm_server_services, including the instance name, to override automatic detection for CDC.",
-    )
-    @JsonSchemaInject(json = """{"order":6}""")
-    var sqlServerAgentServiceName: String? = null
 }
 
 @ConfigurationProperties("$CONNECTOR_CONFIG_PREFIX.replication_method")
