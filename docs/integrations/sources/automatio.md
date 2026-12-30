@@ -66,6 +66,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject               |
 | ------- | ---------- | -------------------------------------------------------- | --------------------- |
-| 0.1.0   | 2026-12-30 | [PRNUM](https://github.com/airbytehq/airbyte/pull/PRNUM) | New Source: Automatio |
+| 0.1.0   | 2026-12-30 | [94663](https://github.com/airbytehq/airbyte/pull/94663) | New Source: Automatio |
 
 </details>
