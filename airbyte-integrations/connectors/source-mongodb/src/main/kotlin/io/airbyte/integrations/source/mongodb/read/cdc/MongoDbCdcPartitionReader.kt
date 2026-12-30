@@ -29,6 +29,7 @@ import io.airbyte.integrations.source.mongodb.read.record.MongoStringValueCodec
 import io.airbyte.integrations.source.mongodb.read.snapshot.MongoDbStreamStateValue
 import io.github.oshai.kotlinlogging.KotlinLogging
 import java.time.Instant
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import org.bson.BsonDocument
@@ -191,7 +192,8 @@ class MongoDbCdcPartitionReader(
         val changeStream: ChangeStreamIterable<RawBsonDocument> =
             watch()
                 .fullDocument(FullDocument.UPDATE_LOOKUP)
-                .batchSize(Int.MAX_VALUE)
+                .batchSize(DEFAULT_CDC_BATCH_SIZE)
+                .maxAwaitTime(DEFAULT_MAX_AWAIT_TIME_MS, TimeUnit.MILLISECONDS)
                 .comment(STREAM_COMMENT)
         if (sharedState.supportsPreImages) {
             // Legacy `change_streams_update_full_with_pre_image`: deletes carry the pre-image.
@@ -371,6 +373,13 @@ class MongoDbCdcPartitionReader(
          * reached: well past the 10 s periodic no-op that moves an idle shard's position.
          */
         const val MAX_EMPTY_POLLS = 60
+        /**
+         * Bounded change-stream batch size so `getMore` returns promptly instead of blocking for
+         * minutes trying to fill a 16 MB response on a large oplog.
+         */
+        const val DEFAULT_CDC_BATCH_SIZE = 1_000
+        /** Server-side await bound for idle change-stream `getMore` polls. */
+        const val DEFAULT_MAX_AWAIT_TIME_MS = 1_000L
         /** Namespaces listed by name in the start-of-read line before "and N more". */
         const val NAMESPACES_LOGGED = 20
     }
