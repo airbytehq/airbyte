@@ -13,11 +13,11 @@ requested for the marketplace of `region`, in `integration/test_fba_inbound_ship
 import copy
 import json
 import logging
-import re
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
 
+import freezegun
 import pytest
 import yaml
 from components import (
@@ -27,7 +27,6 @@ from components import (
     SellerFeedbackReportsTypeTransformer,
     ValidateMarketplacesShareEndpoint,
 )
-from freezegun import freeze_time
 
 from airbyte_cdk.entrypoint import AirbyteEntrypoint
 from airbyte_cdk.models import ConfiguredAirbyteCatalog, DestinationSyncMode, FailureType, Status, SyncMode
@@ -41,11 +40,14 @@ from airbyte_cdk.sources.declarative.requesters.query_properties.property_select
 from airbyte_cdk.sources.types import StreamSlice
 from airbyte_cdk.test.catalog_builder import ConfiguredAirbyteStreamBuilder
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
+from airbyte_cdk.test.mock_http import HttpMocker
 from airbyte_cdk.utils.traced_exception import AirbyteTracedException
 
 from .conftest import get_source, get_stream_by_name
-from .integration.config import NOW, ConfigBuilder
-from .integration.utils import read_output
+from .integration.config import CONFIG_START_DATE, NOW, ConfigBuilder
+from .integration.request_builder import RequestBuilder
+from .integration.response_builder import build_response
+from .integration.utils import mock_auth, mock_order_items, mock_orders, read_output
 from .integration.utils import source as get_source_with_catalog
 
 
@@ -88,10 +90,6 @@ PRIMARY_KEYS_THAT_NEVER_CHANGE = {
     "FbaInboundShipmentItems": ["ShipmentId", "SellerSKU"],
     "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL": ["AmazonOrderID"],
 }
-
-ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/orders/v0/orders"
-ORDER_ITEMS_URL = re.compile(r"https://sellingpartnerapi-na\.amazon\.com/orders/v0/orders/[^/?]+/orderItems", re.IGNORECASE)
-VENDOR_ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/vendor/orders/v1/purchaseOrders"
 
 
 def _config_builder(region: str = "US", additional_marketplaces: Optional[List[str]] = None, account_type: str = "Seller") -> ConfigBuilder:
@@ -309,6 +307,7 @@ class TestConfig:
         ValidateMarketplacesShareEndpoint().validate(marketplace_ids)
 
 
+@freezegun.freeze_time(NOW.isoformat())
 class TestVendorConnectionCheck:
     """
     The connection check of a Vendor account reads VendorOrders, which takes no marketplace. So the check validates the
@@ -322,26 +321,23 @@ class TestVendorConnectionCheck:
             pytest.param(["CA", "MX"], id="additional_marketplaces"),
         ],
     )
-    @freeze_time(NOW.isoformat())
-    def test_given_vendor_account_when_check_then_only_vendor_orders_are_requested(self, requests_mock, additional_marketplaces):
-        requests_mock.register_uri(
-            "POST",
-            "https://api.amazon.com/auth/o2/token",
-            status_code=200,
-            json={"access_token": "access_token", "expires_in": "3600"},
+    @HttpMocker()
+    def test_given_vendor_account_when_check_then_only_vendor_orders_are_requested(self, additional_marketplaces, http_mocker: HttpMocker):
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        # The first VendorOrders slice spans seven days and takes no marketplace parameter.
+        request = (
+            RequestBuilder.vendor_orders_endpoint()
+            .with_query_params({"changedAfter": CONFIG_START_DATE, "changedBefore": "2023-01-08T00:00:00Z"})
+            .build()
         )
-        # Any other request, such as a report of an additional marketplace, has no mock and would fail the check.
-        vendor_orders_mock = requests_mock.register_uri(
-            "GET", VENDOR_ORDERS_URL, status_code=200, json={"payload": {"orders": [{"purchaseOrderNumber": "PO-1"}]}}
-        )
+        http_mocker.get(request, build_response({"payload": {"orders": [{"purchaseOrderNumber": "PO-1"}]}}, status_code=HTTPStatus.OK))
         source = get_source(_config("US", additional_marketplaces, account_type="Vendor"))
 
         result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
-        assert vendor_orders_mock.called
-        for request in vendor_orders_mock.request_history:
-            assert sorted(parse_qs(urlparse(request.url).query)) == ["changedAfter", "changedBefore"]
+        http_mocker.assert_number_of_calls(request, 1)
 
     def test_given_vendor_account_with_marketplaces_of_another_endpoint_when_check_then_config_error(self):
         source = get_source(_config("US", ["DE"], account_type="Vendor"))
@@ -353,44 +349,11 @@ class TestVendorConnectionCheck:
         assert f"DE ({DE}) is served by the Europe endpoint" in error.value.message
 
 
-def _mock_orders_api(requests_mock):
-    """
-    Mocks the Orders API: every requested marketplace has one order, which has one item. Returns the mocks of the
-    orders and of the order items requests.
-    """
-    requests_mock.register_uri(
-        "POST",
-        "https://api.amazon.com/auth/o2/token",
-        status_code=200,
-        json={"access_token": "access_token", "expires_in": "3600"},
-    )
-
-    def orders_response(request, context):
-        marketplace_ids = parse_qs(urlparse(request.url).query)["MarketplaceIds"][0].split(",")
-        orders = [
-            {"AmazonOrderId": f"order-{marketplace_id}", "MarketplaceId": marketplace_id, "LastUpdateDate": "2023-01-15T00:00:00Z"}
-            for marketplace_id in marketplace_ids
-        ]
-        return {"payload": {"Orders": orders}}
-
-    def order_items_response(request, context):
-        amazon_order_id = urlparse(request.url).path.split("/")[-2]
-        return {"payload": {"AmazonOrderId": amazon_order_id, "OrderItems": [{"OrderItemId": f"item-of-{amazon_order_id}"}]}}
-
-    orders = requests_mock.register_uri("GET", ORDERS_URL, status_code=200, json=orders_response)
-    order_items = requests_mock.register_uri("GET", ORDER_ITEMS_URL, status_code=200, json=order_items_response)
-    return orders, order_items
-
-
-def _requested_marketplace_ids(orders_mock) -> List[str]:
-    """The `MarketplaceIds` parameter of every request sent to the orders endpoint."""
-    return [parse_qs(urlparse(request.url).query)["MarketplaceIds"][0] for request in orders_mock.request_history]
-
-
 def _state(output: EntrypointOutput) -> Dict[str, Any]:
     return output.most_recent_state.stream_state.__dict__
 
 
+@freezegun.freeze_time(NOW.isoformat())
 @pytest.mark.usefixtures("no_requests_cache")
 class TestOrders:
     @pytest.mark.parametrize(
@@ -402,14 +365,19 @@ class TestOrders:
             pytest.param(["CA", "MX"], [US, CA, MX], id="additional_marketplaces"),
         ],
     )
-    @freeze_time(NOW.isoformat())
-    def test_orders_of_every_marketplace_are_requested_at_once(self, requests_mock, additional_marketplaces, expected_marketplace_ids):
-        orders_mock, _ = _mock_orders_api(requests_mock)
+    @HttpMocker()
+    def test_orders_of_every_marketplace_are_requested_at_once(
+        self, additional_marketplaces, expected_marketplace_ids, http_mocker: HttpMocker
+    ):
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        request = mock_orders(http_mocker, expected_marketplace_ids)
 
         output = read_output(_config_builder("US", additional_marketplaces), "Orders", SyncMode.incremental)
 
         # Amazon takes a comma-separated list of marketplaces, so the number of requests does not grow with the marketplaces.
-        assert set(_requested_marketplace_ids(orders_mock)) == {",".join(expected_marketplace_ids)}
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(request, 1)
         assert sorted((record.record.data["AmazonOrderId"], record.record.data["MarketplaceId"]) for record in output.records) == sorted(
             (f"order-{marketplace_id}", marketplace_id) for marketplace_id in expected_marketplace_ids
         )
@@ -426,20 +394,28 @@ class TestOrders:
             pytest.param(["CA"], [US, CA], id="additional_marketplaces"),
         ],
     )
-    @freeze_time(NOW.isoformat())
-    def test_order_items_get_the_marketplace_of_their_order(self, requests_mock, additional_marketplaces, expected_marketplace_ids):
-        _, order_items_mock = _mock_orders_api(requests_mock)
+    @HttpMocker()
+    def test_order_items_get_the_marketplace_of_their_order(
+        self, additional_marketplaces, expected_marketplace_ids, http_mocker: HttpMocker
+    ):
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        orders_request = mock_orders(http_mocker, expected_marketplace_ids)
+        # The only matching item requests contain MaxResultsPerPage and no MarketplaceId.
+        item_requests = [mock_order_items(http_mocker, f"order-{marketplace_id}") for marketplace_id in expected_marketplace_ids]
 
         output = read_output(_config_builder("US", additional_marketplaces), "OrderItems", SyncMode.incremental)
 
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(orders_request, 1)
+        for request in item_requests:
+            http_mocker.assert_number_of_calls(request, 1)
         assert sorted(
             (record.record.data["OrderItemId"], record.record.data["AmazonOrderId"], record.record.data["MarketplaceId"])
             for record in output.records
         ) == sorted(
             (f"item-of-order-{marketplace_id}", f"order-{marketplace_id}", marketplace_id) for marketplace_id in expected_marketplace_ids
         )
-        # getOrderItems takes no marketplace: the marketplace comes from the order, not from the request
-        assert all("MarketplaceId" not in parse_qs(urlparse(request.url).query) for request in order_items_mock.request_history)
 
     @pytest.mark.parametrize("additional_marketplaces", [None, [], ["CA", "MX"]])
     def test_orders_never_keep_a_cursor_per_marketplace(self, additional_marketplaces):
@@ -450,13 +426,18 @@ class TestOrders:
     @pytest.mark.parametrize(
         "additional_marketplaces, expected_marketplace_ids",
         [
-            pytest.param(None, US, id="option_not_set"),
-            pytest.param(["CA", "MX"], f"{US},{CA},{MX}", id="additional_marketplaces"),
+            pytest.param(None, [US], id="option_not_set"),
+            pytest.param(["CA", "MX"], [US, CA, MX], id="additional_marketplaces"),
         ],
     )
-    @freeze_time("2017-02-25T00:00:00Z")
-    def test_connection_check_reads_orders_of_every_marketplace(self, requests_mock, additional_marketplaces, expected_marketplace_ids):
-        orders_mock, _ = _mock_orders_api(requests_mock)
+    @freezegun.freeze_time("2017-02-25T00:00:00Z")
+    @HttpMocker()
+    def test_connection_check_reads_orders_of_every_marketplace(
+        self, additional_marketplaces, expected_marketplace_ids, http_mocker: HttpMocker
+    ):
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        request = mock_orders(http_mocker, expected_marketplace_ids, for_check=True)
         config = _config("US", additional_marketplaces)
         config["replication_start_date"] = "2017-01-25T00:00:00Z"
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
@@ -467,32 +448,31 @@ class TestOrders:
         result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
-        assert _requested_marketplace_ids(orders_mock)[0] == expected_marketplace_ids
+        http_mocker.assert_number_of_calls(request, 1)
 
     @pytest.mark.parametrize(
         "status_code, error_code, expected_message",
         [
-            pytest.param(400, "InvalidInput", "HTTP Status Code: 400", id="invalid_input"),
-            pytest.param(403, "Unauthorized", "HTTP Status Code: 403", id="unauthorized"),
+            pytest.param(HTTPStatus.BAD_REQUEST, "InvalidInput", "HTTP Status Code: 400", id="invalid_input"),
+            pytest.param(HTTPStatus.FORBIDDEN, "Unauthorized", "HTTP Status Code: 403", id="unauthorized"),
         ],
     )
-    @freeze_time("2017-02-25T00:00:00Z")
+    @freezegun.freeze_time("2017-02-25T00:00:00Z")
+    @HttpMocker()
     def test_given_amazon_refuses_the_request_with_the_additional_marketplace_when_check_command_then_connection_status_is_failed(
-        self, requests_mock, tmp_path, status_code, error_code, expected_message
+        self, tmp_path, status_code, error_code, expected_message, http_mocker: HttpMocker
     ):
         """
         Orders are requested for all marketplaces at once, so Amazon answers the whole request with an error when the
         account cannot be read in one of them. Through the entrypoint of the connector, the check then fails: the error
         is not swallowed, and the check does not pass on the marketplace of `region` alone.
         """
-        requests_mock.register_uri(
-            "POST",
-            "https://api.amazon.com/auth/o2/token",
-            status_code=200,
-            json={"access_token": "access_token", "expires_in": "3600"},
-        )
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        # Only the request for both marketplaces can receive this error, including on retries.
+        request = RequestBuilder.orders_check_endpoint([US, CA]).build()
         error = {"code": error_code, "message": "Access to requested resource is denied.", "details": ""}
-        orders_mock = requests_mock.register_uri("GET", ORDERS_URL, status_code=status_code, json={"errors": [error]})
+        http_mocker.get(request, build_response({"errors": [error]}, status_code=status_code))
         config = _config("US", ["CA"])
         config["replication_start_date"] = "2017-01-25T00:00:00Z"
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
@@ -502,8 +482,6 @@ class TestOrders:
         assert connection_status["status"] == "FAILED"
         assert "Stream Orders is not available" in connection_status["message"]
         assert expected_message in connection_status["message"]
-        # The refused request is the one that names the additional marketplace, and no request leaves it out.
-        assert set(_requested_marketplace_ids(orders_mock)) == {f"{US},{CA}"}
 
 
 class TestMarketplaceField:
@@ -866,6 +844,7 @@ def _configured_catalog(
     return ConfiguredAirbyteCatalog(streams=[stream])
 
 
+@freezegun.freeze_time(NOW.isoformat())
 class TestKeyOfOneMarketplaceIsRefused:
     """
     With additional marketplaces, five streams get `marketplaceId` in their primary key. A connection keeps the key it
@@ -953,8 +932,8 @@ class TestKeyOfOneMarketplaceIsRefused:
 
         assert isinstance(router, SinglePartitionRouter)
 
-    @freeze_time(NOW.isoformat())
-    def test_given_stale_key_when_read_then_the_sync_fails_before_any_request(self, requests_mock):
+    @HttpMocker()
+    def test_given_stale_key_when_read_then_the_sync_fails_before_any_request(self, http_mocker: HttpMocker):
         """Through the entrypoint: the sync ends with a configuration error that names the stream, and nothing is requested."""
         stream_name = "GET_MERCHANT_LISTINGS_ALL_DATA"
         config = _config("US", ["CA"])
@@ -966,7 +945,8 @@ class TestKeyOfOneMarketplaceIsRefused:
         assert output.records == []
         assert [error.trace.error.failure_type for error in output.errors] == [FailureType.config_error]
         assert f"The primary key of the stream {stream_name} has changed" in output.errors[0].trace.error.message
-        assert requests_mock.request_history == []
+        # Per-request counts cannot detect an unexpected call to an unregistered endpoint.
+        assert http_mocker._mocker.request_history == []
 
 
 class TestListingsReportOptions:

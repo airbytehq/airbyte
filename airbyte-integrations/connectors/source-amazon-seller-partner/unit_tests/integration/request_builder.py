@@ -6,11 +6,12 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from typing import Any, List, Mapping, Optional, Union
 
 from airbyte_cdk.test.mock_http.request import ANY_QUERY_PARAMS, HttpRequest
 
-from .config import ACCESS_TOKEN, LWA_APP_ID, LWA_CLIENT_SECRET, MARKETPLACE_ID, NOW, REFRESH_TOKEN
+from .config import ACCESS_TOKEN, CONFIG_END_DATE, CONFIG_START_DATE, LWA_APP_ID, LWA_CLIENT_SECRET, MARKETPLACE_ID, NOW, REFRESH_TOKEN
 
 
 class RequestBuilder:
@@ -48,6 +49,30 @@ class RequestBuilder:
     @classmethod
     def download_document_endpoint(cls, url: str) -> RequestBuilder:
         return cls("").with_base_url(url).with_headers(None)
+
+    @classmethod
+    def orders_endpoint(
+        cls, marketplace_ids: List[str], last_updated_after: str = CONFIG_START_DATE, last_updated_before: str = CONFIG_END_DATE
+    ) -> RequestBuilder:
+        return cls("orders/v0/orders").with_query_params(
+            {
+                "MarketplaceIds": ",".join(marketplace_ids),
+                "MaxResultsPerPage": "100",
+                "LastUpdatedAfter": last_updated_after,
+                "LastUpdatedBefore": last_updated_before,
+            }
+        )
+
+    @classmethod
+    def orders_check_endpoint(cls, marketplace_ids: List[str]) -> RequestBuilder:
+        # The connection check reads the first window of the 2017-01-25 to 2017-02-25 replication period.
+        return cls.orders_endpoint(
+            marketplace_ids, last_updated_after="2017-01-25T00:00:00Z", last_updated_before="2017-02-23T23:59:59Z"
+        ).without_amz_date()
+
+    @classmethod
+    def order_items_endpoint(cls, order_id: str) -> RequestBuilder:
+        return cls(f"orders/v0/orders/{order_id}/orderItems").with_query_params({"MaxResultsPerPage": "100"})
 
     @classmethod
     def vendor_direct_fulfillment_shipping_endpoint(cls) -> RequestBuilder:
@@ -100,6 +125,10 @@ class RequestBuilder:
 
     def _url(self) -> str:
         return f"{self._base_url}/{self._resource}" if self._resource else self._base_url
+
+    def with_amz_date(self, instant: datetime) -> RequestBuilder:
+        self._headers["x-amz-date"] = instant.strftime("%Y%m%dT%H%M%SZ")
+        return self
 
     def without_amz_date(self) -> RequestBuilder:
         if isinstance(self._headers, dict) and "x-amz-date" in self._headers:

@@ -15,14 +15,17 @@ that stream does.
 import json
 import re
 import threading
+from contextlib import contextmanager
 from datetime import datetime
-from typing import Any, Callable, Dict, List, Mapping, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from airbyte_cdk.sources.declarative.interpolation.interpolated_string import InterpolatedString
 from airbyte_cdk.sources.declarative.parsers.manifest_reference_resolver import ManifestReferenceResolver
+from airbyte_cdk.test.mock_http import HttpMocker
 
 from .config import ACCESS_TOKEN, TIME_FORMAT
+from .utils import mock_auth
 
 
 AUTH_URL = "https://api.amazon.com/auth/o2/token"
@@ -83,7 +86,7 @@ class _Refused(Exception):
 
 class FakeSellingPartnerApi:
     """
-    Registers a response for every endpoint of the connector on a `requests_mock` mocker.
+    Serves a whole connection through the integration tests' `HttpMocker`.
 
     Every period that is requested has data: an orders request returns one order per marketplace, any other request one
     record, and a report is done as soon as it is created. The date a record was last updated is the end of the period
@@ -114,7 +117,6 @@ class FakeSellingPartnerApi:
 
     def __init__(
         self,
-        requests_mock: Any,
         report_documents: Mapping[str, Tuple[str, List[str], List[str]]],
         marketplace_ids: List[str],
         throttled: bool = False,
@@ -144,37 +146,49 @@ class FakeSellingPartnerApi:
         self.other_reports: List[Dict[str, Any]] = []
         self.other_reports_read: List[str] = []
 
+    @contextmanager
+    def mock(self) -> Iterator[None]:
+        """
+        Use a fresh mocker for each sync. A test can read several connections, and a refused catalog must make
+        no requests at all, including authentication. Count actual token calls alongside the other operations.
+
+        HttpMocker accepts fixed responses. A report ID, its document and the next page of orders depend on the
+        incoming request, so register those callbacks on its backing mocker, as for compressed report downloads.
+        """
+        with HttpMocker() as http_mocker:
+            mock_auth(http_mocker)
+            callbacks = http_mocker._mocker
+            self._register_endpoints(callbacks)
+            yield
+            for index, request in enumerate(callbacks.request_history):
+                if request.url == AUTH_URL:
+                    self.http_requests.insert(index, json.dumps({"operation": "token"}))
+            assert len(self.http_requests) == len(callbacks.request_history)
+
+    def _register_endpoints(self, callbacks: Any) -> None:
         def path(pattern: str) -> re.Pattern:
             return re.compile(re.escape(SP_API_URL) + pattern + r"(\?.*)?$")
 
-        requests_mock.post(AUTH_URL, json=self._issue_token)
-        requests_mock.post(f"{REPORTS_URL}/reports", json=self._answer("createReport", self._create_report, status_code=202))
-        requests_mock.get(f"{REPORTS_URL}/reports", json=self._answer("getReports", self._get_reports))
-        requests_mock.get(path(r"/reports/2021-06-30/reports/[^/?]+"), json=self._answer("getReport", self._get_report))
-        requests_mock.get(path(r"/reports/2021-06-30/documents/[^/?]+"), json=self._answer("getReportDocument", self._get_report_document))
-        requests_mock.get(re.compile(re.escape(DOCUMENTS_URL) + "/"), text=self._download_document)
-        requests_mock.get(f"{SP_API_URL}/orders/v0/orders", json=self._answer("getOrders", self._get_orders))
-        requests_mock.get(path(r"/orders/v0/orders/[^/?]+/orderItems"), json=self._answer("getOrderItems", self._get_order_items))
-        requests_mock.get(
+        callbacks.post(f"{REPORTS_URL}/reports", json=self._answer("createReport", self._create_report, status_code=202))
+        callbacks.get(f"{REPORTS_URL}/reports", json=self._answer("getReports", self._get_reports))
+        callbacks.get(path(r"/reports/2021-06-30/reports/[^/?]+"), json=self._answer("getReport", self._get_report))
+        callbacks.get(path(r"/reports/2021-06-30/documents/[^/?]+"), json=self._answer("getReportDocument", self._get_report_document))
+        callbacks.get(re.compile(re.escape(DOCUMENTS_URL) + "/"), text=self._download_document)
+        callbacks.get(f"{SP_API_URL}/orders/v0/orders", json=self._answer("getOrders", self._get_orders))
+        callbacks.get(path(r"/orders/v0/orders/[^/?]+/orderItems"), json=self._answer("getOrderItems", self._get_order_items))
+        callbacks.get(
             f"{SP_API_URL}/finances/v0/financialEventGroups",
             json=self._answer("listFinancialEventGroups", self._list_financial_event_groups),
         )
-        requests_mock.get(
-            f"{SP_API_URL}/finances/v0/financialEvents", json=self._answer("listFinancialEvents", self._list_financial_events)
-        )
-        requests_mock.get(f"{SP_API_URL}/fba/inbound/v0/shipments", json=self._answer("getShipments", self._get_shipments))
-        requests_mock.get(path(r"/fba/inbound/v0/shipments/[^/?]+/items"), json=self._answer("getShipmentItems", self._get_shipment_items))
+        callbacks.get(f"{SP_API_URL}/finances/v0/financialEvents", json=self._answer("listFinancialEvents", self._list_financial_events))
+        callbacks.get(f"{SP_API_URL}/fba/inbound/v0/shipments", json=self._answer("getShipments", self._get_shipments))
+        callbacks.get(path(r"/fba/inbound/v0/shipments/[^/?]+/items"), json=self._answer("getShipmentItems", self._get_shipment_items))
         for operation, resource, records_field in (
             ("getPurchaseOrders", "vendor/orders/v1/purchaseOrders", "orders"),
             ("getPurchaseOrdersStatus", "vendor/orders/v1/purchaseOrdersStatus", "ordersStatus"),
             ("getShippingLabels", "vendor/directFulfillment/shipping/v1/shippingLabels", "shippingLabels"),
         ):
-            requests_mock.get(f"{SP_API_URL}/{resource}", json=self._answer(operation, self._get_vendor_records(operation, records_field)))
-
-    def _issue_token(self, request: Any, context: Any) -> Dict[str, Any]:
-        with self._lock:
-            self.http_requests.append(json.dumps({"operation": "token"}))
-        return {"access_token": ACCESS_TOKEN, "expires_in": 3600}
+            callbacks.get(f"{SP_API_URL}/{resource}", json=self._answer(operation, self._get_vendor_records(operation, records_field)))
 
     def request_of(self, record: Mapping[str, Any]) -> Mapping[str, Any]:
         """

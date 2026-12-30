@@ -9,20 +9,19 @@ as they are. A source has these streams only with the `include_non_amazon_orders
 """
 
 import logging
-import re
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from urllib.parse import parse_qs, urlparse
 
+import freezegun
 import pytest
 import yaml
-from freezegun import freeze_time
 
 from airbyte_cdk.models import Status, SyncMode
+from airbyte_cdk.test.mock_http import HttpMocker
 
 from .conftest import get_source, get_stream_by_name
 from .integration.config import NOW, ConfigBuilder
-from .integration.utils import read_output
+from .integration.utils import mock_auth, mock_order_items, mock_orders, read_output
 
 
 logger = logging.getLogger("airbyte")
@@ -34,9 +33,6 @@ CA = "A2EUQ1WTGCTBG2"
 NON_AMAZON_US = "A2ZV50J4W1RKNI"
 
 NON_AMAZON_STREAMS = ["NonAmazonOrders", "NonAmazonOrderItems"]
-
-ORDERS_URL = "https://sellingpartnerapi-na.amazon.com/orders/v0/orders"
-ORDER_ITEMS_URL = re.compile(r"https://sellingpartnerapi-na\.amazon\.com/orders/v0/orders/[^/?]+/orderItems", re.IGNORECASE)
 
 
 def _config_builder(
@@ -69,50 +65,6 @@ def _config(
 def _stream_names(config: Dict[str, Any]) -> List[str]:
     source = get_source(config)
     return [stream.name for stream in source.streams(source._config)]
-
-
-def _mock_orders_api(requests_mock, orders_per_marketplace: int = 1, order_item_id: Optional[str] = None, items_per_order: int = 1):
-    """
-    Mocks the Orders API: every requested marketplace has one order, or `orders_per_marketplace`, and every order has
-    one item, or `items_per_order`. The items are named after their order, unless Amazon gives all of them the same
-    `order_item_id`. Returns the mocks of the orders and of the order items requests.
-    """
-    requests_mock.register_uri(
-        "POST",
-        "https://api.amazon.com/auth/o2/token",
-        status_code=200,
-        json={"access_token": "access_token", "expires_in": "3600"},
-    )
-
-    def orders_response(request, context):
-        marketplace_ids = parse_qs(urlparse(request.url).query)["MarketplaceIds"][0].split(",")
-        orders = [
-            {
-                "AmazonOrderId": f"order-{marketplace_id}" + (f"-{number}" if number else ""),
-                "MarketplaceId": marketplace_id,
-                "LastUpdateDate": "2023-01-15T00:00:00Z",
-            }
-            for marketplace_id in marketplace_ids
-            for number in range(orders_per_marketplace)
-        ]
-        return {"payload": {"Orders": orders}}
-
-    def order_items_response(request, context):
-        amazon_order_id = urlparse(request.url).path.split("/")[-2]
-        items = [
-            {"OrderItemId": order_item_id or f"item-of-{amazon_order_id}" + (f"-{number}" if number else ""), "SellerSKU": f"sku-{number}"}
-            for number in range(items_per_order)
-        ]
-        return {"payload": {"AmazonOrderId": amazon_order_id, "OrderItems": items}}
-
-    orders = requests_mock.register_uri("GET", ORDERS_URL, status_code=200, json=orders_response)
-    order_items = requests_mock.register_uri("GET", ORDER_ITEMS_URL, status_code=200, json=order_items_response)
-    return orders, order_items
-
-
-def _requested_marketplace_ids(orders_mock) -> List[str]:
-    """The `MarketplaceIds` parameter of every request sent to the orders endpoint."""
-    return [parse_qs(urlparse(request.url).query)["MarketplaceIds"][0] for request in orders_mock.request_history]
 
 
 class TestAvailability:
@@ -206,6 +158,7 @@ class TestAvailability:
 
 
 @pytest.mark.usefixtures("no_requests_cache")
+@freezegun.freeze_time(NOW.isoformat())
 class TestRead:
     @pytest.mark.parametrize(
         "region, additional_marketplaces",
@@ -215,13 +168,16 @@ class TestRead:
             pytest.param("CA", ["US"], id="us_as_additional_marketplace"),
         ],
     )
-    @freeze_time(NOW.isoformat())
-    def test_non_amazon_orders_request_the_non_amazon_marketplace_only(self, requests_mock, region, additional_marketplaces):
-        orders_mock, _ = _mock_orders_api(requests_mock)
+    @HttpMocker()
+    def test_non_amazon_orders_request_the_non_amazon_marketplace_only(self, http_mocker: HttpMocker, region, additional_marketplaces):
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        orders = mock_orders(http_mocker, [NON_AMAZON_US])
 
         output = read_output(_config_builder(region, additional_marketplaces), "NonAmazonOrders", SyncMode.incremental)
 
-        assert set(_requested_marketplace_ids(orders_mock)) == {NON_AMAZON_US}
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(orders, 1)
         assert [(record.record.data["AmazonOrderId"], record.record.data["MarketplaceId"]) for record in output.records] == [
             (f"order-{NON_AMAZON_US}", NON_AMAZON_US)
         ]
@@ -230,46 +186,62 @@ class TestRead:
         assert state.stream_descriptor.name == "NonAmazonOrders"
         assert "LastUpdateDate" in state.stream_state.__dict__
 
-    @freeze_time(NOW.isoformat())
-    def test_non_amazon_order_items_belong_to_non_amazon_orders(self, requests_mock):
-        orders_mock, _ = _mock_orders_api(requests_mock)
+    @HttpMocker()
+    def test_non_amazon_order_items_belong_to_non_amazon_orders(self, http_mocker: HttpMocker):
+        mock_auth(http_mocker)
+        orders = mock_orders(http_mocker, [NON_AMAZON_US])
+        items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}")
 
         output = read_output(_config_builder("US", ["CA"]), "NonAmazonOrderItems", SyncMode.incremental)
 
         # The parent stream is NonAmazonOrders: the orders of the Amazon marketplaces are not requested.
-        assert set(_requested_marketplace_ids(orders_mock)) == {NON_AMAZON_US}
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(orders, 1)
+        http_mocker.assert_number_of_calls(items, 1)
         assert [
             (record.record.data["OrderItemId"], record.record.data["AmazonOrderId"], record.record.data["MarketplaceId"])
             for record in output.records
         ] == [(f"item-of-order-{NON_AMAZON_US}", f"order-{NON_AMAZON_US}", NON_AMAZON_US)]
 
-    @freeze_time(NOW.isoformat())
-    def test_given_amazon_returns_the_same_order_item_id_for_every_order_then_the_items_have_different_keys(self, requests_mock):
+    @HttpMocker()
+    def test_given_amazon_returns_the_same_order_item_id_for_every_order_then_the_items_have_different_keys(self, http_mocker: HttpMocker):
         """
         The items of Non-Amazon orders can have the OrderItemId "0". A destination that deduplicates keeps one row per
         primary key, so the items of two such orders must not have the same one.
         """
-        _mock_orders_api(requests_mock, orders_per_marketplace=2, order_item_id="0")
+        mock_auth(http_mocker)
+        orders = mock_orders(http_mocker, [NON_AMAZON_US], orders_per_marketplace=2)
+        first_items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}", order_item_id="0")
+        second_items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}-1", order_item_id="0")
         primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
 
         output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
 
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(orders, 1)
+        http_mocker.assert_number_of_calls(first_items, 1)
+        http_mocker.assert_number_of_calls(second_items, 1)
         assert [record.record.data["OrderItemId"] for record in output.records] == ["0", "0"]
         keys = [tuple(record.record.data[field] for (field,) in primary_key) for record in output.records]
         assert sorted(keys) == [(f"order-{NON_AMAZON_US}", "0"), (f"order-{NON_AMAZON_US}-1", "0")]
 
-    @freeze_time(NOW.isoformat())
-    def test_given_two_items_with_the_same_order_item_id_in_one_order_then_they_share_the_key(self, requests_mock):
+    @HttpMocker()
+    def test_given_two_items_with_the_same_order_item_id_in_one_order_then_they_share_the_key(self, http_mocker: HttpMocker):
         """
         The limit of the key of NonAmazonOrderItems, which the docs name: it tells the items of different orders apart,
         not two items of the same order that both have the OrderItemId "0". Both are emitted, and a destination that
         deduplicates keeps one of them. Whether Amazon returns such an order is not known.
         """
-        _mock_orders_api(requests_mock, order_item_id="0", items_per_order=2)
+        mock_auth(http_mocker)
+        orders = mock_orders(http_mocker, [NON_AMAZON_US])
+        items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}", order_item_id="0", items_per_order=2)
         primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
 
         output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
 
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(orders, 1)
+        http_mocker.assert_number_of_calls(items, 1)
         assert [record.record.data["SellerSKU"] for record in output.records] == ["sku-0", "sku-1"]
         keys = [tuple(record.record.data[field] for (field,) in primary_key) for record in output.records]
         assert keys == [(f"order-{NON_AMAZON_US}", "0"), (f"order-{NON_AMAZON_US}", "0")]
@@ -277,25 +249,34 @@ class TestRead:
     @pytest.mark.parametrize(
         "stream_name, additional_marketplaces, expected_marketplace_ids",
         [
-            pytest.param("Orders", None, US, id="orders"),
-            pytest.param("Orders", ["CA"], f"{US},{CA}", id="orders_with_additional_marketplaces"),
-            pytest.param("OrderItems", None, US, id="order_items"),
+            pytest.param("Orders", None, [US], id="orders"),
+            pytest.param("Orders", ["CA"], [US, CA], id="orders_with_additional_marketplaces"),
+            pytest.param("OrderItems", None, [US], id="order_items"),
         ],
     )
-    @freeze_time(NOW.isoformat())
+    @HttpMocker()
     def test_orders_never_request_the_non_amazon_marketplace(
-        self, requests_mock, stream_name, additional_marketplaces, expected_marketplace_ids
+        self, http_mocker: HttpMocker, stream_name, additional_marketplaces, expected_marketplace_ids
     ):
-        orders_mock, _ = _mock_orders_api(requests_mock)
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        orders = mock_orders(http_mocker, expected_marketplace_ids)
+        items = mock_order_items(http_mocker, f"order-{US}") if stream_name == "OrderItems" else None
 
         output = read_output(_config_builder("US", additional_marketplaces), stream_name, SyncMode.incremental)
 
-        assert set(_requested_marketplace_ids(orders_mock)) == {expected_marketplace_ids}
+        assert output.errors == []
+        http_mocker.assert_number_of_calls(orders, 1)
+        if items is not None:
+            http_mocker.assert_number_of_calls(items, 1)
+        assert len(output.records) == len(expected_marketplace_ids)
         assert all(record.record.data["MarketplaceId"] != NON_AMAZON_US for record in output.records)
 
-    @freeze_time("2017-02-25T00:00:00Z")
-    def test_connection_check_does_not_request_the_non_amazon_marketplace(self, requests_mock):
-        orders_mock, _ = _mock_orders_api(requests_mock)
+    @freezegun.freeze_time("2017-02-25T00:00:00Z")
+    @HttpMocker()
+    def test_connection_check_does_not_request_the_non_amazon_marketplace(self, http_mocker: HttpMocker):
+        mock_auth(http_mocker)
+        orders = mock_orders(http_mocker, [US], for_check=True)
         config = _config("US")
         config["replication_start_date"] = "2017-01-25T00:00:00Z"
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
@@ -305,4 +286,4 @@ class TestRead:
         result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
-        assert set(_requested_marketplace_ids(orders_mock)) == {US}
+        http_mocker.assert_number_of_calls(orders, 1)

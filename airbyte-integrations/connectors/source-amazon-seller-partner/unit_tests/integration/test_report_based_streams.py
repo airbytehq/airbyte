@@ -7,24 +7,21 @@ import gzip
 import json
 from enum import Enum
 from http import HTTPStatus
-from pathlib import Path
 from typing import List, Optional
 
 import freezegun
 import pendulum
 import pytest
 import requests_mock
-import yaml
 
 from airbyte_cdk.models import AirbyteStateMessage, FailureType, Level, SyncMode
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
-from airbyte_cdk.test.mock_http import HttpMocker, HttpResponse
+from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest, HttpResponse
 from airbyte_cdk.test.mock_http.matcher import HttpRequestMatcher
 from airbyte_cdk.test.state_builder import StateBuilder
 
 from ..conftest import get_source
 from .config import CONFIG_END_DATE, CONFIG_START_DATE, MARKETPLACE_ID, NOW, ConfigBuilder
-from .fake_selling_partner_api import FakeSellingPartnerApi, report_documents
 from .request_builder import RequestBuilder
 from .response_builder import build_response, response_with_status
 from .utils import assert_message_in_log_output, config, find_template, get_stream_by_name, mock_auth, read_output
@@ -2460,7 +2457,8 @@ class TestAdditionalMarketplaces:
         report_suffix: str = "",
         processing_status: ReportProcessingStatus = ReportProcessingStatus.DONE,
         document: Optional[str] = None,
-    ) -> None:
+        request_time: pendulum.DateTime = NOW,
+    ) -> HttpRequest:
         """
         Mocks a report from its creation to its download. The report is identified by the marketplace it is requested for,
         and by `report_suffix` when a test requests more than one report for a marketplace. A report that is not DONE has
@@ -2470,22 +2468,20 @@ class TestAdditionalMarketplaces:
         report_id = f"report-{marketplace}"
         report_document_id = f"document-{marketplace}"
         document_download_url = f"https://test.com/download/{marketplace}"
-        http_mocker.post(
-            _create_report_request(stream_name).with_body(create_report_request_body).build(),
-            _create_report_response(report_id),
-        )
+        create_request = _create_report_request(stream_name).with_body(create_report_request_body).with_amz_date(request_time).build()
+        http_mocker.post(create_request, _create_report_response(report_id))
         if processing_status != ReportProcessingStatus.DONE:
             http_mocker.get(
-                _check_report_status_request(report_id).build(),
+                _check_report_status_request(report_id).with_amz_date(request_time).build(),
                 _check_report_status_response(stream_name, processing_status=processing_status),
             )
-            return
+            return create_request
         http_mocker.get(
-            _check_report_status_request(report_id).build(),
+            _check_report_status_request(report_id).with_amz_date(request_time).build(),
             _check_report_status_response(stream_name, report_document_id=report_document_id),
         )
         http_mocker.get(
-            _get_document_download_url_request(report_document_id).build(),
+            _get_document_download_url_request(report_document_id).with_amz_date(request_time).build(),
             _get_document_download_url_response(document_download_url, report_document_id),
         )
         if document is None:
@@ -2493,6 +2489,7 @@ class TestAdditionalMarketplaces:
         else:
             document_response = HttpResponse(body=document, status_code=HTTPStatus.OK)
         http_mocker.get(_download_document_request(document_download_url).build(), document_response)
+        return create_request
 
     @staticmethod
     def _mock_auth_and_report_lookup(http_mocker: HttpMocker) -> None:
@@ -2709,27 +2706,26 @@ class TestAdditionalMarketplaces:
         assert periods[self.ca_marketplace_id] == [(own_cursor, CONFIG_END_DATE)]
         assert periods.get(mx_marketplace_id, []) in ([], [(CONFIG_END_DATE, CONFIG_END_DATE)])
 
-    def _reports_requested_for_an_added_marketplace(
+    def _assert_reports_for_an_added_marketplace(
         self,
-        requests_mock_,
+        http_mocker: HttpMocker,
         stream_name: str,
         cursor_field: str,
         cursor: str,
         now: str,
+        periods: list[tuple[str, str]],
         end_date: Optional[str] = None,
         lookback_hours: Optional[int] = None,
-    ) -> dict:
+        allow_no_reports: bool = False,
+    ) -> None:
         """
         Reads a stream of a US source that has synced CA and now adds MX, on `now`. The marketplaces it has synced, and
         the cursor they share, are at `cursor`, and the state has the `lookback_window` the CDK saves. `lookback_hours`
-        is the Report Stream Lookback Window of the source. Returns the periods of the reports the stream creates, by
-        marketplace and in the order of time. Amazon is the fake of the tests of whole connections, which answers a
-        request of any period.
+        is the Report Stream Lookback Window of the source. Only the expected periods for each marketplace have
+        responses. Count each create request so a repeated period cannot replace a missing one.
         """
         mx_marketplace_id = "A1AM78C64UM0Y8"
         marketplace_ids = [self.us_marketplace_id, self.ca_marketplace_id, mx_marketplace_id]
-        manifest = yaml.safe_load((Path(__file__).parent.parent.parent / "manifest.yaml").read_text())
-        api = FakeSellingPartnerApi(requests_mock_, report_documents(manifest), marketplace_ids)
         per_marketplace_state = {
             "use_global_cursor": False,
             "states": [
@@ -2747,21 +2743,43 @@ class TestAdditionalMarketplaces:
         else:
             del config_builder.build()["replication_end_date"]
 
+        listings = stream_name == "GET_MERCHANT_LISTINGS_DATA"
+        requests = []
+        for marketplace_id in marketplace_ids:
+            for start, end in periods:
+                body = {
+                    "reportType": stream_name,
+                    "marketplaceIds": [marketplace_id],
+                    "dataStartTime": start,
+                    "dataEndTime": end,
+                    "reportOptions": {"preferredReportDocumentLocale": "en_US"} if listings else {"asinGranularity": "PARENT"},
+                }
+                requests.append(
+                    self._mock_report(
+                        http_mocker,
+                        stream_name,
+                        body,
+                        report_suffix=f"-{start[:10]}",
+                        request_time=pendulum.parse(now),
+                        document=self.listings_document if listings else None,
+                        data_format="csv" if listings else "json",
+                    )
+                )
+        mock_auth(http_mocker)
         with freezegun.freeze_time(now):
             output = self._read(
                 stream_name, config_builder, state=StateBuilder().with_stream_state(stream_name, per_marketplace_state).build()
             )
 
         assert output.errors == []
-        periods: dict = dict.fromkeys(marketplace_ids, ())
-        for request in api.requests:
-            assert request["operation"] == "createReport"
-            (marketplace_id,) = request["marketplaceIds"]
-            periods[marketplace_id] += ((request["dataStartTime"], request["dataEndTime"]),)
-        return {marketplace_id: tuple(sorted(requested)) for marketplace_id, requested in periods.items()}
+        # At a fixed end date the CDK either skips all three marketplaces or reads the same day for all three.
+        calls = 0 if allow_no_reports and not output.records else 1
+        for request in requests:
+            http_mocker.assert_number_of_calls(request, calls)
 
+    @HttpMocker()
     def test_given_no_lookback_setting_when_marketplace_added_then_it_is_requested_with_the_lookback_of_the_stream(
-        self, requests_mock
+        self, http_mocker: HttpMocker
     ) -> None:
         """
         An added marketplace starts at the cursor the marketplaces share, and from there it is requested as the others
@@ -2769,30 +2787,38 @@ class TestAdditionalMarketplaces:
         Window is not set, so the first report of the added marketplace starts a day before the shared cursor. The
         `lookback_window` of the state, the seconds the sync before ran, adds nothing to that.
         """
-        periods = self._reports_requested_for_an_added_marketplace(
-            requests_mock, "GET_MERCHANT_LISTINGS_DATA", "dataEndTime", cursor="2024-06-21T00:00:00Z", now="2024-06-21T00:00:00Z"
+        self._assert_reports_for_an_added_marketplace(
+            http_mocker,
+            "GET_MERCHANT_LISTINGS_DATA",
+            "dataEndTime",
+            cursor="2024-06-21T00:00:00Z",
+            now="2024-06-21T00:00:00Z",
+            periods=[("2024-06-20T00:00:00Z", "2024-06-21T00:00:00Z")],
         )
 
-        assert periods == dict.fromkeys(periods, (("2024-06-20T00:00:00Z", "2024-06-21T00:00:00Z"),))
-
-    def test_given_daily_report_at_the_end_date_when_marketplace_added_then_at_most_the_day_of_the_shared_cursor_is_requested(
-        self, requests_mock
-    ) -> None:
+    def test_given_daily_report_at_the_end_date_when_marketplace_added_then_at_most_the_day_of_the_shared_cursor_is_requested(self) -> None:
         """
         A daily report stream requests whole days. With the marketplaces at a fixed End Date, the added marketplace is
         requested as they are: not at all, or for the day of the shared cursor, which depends on the version of the
         CDK, with one marketplace as well. No earlier day is requested for it.
         """
         end_date = "2024-06-15T23:59:59Z"
-        periods = self._reports_requested_for_an_added_marketplace(
-            requests_mock, "GET_SALES_AND_TRAFFIC_REPORT", "queryEndDate", cursor=end_date, now="2024-06-25T00:00:00Z", end_date=end_date
-        )
+        # A context manager allows zero calls. The decorator requires every mock to be used.
+        with HttpMocker() as http_mocker:
+            self._assert_reports_for_an_added_marketplace(
+                http_mocker,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                "queryEndDate",
+                cursor=end_date,
+                now="2024-06-25T00:00:00Z",
+                end_date=end_date,
+                periods=[("2024-06-15T00:00:00Z", end_date)],
+                allow_no_reports=True,
+            )
 
-        assert len(set(periods.values())) == 1
-        assert set(periods.values()) <= {(), (("2024-06-15T00:00:00Z", end_date),)}
-
+    @HttpMocker()
     def test_given_lookback_setting_and_daily_report_at_the_end_date_when_marketplace_added_then_the_days_of_the_lookback_are_requested(
-        self, requests_mock
+        self, http_mocker: HttpMocker
     ) -> None:
         """
         The Report Stream Lookback Window of the source applies to an added marketplace as to the others, also at a
@@ -2801,21 +2827,19 @@ class TestAdditionalMarketplaces:
         `lookback_window` of the state adds nothing to it.
         """
         end_date = "2024-06-15T23:59:59Z"
-        periods = self._reports_requested_for_an_added_marketplace(
-            requests_mock,
+        self._assert_reports_for_an_added_marketplace(
+            http_mocker,
             "GET_SALES_AND_TRAFFIC_REPORT",
             "queryEndDate",
             cursor=end_date,
             now="2024-06-25T00:00:00Z",
             end_date=end_date,
             lookback_hours=48,
+            periods=[
+                ("2024-06-13T00:00:00Z", "2024-06-13T23:59:59Z"),
+                ("2024-06-14T00:00:00Z", "2024-06-14T23:59:59Z"),
+            ],
         )
-
-        days_of_the_lookback = (
-            ("2024-06-13T00:00:00Z", "2024-06-13T23:59:59Z"),
-            ("2024-06-14T00:00:00Z", "2024-06-14T23:59:59Z"),
-        )
-        assert periods == dict.fromkeys(periods, days_of_the_lookback)
 
     @HttpMocker()
     def test_given_state_of_first_sync_when_read_again_then_every_marketplace_continues_from_its_cursor(
@@ -2967,8 +2991,9 @@ class TestAdditionalMarketplaces:
         }
 
     @pytest.mark.parametrize("additional_marketplaces", [[], ["CA"]], ids=["one_marketplace", "additional_marketplaces"])
+    @HttpMocker()
     def test_given_cursor_in_the_middle_of_a_month_when_read_monthly_sales_and_traffic_then_periods_start_on_the_day_of_the_cursor(
-        self, requests_mock, additional_marketplaces: List[str]
+        self, http_mocker: HttpMocker, additional_marketplaces: List[str]
     ) -> None:
         """
         The monthly Sales and Traffic stream advances one month from the day of its cursor, not from the first day of a
@@ -2976,10 +3001,9 @@ class TestAdditionalMarketplaces:
         expands a request of this report to whole calendar months, so these two requests both contain July. The stream
         has done this since it exists, with one marketplace as well. The test holds the requests it really sends.
         """
+        http_mocker.clear_all_matchers()
         stream_name = "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH"
         marketplace_ids = [self.us_marketplace_id, *([self.ca_marketplace_id] if additional_marketplaces else [])]
-        manifest = yaml.safe_load((Path(__file__).parent.parent.parent / "manifest.yaml").read_text())
-        api = FakeSellingPartnerApi(requests_mock, report_documents(manifest), marketplace_ids)
         cursor = {"queryEndDate": "2024-06-20T00:00:00Z"}
         state = (
             {
@@ -2993,17 +3017,36 @@ class TestAdditionalMarketplaces:
         config_builder = config().with_additional_marketplaces(additional_marketplaces) if additional_marketplaces else config()
         del config_builder.build()["replication_end_date"]
 
-        with freezegun.freeze_time("2024-07-26T00:00:00Z"):
+        now = pendulum.datetime(2024, 7, 26)
+        periods = [
+            ("2024-06-20T00:00:00Z", "2024-07-19T23:59:59Z"),
+            ("2024-07-20T00:00:00Z", "2024-07-26T00:00:00Z"),
+        ]
+        requests = []
+        for marketplace_id in marketplace_ids:
+            for start, end in periods:
+                body = {
+                    "reportType": "GET_SALES_AND_TRAFFIC_REPORT",
+                    "marketplaceIds": [marketplace_id],
+                    "dataStartTime": start,
+                    "dataEndTime": end,
+                    "reportOptions": {"dateGranularity": "MONTH", "asinGranularity": "PARENT"},
+                }
+                requests.append(
+                    self._mock_report(
+                        http_mocker, body["reportType"], body, data_format="json", report_suffix=f"-{start[:10]}", request_time=now
+                    )
+                )
+        mock_auth(http_mocker)
+        if not additional_marketplaces:
+            http_mocker.get(_get_reports_request().with_amz_date(now).build(), _get_reports_response())
+
+        with freezegun.freeze_time(now.isoformat()):
             output = self._read(stream_name, config_builder, state=StateBuilder().with_stream_state(stream_name, state).build())
 
         assert output.errors == []
-        periods: dict = dict.fromkeys(marketplace_ids, ())
-        for request in api.requests:
-            (marketplace_id,) = request["marketplaceIds"]
-            periods[marketplace_id] += ((request["dataStartTime"], request["dataEndTime"]),)
-        assert {marketplace_id: sorted(requested) for marketplace_id, requested in periods.items()} == dict.fromkeys(
-            marketplace_ids, [("2024-06-20T00:00:00Z", "2024-07-19T23:59:59Z"), ("2024-07-20T00:00:00Z", "2024-07-26T00:00:00Z")]
-        )
+        for request in requests:
+            http_mocker.assert_number_of_calls(request, 1)
 
     @pytest.mark.parametrize(
         "stream_name, additional_marketplaces, cancelled_marketplace, fields_of_the_response, expected_warnings",

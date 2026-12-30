@@ -619,7 +619,6 @@ class Sync:
 
 
 def _sync(
-    requests_mock: Any,
     connection: Connection,
     state: Optional[List[Dict[str, Any]]] = None,
     at: pendulum.DateTime = NOW,
@@ -635,8 +634,8 @@ def _sync(
     saved, which the connection has until its schema is refreshed. `amazon` is what Amazon does differently in this
     sync, see `FakeSellingPartnerApi`.
     """
-    with freezegun.freeze_time(at.isoformat()):
-        api = FakeSellingPartnerApi(requests_mock, _report_documents(), MARKETPLACES_OF_THE_ACCOUNT, throttled=throttled, **amazon)
+    api = FakeSellingPartnerApi(_report_documents(), MARKETPLACES_OF_THE_ACCOUNT, throttled=throttled, **amazon)
+    with freezegun.freeze_time(at.isoformat()), api.mock():
         api.other_reports.extend(other_reports or [])
         streams = _streams(connection)
         if catalog_saved_by_7_0_6:
@@ -693,6 +692,7 @@ def _reports_amazon_lists(first_sync: Sync, several_marketplaces: bool) -> List[
     return [{"reportId": report_id, **report} for report_id, report in sorted(reports.items())]
 
 
+@pytest.mark.usefixtures("no_requests_cache")
 class _ExistingConnection:
     """
     The tests of one connection that existed before this version. A subclass names the connection and tells who has
@@ -702,10 +702,6 @@ class _ExistingConnection:
     connection: Connection
     # The additional marketplaces the source had when this version saved the state. None if 7.0.6 has saved the state.
     state_saved_with_marketplaces: Optional[Tuple[str, ...]] = None
-
-    @pytest.fixture(autouse=True)
-    def _selling_partner_api(self, requests_mock: Any, no_requests_cache: None) -> None:
-        self._requests_mock = requests_mock
 
     def _key(self, sync_name: str) -> Tuple[Any, ...]:
         return (self.connection, self.state_saved_with_marketplaces, sync_name)
@@ -718,7 +714,7 @@ class _ExistingConnection:
         # for schema changes at most once a day, or once in 15 minutes on Airbyte Cloud. It has no new streams yet.
         streams = tuple(name for name in _streams(self.connection) if name in _streams_of_7_0_6(self.connection.account_type))
         connection = Connection(self.connection.account_type, self.state_saved_with_marketplaces, selected_streams=streams)
-        return _once((connection, "sync that saved the state"), lambda: _sync(self._requests_mock, connection, at=SAVED_AT)).state_messages
+        return _once((connection, "sync that saved the state"), lambda: _sync(connection, at=SAVED_AT)).state_messages
 
     @property
     def streams_with_new_column(self) -> List[str]:
@@ -726,11 +722,11 @@ class _ExistingConnection:
 
     def first_sync(self) -> Sync:
         """The sync of the connection without any state: every stream reads from the start date."""
-        return _once((self.connection, "first sync"), lambda: _sync(self._requests_mock, self.connection))
+        return _once((self.connection, "first sync"), lambda: _sync(self.connection))
 
     def sync_with_state_kept(self) -> Sync:
         """The sync with "Backfill new or renamed columns" off: every stream gets its saved state."""
-        return _once(self._key("state kept"), lambda: _sync(self._requests_mock, self.connection, self.saved_state))
+        return _once(self._key("state kept"), lambda: _sync(self.connection, self.saved_state))
 
     def sync_with_state_removed(self) -> Sync:
         """
@@ -741,7 +737,7 @@ class _ExistingConnection:
         def sync() -> Sync:
             state = _without_state_of(self.saved_state, self.streams_with_new_column)
             other_reports = _reports_amazon_lists(self.first_sync(), several_marketplaces=bool(self.connection.additional_marketplaces))
-            return _sync(self._requests_mock, self.connection, state, other_reports=other_reports)
+            return _sync(self.connection, state, other_reports=other_reports)
 
         return _once(self._key("state removed"), sync)
 
@@ -749,7 +745,7 @@ class _ExistingConnection:
         """The sync with the saved state before the schema of the connection is refreshed: it has the catalog of 7.0.6."""
         return _once(
             self._key("catalog saved by 7.0.6"),
-            lambda: _sync(self._requests_mock, self.connection, self.saved_state, catalog_saved_by_7_0_6=True),
+            lambda: _sync(self.connection, self.saved_state, catalog_saved_by_7_0_6=True),
         )
 
     def continues_from_saved_state(self, stream_name: str) -> bool:
@@ -957,7 +953,7 @@ class _SellerConnection(_ExistingConnection):
         pages = 3
         page_tokens = [None, *(f"page-{page}" for page in range(2, pages + 1))]
 
-        sync = _sync(self._requests_mock, connection, pages=pages)
+        sync = _sync(connection, pages=pages)
 
         assert sync.errors == []
         assert sync.completed_streams == sync.stream_names
@@ -1009,7 +1005,7 @@ class _SellerConnectionWithSeveralMarketplaces(_SellerConnection):
         refused_stream, refused_marketplace = "GET_MERCHANT_LISTINGS_ALL_DATA", self.connection.marketplace_ids[-1]
         assert len(self.connection.marketplace_ids) > 1 and refused_stream in _streams(self.connection)
 
-        sync = _sync(self._requests_mock, self.connection, reports_with_other_column_names=((refused_stream, refused_marketplace),))
+        sync = _sync(self.connection, reports_with_other_column_names=((refused_stream, refused_marketplace),))
 
         assert len(sync.errors) >= 1
         assert any(
@@ -1055,7 +1051,7 @@ class TestSeller(_SellerConnection):
         connection = Connection("Seller", selected_streams=self.SOME_STREAMS)
         state = _without_state_of(self.saved_state, self.streams_with_new_column, how)
 
-        sync = _sync(self._requests_mock, connection, state)
+        sync = _sync(connection, state)
 
         assert sync.errors == []
         assert sync.streams_with_output == sorted(self.SOME_STREAMS)
@@ -1070,7 +1066,7 @@ class TestSeller(_SellerConnection):
         connection = Connection("Seller", selected_streams=self.SOME_STREAMS)
         state = _without_state_of(self.saved_state, self.streams_with_new_column)
 
-        sync = _sync(self._requests_mock, connection, state, throttled=True)
+        sync = _sync(connection, state, throttled=True)
 
         assert sync.errors == []
         for name in self.SOME_STREAMS:

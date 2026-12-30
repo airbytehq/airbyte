@@ -14,7 +14,7 @@ from airbyte_cdk.sources.declarative.yaml_declarative_source import YamlDeclarat
 from airbyte_cdk.sources.streams import Stream
 from airbyte_cdk.test.catalog_builder import CatalogBuilder
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput, read
-from airbyte_cdk.test.mock_http import HttpMocker
+from airbyte_cdk.test.mock_http import HttpMocker, HttpRequest
 from airbyte_cdk.test.state_builder import StateBuilder
 from airbyte_cdk.test.utils.data import get_unit_test_folder
 
@@ -81,6 +81,39 @@ def find_template(resource: str, execution_folder: str, template_format: Optiona
 def mock_auth(http_mocker: HttpMocker) -> None:
     response_body = {"access_token": ACCESS_TOKEN, "expires_in": 3600, "token_type": "bearer"}
     http_mocker.post(RequestBuilder.auth_endpoint().build(), build_response(response_body, status_code=HTTPStatus.OK))
+
+
+def mock_orders(
+    http_mocker: HttpMocker, marketplace_ids: List[str], *, orders_per_marketplace: int = 1, for_check: bool = False
+) -> HttpRequest:
+    """Register only the expected marketplace filter and return the request for call-count assertions."""
+    endpoint = RequestBuilder.orders_check_endpoint(marketplace_ids) if for_check else RequestBuilder.orders_endpoint(marketplace_ids)
+    request = endpoint.build()
+    orders = [
+        {
+            "AmazonOrderId": f"order-{marketplace_id}" + (f"-{number}" if number else ""),
+            "MarketplaceId": marketplace_id,
+            "LastUpdateDate": "2023-01-15T00:00:00Z",
+        }
+        for marketplace_id in marketplace_ids
+        for number in range(orders_per_marketplace)
+    ]
+    http_mocker.get(request, build_response({"payload": {"Orders": orders}}, status_code=HTTPStatus.OK))
+    return request
+
+
+def mock_order_items(
+    http_mocker: HttpMocker, order_id: str, *, order_item_id: Optional[str] = None, items_per_order: int = 1
+) -> HttpRequest:
+    """The item response deliberately omits MarketplaceId, which comes from the parent order."""
+    request = RequestBuilder.order_items_endpoint(order_id).build()
+    items = [
+        {"OrderItemId": order_item_id or f"item-of-{order_id}" + (f"-{number}" if number else ""), "SellerSKU": f"sku-{number}"}
+        for number in range(items_per_order)
+    ]
+    body = {"payload": {"AmazonOrderId": order_id, "OrderItems": items}}
+    http_mocker.get(request, build_response(body, status_code=HTTPStatus.OK))
+    return request
 
 
 def assert_message_in_log_output(message: str, entrypoint_output: EntrypointOutput, log_level: Optional[Level] = Level.WARN) -> None:
