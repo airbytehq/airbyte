@@ -199,6 +199,12 @@ definitions:
             response_filters:
               - $ref: "#/definitions/refused"
               - $ref: "#/definitions/too_many"
+              # An outage first: the CDK takes the first filter that matches, and
+              # such an answer can carry `success: false` too.
+              - type: HttpResponseFilter
+                action: RETRY
+                http_codes: [502, 503, 504]
+                error_message: Automatio is temporarily unavailable; retrying.
               # The API reached a verdict about this one page.
               - type: HttpResponseFilter
                 action: IGNORE

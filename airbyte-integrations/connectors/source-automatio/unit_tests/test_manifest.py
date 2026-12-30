@@ -134,6 +134,17 @@ def test_a_page_that_cannot_be_read_is_left_out_and_logged(requests_mock, status
     assert len(requests_mock.request_history) == 2
 
 
+@pytest.mark.parametrize("status", [502, 503, 504])
+def test_an_outage_retries_the_page_instead_of_leaving_it_out(requests_mock, status):
+    outage = {"status_code": status, "json": {"success": False, "error": "Service unavailable"}}
+    requests_mock.post(PAGE, [outage, {"json": _page}])
+    output = _read("pages", {**CONFIG, "urls": ["https://a.example/"]})
+
+    assert not output.errors
+    assert [r["requested_url"] for r in _records(output)] == ["https://a.example/"]
+    assert len(requests_mock.request_history) == 2
+
+
 def test_tasks_follow_the_cursor(requests_mock):
     requests_mock.get(
         JOBS,
