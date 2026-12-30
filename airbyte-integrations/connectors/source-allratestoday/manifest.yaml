@@ -62,11 +62,12 @@ streams:
       type: SimpleRetriever
       requester:
         $ref: "#/definitions/requester"
-        path: "/central-bank/{{ stream_partition['bank'] | trim | lower }}/latest"
+        path: "/central-bank/{{ stream_partition['bank'] }}/latest"
       partition_router:
         type: ListPartitionRouter
         cursor_field: bank
-        values: "{{ config.get('banks') or ['ecb'] }}"
+        # Codes are case-insensitive, so ECB and ecb must become one request.
+        values: "{{ (config.get('banks') or ['ecb']) | map('lower') | unique | list }}"
       record_selector:
         type: RecordSelector
         extractor:
