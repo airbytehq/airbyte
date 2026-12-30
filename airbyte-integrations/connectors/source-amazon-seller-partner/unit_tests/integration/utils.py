@@ -4,9 +4,10 @@
 
 
 import json
+from contextlib import contextmanager
 from http import HTTPStatus
 from pathlib import Path
-from typing import Any, List, Mapping, Optional
+from typing import Any, Iterator, List, Mapping, Optional
 from unittest.mock import Mock
 
 from airbyte_cdk.models import AirbyteStateMessage, ConfiguredAirbyteCatalog, Level, SyncMode
@@ -78,16 +79,38 @@ def find_template(resource: str, execution_folder: str, template_format: Optiona
             return template_file.read()
 
 
+@contextmanager
+def assert_only_mocked_requests(http_mocker: HttpMocker) -> Iterator[None]:
+    """Check every request during a read or check, including token requests.
+
+    clear_all_matchers() drops the CDK matchers but the adapter keeps its history and responses. The adapter
+    records each attempt and stops at the first match. A request with no response or a response from a previous
+    case adds a history entry without incrementing any current matcher. Counting matches also avoids parsing the
+    form-encoded token request as a JSON report body.
+    """
+    history = http_mocker._mocker.request_history
+    start = len(history)
+    matchers = list(http_mocker._get_matchers())
+    before = sum(matcher.actual_number_of_matches for matcher in matchers)
+    yield
+    sent = history[start:]
+    matched = sum(matcher.actual_number_of_matches for matcher in matchers) - before
+    assert matched == len(sent), f"Matched {matched} of {len(sent)} requests in this case: {[(r.method, r.url) for r in sent]}"
+
+
 def mock_auth(http_mocker: HttpMocker) -> None:
     response_body = {"access_token": ACCESS_TOKEN, "expires_in": 3600, "token_type": "bearer"}
     http_mocker.post(RequestBuilder.auth_endpoint().build(), build_response(response_body, status_code=HTTPStatus.OK))
 
 
 def mock_orders(
-    http_mocker: HttpMocker, marketplace_ids: List[str], *, orders_per_marketplace: int = 1, for_check: bool = False
+    http_mocker: HttpMocker, marketplace_ids: List[str], *, orders_per_marketplace: int = 1, check_window: Optional[tuple[str, str]] = None
 ) -> HttpRequest:
     """Register only the expected marketplace filter and return the request for call-count assertions."""
-    endpoint = RequestBuilder.orders_check_endpoint(marketplace_ids) if for_check else RequestBuilder.orders_endpoint(marketplace_ids)
+    if check_window is None:
+        endpoint = RequestBuilder.orders_endpoint(marketplace_ids)
+    else:
+        endpoint = RequestBuilder.orders_endpoint(marketplace_ids, *check_window).without_amz_date()
     request = endpoint.build()
     orders = [
         {

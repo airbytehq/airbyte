@@ -24,7 +24,15 @@ from ..conftest import get_source
 from .config import CONFIG_END_DATE, CONFIG_START_DATE, MARKETPLACE_ID, NOW, ConfigBuilder
 from .request_builder import RequestBuilder
 from .response_builder import build_response, response_with_status
-from .utils import assert_message_in_log_output, config, find_template, get_stream_by_name, mock_auth, read_output
+from .utils import (
+    assert_message_in_log_output,
+    assert_only_mocked_requests,
+    config,
+    find_template,
+    get_stream_by_name,
+    mock_auth,
+    read_output,
+)
 
 
 _DOCUMENT_DOWNLOAD_URL = "https://test.com/download"
@@ -2766,7 +2774,7 @@ class TestAdditionalMarketplaces:
                     )
                 )
         mock_auth(http_mocker)
-        with freezegun.freeze_time(now):
+        with freezegun.freeze_time(now), assert_only_mocked_requests(http_mocker):
             output = self._read(
                 stream_name, config_builder, state=StateBuilder().with_stream_state(stream_name, per_marketplace_state).build()
             )
@@ -2996,19 +3004,20 @@ class TestAdditionalMarketplaces:
         self, http_mocker: HttpMocker, additional_marketplaces: List[str]
     ) -> None:
         """
-        The monthly Sales and Traffic stream advances one month from the day of its cursor, not from the first day of a
-        month: with a cursor of June 20 it requests June 20 to July 19 and then July 20 to the time of the sync. Amazon
-        expands a request of this report to whole calendar months, so these two requests both contain July. The stream
-        has done this since it exists, with one marketplace as well. The test holds the requests it really sends.
+        With a US cursor of June 20 the stream requests June 20 to July 19 and July 20 to the time of the sync.
+        Amazon expands the requests to whole calendar months, so both contain July. When configured, CA starts
+        one month earlier and also requests May 20 to June 19. Those 31 days distinguish a month from a 30-day step.
         """
         http_mocker.clear_all_matchers()
         stream_name = "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH"
-        marketplace_ids = [self.us_marketplace_id, *([self.ca_marketplace_id] if additional_marketplaces else [])]
         cursor = {"queryEndDate": "2024-06-20T00:00:00Z"}
         state = (
             {
                 "use_global_cursor": False,
-                "states": [{"partition": {"marketplace_id": marketplace_id}, "cursor": cursor} for marketplace_id in marketplace_ids],
+                "states": [
+                    {"partition": {"marketplace_id": self.us_marketplace_id}, "cursor": cursor},
+                    {"partition": {"marketplace_id": self.ca_marketplace_id}, "cursor": {"queryEndDate": "2024-05-20T00:00:00Z"}},
+                ],
                 "state": cursor,
             }
             if additional_marketplaces
@@ -3022,9 +3031,12 @@ class TestAdditionalMarketplaces:
             ("2024-06-20T00:00:00Z", "2024-07-19T23:59:59Z"),
             ("2024-07-20T00:00:00Z", "2024-07-26T00:00:00Z"),
         ]
+        periods_by_marketplace = {self.us_marketplace_id: periods}
+        if additional_marketplaces:
+            periods_by_marketplace[self.ca_marketplace_id] = [("2024-05-20T00:00:00Z", "2024-06-19T23:59:59Z"), *periods]
         requests = []
-        for marketplace_id in marketplace_ids:
-            for start, end in periods:
+        for marketplace_id, expected_periods in periods_by_marketplace.items():
+            for start, end in expected_periods:
                 body = {
                     "reportType": "GET_SALES_AND_TRAFFIC_REPORT",
                     "marketplaceIds": [marketplace_id],
@@ -3041,7 +3053,7 @@ class TestAdditionalMarketplaces:
         if not additional_marketplaces:
             http_mocker.get(_get_reports_request().with_amz_date(now).build(), _get_reports_response())
 
-        with freezegun.freeze_time(now.isoformat()):
+        with freezegun.freeze_time(now.isoformat()), assert_only_mocked_requests(http_mocker):
             output = self._read(stream_name, config_builder, state=StateBuilder().with_stream_state(stream_name, state).build())
 
         assert output.errors == []

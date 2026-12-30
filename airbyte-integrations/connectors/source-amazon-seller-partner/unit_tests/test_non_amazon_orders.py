@@ -21,7 +21,7 @@ from airbyte_cdk.test.mock_http import HttpMocker
 
 from .conftest import get_source, get_stream_by_name
 from .integration.config import NOW, ConfigBuilder
-from .integration.utils import mock_auth, mock_order_items, mock_orders, read_output
+from .integration.utils import assert_only_mocked_requests, mock_auth, mock_order_items, mock_orders, read_output
 
 
 logger = logging.getLogger("airbyte")
@@ -157,8 +157,8 @@ class TestAvailability:
         }
 
 
-@pytest.mark.usefixtures("no_requests_cache")
 @freezegun.freeze_time(NOW.isoformat())
+@pytest.mark.usefixtures("no_requests_cache")
 class TestRead:
     @pytest.mark.parametrize(
         "region, additional_marketplaces",
@@ -169,12 +169,13 @@ class TestRead:
         ],
     )
     @HttpMocker()
-    def test_non_amazon_orders_request_the_non_amazon_marketplace_only(self, http_mocker: HttpMocker, region, additional_marketplaces):
+    def test_non_amazon_orders_request_the_non_amazon_marketplace_only(self, region, additional_marketplaces, http_mocker: HttpMocker):
         http_mocker.clear_all_matchers()
         mock_auth(http_mocker)
         orders = mock_orders(http_mocker, [NON_AMAZON_US])
 
-        output = read_output(_config_builder(region, additional_marketplaces), "NonAmazonOrders", SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder(region, additional_marketplaces), "NonAmazonOrders", SyncMode.incremental)
 
         assert output.errors == []
         http_mocker.assert_number_of_calls(orders, 1)
@@ -192,7 +193,8 @@ class TestRead:
         orders = mock_orders(http_mocker, [NON_AMAZON_US])
         items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}")
 
-        output = read_output(_config_builder("US", ["CA"]), "NonAmazonOrderItems", SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder("US", ["CA"]), "NonAmazonOrderItems", SyncMode.incremental)
 
         # The parent stream is NonAmazonOrders: the orders of the Amazon marketplaces are not requested.
         assert output.errors == []
@@ -215,7 +217,8 @@ class TestRead:
         second_items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}-1", order_item_id="0")
         primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
 
-        output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
 
         assert output.errors == []
         http_mocker.assert_number_of_calls(orders, 1)
@@ -237,7 +240,8 @@ class TestRead:
         items = mock_order_items(http_mocker, f"order-{NON_AMAZON_US}", order_item_id="0", items_per_order=2)
         primary_key = get_stream_by_name("NonAmazonOrderItems", _config("US")).as_airbyte_stream().source_defined_primary_key
 
-        output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder("US"), "NonAmazonOrderItems", SyncMode.incremental)
 
         assert output.errors == []
         http_mocker.assert_number_of_calls(orders, 1)
@@ -256,14 +260,15 @@ class TestRead:
     )
     @HttpMocker()
     def test_orders_never_request_the_non_amazon_marketplace(
-        self, http_mocker: HttpMocker, stream_name, additional_marketplaces, expected_marketplace_ids
+        self, stream_name, additional_marketplaces, expected_marketplace_ids, http_mocker: HttpMocker
     ):
         http_mocker.clear_all_matchers()
         mock_auth(http_mocker)
         orders = mock_orders(http_mocker, expected_marketplace_ids)
         items = mock_order_items(http_mocker, f"order-{US}") if stream_name == "OrderItems" else None
 
-        output = read_output(_config_builder("US", additional_marketplaces), stream_name, SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder("US", additional_marketplaces), stream_name, SyncMode.incremental)
 
         assert output.errors == []
         http_mocker.assert_number_of_calls(orders, 1)
@@ -276,14 +281,15 @@ class TestRead:
     @HttpMocker()
     def test_connection_check_does_not_request_the_non_amazon_marketplace(self, http_mocker: HttpMocker):
         mock_auth(http_mocker)
-        orders = mock_orders(http_mocker, [US], for_check=True)
         config = _config("US")
         config["replication_start_date"] = "2017-01-25T00:00:00Z"
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
+        orders = mock_orders(http_mocker, [US], check_window=(config["replication_start_date"], "2017-02-23T23:59:59Z"))
         source = get_source(config)
 
         # The check reads Orders, also with the option on: an account without Non-Amazon orders passes it as before.
-        result = source.check(logger, source._config)
+        with assert_only_mocked_requests(http_mocker):
+            result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
         http_mocker.assert_number_of_calls(orders, 1)

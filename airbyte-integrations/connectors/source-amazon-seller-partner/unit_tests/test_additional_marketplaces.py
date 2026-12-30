@@ -47,7 +47,7 @@ from .conftest import get_source, get_stream_by_name
 from .integration.config import CONFIG_START_DATE, NOW, ConfigBuilder
 from .integration.request_builder import RequestBuilder
 from .integration.response_builder import build_response
-from .integration.utils import mock_auth, mock_order_items, mock_orders, read_output
+from .integration.utils import assert_only_mocked_requests, mock_auth, mock_order_items, mock_orders, read_output
 from .integration.utils import source as get_source_with_catalog
 
 
@@ -334,7 +334,8 @@ class TestVendorConnectionCheck:
         http_mocker.get(request, build_response({"payload": {"orders": [{"purchaseOrderNumber": "PO-1"}]}}, status_code=HTTPStatus.OK))
         source = get_source(_config("US", additional_marketplaces, account_type="Vendor"))
 
-        result = source.check(logger, source._config)
+        with assert_only_mocked_requests(http_mocker):
+            result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
         http_mocker.assert_number_of_calls(request, 1)
@@ -356,6 +357,9 @@ def _state(output: EntrypointOutput) -> Dict[str, Any]:
 @freezegun.freeze_time(NOW.isoformat())
 @pytest.mark.usefixtures("no_requests_cache")
 class TestOrders:
+    # The first 30 days of the connection check's 2017-01-25 to 2017-02-25 replication period.
+    check_window = ("2017-01-25T00:00:00Z", "2017-02-23T23:59:59Z")
+
     @pytest.mark.parametrize(
         "additional_marketplaces, expected_marketplace_ids",
         [
@@ -373,7 +377,8 @@ class TestOrders:
         mock_auth(http_mocker)
         request = mock_orders(http_mocker, expected_marketplace_ids)
 
-        output = read_output(_config_builder("US", additional_marketplaces), "Orders", SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder("US", additional_marketplaces), "Orders", SyncMode.incremental)
 
         # Amazon takes a comma-separated list of marketplaces, so the number of requests does not grow with the marketplaces.
         assert output.errors == []
@@ -404,7 +409,8 @@ class TestOrders:
         # The only matching item requests contain MaxResultsPerPage and no MarketplaceId.
         item_requests = [mock_order_items(http_mocker, f"order-{marketplace_id}") for marketplace_id in expected_marketplace_ids]
 
-        output = read_output(_config_builder("US", additional_marketplaces), "OrderItems", SyncMode.incremental)
+        with assert_only_mocked_requests(http_mocker):
+            output = read_output(_config_builder("US", additional_marketplaces), "OrderItems", SyncMode.incremental)
 
         assert output.errors == []
         http_mocker.assert_number_of_calls(orders_request, 1)
@@ -437,15 +443,16 @@ class TestOrders:
     ):
         http_mocker.clear_all_matchers()
         mock_auth(http_mocker)
-        request = mock_orders(http_mocker, expected_marketplace_ids, for_check=True)
+        request = mock_orders(http_mocker, expected_marketplace_ids, check_window=self.check_window)
         config = _config("US", additional_marketplaces)
-        config["replication_start_date"] = "2017-01-25T00:00:00Z"
+        config["replication_start_date"] = self.check_window[0]
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
         source = get_source(config)
 
         # The connection check of a Seller account reads the first record of the Orders stream, so a marketplace the
         # account cannot access fails the check.
-        result = source.check(logger, source._config)
+        with assert_only_mocked_requests(http_mocker):
+            result = source.check(logger, source._config)
 
         assert result.status == Status.SUCCEEDED
         http_mocker.assert_number_of_calls(request, 1)
@@ -469,15 +476,16 @@ class TestOrders:
         """
         http_mocker.clear_all_matchers()
         mock_auth(http_mocker)
-        # Only the request for both marketplaces can receive this error, including on retries.
-        request = RequestBuilder.orders_check_endpoint([US, CA]).build()
+        # Every attempt must name both marketplaces, even when Amazon refuses the request and the connector retries.
+        request = RequestBuilder.orders_endpoint([US, CA], *self.check_window).without_amz_date().build()
         error = {"code": error_code, "message": "Access to requested resource is denied.", "details": ""}
         http_mocker.get(request, build_response({"errors": [error]}, status_code=status_code))
         config = _config("US", ["CA"])
-        config["replication_start_date"] = "2017-01-25T00:00:00Z"
+        config["replication_start_date"] = self.check_window[0]
         config["replication_end_date"] = "2017-02-25T00:00:00Z"
 
-        connection_status = _check_command(tmp_path, config)
+        with assert_only_mocked_requests(http_mocker):
+            connection_status = _check_command(tmp_path, config)
 
         assert connection_status["status"] == "FAILED"
         assert "Stream Orders is not available" in connection_status["message"]

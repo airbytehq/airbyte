@@ -64,13 +64,6 @@ class RequestBuilder:
         )
 
     @classmethod
-    def orders_check_endpoint(cls, marketplace_ids: List[str]) -> RequestBuilder:
-        # The connection check reads the first window of the 2017-01-25 to 2017-02-25 replication period.
-        return cls.orders_endpoint(
-            marketplace_ids, last_updated_after="2017-01-25T00:00:00Z", last_updated_before="2017-02-23T23:59:59Z"
-        ).without_amz_date()
-
-    @classmethod
     def order_items_endpoint(cls, order_id: str) -> RequestBuilder:
         return cls(f"orders/v0/orders/{order_id}/orderItems").with_query_params({"MaxResultsPerPage": "100"})
 
