@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.bson.BsonDocument
 import org.bson.BsonString
 import org.bson.BsonTimestamp
@@ -398,6 +399,111 @@ class MongoDbCdcPartitionReaderTest {
         assertTrue(job.isCancelled)
     }
 
+    @Test
+    fun testUninterruptibleBlockingReadStillTerminatesWithinTeardownTimeoutOnCancellation() =
+        runBlocking {
+            val token0 = resumeToken(100, 1)
+            val targetTime = BsonTimestamp(105, 1)
+            val tryNextEntered = CountDownLatch(1)
+            val releaseSocket = CountDownLatch(1)
+            val cursorClosed = CountDownLatch(1)
+
+            val cursor =
+                mockk<MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>>(
+                    relaxed = true,
+                ) {
+                    every { tryNext() } answers {
+                        tryNextEntered.countDown()
+                        // Simulate SocketStream.read() ignoring Thread.interrupt().
+                        while (true) {
+                            try {
+                                releaseSocket.await(10, TimeUnit.SECONDS)
+                                break
+                            } catch (_: InterruptedException) {
+                                // Ignore interrupt like java.net.SocketInputStream.read().
+                            }
+                        }
+                        null
+                    }
+                    every { close() } answers { cursorClosed.countDown() }
+                }
+
+            val fixture =
+                createFixture(
+                    priorToken = token0,
+                    clusterTime = targetTime,
+                    cursor = cursor,
+                    teardownTimeoutMs = 150L,
+                )
+
+            val job = launch(Dispatchers.Default) { fixture.reader.run() }
+            assertTrue(tryNextEntered.await(5, TimeUnit.SECONDS))
+
+            // Cancellation must complete promptly despite the uninterruptible blocking read.
+            withTimeout(1_500) { job.cancelAndJoin() }
+            assertTrue(job.isCancelled)
+
+            // Once the simulated socket eventually returns, the producer still closes the cursor.
+            releaseSocket.countDown()
+            assertTrue(cursorClosed.await(5, TimeUnit.SECONDS))
+        }
+
+    @Test
+    fun testEmissionFailurePropagatesWithinTeardownTimeoutWhenProducerIsBlocked() = runBlocking {
+        val token0 = resumeToken(100, 1)
+        val token1 = resumeToken(101, 1)
+        val targetTime = BsonTimestamp(105, 1)
+        val secondPollBlocked = CountDownLatch(1)
+        val releaseSocket = CountDownLatch(1)
+        val cursorClosed = CountDownLatch(1)
+        val event1 = insertEvent(token1, BsonTimestamp(101, 1), "doc-1")
+
+        val pollCount = AtomicInteger(0)
+        val cursor =
+            mockk<MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>>(relaxed = true) {
+                every { tryNext() } answers {
+                    if (pollCount.getAndIncrement() == 0) {
+                        event1
+                    } else {
+                        secondPollBlocked.countDown()
+                        while (true) {
+                            try {
+                                releaseSocket.await(10, TimeUnit.SECONDS)
+                                break
+                            } catch (_: InterruptedException) {
+                                // Ignore interrupt like java.net.SocketInputStream.read().
+                            }
+                        }
+                        null
+                    }
+                }
+                every { close() } answers { cursorClosed.countDown() }
+            }
+
+        val fixture =
+            createFixture(
+                priorToken = token0,
+                clusterTime = targetTime,
+                cursor = cursor,
+                teardownTimeoutMs = 150L,
+                onEmit = {
+                    assertTrue(secondPollBlocked.await(5, TimeUnit.SECONDS))
+                    throw IllegalStateException("downstream emit failure")
+                },
+            )
+
+        val thrown =
+            withTimeout(1_500) {
+                assertThrows(IllegalStateException::class.java) {
+                    runBlocking { fixture.reader.run() }
+                }
+            }
+        assertEquals("downstream emit failure", thrown.message)
+
+        releaseSocket.countDown()
+        assertTrue(cursorClosed.await(5, TimeUnit.SECONDS))
+    }
+
     private class Fixture(
         val reader: MongoDbCdcPartitionReader,
         val changeStream: ChangeStreamIterable<RawBsonDocument>,
@@ -408,6 +514,7 @@ class MongoDbCdcPartitionReaderTest {
         clusterTime: BsonTimestamp,
         cursor: MongoChangeStreamCursor<ChangeStreamDocument<RawBsonDocument>>,
         prefetchMaxBytes: Int = MongoDbCdcPartitionReader.PREFETCH_MAX_BYTES,
+        teardownTimeoutMs: Long = MongoDbCdcPartitionReader.DEFAULT_TEARDOWN_TIMEOUT_MS,
         onEmit: (NativeRecordPayload) -> Unit = {},
     ): Fixture {
         val streamId =
@@ -437,6 +544,7 @@ class MongoDbCdcPartitionReaderTest {
         val changeStream = mockk<ChangeStreamIterable<RawBsonDocument>>(relaxed = true)
         every { changeStream.fullDocument(any()) } returns changeStream
         every { changeStream.batchSize(any()) } returns changeStream
+        every { changeStream.maxAwaitTime(any(), any()) } returns changeStream
         every { changeStream.comment(any<String>()) } returns changeStream
         every { changeStream.fullDocumentBeforeChange(any()) } returns changeStream
         every { changeStream.resumeAfter(any()) } returns changeStream
@@ -496,7 +604,8 @@ class MongoDbCdcPartitionReaderTest {
                 every { streamProtoRecordConsumers(any()) } returns mapOf(streamId to recordConsumer)
             }
 
-        val reader = MongoDbCdcPartitionReader(sharedState, bootstrap, prefetchMaxBytes)
+        val reader =
+            MongoDbCdcPartitionReader(sharedState, bootstrap, prefetchMaxBytes, teardownTimeoutMs)
         assertEquals(
             PartitionReader.TryAcquireResourcesStatus.READY_TO_RUN,
             reader.tryAcquireResources(),
