@@ -53,10 +53,8 @@ workflows:
     '.github/workflows/auto-merge-cron.yml':
         - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
         - 'actions/github-script@v7.1.0'
-    '.github/workflows/auto-merge-labels.yml':
-        - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
+    '.github/workflows/auto-merge-labels.yml': []
     '.github/workflows/auto-merge-toggle.yml':
-        - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
         - 'bcgov/action-pr-description-add@14338bfe0278ead273b3c1189e5aa286ff6709c4'
     '.github/workflows/auto-upgrade-certified-connectors-cdk.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
@@ -67,9 +65,12 @@ workflows:
         - 'gradle/actions@0723195856401067f7a2779048b490ace7a47d7c'
         - 'peter-evans/create-pull-request@c0f553fe549906ede9cf27b5156039d195d2ece0'
         - 'slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a'
+    '.github/workflows/autodoc-auto-merge-trigger.yml': []
+    '.github/workflows/autodoc-auto-merge.yml':
+        - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
     '.github/workflows/autodoc.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
-        - 'airbytehq/devin-action@v1.1.3'
+        - 'airbytehq/devin-action@38af11455158cd5699cc4defdeb3bbbda7cb8b3c'
     '.github/workflows/autopilot-release-immediately-checkbox.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
@@ -394,9 +395,6 @@ workflows:
         - 'github/command@3442f3fa1efe01bdb024b157083c337902d17372'
         - 'peter-evans/create-or-update-comment@a35cf36e5301d70b76f316e867e7788a55a31dae'
         - 'peter-evans/slash-command-dispatch@f996d7b7aae9059759ac55e978cff76d91853301'
-    '.github/workflows/stale-autogen-docs-prs.yml':
-        - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
-        - 'actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd'
     '.github/workflows/stale-community-issues.yaml':
         - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
         - 'actions/stale@b5d41d4e1d5dceea10e7104786b73624c18a190f'
