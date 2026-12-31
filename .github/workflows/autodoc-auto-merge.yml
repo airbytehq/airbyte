@@ -69,10 +69,12 @@ jobs:
           if [ "$eligible" = "true" ]; then
             pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}")"
             pr_state="$(jq -r '.state' <<< "$pr_json")"
+            pr_author="$(jq -r '.user.login' <<< "$pr_json")"
             pr_base="$(jq -r '.base.ref' <<< "$pr_json")"
             pr_head_repo="$(jq -r '.head.repo.full_name' <<< "$pr_json")"
             pr_head_ref="$(jq -r '.head.ref' <<< "$pr_json")"
             head_sha="$(jq -r '.head.sha' <<< "$pr_json")"
+            changed_files="$(jq -r '.changed_files' <<< "$pr_json")"
             is_draft="$(jq -r '.draft' <<< "$pr_json")"
             has_label="$(jq -r '[.labels[].name] | index("auto-merge") != null' <<< "$pr_json")"
             has_auto_merge="$(jq -r '.auto_merge != null' <<< "$pr_json")"
@@ -81,23 +83,29 @@ jobs:
             if [ "$pr_state" != "open" ] || [ "$pr_base" != "master" ] || [ "$pr_head_repo" != "$GITHUB_REPOSITORY" ]; then
               eligible="false"
               reason="PR is not an open same-repo PR targeting master"
+            elif [ "$pr_author" != "devin-ai-integration[bot]" ]; then
+              eligible="false"
+              reason="PR author ${pr_author} is not devin-ai-integration[bot]"
             elif [[ "$pr_head_ref" != docs/auto/* ]]; then
               eligible="false"
               reason="Branch ${pr_head_ref} is not under docs/auto/"
             elif [ "$has_label" != "true" ]; then
               eligible="false"
               reason="PR does not carry auto-merge label"
+            elif [ "$changed_files" -eq 0 ] || [ "$changed_files" -gt 20 ]; then
+              eligible="false"
+              reason="Changed file count (${changed_files}) is outside allowed range 1..20"
             fi
           fi
 
           if [ "$eligible" = "true" ]; then
-            files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}/files" \
-              --jq '.[] | .filename, (.previous_filename // empty)')"
-            file_count="$(printf '%s\n' "$files" | sed '/^$/d' | wc -l | tr -d ' ')"
+            files_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}/files" | jq 'add // []')"
+            fetched_file_count="$(jq 'length' <<< "$files_json")"
+            files="$(jq -r '.[] | .filename, (.previous_filename // empty)' <<< "$files_json")"
 
-            if [ "$file_count" -eq 0 ]; then
+            if [ "$fetched_file_count" -ne "$changed_files" ]; then
               eligible="false"
-              reason="PR has no changed files"
+              reason="Fetched file count (${fetched_file_count}) does not match PR changed_files (${changed_files})"
             fi
           fi
 
