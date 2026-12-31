@@ -1,0 +1,300 @@
+version: 7.53.0
+
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - central_banks
+    - central_bank_rates
+
+definitions:
+  requester:
+    type: HttpRequester
+    url_base: https://allratestoday.com/api/v1
+    http_method: GET
+    authenticator:
+      type: BearerAuthenticator
+      api_token: "{{ config['api_key'] }}"
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        - type: WaitTimeFromHeader
+          header: Retry-After
+          max_waiting_time_in_seconds: 600
+        - type: ExponentialBackoffStrategy
+          factor: 5
+      response_filters:
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: config_error
+          http_codes: [401, 403]
+          error_message: >-
+            AllRatesToday rejected the API key. Check it at
+            https://allratestoday.com/profile.
+        - type: HttpResponseFilter
+          action: FAIL
+          failure_type: config_error
+          http_codes: [400, 404]
+          error_message: >-
+            AllRatesToday could not answer this request. The usual cause is an
+            unknown code in Central banks. The central_banks stream lists every
+            valid code.
+        - type: HttpResponseFilter
+          action: RATE_LIMITED
+          http_codes: [429]
+        - type: HttpResponseFilter
+          action: RETRY
+          http_codes: [500, 502, 503, 504]
+
+streams:
+  # The latest official table of each configured bank, one row per pair and rate type.
+  - type: DeclarativeStream
+    name: central_bank_rates
+    primary_key:
+      - bank
+      - rate_date
+      - base
+      - quote
+      - type
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: "/central-bank/{{ stream_partition['bank'] }}/latest"
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: bank
+        # Codes are case-insensitive, so ECB and ecb must become one request.
+        values: "{{ (config.get('banks') or ['ecb']) | map('lower') | unique | list }}"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+          # The table header (bank, rate_date, stale...) is copied onto every rate.
+          record_expander:
+            type: RecordExpander
+            expand_records_from_field:
+              - rates
+            merge_parent: true
+    transformations:
+      - type: RemoveFields
+        field_pointers:
+          - ["disclaimer"]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          bank:
+            type: string
+            description: Code of the central bank or authority, for example ecb.
+          name:
+            type: ["null", string]
+            description: Name of the central bank or authority.
+          rate_date:
+            type: string
+            format: date
+            description: The date of the official table.
+          base:
+            type: string
+            description: Base currency code.
+          quote:
+            type: string
+            description: Quote currency code.
+          type:
+            type: string
+            description: Rate type, for example reference, buy or sell.
+          value:
+            type: number
+            description: Units of the quote currency for one unit of the base currency.
+          age_days:
+            type: ["null", integer]
+            description: Days between rate_date and the time of the request.
+          stale:
+            type: ["null", boolean]
+            description: True when the table is older than the bank's usual schedule.
+          cadence:
+            type: ["null", string]
+            description: How often the bank updates its table, for example daily.
+          available_by_utc:
+            type: ["null", string]
+            description: Time of day (UTC) by which a new table is normally available.
+          usually_at_utc:
+            type: ["null", string]
+            description: Usual time of day (UTC) of a new table.
+          publisher_timezone:
+            type: ["null", string]
+            description: Time zone of the bank.
+          usually_at_local:
+            type: ["null", string]
+            description: Usual time of day of a new table in the bank's time zone.
+
+  # Current mid-market rates of every currency against each configured base currency.
+  - type: DeclarativeStream
+    name: market_rates
+    primary_key:
+      - source
+      - target
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: /rates
+      partition_router:
+        type: ListPartitionRouter
+        cursor_field: base_currency
+        values: "{{ config.get('base_currencies') or ['USD'] }}"
+        request_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: source
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: []
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          source:
+            type: string
+            description: Base currency code.
+          target:
+            type: string
+            description: Quote currency code.
+          rate:
+            type: number
+            description: Units of the target currency for one unit of the source currency.
+          time:
+            type: string
+            format: date-time
+            description: The time of the rate.
+
+  # Every central bank and tax or customs authority the API covers.
+  - type: DeclarativeStream
+    name: central_banks
+    primary_key:
+      - code
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        path: /central-banks
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path:
+            - banks
+    transformations:
+      - type: RemoveFields
+        field_pointers:
+          - ["endpoints"]
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          code:
+            type: string
+            description: The code to use in the Central banks setting.
+          name:
+            type: ["null", string]
+            description: Name of the central bank or authority.
+          country:
+            type: ["null", string]
+            description: Country or area of the authority.
+          home_ccy:
+            type: ["null", string]
+            description: Home currency code.
+          kind:
+            type: ["null", string]
+            description: The kind of source, for example central_bank or tax_authority.
+          rate_types:
+            type: ["null", array]
+            description: Rate types in the bank's tables.
+            items:
+              type: string
+          source_url:
+            type: ["null", string]
+            description: The official page the rates come from.
+          latest_date:
+            type: ["null", string]
+            format: date
+            description: Date of the newest table.
+          days_of_history:
+            type: ["null", integer]
+            description: Number of days with a stored table.
+          available_by_utc:
+            type: ["null", string]
+            description: Time of day (UTC) by which a new table is normally available.
+          usually_at_utc:
+            type: ["null", string]
+            description: Usual time of day (UTC) of a new table.
+          publisher_timezone:
+            type: ["null", string]
+            description: Time zone of the bank.
+          usually_at_local:
+            type: ["null", string]
+            description: Usual time of day of a new table in the bank's time zone.
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: AllRatesToday
+    required:
+      - api_key
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API key
+        description: >-
+          Your AllRatesToday API key. Create a free key at
+          https://allratestoday.com/register.
+        airbyte_secret: true
+        order: 0
+      banks:
+        type: array
+        title: Central banks
+        description: >-
+          Codes of the central banks and tax or customs authorities for the
+          central_bank_rates stream, for example ecb, boe or rbi. Each code is one
+          request per sync. The central_banks stream lists every code.
+        items:
+          type: string
+          pattern: ^[A-Za-z0-9]+$
+        minItems: 1
+        uniqueItems: true
+        default: ["ecb"]
+        examples:
+          - ["ecb", "boe", "rbi"]
+        order: 1
+      base_currencies:
+        type: array
+        title: Base currencies
+        description: >-
+          Three-letter codes (ISO 4217, upper case) for the market_rates stream. Each
+          code is one request per sync.
+        items:
+          type: string
+          pattern: ^[A-Z]{3}$
+        minItems: 1
+        uniqueItems: true
+        default: ["USD"]
+        examples:
+          - ["USD", "EUR"]
+        order: 2
