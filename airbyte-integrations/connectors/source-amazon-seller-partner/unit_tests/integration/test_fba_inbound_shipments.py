@@ -3,10 +3,11 @@
 #
 
 
-from typing import Optional
+from typing import List, Optional
 
 import freezegun
 import pendulum
+import pytest
 
 from airbyte_cdk.models import SyncMode
 from airbyte_cdk.test.entrypoint_wrapper import EntrypointOutput
@@ -188,6 +189,33 @@ class TestFbaInboundShipments:
 
         assert len(output.records) == 1
 
+    @pytest.mark.parametrize(
+        "additional_marketplaces",
+        [
+            pytest.param([], id="single_marketplace"),
+            pytest.param(["CA", "MX"], id="additional_marketplaces"),
+        ],
+    )
+    @HttpMocker()
+    def test_shipments_are_requested_once_for_the_marketplace_of_the_region(
+        self, additional_marketplaces: List[str], http_mocker: HttpMocker
+    ) -> None:
+        """
+        The Fulfillment Inbound streams are not requested per marketplace: Amazon is reported to return the shipments of
+        every marketplace of the account for one request. The only request with a response here is the one for the
+        marketplace of `region`, so a request for an additional marketplace would fail the read.
+        """
+        http_mocker.clear_all_matchers()
+        mock_auth(http_mocker)
+        http_mocker.get(_shipments_request().build(), _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_1)).build())
+
+        output = self._read(config().with_additional_marketplaces(additional_marketplaces))
+
+        assert len(output.errors) == 0
+        assert len(output.records) == 1
+        # The record names the marketplace of its request.
+        assert output.records[0].record.data["marketplaceId"] == MARKETPLACE_ID
+
 
 @freezegun.freeze_time(NOW.isoformat())
 class TestFbaInboundShipmentItems:
@@ -226,3 +254,20 @@ class TestFbaInboundShipmentItems:
             (_SHIPMENT_ID_1, "SKU-1-B"),
             (_SHIPMENT_ID_2, "SKU-2-A"),
         }
+        # The items get the marketplace their shipment was requested for, which is the marketplace of the region.
+        assert all(record.record.data["marketplaceId"] == MARKETPLACE_ID for record in output.records)
+
+    @HttpMocker()
+    def test_given_additional_marketplaces_when_read_then_shipments_and_items_are_requested_once(self, http_mocker: HttpMocker) -> None:
+        """getShipmentItemsByShipmentId takes no marketplace, and the shipments are requested for the marketplace of `region` only."""
+        mock_auth(http_mocker)
+        http_mocker.get(_shipments_request().build(), _shipments_response().with_record(_shipment_record(_SHIPMENT_ID_1)).build())
+        http_mocker.get(_items_request(_SHIPMENT_ID_1).build(), _items_response().with_record(_item_record("SKU-1-A")).build())
+
+        output = self._read(config().with_additional_marketplaces(["CA", "MX"]))
+
+        assert len(output.errors) == 0
+        assert [
+            (record.record.data["ShipmentId"], record.record.data["SellerSKU"], record.record.data["marketplaceId"])
+            for record in output.records
+        ] == [(_SHIPMENT_ID_1, "SKU-1-A", MARKETPLACE_ID)]

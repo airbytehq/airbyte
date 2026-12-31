@@ -1,0 +1,383 @@
+[
+  {
+    "name": "Orders",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["LastUpdateDate"],
+    "source_defined_primary_key": [["AmazonOrderId"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "OrderItems",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["LastUpdateDate"],
+    "source_defined_primary_key": [["OrderItemId"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "ListFinancialEventGroups",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["FinancialEventGroupStart"],
+    "source_defined_primary_key": [["FinancialEventGroupId"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "ListFinancialEvents",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["PostedBefore"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "FbaInboundShipments",
+    "supported_sync_modes": ["full_refresh"],
+    "source_defined_primary_key": [["ShipmentId"]],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "FbaInboundShipmentItems",
+    "supported_sync_modes": ["full_refresh"],
+    "source_defined_primary_key": [["ShipmentId"], ["SellerSKU"]],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["last-updated-date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FLAT_FILE_ALL_ORDERS_DATA_BY_LAST_UPDATE_GENERAL",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["last-updated-date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_STORAGE_FEE_CHARGES_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FLAT_FILE_OPEN_LISTINGS_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_FULFILLMENT_REMOVAL_ORDER_DETAIL_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["last-updated-date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FLAT_FILE_ACTIONABLE_ORDER_DATA_SHIPPING",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_ORDER_REPORT_DATA_SHIPPING",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_LEDGER_DETAIL_VIEW_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["Date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_LEDGER_SUMMARY_VIEW_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["Date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_REIMBURSEMENTS_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_SELLER_FEEDBACK_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_AFN_INVENTORY_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_AFN_INVENTORY_DATA_BY_COUNTRY",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_INVENTORY_PLANNING_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FLAT_FILE_ARCHIVED_ORDERS_DATA_BY_ORDER_DATE",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["last-updated-date"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_MERCHANTS_LISTINGS_FYP_REPORT",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_MERCHANT_CANCELLED_LISTINGS_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "source_defined_primary_key": [["listing-id"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_STRANDED_INVENTORY_UI_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_PROMOTION_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_RESTOCK_INVENTORY_RECOMMENDATIONS_REPORT",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_REPLACEMENT_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_FBA_FULFILLMENT_REMOVAL_SHIPMENT_DETAIL_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_XML_BROWSE_TREE_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "source_defined_primary_key": [["browseNodeId"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["LastUpdatedDate"],
+    "source_defined_primary_key": [["AmazonOrderID"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_MERCHANT_LISTINGS_ALL_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "source_defined_primary_key": [["listing-id"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_MERCHANT_LISTINGS_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "source_defined_primary_key": [["listing-id"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_MERCHANT_LISTINGS_INACTIVE_DATA",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "source_defined_primary_key": [["listing-id"]],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_V2_SETTLEMENT_REPORT_DATA_FLAT_FILE_V2",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["dataEndTime"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_BRAND_ANALYTICS_MARKET_BASKET_REPORT",
+    "supported_sync_modes": ["full_refresh"],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT",
+    "supported_sync_modes": ["full_refresh"],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_BRAND_ANALYTICS_REPEAT_PURCHASE_REPORT",
+    "supported_sync_modes": ["full_refresh"],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_BRAND_ANALYTICS_ALTERNATE_PURCHASE_REPORT",
+    "supported_sync_modes": ["full_refresh"],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_BRAND_ANALYTICS_ITEM_COMPARISON_REPORT",
+    "supported_sync_modes": ["full_refresh"],
+    "is_resumable": false,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_SALES_AND_TRAFFIC_REPORT",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["queryEndDate"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_SALES_AND_TRAFFIC_REPORT_BY_DATE",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["queryEndDate"],
+    "is_resumable": true,
+    "is_file_based": false
+  },
+  {
+    "name": "GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH",
+    "supported_sync_modes": ["full_refresh", "incremental"],
+    "source_defined_cursor": true,
+    "default_cursor_field": ["queryEndDate"],
+    "is_resumable": true,
+    "is_file_based": false
+  }
+]

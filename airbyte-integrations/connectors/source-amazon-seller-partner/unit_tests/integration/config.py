@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import pendulum
 
@@ -75,6 +75,14 @@ class ConfigBuilder:
 
     def with_report_options_list(self, options_list: list) -> ConfigBuilder:
         self._config["report_options_list"] = options_list
+        return self
+
+    def with_additional_marketplaces(self, country_codes: List[str]) -> ConfigBuilder:
+        self._config["additional_marketplaces"] = country_codes
+        return self
+
+    def with_non_amazon_orders(self) -> ConfigBuilder:
+        self._config["include_non_amazon_orders"] = True
         return self
 
     def with_inbound_rolling_days(self, days: int) -> ConfigBuilder:

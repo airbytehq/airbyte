@@ -46,8 +46,10 @@ spec:
         type: string
         order: 1
       region:
-        title: AWS Region
-        description: Select the AWS Region.
+        title: Marketplace
+        description: Select the Amazon marketplace to sync. To sync more marketplaces from
+          this source, add them in Additional Marketplaces. This is not an AWS
+          infrastructure region.
         enum:
         - AE
         - AU
@@ -75,6 +77,69 @@ spec:
         default: US
         type: string
         order: 2
+      additional_marketplaces:
+        title: Additional Marketplaces
+        description: >-
+          Other marketplaces of the same selling partner account to sync together with the
+          one selected in Marketplace. They must belong to the same Selling Partner API
+          endpoint as that marketplace: North America (BR, CA, MX, US), Europe (AE, BE, DE, EG,
+          ES, FR, GB, IE, IN, IT, NL, PL, SA, SE, TR, UK) or Far East (AU, JP, SG). The
+          connection check fails for a marketplace of another endpoint; set up a separate
+          source for it. Orders are then requested for all these marketplaces, and reports
+          once per marketplace. Add only marketplaces in which the account sells: for a
+          marketplace without data, the report streams request its whole period again on
+          every sync. Going from one marketplace to several, or back, changes the primary
+          key of the four GET_MERCHANT_LISTINGS streams and of GET_XML_BROWSE_TREE_DATA.
+          Marketplaces count by their ID, so GB and UK are one. If a connection syncs one of
+          these streams with deduplication, select Refresh source schema on that connection
+          right after you save the source, before its next sync. With several marketplaces,
+          a sync that still has the old key of one field fails with a configuration error,
+          so that the rows of one marketplace cannot overwrite the rows of another. A key
+          that was set to something else through the API is not checked: make sure it
+          contains marketplaceId.
+        type: array
+        items:
+          type: string
+          enum:
+          - AE
+          - AU
+          - BE
+          - BR
+          - CA
+          - DE
+          - EG
+          - ES
+          - FR
+          - GB
+          - IE
+          - IN
+          - IT
+          - JP
+          - MX
+          - NL
+          - PL
+          - SA
+          - SE
+          - SG
+          - TR
+          - UK
+          - US
+        uniqueItems: true
+        default: []
+        order: 26
+      include_non_amazon_orders:
+        title: Include Non-Amazon Orders
+        description: >-
+          Adds the NonAmazonOrders and NonAmazonOrderItems streams, which read the orders
+          of the Non-Amazon marketplace of the United States (A2ZV50J4W1RKNI), such as
+          Multi-Channel Fulfillment orders. The streams are available for a Seller account
+          when Marketplace or Additional Marketplaces contains US. With one source per
+          marketplace, turn this on in the source of the US marketplace. Turn it on only
+          if the account has such orders: how Amazon answers for an account that does not
+          have this marketplace is not known.
+        type: boolean
+        default: false
+        order: 27
       account_type:
         title: AWS Seller Partner Account Type
         description: Type of the Account you're going to authorize the Airbyte application
@@ -629,6 +694,10 @@ spec:
           TR: "A33AVAJ2PDY3EV"
           UK: "A1F83G8C2ARO7P"
           US: "ATVPDKIKX0DER"
+      # Collect the marketplace of `region` and the marketplaces of `additional_marketplaces` in `marketplace_ids`.
+      # Without additional marketplaces the list holds `marketplace_id` only.
+      - type: CustomConfigTransformation
+        class_name: source_declarative_manifest.components.AddMarketplaceIds
     validations:
       # Validate that stream names are unique across all report options in `report_options_list`.
       - type: DpathValidator
@@ -642,6 +711,12 @@ spec:
         validation_strategy:
           type: CustomValidationStrategy
           class_name: source_declarative_manifest.components.ValidateReportOptionsListOptionNameUniqueness
+      # Validate that the marketplaces of `additional_marketplaces` are served by the same SP-API endpoint as `region`.
+      - type: DpathValidator
+        field_path: ["marketplace_ids"]
+        validation_strategy:
+          type: CustomValidationStrategy
+          class_name: source_declarative_manifest.components.ValidateMarketplacesShareEndpoint
 
 
 definitions:
@@ -682,11 +757,71 @@ definitions:
     $ref: "#/definitions/basic_async_retriever/creation_requester"
     request_body_json:
       reportType: "{{ parameters.report_type }}"
-      marketplaceIds: '{{ [config["marketplace_id"]] }}'
+      marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
       dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
       dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       reportOptions:
         $ref: "#/definitions/report_options_from_config"
+
+  # Report streams are requested once per marketplace when `additional_marketplaces` adds marketplaces to the one of
+  # `region`. For a source with a single marketplace the router creates no partitions, so the slices, the requests and
+  # the state of a stream stay as they were before the option existed.
+  # Requests read the marketplace of their slice with `stream_slice.get("marketplace_id", config["marketplace_id"])`.
+  marketplace_partition_router:
+    type: CustomPartitionRouter
+    class_name: source_declarative_manifest.components.MarketplacePartitionRouter
+    values: "{{ config['marketplace_ids'] }}"
+    cursor_field: marketplace_id
+    # Not used to select properties: it is the component through which the CDK hands the configured stream of the
+    # catalog to a custom component. With several marketplaces the router reads the configured primary key from it and
+    # refuses to sync a stream whose key has got `marketplaceId` for a destination that still deduplicates by the old
+    # key. See `MarketplacePartitionRouter`.
+    catalog_selector:
+      type: JsonSchemaPropertySelector
+
+  # Adds the marketplace a record was requested for.
+  marketplace_id_transformation:
+    type: AddFields
+    fields:
+      - path: ["marketplaceId"]
+        value: "{{ stream_slice.get('marketplace_id', config['marketplace_id']) }}"
+
+  # With several marketplaces the primary key of the four listings streams is `listing-id` and `marketplaceId`, and the
+  # connector maps a report by the column names of its header. Amazon documents the `preferredReportDocumentLocale`
+  # report option for these reports, which sets the preferred locale of the column headers, so the streams of a source
+  # with several marketplaces ask for `en_US`. Amazon also documents that reports are not cached by locale: a request
+  # within the cache period, between one and six hours, can return headers in another locale than the requested one:
+  # https://developer-docs.amazon.com/sp-api/docs/report-type-values-inventory
+  # A report whose header has no `listing-id` column would give rows without a key, and the cursor of its marketplace
+  # would move past them, so these streams refuse such a report. A source with a single marketplace sends the request
+  # and keeps the transformations of the stream as they are.
+  listings_report_options_for_several_marketplaces:
+    preferredReportDocumentLocale: en_US
+  listing_id_requirement:
+    type: CustomTransformation
+    class_name: source_declarative_manifest.components.ReportColumnRequirement
+    column: listing-id
+  # A report that has the column can still have rows without a value in it. They are emitted, and the streams of a source
+  # with several marketplaces log one warning for such a report, because rows with the same value in the column share a
+  # key within their marketplace.
+  listing_id_warning:
+    type: CustomRecordFilter
+    class_name: source_declarative_manifest.components.RowsWithoutKeyWarning
+    column: listing-id
+  # The listings records have no cursor value, so the end of the requested period is added, as in the streams themselves.
+  listings_data_end_time_transformation:
+    type: AddFields
+    fields:
+      - path: ["dataEndTime"]
+        value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+
+  # A stream requested per marketplace keeps a cursor per marketplace. When the source goes back to a single marketplace,
+  # this turns that state into the plain state again, so that the stream continues where it stopped. While the source
+  # has several marketplaces, it makes a marketplace that is added later start exactly at the cursor the marketplaces
+  # share, and not the duration of the previous sync before it.
+  marketplace_state_migration:
+    type: CustomStateMigration
+    class_name: source_declarative_manifest.components.MarketplaceStateMigration
 
   orders_authenticator:
     type: CustomAuthenticator
@@ -746,7 +881,7 @@ definitions:
           request_headers:
             content-type: "application/json"
           request_parameters:
-            MarketplaceIds: '{{ config["marketplace_id"] }}'
+            MarketplaceIds: '{{ config["marketplace_ids"] | join(",") }}'
           error_handler:
             type: CompositeErrorHandler
             error_handlers:
@@ -814,6 +949,11 @@ definitions:
           fields:
             - path: ["LastUpdateDate"]
               value: '{{ stream_slice.extra_fields["LastUpdateDate"] }}'
+        # An order item belongs to the marketplace of its order.
+        - type: AddFields
+          fields:
+            - path: ["MarketplaceId"]
+              value: '{{ stream_slice.extra_fields["MarketplaceId"] }}'
       retriever:
         type: SimpleRetriever
         requester:
@@ -846,6 +986,7 @@ definitions:
               incremental_dependency: true
               extra_fields:
                 - ["LastUpdateDate"]
+                - ["MarketplaceId"]
         record_selector:
           type: RecordSelector
           extractor:
@@ -869,6 +1010,50 @@ definitions:
         type: InlineSchemaLoader
         schema:
           $ref: "#/schemas/order_items"
+
+    # Orders that were not placed on Amazon, such as Multi-Channel Fulfillment orders, belong to the Non-Amazon
+    # marketplace. Amazon names A2ZV50J4W1RKNI as the non-Amazon-selling marketplace id of the United States, in a note
+    # on Supply Chain Portal listings: https://developer.amazonservices.com/amazon-multi-channel-fulfillment-mcf-api
+    # That page says nothing about orders, and Amazon does not document the marketplace for the Orders API. That the
+    # Orders API returns orders for it is known from a developer report:
+    # https://github.com/amzn/selling-partner-api-models/issues/5295
+    # What it answers for an account without the marketplace is not known. So the streams are offered only with the
+    # `include_non_amazon_orders` option. The MarketplaceId of a record is the one Amazon returns with the order.
+    # They get streams of their own, so that the request, the state and the records of Orders and OrderItems are not
+    # touched and these streams can be selected, and retired, on their own. Everything but the name and the marketplace
+    # comes from Orders and OrderItems.
+    non_amazon_orders:
+      $ref: "#/definitions/streams/orders"
+      name: NonAmazonOrders
+      retriever:
+        $ref: "#/definitions/streams/orders/retriever"
+        requester:
+          $ref: "#/definitions/streams/orders/retriever/requester"
+          request_parameters:
+            MarketplaceIds: "A2ZV50J4W1RKNI"
+
+    # The items of Non-Amazon orders can have the OrderItemId "0". With the key of OrderItems, a destination that
+    # deduplicates would keep one row for the items of all such orders, so the key of this stream includes the order.
+    # Two such items in one order would still share a key. OrderItems keeps its key.
+    non_amazon_order_items:
+      $ref: "#/definitions/streams/order_items"
+      name: NonAmazonOrderItems
+      primary_key:
+        - AmazonOrderId
+        - OrderItemId
+      retriever:
+        $ref: "#/definitions/streams/order_items/retriever"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              parent_key: "AmazonOrderId"
+              stream: "#/definitions/streams/non_amazon_orders"
+              partition_field: "AmazonOrderId"
+              incremental_dependency: true
+              extra_fields:
+                - ["LastUpdateDate"]
+                - ["MarketplaceId"]
 
     vendor_direct_fulfillment_shipping:
       type: DeclarativeStream
@@ -1157,6 +1342,15 @@ definitions:
             type: CursorPagination
             cursor_value: "{{ response.payload.NextToken }}"
             stop_condition: "{{ not response.get('payload', {}).get('NextToken') }}"
+      # The marketplace of the request. The Fulfillment Inbound streams are not requested per marketplace, so it is
+      # always the marketplace of `region`, also with `additional_marketplaces`. It is not the marketplace of the
+      # shipment: developers report that getShipments ignores `MarketplaceId` and returns the shipments of the other
+      # marketplaces of the account as well (amzn/selling-partner-api-models issues 2844 and 4745).
+      transformations:
+        - type: AddFields
+          fields:
+            - path: ["marketplaceId"]
+              value: "{{ config['marketplace_id'] }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1208,6 +1402,12 @@ definitions:
           fields:
             - path: ["ShipmentId"]
               value: "{{ stream_slice['ShipmentId'] }}"
+        # getShipmentItemsByShipmentId takes no marketplace, so an item gets the marketplace its shipment was requested
+        # for, which is always the marketplace of `region`: see FbaInboundShipments.
+        - type: AddFields
+          fields:
+            - path: ["marketplaceId"]
+              value: "{{ config['marketplace_id'] }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1399,15 +1599,19 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FLAT_FILE_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1435,15 +1639,19 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FLAT_FILE_ALL_ORDERS_DATA_BY_LAST_UPDATE_GENERAL
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1472,13 +1680,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_STORAGE_FEE_CHARGES_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1487,6 +1697,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1515,13 +1726,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1530,6 +1743,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1558,13 +1772,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FLAT_FILE_OPEN_LISTINGS_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1573,6 +1789,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1600,13 +1817,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_FULFILLMENT_REMOVAL_ORDER_DETAIL_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # This is actually not needed for this stream because cursor_value exists, but to retain backwards compatibility
@@ -1615,6 +1834,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1643,13 +1863,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FLAT_FILE_ACTIONABLE_ORDER_DATA_SHIPPING
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1658,6 +1880,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1686,13 +1909,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_ORDER_REPORT_DATA_SHIPPING
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         download_decoder:
@@ -1704,6 +1929,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1732,6 +1958,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -1752,6 +1980,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1780,6 +2009,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -1800,6 +2031,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1828,13 +2060,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_REIMBURSEMENTS_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1843,6 +2077,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1871,13 +2106,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_FULFILLMENT_CUSTOMER_RETURNS_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1886,6 +2123,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1914,13 +2152,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_SELLER_FEEDBACK_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         download_decoder:
@@ -1940,6 +2180,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -1968,13 +2209,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_AFN_INVENTORY_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -1983,6 +2226,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2011,13 +2255,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_AFN_INVENTORY_DATA_BY_COUNTRY
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2026,6 +2272,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2054,13 +2301,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_INVENTORY_PLANNING_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2069,6 +2318,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2097,13 +2347,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FLAT_FILE_RETURNS_DATA_BY_RETURN_DATE
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2112,6 +2364,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2139,13 +2392,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FLAT_FILE_ARCHIVED_ORDERS_DATA_BY_ORDER_DATE
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # This is actually not needed for this stream because cursor_value exists, but to retain backwards compatibility
@@ -2154,6 +2409,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2182,13 +2438,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_MERCHANTS_LISTINGS_FYP_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         record_selector:
@@ -2205,6 +2463,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2233,13 +2492,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_MERCHANT_CANCELLED_LISTINGS_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2248,6 +2509,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2276,13 +2538,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         record_selector:
@@ -2299,6 +2563,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2327,13 +2592,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_STRANDED_INVENTORY_UI_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2342,6 +2609,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2370,13 +2638,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_MYI_UNSUPPRESSED_INVENTORY_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2385,6 +2655,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2413,13 +2684,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_PROMOTION_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2428,6 +2701,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2456,13 +2730,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2471,6 +2747,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2499,13 +2776,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_RESTOCK_INVENTORY_RECOMMENDATIONS_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2514,6 +2793,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2542,13 +2822,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_FULFILLMENT_CUSTOMER_SHIPMENT_REPLACEMENT_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2557,6 +2839,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2585,13 +2868,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_FBA_FULFILLMENT_REMOVAL_SHIPMENT_DETAIL_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       # Records in this stream do not contain a cursor timestamp, so we inject the upper boundary of the slice requested which serves as the checkpoint
@@ -2600,6 +2885,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2628,13 +2914,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_XML_BROWSE_TREE_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         download_decoder:
@@ -2646,6 +2934,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2673,13 +2962,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_XML_ALL_ORDERS_DATA_BY_ORDER_DATE_GENERAL
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         download_decoder:
@@ -2691,6 +2982,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2720,13 +3012,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_MERCHANT_LISTINGS_ALL_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         record_selector:
@@ -2743,6 +3037,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2771,13 +3066,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_MERCHANT_LISTINGS_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         record_selector:
@@ -2794,6 +3091,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2822,13 +3120,15 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_MERCHANT_LISTINGS_INACTIVE_DATA
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
         record_selector:
@@ -2845,6 +3145,7 @@ definitions:
           fields:
             - path: ["dataEndTime"]
               value: "{{ format_datetime(stream_slice['end_time'], '%Y-%m-%d') }}"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2930,7 +3231,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_VENDOR_FORECASTING_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               sellingProgram: "FRESH"
         download_decoder:
@@ -2939,6 +3240,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["forecastByAsin"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2954,7 +3257,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_VENDOR_FORECASTING_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               sellingProgram: "RETAIL"
         download_decoder:
@@ -2963,6 +3266,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["forecastByAsin"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -2983,7 +3288,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_BRAND_ANALYTICS_MARKET_BASKET_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 7) ~ 'D')).strftime('%Y-%m-%dT00:00:00Z') }}"
             dataEndTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 1) ~ 'D')).strftime('%Y-%m-%dT23:59:59Z') }}"
             reportOptions:
@@ -2994,6 +3299,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["dataByAsin"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3009,7 +3316,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 7) ~ 'D')).strftime('%Y-%m-%dT00:00:00Z') }}"
             dataEndTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 1) ~ 'D')).strftime('%Y-%m-%dT23:59:59Z') }}"
             reportOptions:
@@ -3020,6 +3327,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["dataByDepartmentAndSearchTerm"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3035,7 +3344,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_BRAND_ANALYTICS_REPEAT_PURCHASE_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 7) ~ 'D')).strftime('%Y-%m-%dT00:00:00Z') }}"
             dataEndTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 1) ~ 'D')).strftime('%Y-%m-%dT23:59:59Z') }}"
             reportOptions:
@@ -3046,6 +3355,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["dataByAsin"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3061,7 +3372,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_BRAND_ANALYTICS_ALTERNATE_PURCHASE_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 7) ~ 'D')).strftime('%Y-%m-%dT00:00:00Z') }}"
             dataEndTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 1) ~ 'D')).strftime('%Y-%m-%dT23:59:59Z') }}"
             reportOptions:
@@ -3072,6 +3383,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["dataByAsin"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3087,7 +3400,7 @@ definitions:
           $ref: "#/definitions/basic_async_retriever/creation_requester"
           request_body_json:
             reportType: GET_BRAND_ANALYTICS_ITEM_COMPARISON_REPORT
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             dataStartTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 7) ~ 'D')).strftime('%Y-%m-%dT00:00:00Z') }}"
             dataEndTime: "{{ (now_utc() - duration('P' ~ ((now_utc().weekday() + 1) % 7 + 1) ~ 'D')).strftime('%Y-%m-%dT23:59:59Z') }}"
             reportOptions:
@@ -3098,6 +3411,8 @@ definitions:
         download_extractor:
           type: DpathExtractor
           field_path: ["dataByAsin"]
+      transformations:
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3125,6 +3440,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3137,7 +3454,7 @@ definitions:
             # window from the slice start day keeps every request a single, correct calendar day.
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               asinGranularity: "{{ config.get('sales_and_traffic_report_asin_granularity', 'PARENT') }}"
         download_decoder:
@@ -3155,7 +3472,7 @@ definitions:
             - path: ["queryEndDate"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
             - path: ["marketplaceId"]
-              value: "{{ config['marketplace_id'] }}"
+              value: "{{ stream_slice.get('marketplace_id', config['marketplace_id']) }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3183,6 +3500,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3191,7 +3510,7 @@ definitions:
             reportType: GET_SALES_AND_TRAFFIC_REPORT
             dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
             dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               dateGranularity: "MONTH"
               asinGranularity: "{{ config.get('sales_and_traffic_report_asin_granularity', 'PARENT') }}"
@@ -3209,7 +3528,7 @@ definitions:
             - path: ["queryEndDate"]
               value: "{{ stream_slice.cursor_slice.end_time }}"
             - path: ["marketplaceId"]
-              value: "{{ config['marketplace_id'] }}"
+              value: "{{ stream_slice.get('marketplace_id', config['marketplace_id']) }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3237,6 +3556,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3247,7 +3568,7 @@ definitions:
             # above): an off-midnight window is otherwise rounded outward and summed by the API.
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
         download_decoder:
           type: CustomDecoder
           class_name: source_declarative_manifest.components.GzipJsonDecoder
@@ -3260,6 +3581,7 @@ definitions:
             # Day-align the cursor value too, so destination dedup compares stable per-day values.
             - path: ["queryEndDate"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3290,6 +3612,8 @@ definitions:
           # explicit replication_end_date is used as-is.
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc() - duration('P4D'), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3305,7 +3629,7 @@ definitions:
             # multi-day/month windows.
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               $ref: "#/definitions/report_options_from_config"
         download_decoder:
@@ -3320,6 +3644,7 @@ definitions:
             # Day-align the cursor value too, so destination dedup compares stable per-day values.
             - path: ["endDate"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3350,6 +3675,8 @@ definitions:
           # explicit replication_end_date is used as-is.
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc() - duration('P4D'), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3360,7 +3687,7 @@ definitions:
             reportType: GET_VENDOR_INVENTORY_REPORT
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               $ref: "#/definitions/report_options_from_config"
         download_decoder:
@@ -3375,6 +3702,7 @@ definitions:
             # Day-align the cursor value too, so destination dedup compares stable per-day values.
             - path: ["endDate"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3401,6 +3729,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc() - duration('P4D'), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3416,7 +3746,7 @@ definitions:
             # "Report Streams Must Declare Their Own dataStartTime/dataEndTime" section in AGENTS.md.
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               $ref: "#/definitions/report_options_from_config"
         download_decoder:
@@ -3431,6 +3761,7 @@ definitions:
             # Day-align the cursor value too, so destination dedup compares stable per-day values.
             - path: ["endDate"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3457,6 +3788,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc() - duration('P4D'), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3468,7 +3801,7 @@ definitions:
             # Day-aligned report window (see GET_VENDOR_TRAFFIC_REPORT above).
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
             reportOptions:
               $ref: "#/definitions/report_options_from_config"
         download_decoder:
@@ -3482,6 +3815,7 @@ definitions:
           fields:
             - path: ["endDate"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3508,6 +3842,8 @@ definitions:
           type: MinMaxDatetime
           datetime: "{{ format_datetime(config['replication_end_date'] if config.get('replication_end_date') else now_utc(), '%Y-%m-%dT%H:%M:%SZ') }}"
           datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+      state_migrations:
+        - $ref: "#/definitions/marketplace_state_migration"
       retriever:
         $ref: "#/definitions/basic_async_retriever"
         creation_requester:
@@ -3517,7 +3853,7 @@ definitions:
             # Day-aligned report window (see GET_VENDOR_TRAFFIC_REPORT above).
             dataStartTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T00:00:00Z"
             dataEndTime: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
-            marketplaceIds: '{{ [config["marketplace_id"]] }}'
+            marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
         download_decoder:
           type: CustomDecoder
           class_name: source_declarative_manifest.components.GzipJsonDecoder
@@ -3529,6 +3865,7 @@ definitions:
           fields:
             - path: ["endTime"]
               value: "{{ stream_slice.cursor_slice.start_time.split('T')[0] }}T23:59:59Z"
+        - $ref: "#/definitions/marketplace_id_transformation"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -3536,6 +3873,10 @@ definitions:
 
   basic_async_retriever:
     type: AsyncRetriever
+    # One partition per marketplace when `additional_marketplaces` is set, no partitions otherwise.
+    # The settlement stream replaces it with its own router.
+    partition_router:
+      $ref: "#/definitions/marketplace_partition_router"
     failed_retry_wait_time_in_seconds: "{{ config.get('failed_retry_wait_time_in_seconds', 1800) }}"
     status_mapping:
       failed:
@@ -3579,7 +3920,7 @@ definitions:
         content-type: "application/json"
       request_body_json:
         reportType: OVERRIDDEN_REPORT_NAME # Placeholder value. Each report stream overrides the reportType value to the respective report name
-        marketplaceIds: '{{ [config["marketplace_id"]] }}'
+        marketplaceIds: '{{ [stream_slice.get("marketplace_id", config["marketplace_id"])] }}'
         dataStartTime: "{{ stream_slice.cursor_slice.start_time }}"
         dataEndTime: "{{ stream_slice.cursor_slice.end_time }}"
       error_handler:
@@ -3880,7 +4221,38 @@ streams:
   - $ref: "#/definitions/streams/get_flat_file_archived_orders_data_by_order_date"
   - $ref: "#/definitions/streams/get_merchants_listings_fyp_report"
   - $ref: "#/definitions/streams/get_merchant_cancelled_listings_data"
-  - $ref: "#/definitions/streams/get_merchant_listings_data_back_compat"
+  # `listing-id` and `browseNodeId` are assigned per marketplace, so with several marketplaces the key of these five
+  # streams needs the marketplace as well. A primary key cannot depend on the config, so each of them is listed twice at
+  # its position: as declared for a single marketplace, and with `marketplaceId` added to its key for several. Exactly
+  # one of the two is active, which keeps the number and the order of the streams, and the keys of a source with a single
+  # marketplace, unchanged.
+  - type: ConditionalStreams
+    condition: "{{ config['marketplace_ids'] | length < 2 }}"
+    streams:
+      - $ref: "#/definitions/streams/get_merchant_listings_data_back_compat"
+  - type: ConditionalStreams
+    condition: "{{ config['marketplace_ids'] | length > 1 }}"
+    streams:
+      - $ref: "#/definitions/streams/get_merchant_listings_data_back_compat"
+        primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_data_back_compat/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_DATA_BACK_COMPAT
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
   - $ref: "#/definitions/streams/get_stranded_inventory_ui_data"
   - $ref: "#/definitions/streams/get_fba_myi_unsuppressed_inventory_data"
   - $ref: "#/definitions/streams/get_fba_fulfillment_customer_shipment_promotion_data"
@@ -3888,11 +4260,98 @@ streams:
   - $ref: "#/definitions/streams/get_restock_inventory_recommendations_report"
   - $ref: "#/definitions/streams/get_fba_fulfillment_customer_shipment_replacement_data"
   - $ref: "#/definitions/streams/get_fba_fulfillment_removal_shipment_detail_data"
-  - $ref: "#/definitions/streams/get_xml_browse_tree_data"
+  - type: ConditionalStreams
+    condition: "{{ config['marketplace_ids'] | length < 2 }}"
+    streams:
+      - $ref: "#/definitions/streams/get_xml_browse_tree_data"
+  - type: ConditionalStreams
+    condition: "{{ config['marketplace_ids'] | length > 1 }}"
+    streams:
+      - $ref: "#/definitions/streams/get_xml_browse_tree_data"
+        primary_key: ["browseNodeId", "marketplaceId"]
+        # Amazon takes the marketplace of this report from the `MarketplaceId` report option, not from `marketplaceIds`,
+        # and returns the tree of the seller's default marketplace without it:
+        # https://developer-docs.amazon.com/sp-api/docs/report-type-values-browse-tree
+        # So with several marketplaces each report names the marketplace of its slice. With a single marketplace the
+        # request stays as it was, without `reportOptions`.
+        retriever:
+          $ref: "#/definitions/streams/get_xml_browse_tree_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_xml_browse_tree_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_xml_browse_tree_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                MarketplaceId: '{{ stream_slice.get("marketplace_id", config["marketplace_id"]) }}'
   - $ref: "#/definitions/streams/get_xml_all_orders_data_by_order_date_general"
-  - $ref: "#/definitions/streams/get_merchant_listings_all_data"
-  - $ref: "#/definitions/streams/get_merchant_listings_data"
-  - $ref: "#/definitions/streams/get_merchant_listings_inactive_data"
+  - type: ConditionalStreams
+    condition: "{{ config['marketplace_ids'] | length < 2 }}"
+    streams:
+      - $ref: "#/definitions/streams/get_merchant_listings_all_data"
+      - $ref: "#/definitions/streams/get_merchant_listings_data"
+      - $ref: "#/definitions/streams/get_merchant_listings_inactive_data"
+  - type: ConditionalStreams
+    condition: "{{ config['marketplace_ids'] | length > 1 }}"
+    streams:
+      - $ref: "#/definitions/streams/get_merchant_listings_all_data"
+        primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_all_data/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_ALL_DATA
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_ALL_DATA
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
+      - $ref: "#/definitions/streams/get_merchant_listings_data"
+        primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_data/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_DATA
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_DATA
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
+      - $ref: "#/definitions/streams/get_merchant_listings_inactive_data"
+        primary_key: ["listing-id", "marketplaceId"]
+        retriever:
+          $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever"
+          creation_requester:
+            $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/creation_requester"
+            request_body_json:
+              $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/creation_requester/request_body_json"
+              reportOptions:
+                $ref: "#/definitions/listings_report_options_for_several_marketplaces"
+          record_selector:
+            $ref: "#/definitions/streams/get_merchant_listings_inactive_data/retriever/record_selector"
+            record_filter:
+              $ref: "#/definitions/listing_id_warning"
+              stream_name: GET_MERCHANT_LISTINGS_INACTIVE_DATA
+        transformations:
+          - $ref: "#/definitions/listing_id_requirement"
+            stream_name: GET_MERCHANT_LISTINGS_INACTIVE_DATA
+          - $ref: "#/definitions/listings_data_end_time_transformation"
+          - $ref: "#/definitions/marketplace_id_transformation"
   - $ref: "#/definitions/streams/get_v2_settlement_report_data_flat_file_v2"
 
   # Analytics Streams
@@ -3904,6 +4363,17 @@ streams:
   - $ref: "#/definitions/streams/get_sales_and_traffic_report"
   - $ref: "#/definitions/streams/get_sales_and_traffic_report_by_date"
   - $ref: "#/definitions/streams/get_sales_and_traffic_report_by_month"
+
+  # Orders of the Non-Amazon marketplace of the United States, only with the `include_non_amazon_orders` option. Like
+  # Orders, they exist for Seller accounts only, and only a source that syncs the US marketplace has them: it is the
+  # Non-Amazon marketplace of the United States, and the Non-Amazon marketplaces of other countries are not requested.
+  # A company with one source per marketplace so reads these orders through its US source and not through each.
+  # They are listed last, so the stream used for the connection check and the order of the other streams do not change.
+  - type: ConditionalStreams
+    condition: "{{ config.get('account_type', 'Seller') == 'Seller' and config.get('include_non_amazon_orders', False) and 'ATVPDKIKX0DER' in config['marketplace_ids'] }}"
+    streams:
+      - $ref: "#/definitions/streams/non_amazon_orders"
+      - $ref: "#/definitions/streams/non_amazon_order_items"
 
 concurrency_level:
   type: ConcurrencyLevel
@@ -3972,6 +4442,14 @@ schemas:
           - "null"
           - object
         additionalProperties: true
+      marketplaceId:
+        description: >-
+          Marketplace the shipments were requested for. It is always the marketplace selected in Marketplace, not the
+          marketplace of the shipment: Amazon is reported to return the shipments of the account's other marketplaces
+          for the same request. DestinationFulfillmentCenterId tells where a shipment goes.
+        type:
+        - 'null'
+        - string
 
   fba_inbound_shipment_items:
     title: Fulfillment Inbound Shipment Items
@@ -4024,6 +4502,14 @@ schemas:
         items:
           type: object
           additionalProperties: true
+      marketplaceId:
+        description: >-
+          Marketplace the shipment of the item was requested for. It is always the marketplace selected in Marketplace,
+          not the marketplace of the shipment: Amazon is reported to return the shipments of the account's other
+          marketplaces for the same request.
+        type:
+        - 'null'
+        - string
 
   get_flat_file_all_orders_data_by_order_date_general:
     title: Flat File All Orders Data Reports
@@ -4211,6 +4697,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_flat_file_all_orders_data_by_last_update_general:
     title: Flat File All Orders Data Reports (by last update)
     description: Flat File All Orders Data by Last Update Date General Reports
@@ -4389,6 +4880,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_storage_fee_charges_data:
     title: FBA Storage Fees Report
     description: FBA Storage Fees Report
@@ -4557,6 +5053,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_amazon_fulfilled_shipments_data_general:
     title: Amazon Fulfilled Data General
     description: Amazon Fulfilled Data General Reports
@@ -4814,6 +5315,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_flat_file_open_listings_data:
     title: Flat File Open Listings Data
     description: Flat File Open Listings Data Reports
@@ -4941,6 +5447,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_fulfillment_removal_order_detail_data:
     title: FBA Fulfillment Removal Order Detail Data
     description: FBA Fulfillment Removal Order Detail Data Reports
@@ -5030,6 +5541,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_flat_file_actionable_order_data_shipping:
     title: Flat File All Orders Data Reports (by last update)
     description: Flat File All Orders Data by Last Update Date General Reports
@@ -5161,6 +5677,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_order_report_data_shipping:
     title: GET_ORDER_REPORT_DATA_SHIPPING
     description: GET_ORDER_REPORT_DATA_SHIPPING
@@ -5438,6 +5959,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_ledger_detail_view_data:
     title: Inventory Ledger Report - Detailed View
     description: ''
@@ -5532,6 +6058,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_ledger_summary_view_data:
     title: Inventory Ledger Report - Summary View
     description: ''
@@ -5655,6 +6186,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_reimbursements_data:
     title: FBA Reimbursements Data
     description: FBA Reimbursements Data Reports
@@ -5759,6 +6295,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_fulfillment_customer_returns_data:
     title: FBA customer returns
     description: FBA customer returns report Data Reports
@@ -5837,6 +6378,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_seller_feedback_data:
     title: Seller Feedback Data Reports
     description: Seller Feedback Data Reports
@@ -5880,6 +6426,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_afn_inventory_data:
     title: FBA Amazon Fulfilled Inventory Report
     description: ''
@@ -5924,6 +6475,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_afn_inventory_data_by_country:
     title: FBA Multi-Country Inventory Report
     description: ''
@@ -5967,6 +6523,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_inventory_planning_data:
     title: FBA Manage Inventory Health Report
     description: ''
@@ -6371,6 +6932,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_flat_file_returns_data_by_return_date:
     title: Flat File Returns Report by Return Date
     description: ''
@@ -6547,6 +7113,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_flat_file_archived_orders_data_by_order_date:
     title: Flat File Archived Orders Report
     description: ''
@@ -6716,6 +7287,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_merchants_listings_fyp_report:
     title: Suppressed Listings Report
     description: ''
@@ -6769,6 +7345,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_merchant_cancelled_listings_data:
     title: Canceled Listings Report
     description: ''
@@ -6999,6 +7580,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_merchant_listings_data_back_compat:
     title: Open Listings Report
     description: ''
@@ -7242,6 +7828,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_stranded_inventory_ui_data:
     title: FBA Stranded Inventory Report
     description: ''
@@ -7347,6 +7938,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_myi_unsuppressed_inventory_data:
     title: FBA Manage Inventory
     description: ''
@@ -7496,6 +8092,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_fulfillment_customer_shipment_promotion_data:
     title: FBA Promotions Report
     description: ''
@@ -7554,6 +8155,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_estimated_fba_fees_txt_data:
     title: FBA Fee Preview Report
     description: ''
@@ -7738,6 +8344,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_restock_inventory_recommendations_report:
     title: Restock Inventory Report
     description: Restock Inventory Report
@@ -7900,6 +8511,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_fulfillment_customer_shipment_replacement_data:
     title: FBA Fulfillment Customer Shipment Replacement Data
     description: FBA Fulfillment Customer Shipment Replacement Data Reports
@@ -7968,6 +8584,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_fba_fulfillment_removal_shipment_detail_data:
     title: FBA Fulfillment Removal Shipment Detail Data
     description: FBA Fulfillment Removal Shipment Detail Data Reports
@@ -8030,6 +8651,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_xml_browse_tree_data:
     title: XML Browse Tree Data
     type: object
@@ -8166,6 +8792,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_xml_all_orders_data_by_order_date_general:
     title: XML Orders By Order Date Report
     description: ''
@@ -8332,6 +8963,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_merchant_listings_all_data:
     title: Get Merchant Listings Reports
     description: Get Merchant Listings All Data Reports
@@ -8490,6 +9126,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_merchant_listings_data:
     title: Active Listings Report
     description: ''
@@ -8738,6 +9379,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_merchant_listings_inactive_data:
     title: Inactive Listings Report
     description: ''
@@ -8892,6 +9538,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_v2_settlement_report_data_flat_file_v2:
     title: Flat File V2 Settlement Report
     description: >-
@@ -9088,6 +9739,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_vendor_forecasting_retail_report:
     title: Vendor Forecasting Retail Report
     description: A report with forward looking mean, P70, P80, and P90 weekly customer
@@ -9136,6 +9792,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_brand_analytics_market_basket_report:
     title: Brand Analytics Market Basket Reports
     description: Brand Analytics Market Basket Reports
@@ -9168,6 +9829,11 @@ schemas:
         type:
         - 'null'
         - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_brand_analytics_search_terms_report:
     title: Brand Analytics Search Terms Reports
     description: Brand Analytics Search Terms Reports
@@ -9202,6 +9868,11 @@ schemas:
         type:
         - 'null'
         - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_brand_analytics_repeat_purchase_report:
     title: Brand Analytics Repeat Purchase Reports
     description: Brand Analytics Repeat Purchase Reports
@@ -9249,6 +9920,11 @@ schemas:
         type:
         - 'null'
         - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_brand_analytics_alternate_purchase_report:
     title: Brand Analytics Alternate Purchase Reports
     description: Brand Analytics Alternate Purchase Reports
@@ -9281,6 +9957,11 @@ schemas:
         type:
         - 'null'
         - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_brand_analytics_item_comparison_report:
     title: Brand Analytics Item Comparison Reports
     description: Brand Analytics Item Comparison Reports
@@ -9313,6 +9994,11 @@ schemas:
         type:
         - 'null'
         - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_sales_and_traffic_report:
     title: Seller Sales and Traffic Business Report - By Asin
     description: Seller retail analytics reports - Sales and Traffic Business Report
@@ -9747,6 +10433,11 @@ schemas:
             type:
             - 'null'
             - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_vendor_sales_report:
     title: Vendor Sales Report
     description: Vendor retail analytics reports - Sales Report
@@ -9812,6 +10503,11 @@ schemas:
             type:
             - 'null'
             - string
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_vendor_inventory_report:
     title: Vendor Inventory Report
     description: Vendor retail analytics reports - Inventory Report
@@ -9939,6 +10635,11 @@ schemas:
         type:
         - 'null'
         - number
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_vendor_traffic_report:
     title: Vendor Traffic Report
     description: Vendor retail analytics reports - Traffic Report
@@ -9973,6 +10674,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_vendor_net_pure_product_margin_report:
     title: Net Pure Product Margin Report
     description: Vendor retail analytics reports - Net Pure Product Margin Report
@@ -10007,6 +10713,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   get_vendor_real_time_inventory_report:
     title: Rapid Retail Analytics Inventory Report
     description: Vendor retail analytics reports - Real-Time Inventory Report
@@ -10041,6 +10752,11 @@ schemas:
         - 'null'
         - string
         format: date
+      marketplaceId:
+        description: Identifier of the marketplace the report was requested for
+        type:
+        - 'null'
+        - string
   orders:
     title: Orders
     description: All orders that were updated after a specified date
@@ -10748,6 +11464,11 @@ schemas:
         - 'null'
         - string
         format: date-time
+      MarketplaceId:
+        description: Identifier of the marketplace where the order of the item was placed
+        type:
+        - 'null'
+        - string
   vendor_direct_fulfillment_shipping:
     title: Vendor Direct Fulfillment Shipping
     description: Vendor Direct Fulfillment Shipping

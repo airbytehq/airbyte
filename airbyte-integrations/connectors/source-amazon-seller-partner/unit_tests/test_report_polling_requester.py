@@ -2,8 +2,12 @@
 # Copyright (c) 2026 Airbyte, Inc., all rights reserved.
 #
 
+import logging
+
 import pytest
 from components import ReportPollingRequester
+
+from airbyte_cdk.sources.types import StreamSlice
 
 
 @pytest.mark.parametrize(
@@ -96,3 +100,61 @@ def test_given_date_availability_reason_naming_an_option_then_treated_as_report_
     reason = "The report data for the requested reportPeriod is not yet available."
     assert ReportPollingRequester._is_actionable_report_options_error("GET_VENDOR_SALES_REPORT", reason) is True
     assert ReportPollingRequester._is_missing_report_option_error(reason) is False
+
+
+_FEE_PREVIEW = "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA"
+_US, _CA = "ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"
+_REQUESTED_SLICE = StreamSlice(
+    partition={"marketplace_id": _CA}, cursor_slice={"start_time": "2024-06-15T00:00:00Z", "end_time": "2024-06-25T00:00:00Z"}
+)
+
+
+@pytest.mark.parametrize(
+    ("stream_slice", "response", "marketplace", "period"),
+    [
+        pytest.param(
+            _REQUESTED_SLICE, {}, _CA, "2024-06-15T00:00:00Z to 2024-06-25T00:00:00Z", id="response_with_only_the_required_fields"
+        ),
+        pytest.param(
+            _REQUESTED_SLICE,
+            {"marketplaceIds": [_US, _CA], "dataStartTime": "2024-06-01T00:00:00Z", "dataEndTime": "2024-06-30T23:59:59Z"},
+            _CA,
+            "2024-06-15T00:00:00Z to 2024-06-25T00:00:00Z",
+            id="response_with_more_marketplaces_and_another_period",
+        ),
+        pytest.param(
+            StreamSlice(partition={"marketplace_id": _CA}, cursor_slice={}),
+            {"marketplaceIds": [_US, _CA], "dataStartTime": "2024-06-01T00:00:00Z", "dataEndTime": "2024-06-30T23:59:59Z"},
+            _CA,
+            "2024-06-01T00:00:00Z to 2024-06-30T23:59:59Z",
+            id="slice_without_a_period",
+        ),
+        pytest.param(
+            StreamSlice(partition={}, cursor_slice={"start_time": "2024-06-15T00:00:00Z"}),
+            {"marketplaceIds": [_US, _CA], "dataEndTime": "2024-06-30T23:59:59Z"},
+            f"{_US}, {_CA}",
+            "2024-06-15T00:00:00Z to 2024-06-30T23:59:59Z",
+            id="each_field_from_the_slice_or_else_from_the_response",
+        ),
+        pytest.param(None, {}, "unknown", "unknown to unknown", id="neither_slice_nor_response"),
+    ],
+)
+def test_warning_about_a_cancelled_fee_preview_report_names_what_was_requested(stream_slice, response, marketplace, period, caplog) -> None:
+    """
+    The warning takes the marketplace and the period from the slice the report was requested for. Amazon does not have
+    to return them, and it can list more marketplaces than the requested one. What the slice does not have is taken
+    from the response, field by field.
+    """
+    requester = object.__new__(ReportPollingRequester)
+    requester.config = {"marketplace_ids": [_US, _CA]}
+
+    with caplog.at_level(logging.WARNING, logger="airbyte"):
+        requester._warn_about_cancelled_report_with_a_daily_limit(
+            {"reportType": _FEE_PREVIEW, "processingStatus": "CANCELLED", **response}, stream_slice
+        )
+
+    assert [record.getMessage() for record in caplog.records] == [
+        f"Amazon cancelled the report {_FEE_PREVIEW} of the marketplace {marketplace} for the period {period}. No rows were loaded for "
+        "this period. Amazon accepts one new request for this report per seller per day, across all marketplaces, which is one "
+        "possible cause."
+    ]

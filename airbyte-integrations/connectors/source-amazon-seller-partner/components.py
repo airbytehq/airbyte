@@ -11,7 +11,7 @@ import time
 from dataclasses import InitVar, dataclass
 from datetime import datetime as dt
 from io import StringIO
-from typing import Any, Callable, Dict, Generator, List, Mapping, MutableMapping, Optional, Tuple, Union
+from typing import Any, Callable, Dict, Generator, Iterable, List, Mapping, MutableMapping, Optional, Tuple, Union
 
 import backoff
 import dateparser
@@ -19,20 +19,30 @@ import requests
 import xmltodict
 
 from airbyte_cdk import InterpolatedString
-from airbyte_cdk.models import FailureType
+from airbyte_cdk.models import DestinationSyncMode, FailureType
 from airbyte_cdk.sources.declarative.auth import DeclarativeOauth2Authenticator
 from airbyte_cdk.sources.declarative.decoders.decoder import Decoder
+from airbyte_cdk.sources.declarative.extractors.record_filter import RecordFilter
+from airbyte_cdk.sources.declarative.migrations.state_migration import StateMigration
+from airbyte_cdk.sources.declarative.partition_routers.list_partition_router import ListPartitionRouter
+from airbyte_cdk.sources.declarative.partition_routers.partition_router import PartitionRouter
+from airbyte_cdk.sources.declarative.partition_routers.single_partition_router import SinglePartitionRouter
 from airbyte_cdk.sources.declarative.requesters.error_handlers.backoff_strategies.wait_time_from_header_backoff_strategy import (
     WaitTimeFromHeaderBackoffStrategy,
 )
 from airbyte_cdk.sources.declarative.requesters.error_handlers.default_error_handler import DefaultErrorHandler
 from airbyte_cdk.sources.declarative.requesters.http_requester import HttpRequester
+from airbyte_cdk.sources.declarative.requesters.query_properties.property_selector.json_schema_property_selector import (
+    JsonSchemaPropertySelector,
+)
 from airbyte_cdk.sources.declarative.requesters.request_options import InterpolatedRequestOptionsProvider
+from airbyte_cdk.sources.declarative.transformations import RecordTransformation
+from airbyte_cdk.sources.declarative.transformations.config_transformations.config_transformation import ConfigTransformation
 from airbyte_cdk.sources.declarative.validators.validation_strategy import ValidationStrategy
 from airbyte_cdk.sources.streams.http import HttpClient
 from airbyte_cdk.sources.streams.http.error_handlers.response_models import ErrorResolution, ResponseAction
 from airbyte_cdk.sources.streams.http.exceptions import DefaultBackoffException
-from airbyte_cdk.sources.types import StreamSlice
+from airbyte_cdk.sources.types import Config, StreamSlice
 from airbyte_cdk.sources.utils.transform import TransformConfig, TypeTransformer
 from airbyte_cdk.utils.airbyte_secrets_utils import add_to_secrets
 from airbyte_cdk.utils.datetime_helpers import AirbyteDateTime, ab_datetime_now, ab_datetime_parse
@@ -50,6 +60,54 @@ _RDT_REFRESH_THRESHOLD_SECONDS = 50 * 60
 
 # Error message that indicates the access token has expired (returned by Amazon SP API)
 TOKEN_EXPIRED_ERROR_MESSAGE = "The access token you provided has expired."
+
+# Marketplaces by the country code used in the `region` and `additional_marketplaces` config options, as
+# (marketplace id, Selling Partner API region). An authorization and an endpoint host are valid for the marketplaces of
+# one Selling Partner API region only, so a source cannot mix marketplaces of different regions.
+# Keep in sync with the `endpoint` and `marketplace_id` maps in manifest.yaml.
+# https://developer-docs.amazon.com/sp-api/docs/marketplace-ids
+MARKETPLACES: Mapping[str, Tuple[str, str]] = {
+    "AE": ("A2VIGQ35RCS4UG", "eu"),
+    "AU": ("A39IBJ37TRP1C6", "fe"),
+    "BE": ("AMEN7PMS3EDWL", "eu"),
+    "BR": ("A2Q3Y263D00KWC", "na"),
+    "CA": ("A2EUQ1WTGCTBG2", "na"),
+    "DE": ("A1PA6795UKMFR9", "eu"),
+    "EG": ("ARBP9OOSHTCHU", "eu"),
+    "ES": ("A1RKKUPIHCS9HS", "eu"),
+    "FR": ("A13V1IB3VIYZZH", "eu"),
+    "GB": ("A1F83G8C2ARO7P", "eu"),
+    "IE": ("A28R8C7NBKEWEA", "eu"),
+    "IN": ("A21TJRUUN4KGV", "eu"),
+    "IT": ("APJ6JRA9NG5V4", "eu"),
+    "JP": ("A1VC38T7YXB528", "fe"),
+    "MX": ("A1AM78C64UM0Y8", "na"),
+    "NL": ("A1805IZSGTT6HS", "eu"),
+    "PL": ("A1C3SOZRARQ6R3", "eu"),
+    "SA": ("A17E79C6D8DWNP", "eu"),
+    "SE": ("A2NODRKZP88ZB9", "eu"),
+    "SG": ("A19VAU5U5O7RUS", "fe"),
+    "TR": ("A33AVAJ2PDY3EV", "eu"),
+    "UK": ("A1F83G8C2ARO7P", "eu"),
+    "US": ("ATVPDKIKX0DER", "na"),
+}
+
+_SP_API_REGION_NAMES: Mapping[str, str] = {"na": "North America", "eu": "Europe", "fe": "Far East"}
+
+# Record field holding the marketplace a record was requested for: in the report streams, which are requested per
+# marketplace, and in the Fulfillment Inbound streams, which are always requested for the marketplace of `region`.
+# Orders have Amazon's own `MarketplaceId` field instead, which OrderItems takes over from its order.
+MARKETPLACE_ID_FIELD = "marketplaceId"
+
+
+def _marketplace_ids(values: Any, config: Mapping[str, Any]) -> List[Any]:
+    """
+    The marketplaces a stream is requested for, given as a list or, like `ListPartitionRouter.values`, as a string that
+    interpolates to a list from the config. Anything that is not a list counts as no marketplaces.
+    """
+    if isinstance(values, str):
+        values = InterpolatedString.create(values, parameters={}).eval(config)
+    return values if isinstance(values, list) else []
 
 
 @dataclass
@@ -381,6 +439,114 @@ class GzipCsvDecoder(Decoder):
         yield from csv.DictReader(StringIO(document), delimiter="\t")
 
 
+def _requested_marketplace_and_period(stream_slice: Optional[Any]) -> Tuple[Optional[str], Optional[str], Optional[str]]:
+    """The marketplace and the period a report was requested for, as far as its slice has them."""
+    if not isinstance(stream_slice, Mapping):
+        return None, None, None
+    return stream_slice.get("marketplace_id"), stream_slice.get("start_time"), stream_slice.get("end_time")
+
+
+@dataclass
+class ReportColumnRequirement(RecordTransformation):
+    """
+    Refuses a report whose rows do not have the column the primary key of the stream is built from.
+
+    The decoders map a flat file report by the names in its header. If Amazon returns a report with other column names,
+    its rows have no value for the key. The streams that use this class ask for English column headers with the
+    `preferredReportDocumentLocale` report option, and Amazon documents that a request within its cache period can
+    still return the headers in another locale. With several marketplaces a destination that deduplicates would then
+    merge the rows of that marketplace, and the cursor of the marketplace would move past rows that were never loaded
+    with a key. So the first row of such a report fails the read of its marketplace: no row of the report is emitted, and
+    the period is requested again by the next sync. A report without rows is not checked, and a row whose value for
+    the column is empty is emitted as it is: Amazon has sent it for that marketplace. `RowsWithoutKeyWarning` counts
+    such rows.
+
+    The manifest uses it only for the streams of a source with several marketplaces. A source with a single
+    marketplace emits what it emitted before `additional_marketplaces` existed.
+    """
+
+    column: str
+    stream_name: str
+    parameters: InitVar[Optional[Mapping[str, Any]]] = None
+
+    def transform(
+        self,
+        record: Dict[str, Any],
+        config: Optional[Config] = None,
+        stream_state: Optional[Mapping[str, Any]] = None,
+        stream_slice: Optional[StreamSlice] = None,
+    ) -> None:
+        if self.column in record:
+            return
+        marketplace_id = _requested_marketplace_and_period(stream_slice)[0] or "unknown"
+        columns = ", ".join(str(name) for name in record) or "none"
+        if marketplace_id == (config or {}).get("marketplace_id"):
+            what_to_do = "deselect this stream: it is the marketplace selected in Marketplace, which cannot be removed."
+        else:
+            what_to_do = "remove this marketplace from Additional Marketplaces or deselect this stream."
+        raise AirbyteTracedException(
+            failure_type=FailureType.config_error,
+            message=(
+                f"The report {self.stream_name} of the marketplace {marketplace_id} has no {self.column} column, so its rows have "
+                f"no primary key. The columns of the report are: {columns}. No row of this report was loaded, and the cursor of "
+                "this marketplace was not moved. The connector asked Amazon for English column headers. Amazon does not cache "
+                "reports by locale, so within its cache period of one to six hours it can return the headers in another locale. "
+                f"The next sync requests the report again. If this keeps happening, {what_to_do}"
+            ),
+            internal_message=f"{self.stream_name}: no {self.column} column in the report of the marketplace {marketplace_id}: {columns}",
+        )
+
+
+@dataclass
+class RowsWithoutKeyWarning(RecordFilter):
+    """
+    Logs one warning for a report that has rows without a usable value in the column the primary key is built from.
+
+    The warning counts rows whose cell is empty or contains only whitespace separately from rows that end before
+    that cell. The connector emits both kinds of rows. With the default primary key, identical values in the column
+    share a key within a marketplace. The destination decides how to handle duplicate keys and missing values.
+
+    No record is filtered out. The rows are counted while the records of one report pass through: the CDK calls
+    `filter_records` once for the records of a slice, and a slice of a report stream is one report of one marketplace.
+    So the count is kept in that call, per report and per marketplace, also when the marketplaces are read at the same
+    time. A report that `ReportColumnRequirement` refuses ends at its first row and gets no warning.
+
+    The manifest uses it only for the streams of a source with several marketplaces.
+    """
+
+    column: str = ""
+    stream_name: str = ""
+
+    def filter_records(
+        self,
+        records: Iterable[Mapping[str, Any]],
+        stream_state: Optional[Mapping[str, Any]],
+        stream_slice: Optional[StreamSlice] = None,
+        next_page_token: Optional[Mapping[str, Any]] = None,
+    ) -> Iterable[Mapping[str, Any]]:
+        rows_with_an_empty_value = 0
+        rows_without_the_cell = 0
+        for record in records:
+            if self.column in record:
+                value = record[self.column]
+                if value is None:
+                    rows_without_the_cell += 1
+                elif not str(value).strip():
+                    rows_with_an_empty_value += 1
+            yield record
+        if not rows_with_an_empty_value and not rows_without_the_cell:
+            return
+        marketplace_id, start, end = _requested_marketplace_and_period(stream_slice)
+        logger.warning(
+            f"The report {self.stream_name} of the marketplace {marketplace_id or 'unknown'} for the period {start or 'unknown'} to "
+            f"{end or 'unknown'} has {rows_with_an_empty_value + rows_without_the_cell} rows without a usable {self.column}: "
+            f"{rows_with_an_empty_value} with an empty or whitespace-only value and {rows_without_the_cell} that end before the "
+            f"{self.column} cell. The connector emitted these rows. With the default primary key, rows with the same {self.column} "
+            "share a key within this marketplace. A destination that deduplicates can merge them. Use Append without deduplication "
+            "to preserve every row."
+        )
+
+
 @dataclass
 class GzipXmlDecoder(Decoder):
     """
@@ -596,14 +762,23 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
 
     def __init__(self, *args, config, **kwargs):
         self.marketplace_id = config.get("marketplace_id")
+        # Marketplace of the record being transformed. Kept per thread because the partitions of a stream are read concurrently.
+        self._current_record = threading.local()
         config = TransformConfig.DefaultSchemaNormalization | TransformConfig.CustomSchemaNormalization
         super().__init__(config)
         self.registerCustomTransform(self.get_transform_function())
 
+    def transform(self, record: Dict[str, Any], schema: Mapping[str, Any]) -> None:
+        # A record carries the marketplace its report was requested for, and Amazon writes its dates in that marketplace's
+        # format. A record without it comes from the marketplace of the `region` option.
+        self._current_record.marketplace_id = record.get(MARKETPLACE_ID_FIELD) or self.marketplace_id
+        super().transform(record, schema)
+
     def get_transform_function(self):
         def transform_function(original_value: Any, field_schema: Dict[str, Any]) -> Any:
             if original_value and field_schema.get("format") == "date":
-                date_format = self.MARKETPLACE_DATE_FORMAT_MAP.get(self.marketplace_id)
+                marketplace_id = getattr(self._current_record, "marketplace_id", self.marketplace_id)
+                date_format = self.MARKETPLACE_DATE_FORMAT_MAP.get(marketplace_id)
                 # Checks if the date is already in the target format -- this will be the case for dataEndTime field
                 try:
                     dt.strptime(original_value, "%Y-%m-%d")
@@ -611,7 +786,7 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
                 except ValueError:
                     pass
                 if not date_format:
-                    raise KeyError(f"Date format not found for Marketplace ID: {self.marketplace_id}")
+                    raise KeyError(f"Date format not found for Marketplace ID: {marketplace_id}")
                 for supported_format in (date_format, date_format.replace("%y", "%Y")):
                     try:
                         return dt.strptime(original_value, supported_format).strftime("%Y-%m-%d")
@@ -620,7 +795,7 @@ class SellerFeedbackReportsTypeTransformer(TypeTransformer):
                 raise AirbyteTracedException(
                     message=(
                         f"Could not parse the 'date' value '{original_value}' in the GET_SELLER_FEEDBACK_DATA report "
-                        f"for marketplace {self.marketplace_id}. The date format returned by Amazon is not supported by the connector."
+                        f"for marketplace {marketplace_id}. The date format returned by Amazon is not supported by the connector."
                     ),
                     failure_type=FailureType.system_error,
                 )
@@ -707,9 +882,18 @@ class ReportCreationRequester(HttpRequester):
        The manifest's status_mapping remains the single source of truth for which statuses
        are retryable, skippable, or terminal once a report is being polled.
     3. If no suitable report is found, fall through to super().send_request() to create a new one.
+
+    A source with several marketplaces reuses a report only if it was created for exactly the requested
+    marketplace (see `_marketplaces_match`), and never for a request that has or can have report options
+    (see `_must_create_report`).
     """
 
     request_body_json: Optional[Dict[str, Any]] = None
+
+    # Report types that one stream requests without report options and another stream with them:
+    # GET_SALES_AND_TRAFFIC_REPORT_BY_DATE sends none, GET_SALES_AND_TRAFFIC_REPORT and
+    # GET_SALES_AND_TRAFFIC_REPORT_BY_MONTH send the granularity. See `_must_create_report`.
+    _REPORT_TYPES_ANOTHER_STREAM_REQUESTS_WITH_REPORT_OPTIONS = frozenset({"GET_SALES_AND_TRAFFIC_REPORT"})
 
     def __post_init__(self, parameters: Mapping[str, Any]) -> None:
         super().__post_init__(parameters)
@@ -753,7 +937,7 @@ class ReportCreationRequester(HttpRequester):
         requested_end = body_json.get("dataEndTime", "") if body_json else ""
         requested_marketplace_ids = body_json.get("marketplaceIds", []) if body_json else []
 
-        if report_type:
+        if report_type and not self._must_create_report(body_json):
             existing_report = self._find_existing_report(
                 stream_state=stream_state,
                 stream_slice=stream_slice,
@@ -777,6 +961,33 @@ class ReportCreationRequester(HttpRequester):
             request_body_json=request_body_json,
             log_formatter=log_formatter,
         )
+
+    def _must_create_report(self, body_json: Mapping[str, Any]) -> bool:
+        """
+        For a source with several marketplaces, whether a report has to be created because no existing report can be
+        told to be the same one.
+
+        GET /reports does not return the report options a report was created with. So a request with report options
+        would reuse a report of the same type, period and marketplace that was created with other options or with
+        none: the daily and the monthly Sales and Traffic reports have the same report type, and the browse tree
+        report selects its marketplace with the `MarketplaceId` option. The same holds for a request that sends no
+        options but belongs to a stream whose request defines `reportOptions`, or whose report type another stream
+        requests with options, because the existing report can be one that was created with options. Such a request
+        is not looked up and always creates its report.
+
+        A source with a single marketplace reuses the reports it reused before `additional_marketplaces` existed.
+        """
+        if len(self.config.get("marketplace_ids") or []) < 2:
+            return False
+        return (
+            bool(body_json.get("reportOptions"))
+            or self._request_defines_report_options()
+            or body_json.get("reportType") in self._REPORT_TYPES_ANOTHER_STREAM_REQUESTS_WITH_REPORT_OPTIONS
+        )
+
+    def _request_defines_report_options(self) -> bool:
+        """Whether the request of the stream has a `reportOptions` entry, whatever it evaluates to for a sync."""
+        return isinstance(self.request_body_json, Mapping) and "reportOptions" in self.request_body_json
 
     def _fetch_reports(
         self,
@@ -838,6 +1049,10 @@ class ReportCreationRequester(HttpRequester):
         Find an existing report matching the given reportType, date range, and marketplaceIds.
         Returns a synthetic Response wrapping the first matching report if found, or None.
 
+        The marketplaceIds filter of the API is not exact, so for a source with several marketplaces
+        the marketplaces of each report are compared with the requested ones as well (see
+        `_marketplaces_match`).
+
         The API returns reports sorted by createdTime descending (newest first), and we
         filter by reportType and marketplaceIds in the query params, so the first match
         in the iteration is the most recently created matching report.
@@ -858,6 +1073,9 @@ class ReportCreationRequester(HttpRequester):
 
         for report in reports:
             if not self._date_ranges_match(requested_start, requested_end, report):
+                continue
+
+            if not self._marketplaces_match(requested_marketplace_ids, report):
                 continue
 
             if not self._is_report_fresh(report, report_type):
@@ -889,6 +1107,28 @@ class ReportCreationRequester(HttpRequester):
             return self._build_synthetic_response(report, get_response)
 
         return None
+
+    def _marketplaces_match(self, requested_marketplace_ids: List[str], report: Dict[str, Any]) -> bool:
+        """
+        For a source with several marketplaces, check that an existing report was created for exactly the requested
+        marketplaces.
+
+        GET /reports returns every report that matches at least one of the marketplaces in the filter, so a report
+        created for more marketplaces than requested is returned as well. Depending on the report type, its document
+        has the rows of the other marketplaces too or only those of the first one. Either way its rows cannot be
+        attributed to the requested marketplace. A report that does not list its marketplaces
+        cannot be checked, and is not accepted either: the lookup would return it for each marketplace of the source,
+        and its rows would be loaded once per marketplace.
+
+        A source with a single marketplace does not compare the marketplaces: it reuses the reports it reused before
+        `additional_marketplaces` existed, so its requests stay what they were.
+        """
+        if len(self.config.get("marketplace_ids") or []) < 2:
+            return True
+        report_marketplace_ids = report.get("marketplaceIds")
+        if not report_marketplace_ids:
+            return False
+        return set(report_marketplace_ids) == set(requested_marketplace_ids)
 
     def _is_report_fresh(
         self,
@@ -1055,7 +1295,15 @@ class ReportPollingRequester(HttpRequester):
     Anything else - a missing document, a fetch failure, an unrecognised payload - leaves the
     response untouched so the existing retry and status-mapping behaviour is unchanged. This is a
     diagnostic path only: it never turns a report Amazon accepted into a failure.
+
+    For a source with several marketplaces it also logs a warning when Amazon cancels a report of
+    `GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA`. Amazon accepts one new request for this report per seller
+    per day, across all marketplaces, and cancels the others. The CDK logs a cancelled report at INFO
+    as a report without data, so a marketplace that never gets its report would look like an empty
+    one. The report is skipped and the state stays as it is, as for any cancelled report.
     """
+
+    _REPORT_TYPE_WITH_A_DAILY_LIMIT_PER_SELLER = "GET_FBA_ESTIMATED_FBA_FEES_TXT_DATA"
 
     # HttpRequester has no request_headers field: for a CustomRequester the factory does not build a
     # request_options_provider from the manifest, so the field must be declared and the provider built
@@ -1104,6 +1352,8 @@ class ReportPollingRequester(HttpRequester):
             body = response.json()
         except (json.JSONDecodeError, ValueError):
             return response
+        if isinstance(body, dict) and body.get("processingStatus") == "CANCELLED":
+            self._warn_about_cancelled_report_with_a_daily_limit(body, stream_slice)
         if not isinstance(body, dict) or body.get("processingStatus") != "FATAL":
             return response
 
@@ -1130,6 +1380,20 @@ class ReportPollingRequester(HttpRequester):
                 failure_type=FailureType.config_error,
             )
         return response
+
+    def _warn_about_cancelled_report_with_a_daily_limit(self, body: Mapping[str, Any], stream_slice: Optional[Any]) -> None:
+        if len(self.config.get("marketplace_ids") or []) < 2 or body.get("reportType") != self._REPORT_TYPE_WITH_A_DAILY_LIMIT_PER_SELLER:
+            return
+        # What was requested is in the slice. Amazon does not have to return the marketplaces and the period of a report,
+        # and it can list more marketplaces than the one that was requested. The response is used for what the slice lacks.
+        marketplace_id, start, end = _requested_marketplace_and_period(stream_slice)
+        marketplace = marketplace_id or ", ".join(body.get("marketplaceIds") or []) or "unknown"
+        logger.warning(
+            f"Amazon cancelled the report {body.get('reportType')} of the marketplace {marketplace} "
+            f"for the period {start or body.get('dataStartTime') or 'unknown'} to {end or body.get('dataEndTime') or 'unknown'}. "
+            "No rows were loaded for this period. Amazon accepts one new request for this report per seller per day, across all "
+            "marketplaces, which is one possible cause."
+        )
 
     def _fetch_failure_reason(
         self,
@@ -1380,3 +1644,190 @@ class ValidateReportOptionsListOptionNameUniqueness(ValidationStrategy):
                             f"Option names (`option_name`) should be unique across all options in `options_list`. Duplicate value: {option['option_name']}"
                         )
                     option_names.append(option["option_name"])
+
+
+class AddMarketplaceIds(ConfigTransformation):
+    """
+    Adds `marketplace_ids` to the config: the marketplace of the `region` option followed by the marketplaces of the
+    `additional_marketplaces` option, without duplicates.
+
+    It runs after `region` is resolved to `marketplace_id`, which stays the first entry. Without additional marketplaces
+    the list holds `marketplace_id` only, so every request is the same as before the option existed. A value that is not
+    a known country code is kept as is, for `ValidateMarketplacesShareEndpoint` to reject.
+    """
+
+    def transform(self, config: MutableMapping[str, Any]) -> None:
+        marketplace_ids = [config["marketplace_id"]] if config.get("marketplace_id") else []
+        # The config is transformed before it is checked against the spec, so the option is not guaranteed to be a list of strings.
+        additional_marketplaces = config.get("additional_marketplaces")
+        for country_code in map(str, additional_marketplaces if isinstance(additional_marketplaces, list) else []):
+            marketplace_id = MARKETPLACES[country_code][0] if country_code in MARKETPLACES else country_code
+            if marketplace_id not in marketplace_ids:
+                marketplace_ids.append(marketplace_id)
+        config["marketplace_ids"] = marketplace_ids
+
+
+@dataclass
+class ValidateMarketplacesShareEndpoint(ValidationStrategy):
+    """
+    Validate that the marketplaces of `additional_marketplaces` are served by the same Selling Partner API endpoint as the
+    marketplace of `region`.
+
+    The value is `marketplace_ids`, which `AddMarketplaceIds` builds with the marketplace of `region` first. The source
+    sends every request to the endpoint of `region`, so a marketplace of another Selling Partner API region can never be
+    synced by it. A single marketplace is always valid.
+    """
+
+    def validate(self, value: Any) -> None:
+        marketplace_ids = value
+        if not isinstance(marketplace_ids, list) or len(marketplace_ids) < 2:
+            return
+
+        sp_api_regions = dict(MARKETPLACES.values())
+        unknown_marketplaces = [marketplace_id for marketplace_id in marketplace_ids if marketplace_id not in sp_api_regions]
+        if unknown_marketplaces:
+            raise AirbyteTracedException(
+                message=(
+                    f"Unsupported marketplace in the source configuration: {', '.join(map(str, unknown_marketplaces))}. "
+                    f"Marketplace and Additional Marketplaces accept these values: {', '.join(MARKETPLACES)}."
+                ),
+                failure_type=FailureType.config_error,
+            )
+
+        primary_marketplace_id, *additional_marketplace_ids = marketplace_ids
+        primary_sp_api_region = sp_api_regions[primary_marketplace_id]
+        mismatches = [
+            f"{self._describe(marketplace_id)} is served by the {_SP_API_REGION_NAMES[sp_api_regions[marketplace_id]]} endpoint"
+            for marketplace_id in additional_marketplace_ids
+            if sp_api_regions[marketplace_id] != primary_sp_api_region
+        ]
+        if mismatches:
+            raise AirbyteTracedException(
+                message=(
+                    "Additional Marketplaces must be served by the same Selling Partner API endpoint as the one selected "
+                    f"in Marketplace. {self._describe(primary_marketplace_id)} is served by the "
+                    f"{_SP_API_REGION_NAMES[primary_sp_api_region]} endpoint, but {', '.join(mismatches)}. "
+                    "Remove these marketplaces from Additional Marketplaces and set up a separate source for each endpoint."
+                ),
+                failure_type=FailureType.config_error,
+            )
+
+    @staticmethod
+    def _describe(marketplace_id: str) -> str:
+        country_codes = [country_code for country_code, (known_id, _) in MARKETPLACES.items() if known_id == marketplace_id]
+        return f"{'/'.join(country_codes)} ({marketplace_id})"
+
+
+@dataclass
+class MarketplacePartitionRouter(ListPartitionRouter):
+    """
+    Requests a stream once per marketplace when the source syncs more than one marketplace. `values` are the
+    marketplaces of the stream.
+
+    The CDK keeps one cursor per partition for every partition router except `SinglePartitionRouter`, and the state of
+    that per-partition cursor has another format than the state of a stream without partitions. A source with a single
+    marketplace must keep its slices, requests and state exactly as they were before `additional_marketplaces` existed,
+    so for a single marketplace this class builds the `SinglePartitionRouter` the CDK itself uses for a stream that
+    declares no partition router.
+
+    With several marketplaces, `listing-id` and `browseNodeId` no longer identify a row, and the streams that have one
+    of them as their primary key get `marketplaceId` in it. A connection keeps the key it was set up with until its
+    schema is refreshed, and a sync that runs before that would let a destination that deduplicates overwrite the rows
+    of one marketplace with the rows of another. So the router refuses to read a stream for a destination that
+    deduplicates by such a key alone. `catalog_selector` is there for this only: a `JsonSchemaPropertySelector` is the
+    component through which the CDK hands the configured stream of the catalog to a custom component. It has none for
+    a check or a discover, and then nothing is refused.
+    """
+
+    catalog_selector: Optional[JsonSchemaPropertySelector] = None
+
+    # The primary keys that identify a row within one marketplace only.
+    _KEYS_OF_ONE_MARKETPLACE = ([["listing-id"]], [["browseNodeId"]])
+
+    def __new__(cls, *args: Any, **kwargs: Any) -> PartitionRouter:
+        # `values` and `config` are the first and the third field of `ListPartitionRouter`.
+        values_given = "values" in kwargs or len(args) > 0
+        if values_given:
+            values = kwargs["values"] if "values" in kwargs else args[0]
+            config = kwargs["config"] if "config" in kwargs else (args[2] if len(args) > 2 else None)
+            if len(_marketplace_ids(values, config or {})) < 2:
+                return SinglePartitionRouter(parameters={})
+        # Without `values` the object is not being built from the manifest but copied or unpickled, and it keeps its class.
+        return super().__new__(cls)
+
+    def __post_init__(self, parameters: Optional[Mapping[str, Any]]) -> None:
+        super().__post_init__(parameters or {})
+        # Reached with several marketplaces only: for a single one `__new__` has built another router.
+        self._refuse_key_of_one_marketplace()
+
+    def _refuse_key_of_one_marketplace(self) -> None:
+        configured_stream = self.catalog_selector.configured_stream if self.catalog_selector else None
+        if configured_stream is None or configured_stream.primary_key not in self._KEYS_OF_ONE_MARKETPLACE:
+            return
+        # Appending and overwriting destinations do not use the primary key.
+        if configured_stream.destination_sync_mode in (DestinationSyncMode.append, DestinationSyncMode.overwrite):
+            return
+        stream_name = configured_stream.stream.name
+        key = configured_stream.primary_key[0][0]
+        raise AirbyteTracedException(
+            message=(
+                f"The primary key of the stream {stream_name} has changed. With Additional Marketplaces it is {key} and "
+                f"marketplaceId, but this connection still deduplicates by {key} alone, so the rows of one marketplace would "
+                "overwrite the rows of another. Select Refresh source schema on the connection, review the changed primary "
+                "key, and sync again."
+            ),
+            internal_message=(
+                f"The configured primary key of {stream_name} is {configured_stream.primary_key} with destination sync mode "
+                f"{configured_stream.destination_sync_mode.value}, and the source syncs several marketplaces."
+            ),
+            failure_type=FailureType.config_error,
+        )
+
+
+@dataclass
+class MarketplaceStateMigration(StateMigration):
+    """
+    Fits the state of a stream that is requested per marketplace to the marketplaces the source syncs now. A stream
+    requested per marketplace keeps one cursor per marketplace, in the per-partition state format of the CDK.
+
+    A source with a single marketplace: the cursor of a stream without partitions does not read that format and would
+    start again from the start date. The migration turns such a state back into the plain format, so that the stream
+    continues where it stopped: it keeps the cursor of that marketplace or, when the marketplace has none, the cursor
+    the per-partition state shares between partitions. A plain cursor can sit next to the per-marketplace keys: a
+    connector version without this option keeps the keys it does not know and adds its own cursor to them. That cursor
+    was written after the per-marketplace ones, so it wins.
+
+    A source with several marketplaces: the per-partition cursor reads a plain state as the starting point of every
+    marketplace, so the cursors are not migrated in this direction. But it starts a marketplace that has no cursor yet
+    at the shared cursor minus `lookback_window`, which the CDK sets to the number of seconds the previous sync ran. A
+    marketplace added to the source would so start some minutes before the shared cursor, and its first report would
+    reach into the period before it. The migration sets `lookback_window` to zero, so that an added marketplace starts
+    exactly at the shared cursor. The CDK does not apply the window to a marketplace that has a cursor of its own.
+    """
+
+    # The keys of the per-partition state format of the CDK. Any other key is the cursor of a stream without partitions.
+    _PER_PARTITION_STATE_KEYS = frozenset({"states", "state", "use_global_cursor", "lookback_window", "parent_state"})
+
+    config: Config
+
+    def _has_several_marketplaces(self) -> bool:
+        return len(self.config.get("marketplace_ids") or []) > 1
+
+    def should_migrate(self, stream_state: Mapping[str, Any]) -> bool:
+        if not stream_state:
+            return False
+        if self._has_several_marketplaces():
+            return bool(stream_state.get("lookback_window"))
+        return "states" in stream_state or "state" in stream_state
+
+    def migrate(self, stream_state: Mapping[str, Any]) -> Mapping[str, Any]:
+        if self._has_several_marketplaces():
+            return {**stream_state, "lookback_window": 0}
+        plain_state = {key: value for key, value in stream_state.items() if key not in self._PER_PARTITION_STATE_KEYS}
+        if plain_state:
+            return plain_state
+        marketplace_id = self.config.get("marketplace_id")
+        for partition_state in stream_state.get("states") or []:
+            if (partition_state.get("partition") or {}).get("marketplace_id") == marketplace_id:
+                return partition_state.get("cursor") or {}
+        return stream_state.get("state") or {}

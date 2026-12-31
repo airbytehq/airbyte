@@ -6,6 +6,7 @@ import json
 from datetime import datetime, timedelta, timezone
 from unittest.mock import MagicMock, patch
 
+import pytest
 import requests
 from components import ReportCreationRequester
 
@@ -44,6 +45,10 @@ def _make_report(
     if created_time:
         report["createdTime"] = created_time
     return report
+
+
+# The config of a source with additional marketplaces. Only such a source compares the marketplaces of a report it reuses.
+_SEVERAL_MARKETPLACES = {"marketplace_ids": ["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]}
 
 
 def _make_requester(config: dict = None) -> ReportCreationRequester:
@@ -214,6 +219,140 @@ class TestFindExistingReport:
 
         assert result is not None
         assert result.json()["reportId"] == "rpt-match"
+
+    def test_skips_report_created_for_more_marketplaces_than_requested(self):
+        """
+        GET /reports returns every report that matches at least one marketplace of the filter. A report created for two
+        marketplaces has the rows of both, so a source with several marketplaces must not reuse it for one of them.
+        """
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
+        report_of_two_marketplaces = _make_report(
+            report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
+        )
+        report_of_the_requested_marketplace = _make_report(report_id="rpt-us", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER"])
+        get_response = _make_get_reports_response([report_of_two_marketplaces, report_of_the_requested_marketplace])
+        requester._http_client.send_request.return_value = (None, get_response)
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-us"
+
+    @pytest.mark.parametrize(
+        "config",
+        [
+            pytest.param({}, id="config_without_marketplaces"),
+            pytest.param({"marketplace_ids": ["ATVPDKIKX0DER"]}, id="single_marketplace"),
+        ],
+    )
+    def test_given_single_marketplace_then_report_created_for_more_marketplaces_is_reused_as_before(self, config):
+        """
+        A source with a single marketplace reuses the reports it reused before `additional_marketplaces` existed, so its
+        requests stay what they were.
+        """
+        requester = _make_requester(config=config)
+        report_of_two_marketplaces = _make_report(
+            report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
+        )
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report_of_two_marketplaces]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-us-and-ca"
+
+    def test_returns_none_when_only_reports_of_other_marketplaces_exist(self):
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
+        report_of_two_marketplaces = _make_report(
+            report_id="rpt-us-and-ca", status="IN_PROGRESS", marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"]
+        )
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report_of_two_marketplaces]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["A2EUQ1WTGCTBG2"],
+        )
+
+        assert result is None
+
+    def test_reuses_report_of_the_same_marketplaces_in_another_order(self):
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
+        report = _make_report(report_id="rpt-ca-and-us", status="IN_PROGRESS", marketplace_ids=["A2EUQ1WTGCTBG2", "ATVPDKIKX0DER"])
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER", "A2EUQ1WTGCTBG2"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-ca-and-us"
+
+    @pytest.mark.parametrize("marketplace_ids_of_the_report", [None, []], ids=["field_missing", "field_empty"])
+    def test_given_several_marketplaces_then_report_without_marketplace_ids_is_not_reused(self, marketplace_ids_of_the_report):
+        """
+        A report that does not name its marketplaces cannot be compared. Amazon lists it for each marketplace of the
+        source, so reusing it would load its rows once per marketplace, each time with another marketplace.
+        """
+        requester = _make_requester(config=_SEVERAL_MARKETPLACES)
+        report = _make_report(report_id="rpt-without-marketplaces", status="IN_PROGRESS")
+        if marketplace_ids_of_the_report is None:
+            del report["marketplaceIds"]
+        else:
+            report["marketplaceIds"] = marketplace_ids_of_the_report
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))
+
+        for requested_marketplace_id in _SEVERAL_MARKETPLACES["marketplace_ids"]:
+            result = requester._find_existing_report(
+                stream_state=None,
+                stream_slice=None,
+                report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+                requested_start="2023-01-01T00:00:00Z",
+                requested_end="2023-01-30T00:00:00Z",
+                requested_marketplace_ids=[requested_marketplace_id],
+            )
+
+            assert result is None
+
+    def test_given_single_marketplace_then_report_without_marketplace_ids_is_reused_as_before(self):
+        requester = _make_requester(config={"marketplace_ids": ["ATVPDKIKX0DER"]})
+        report = _make_report(report_id="rpt-without-marketplaces", status="IN_PROGRESS")
+        del report["marketplaceIds"]
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([report]))
+
+        result = requester._find_existing_report(
+            stream_state=None,
+            stream_slice=None,
+            report_type="GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+            requested_start="2023-01-01T00:00:00Z",
+            requested_end="2023-01-30T00:00:00Z",
+            requested_marketplace_ids=["ATVPDKIKX0DER"],
+        )
+
+        assert result is not None
+        assert result.json()["reportId"] == "rpt-without-marketplaces"
 
     def test_skips_cancelled_report(self):
         """CANCELLED reports should be skipped so a new report is created to retry."""
@@ -776,6 +915,151 @@ class TestSendRequest:
 
         assert result is not None
         assert result.json()["reportId"] == "rpt-new"
+
+    @pytest.mark.parametrize(
+        "config, report_type, report_options, request_defines_report_options, expected_report_id, expected_lookups",
+        [
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_XML_BROWSE_TREE_DATA",
+                {"MarketplaceId": "A2EUQ1WTGCTBG2"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_with_the_marketplace_option",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_BRAND_ANALYTICS_SEARCH_TERMS_REPORT",
+                {"reportPeriod": "WEEK"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_with_another_option",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                {"dateGranularity": "DAY", "asinGranularity": "PARENT"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_daily_sales_and_traffic",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                {"dateGranularity": "MONTH", "asinGranularity": "PARENT"},
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_monthly_sales_and_traffic",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                None,
+                False,
+                "rpt-new",
+                0,
+                id="several_marketplaces_sales_and_traffic_by_date_which_sends_no_options",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_LEDGER_DETAIL_VIEW_DATA",
+                None,
+                True,
+                "rpt-new",
+                0,
+                id="several_marketplaces_stream_with_report_options_and_none_set",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_LEDGER_DETAIL_VIEW_DATA",
+                {"aggregateByLocation": "COUNTRY"},
+                False,
+                "rpt-new",
+                0,
+                id="several_marketplaces_options_in_the_request_only",
+            ),
+            pytest.param(
+                _SEVERAL_MARKETPLACES,
+                "GET_AMAZON_FULFILLED_SHIPMENTS_DATA_GENERAL",
+                None,
+                False,
+                "rpt-existing",
+                1,
+                id="several_marketplaces_report_without_options",
+            ),
+            pytest.param(
+                {"marketplace_ids": ["A2EUQ1WTGCTBG2"]},
+                "GET_XML_BROWSE_TREE_DATA",
+                {"MarketplaceId": "A2EUQ1WTGCTBG2"},
+                True,
+                "rpt-existing",
+                1,
+                id="single_marketplace",
+            ),
+            pytest.param(
+                {"marketplace_ids": ["A2EUQ1WTGCTBG2"]},
+                "GET_SALES_AND_TRAFFIC_REPORT",
+                None,
+                True,
+                "rpt-existing",
+                1,
+                id="single_marketplace_sales_and_traffic",
+            ),
+            pytest.param(
+                {},
+                "GET_XML_BROWSE_TREE_DATA",
+                {"MarketplaceId": "A2EUQ1WTGCTBG2"},
+                True,
+                "rpt-existing",
+                1,
+                id="config_without_marketplaces",
+            ),
+        ],
+    )
+    def test_request_with_report_options_creates_its_report_with_several_marketplaces(
+        self, config, report_type, report_options, request_defines_report_options, expected_report_id, expected_lookups
+    ):
+        """
+        GET /reports does not return the report options of a report. So with several marketplaces, an existing report of
+        the same type, period and marketplace can be one that was created with other options: the browse tree of
+        another marketplace, the monthly Sales and Traffic report for the daily one, which has the same report type, or
+        a report with another granularity. A request that has report options always creates its report, without looking
+        for one. So does a request of a stream that takes its report options from the configuration when none are set,
+        and a request of GET_SALES_AND_TRAFFIC_REPORT_BY_DATE, which sends no options but has the report type of the
+        two streams that send them: the existing report can have been created with options. A report of a type without
+        options is still reused, and a source with a single marketplace reuses as before.
+        """
+        requester = _make_requester(config=config)
+        body = {
+            "reportType": report_type,
+            "dataStartTime": "2023-01-01T00:00:00Z",
+            "dataEndTime": "2023-01-30T00:00:00Z",
+            "marketplaceIds": ["A2EUQ1WTGCTBG2"],
+        }
+        if report_options is not None:
+            body["reportOptions"] = report_options
+        requester._request_body_json.return_value = body
+        # The request as the manifest defines it, before its values are evaluated for a sync.
+        requester.request_body_json = {"reportType": report_type}
+        if request_defines_report_options:
+            requester.request_body_json["reportOptions"] = "{{ the options of the stream }}"
+        # A report in progress for exactly the requested type, period and marketplace.
+        existing_report = _make_report(
+            report_id="rpt-existing", report_type=report_type, status="IN_PROGRESS", marketplace_ids=["A2EUQ1WTGCTBG2"]
+        )
+        requester._http_client.send_request.return_value = (None, _make_get_reports_response([existing_report]))
+
+        create_response = _create_response(200, {"reportId": "rpt-new"})
+        with patch.object(ReportCreationRequester.__bases__[0], "send_request", return_value=create_response) as create_report:
+            result = requester.send_request(stream_state=None, stream_slice=None)
+
+        assert result.json()["reportId"] == expected_report_id
+        assert create_report.call_count == (1 if expected_report_id == "rpt-new" else 0)
+        assert requester._http_client.send_request.call_count == expected_lookups
 
     def test_passes_marketplace_ids_to_fetch_reports(self):
         """Verify that send_request passes marketplaceIds from body_json to _fetch_reports."""
