@@ -15,6 +15,7 @@ jobs:
     name: Disable native auto-merge
     if: >-
       !github.event.pull_request.head.repo.fork
+      && !startsWith(github.event.pull_request.head.ref, 'docs/auto/')
       && github.event.action == 'unlabeled'
       && github.event.label.name == 'auto-merge'
       && !contains(github.event.pull_request.labels.*.name, 'auto-merge')

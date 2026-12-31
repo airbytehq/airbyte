@@ -70,7 +70,7 @@ workflows:
         - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
     '.github/workflows/autodoc.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
-        - 'airbytehq/devin-action@v1.1.3'
+        - 'airbytehq/devin-action@38af11455158cd5699cc4defdeb3bbbda7cb8b3c'
     '.github/workflows/autopilot-release-immediately-checkbox.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'

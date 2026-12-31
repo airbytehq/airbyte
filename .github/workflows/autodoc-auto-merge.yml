@@ -3,10 +3,11 @@ name: Autodoc Auto-Merge
 # Trusted per-PR gatekeeper for connector autodoc PRs. Triggered via
 # `workflow_run` from `Autodoc Auto-Merge Trigger` so this workflow always
 # executes from `master` with a `master`-only environment holding the scoped
-# approval App key. Deterministically validates branch, changed/renamed paths
-# (excluding migration guides), and uncapped confidence 4/5 or 5/5 bound to a
-# single verified head SHA; revokes stale approval/auto-merge if revalidation
-# fails.
+# approval App key. Deterministically validates author, branch, changed/renamed
+# paths (excluding migration guides), and uncapped confidence 4/5 or 5/5 bound
+# to a single verified head SHA; waits for checks to pass before approving and
+# directly squash-merging (`--match-head-commit`), and immediately dismisses
+# its approval if the merge fails so no stale approval is left open.
 
 permissions: {}
 
@@ -19,17 +20,20 @@ on:
 
 concurrency:
   group: autodoc-auto-merge-${{ github.event.workflow_run.head_branch }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   auto-merge:
     name: Autodoc Auto-Merge
     if: >-
-      github.event.workflow_run.conclusion == 'success'
+      github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.path == '.github/workflows/autodoc-auto-merge-trigger.yml'
+      && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_repository.full_name == github.repository
       && startsWith(github.event.workflow_run.head_branch, 'docs/auto/')
     runs-on: ubuntu-24.04
-    # Holds the scoped approval App key; restrict deployment branches to `master`.
+    # Holds the scoped approval App key; lock deployment branches to `master`
+    # only BEFORE adding secrets, and grant the App no ruleset bypass.
     environment: autodoc-auto-merge
     permissions:
       pull-requests: read
@@ -41,6 +45,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           EVENT_PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          EVENT_HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
 
@@ -83,12 +88,18 @@ jobs:
             if [ "$pr_state" != "open" ] || [ "$pr_base" != "master" ] || [ "$pr_head_repo" != "$GITHUB_REPOSITORY" ]; then
               eligible="false"
               reason="PR is not an open same-repo PR targeting master"
+            elif [ "$pr_head_ref" != "$HEAD_BRANCH" ]; then
+              eligible="false"
+              reason="Resolved PR branch does not match workflow_run head_branch"
+            elif [ "$head_sha" != "$EVENT_HEAD_SHA" ]; then
+              eligible="false"
+              reason="PR head SHA advanced past triggered commit"
             elif [ "$pr_author" != "devin-ai-integration[bot]" ]; then
               eligible="false"
               reason="PR author ${pr_author} is not devin-ai-integration[bot]"
             elif [[ "$pr_head_ref" != docs/auto/* ]]; then
               eligible="false"
-              reason="Branch ${pr_head_ref} is not under docs/auto/"
+              reason="Branch is not under docs/auto/"
             elif [ "$has_label" != "true" ]; then
               eligible="false"
               reason="PR does not carry auto-merge label"
@@ -101,28 +112,25 @@ jobs:
           if [ "$eligible" = "true" ]; then
             files_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}/files" | jq 'add // []')"
             fetched_file_count="$(jq 'length' <<< "$files_json")"
-            files="$(jq -r '.[] | .filename, (.previous_filename // empty)' <<< "$files_json")"
 
             if [ "$fetched_file_count" -ne "$changed_files" ]; then
               eligible="false"
               reason="Fetched file count (${fetched_file_count}) does not match PR changed_files (${changed_files})"
+            else
+              bad_path="$(jq -r '
+                [ .[] | .filename, (.previous_filename // empty) ]
+                | map(select(
+                    test("[\\x00-\\x1f\\x7f]")
+                    or (test("^docs/integrations/(sources|destinations)/[^/]+\\.md$") | not)
+                    or test("-migrations\\.md$")
+                  ))
+                | .[0] // empty
+              ' <<< "$files_json")"
+              if [ -n "$bad_path" ]; then
+                eligible="false"
+                reason="Disallowed or migration file path detected"
+              fi
             fi
-          fi
-
-          if [ "$eligible" = "true" ]; then
-            while IFS= read -r file; do
-              [ -z "$file" ] && continue
-              if ! grep -Eq '^docs/integrations/(sources|destinations)/[^/]+\.md$' <<< "$file"; then
-                eligible="false"
-                reason="Disallowed file path: ${file}"
-                break
-              fi
-              if grep -Eq -- '-migrations\.md$' <<< "$file"; then
-                eligible="false"
-                reason="Migration guide requires human review: ${file}"
-                break
-              fi
-            done <<< "$files"
           fi
 
           if [ "$eligible" = "true" ]; then
@@ -132,17 +140,17 @@ jobs:
             fi
           fi
 
-          # Re-verify head SHA did not advance during validation.
           if [ "$eligible" = "true" ]; then
             current_sha="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${pr_number}" --jq '.head.sha')"
             if [ "$current_sha" != "$head_sha" ]; then
               eligible="false"
-              reason="Head SHA changed during validation (${head_sha} -> ${current_sha})"
+              reason="Head SHA changed during validation"
             fi
           fi
 
+          safe_reason="$(printf '%s' "$reason" | tr '\r\n' '  ')"
           if [ "$eligible" != "true" ]; then
-            echo "::notice::PR #${pr_number:-unknown} not eligible for auto-merge: ${reason}"
+            echo "::notice::PR #${pr_number:-unknown} not eligible for auto-merge: ${safe_reason}"
           fi
 
           {
@@ -151,7 +159,7 @@ jobs:
             printf "eligible=%s\n" "$eligible"
             printf "is_draft=%s\n" "$is_draft"
             printf "has_auto_merge=%s\n" "$has_auto_merge"
-            printf "reason=%s\n" "$reason"
+            printf "reason=%s\n" "$safe_reason"
           } | tee -a "$GITHUB_OUTPUT"
 
       # ---------- Dry-run notice when org toggle is off ----------
@@ -165,8 +173,8 @@ jobs:
           echo "::notice::PR #${PR_NUMBER} is eligible for auto-merge (dry-run; set ENABLE_CONNECTOR_AUTO_MERGE=true to enable)."
 
       # ---------- Scoped GitHub App authentication ----------
-      # Uses a repo-scoped GitHub App (Contents + Pull requests write) stored in
-      # the `master`-only `autodoc-auto-merge` environment.
+      # Uses a repo-scoped GitHub App (Contents + Pull requests write, no ruleset
+      # bypass) stored in the `master`-only `autodoc-auto-merge` environment.
       - name: Authenticate as GitHub App
         id: get-app-token
         if: >-
@@ -217,7 +225,7 @@ jobs:
               -f message="Dismissing auto-approval after failed revalidation: ${REASON}"
           done <<< "$review_ids"
 
-      # ---------- Promote, approve, and enable native auto-merge ----------
+      # ---------- Promote draft, wait for checks, approve, and merge verified SHA ----------
       - name: Mark draft PR ready for review
         if: >-
           steps.resolve-vars.outputs.eligible == 'true'
@@ -228,31 +236,107 @@ jobs:
           PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
         run: gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
 
-      - name: Approve eligible autodoc PR
+      - name: Wait for checks on verified head SHA
+        id: wait-checks
         if: >-
           steps.resolve-vars.outputs.eligible == 'true'
           && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
+        timeout-minutes: 25
         env:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
           HEAD_SHA: ${{ steps.resolve-vars.outputs.head_sha }}
-        run: >
-          gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews"
-          -f event="APPROVE"
-          -f commit_id="$HEAD_SHA"
-          -f body="Auto-approved by autodoc auto-merge workflow."
+        run: |
+          set -euo pipefail
 
-      - name: Enable native auto-merge
+          ready="false"
+          for _ in $(seq 1 45); do
+            pr_json="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}")"
+            pr_state="$(jq -r '.state' <<< "$pr_json")"
+            current_sha="$(jq -r '.head.sha' <<< "$pr_json")"
+            has_label="$(jq -r '[.labels[].name] | index("auto-merge") != null' <<< "$pr_json")"
+            pr_body="$(jq -r '.body // ""' <<< "$pr_json")"
+
+            if [ "$pr_state" != "open" ] || [ "$current_sha" != "$HEAD_SHA" ] || [ "$has_label" != "true" ]; then
+              echo "::notice::PR #${PR_NUMBER} state, SHA, or auto-merge label changed while waiting for checks; aborting."
+              break
+            fi
+
+            if ! grep -Eq '^(\*\*)?Overall Confidence: [45]/5(\*\*)?[[:space:]]*$' <<< "$pr_body"; then
+              echo "::notice::PR #${PR_NUMBER} confidence score changed while waiting for checks; aborting."
+              break
+            fi
+
+            checks_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" \
+              | jq '[ .[].check_runs[] | select(.name != "Autodoc Auto-Merge" and .name != "Signal Autodoc Auto-Merge") ]')"
+            pending_checks="$(jq '[ .[] | select(.status != "completed") ] | length' <<< "$checks_json")"
+            failed_checks="$(jq '[ .[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) ] | length' <<< "$checks_json")"
+
+            status_state="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq '.state')"
+
+            if [ "$failed_checks" -gt 0 ] || [ "$status_state" = "failure" ] || [ "$status_state" = "error" ]; then
+              echo "::notice::Checks failed on PR #${PR_NUMBER} (${HEAD_SHA}); skipping approval and merge."
+              break
+            fi
+
+            if [ "$pending_checks" -eq 0 ] && [ "$status_state" != "pending" ]; then
+              ready="true"
+              break
+            fi
+
+            sleep 30
+          done
+
+          printf "ready_to_merge=%s\n" "$ready" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Approve verified head SHA
+        id: approve-pr
         if: >-
-          steps.resolve-vars.outputs.eligible == 'true'
+          steps.wait-checks.outputs.ready_to_merge == 'true'
           && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
         env:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
           HEAD_SHA: ${{ steps.resolve-vars.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          review_id="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
+            -f event="APPROVE" \
+            -f commit_id="$HEAD_SHA" \
+            -f body="Auto-approved by autodoc auto-merge workflow." \
+            --jq '.id')"
+          printf "review_id=%s\n" "$review_id" | tee -a "$GITHUB_OUTPUT"
+
+      - name: Squash merge verified head SHA
+        id: merge-pr
+        if: >-
+          steps.approve-pr.outputs.review_id != ''
+          && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
+          HEAD_SHA: ${{ steps.resolve-vars.outputs.head_sha }}
+        run: |
+          set -euo pipefail
+          gh pr merge "$PR_NUMBER" \
+            --repo "$GITHUB_REPOSITORY" \
+            --squash \
+            --match-head-commit "$HEAD_SHA"
+          echo "merged=true" | tee -a "$GITHUB_OUTPUT"
+
+      # Immediately dismiss the approval if direct squash merge did not succeed
+      # (e.g., concurrent push rejected by --match-head-commit) so no persistent
+      # approval remains on the PR.
+      - name: Dismiss approval if merge did not complete
+        if: >-
+          always()
+          && steps.approve-pr.outputs.review_id != ''
+          && steps.merge-pr.outputs.merged != 'true'
+        env:
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
+          REVIEW_ID: ${{ steps.approve-pr.outputs.review_id }}
         run: >
-          gh pr merge "$PR_NUMBER"
-          --repo "$GITHUB_REPOSITORY"
-          --auto
-          --squash
-          --match-head-commit "$HEAD_SHA"
+          gh api -X PUT
+          "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews/${REVIEW_ID}/dismissals"
+          -f message="Dismissing auto-approval because verified-SHA squash merge did not complete."
