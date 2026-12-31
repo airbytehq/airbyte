@@ -65,6 +65,7 @@ workflows:
         - 'gradle/actions@0723195856401067f7a2779048b490ace7a47d7c'
         - 'peter-evans/create-pull-request@c0f553fe549906ede9cf27b5156039d195d2ece0'
         - 'slackapi/slack-github-action@91efab103c0de0a537f72a35f6b8cda0ee76bf0a'
+    '.github/workflows/autodoc-auto-merge-trigger.yml': []
     '.github/workflows/autodoc-auto-merge.yml':
         - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
     '.github/workflows/autodoc.yml':

@@ -1,0 +1,37 @@
+name: Autodoc Auto-Merge Trigger
+
+# Unprivileged trigger for `autodoc-auto-merge.yml`. Runs with no secrets or
+# write permissions so PR-controlled workflow edits can never access the
+# approval App key; the privileged `workflow_run` handler always executes from
+# `master`.
+
+permissions: {}
+
+on:
+  pull_request:
+    types:
+      - labeled
+      - edited
+      - ready_for_review
+      - synchronize
+
+concurrency:
+  group: autodoc-auto-merge-trigger-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  trigger:
+    name: Signal Autodoc Auto-Merge
+    if: >-
+      !github.event.pull_request.head.repo.fork
+      && github.event.pull_request.base.ref == 'master'
+      && startsWith(github.event.pull_request.head.ref, 'docs/auto/')
+      && contains(github.event.pull_request.labels.*.name, 'auto-merge')
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Record trigger metadata
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          echo "Signaling autodoc auto-merge for PR #${PR_NUMBER} at ${HEAD_SHA}"
