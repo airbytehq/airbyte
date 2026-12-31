@@ -4,7 +4,7 @@ This page contains the setup guide and reference information for the Twitter sou
 
 ## Prerequisites
 
-To set up the Twitter source connector, you'll need the [App only Bearer Token](https://developer.twitter.com/en/docs/authentication/oauth-2-0/bearer-tokens).
+To set up the Twitter source connector, you'll need the [App only Bearer Token](https://docs.x.com/fundamentals/authentication/oauth-2-0/application-only).
 
 ## Set up the Twitter connector in Airbyte
 
@@ -12,8 +12,8 @@ To set up the Twitter source connector, you'll need the [App only Bearer Token](
 2. Click **Sources** and then click **+ New source**.
 3. On the Set up the source page, select **Twitter** from the Source type dropdown.
 4. Enter the name for the Twitter connector.
-5. For **Access Token**, enter the [App only Bearer Token](https://developer.twitter.com/en/docs/authentication/oauth-2-0/bearer-tokens).
-6. For **Search Query**, enter the query for matching Tweets. You can learn how to build this query by reading [build a query guide](https://developer.twitter.com/en/docs/twitter-api/tweets/search/integrate/build-a-query).
+5. For **Access Token**, enter the [App only Bearer Token](https://docs.x.com/fundamentals/authentication/oauth-2-0/application-only).
+6. For **Search Query**, enter the query for matching Tweets. You can learn how to build this query by reading [build a query guide](https://docs.x.com/x-api/posts/search/integrate/build-a-query).
 7. For **Start Date (Optional)**, enter the date in `YYYY-MM-DDTHH:mm:ssZ` format. The start date for retrieving tweets cannot be more than 7 days in the past.
 8. For **End Date (Optional)**, enter the date in `YYYY-MM-DDTHH:mm:ssZ` format. The end date for retrieving tweets must be a minimum of 10 seconds prior to the request time.
 9. Click **Set up source**.
@@ -28,12 +28,12 @@ The Twitter source connector supports the following [sync modes](https://docs.ai
 
 ## Supported Streams
 
-- [Tweets](https://developer.twitter.com/en/docs/twitter-api/tweets/search/api-reference/get-tweets-search-recent)
-- [Authors](https://developer.twitter.com/en/docs/twitter-api/tweets/search/api-reference/get-tweets-search-recent)
+- [Tweets](https://docs.x.com/x-api/posts/search-recent-posts)
+- [Authors](https://docs.x.com/x-api/posts/search-recent-posts)
 
 ## Performance considerations
 
-Rate limiting is mentioned in the API [documentation](https://developer.twitter.com/en/docs/twitter-api/rate-limits)
+Rate limiting is mentioned in the API [documentation](https://docs.x.com/fundamentals/rate-limits)
 
 ## IP allow list
 

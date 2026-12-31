@@ -246,7 +246,7 @@ If your API paginates using cursor pagination, the API docs will likely contain 
 
 In this method of pagination, some identifier (e.g. a timestamp or record ID) is used to navigate through the API's records, rather than relying on fixed indices or page numbers like in the above methods. When making a request, clients provide a cursor value, and the API returns a subset of records starting from the specified cursor, along with the cursor for the next page. This can be especially helpful in preventing issues like duplicate or skipped records that can arise when using the above pagination methods.
 
-Using the [Twitter API](https://developer.twitter.com/en/docs/twitter-api/pagination) as an example, a request is made to the `/tweets` endpoint, with the page size (called `max_results` in this case) set to 100. This will return a response like:
+Using the [Twitter API](https://docs.x.com/x-api/posts/search/integrate/paginate) as an example, a request is made to the `/tweets` endpoint, with the page size (called `max_results` in this case) set to 100. This will return a response like:
 
 ```
 {
@@ -324,7 +324,7 @@ This API also has a boolean `has_more` property included in the response to indi
 
 The following APIs implement cursor pagination in various ways:
 
-- [Twitter API](https://developer.twitter.com/en/docs/twitter-api/pagination) - includes `next_token` IDs in its responses which are passed in as query parameters to subsequent requests
+- [Twitter API](https://docs.x.com/x-api/posts/search/integrate/paginate) - includes `next_token` IDs in its responses which are passed in as query parameters to subsequent requests
 - [GitHub API](https://docs.github.com/en/rest/guides/using-pagination-in-the-rest-api?apiVersion=2022-11-28) - includes full-URL `link`s to subsequent pages of results
 - [FourSquare API](https://location.foursquare.com/developer/reference/pagination) - includes full-URL `link`s to subsequent pages of results
 
