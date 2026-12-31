@@ -994,6 +994,38 @@ class TestListingsReportOptions:
 
         assert sorted(body) == ["dataEndTime", "dataStartTime", "marketplaceIds", "reportType"]
 
+    @pytest.mark.parametrize("stream_name", STREAMS)
+    def test_given_several_marketplaces_then_the_stream_refuses_a_report_without_listing_id_and_warns_about_rows_without_one(
+        self, listed_streams, stream_name
+    ):
+        """
+        The manifest writes out the variant for several marketplaces once for each of the four streams. Each of them has to
+        name the check of the `listing-id` column and the warning about rows without one, both with its own stream name.
+        The variant for a single marketplace has neither: it emits what it emitted before `additional_marketplaces` existed.
+        """
+        component = "source_declarative_manifest.components."
+        variants = [stream for stream in listed_streams if stream["name"] == stream_name]
+        assert len(variants) == 2
+        by_key = {"marketplaceId" in stream["primary_key"]: stream for stream in variants}
+        several_marketplaces, single_marketplace = by_key[True], by_key[False]
+
+        # The check is the first transformation, so the columns it reports are the ones of the report.
+        requirement = several_marketplaces["transformations"][0]
+        assert (requirement.get("class_name"), requirement.get("column"), requirement.get("stream_name")) == (
+            f"{component}ReportColumnRequirement",
+            "listing-id",
+            stream_name,
+        )
+        warning = several_marketplaces["retriever"]["record_selector"].get("record_filter", {})
+        assert (warning.get("class_name"), warning.get("column"), warning.get("stream_name")) == (
+            f"{component}RowsWithoutKeyWarning",
+            "listing-id",
+            stream_name,
+        )
+
+        assert "record_filter" not in single_marketplace["retriever"]["record_selector"]
+        assert not any("class_name" in transformation for transformation in single_marketplace["transformations"])
+
     def test_no_other_stream_sends_the_locale_option(self, listed_streams):
         with_the_option = sorted(
             {
