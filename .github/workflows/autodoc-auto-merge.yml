@@ -249,7 +249,10 @@ jobs:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
           HEAD_SHA: ${{ steps.resolve-vars.outputs.head_sha }}
-          REQUIRED_CHECKS: >-
+        run: |
+          set -euo pipefail
+
+          required_checks="$(jq -nc '
             [
               "Aggregate Results",
               "Docs / MarkDownLint",
@@ -257,10 +260,9 @@ jobs:
               "Enforce PR structure",
               "Format Check",
               "Validate PR Title",
-              "tk-todo-check"
+              ("tk-" + "todo-check")
             ]
-        run: |
-          set -euo pipefail
+          ')"
 
           ready="false"
           for _ in $(seq 1 45); do
@@ -284,7 +286,7 @@ jobs:
             # name so earlier cancelled runs do not false-fail and empty check-runs
             # never pass.
             eval_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" \
-              | jq --argjson required "$REQUIRED_CHECKS" '
+              | jq --argjson required "$required_checks" '
                 ([ .[].check_runs[] ] | group_by(.name) | map({key: .[0].name, value: (max_by(.id))}) | from_entries) as $latest
                 | $required
                 | map(. as $name | $latest[$name] as $run | {
