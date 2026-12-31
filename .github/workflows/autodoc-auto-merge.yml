@@ -1,0 +1,152 @@
+name: Autodoc Auto-Merge
+
+# Per-PR gatekeeper for connector autodoc PRs. When a `docs/auto/*` PR carries
+# the `auto-merge` label, verifies deterministic eligibility (branch, allowed
+# connector doc paths, no migration guides, confidence score 4/5 or 5/5 with no
+# hard cap) and then marks ready, approves via a scoped GitHub App, and enables
+# native GitHub auto-merge (`--auto --squash`).
+
+permissions: {}
+
+on:
+  pull_request:
+    types:
+      - labeled
+      - ready_for_review
+      - synchronize
+
+concurrency:
+  group: autodoc-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  auto-merge:
+    name: Autodoc Auto-Merge
+    if: >-
+      !github.event.pull_request.head.repo.fork
+      && github.event.pull_request.base.ref == 'master'
+      && startsWith(github.event.pull_request.head.ref, 'docs/auto/')
+      && contains(github.event.pull_request.labels.*.name, 'auto-merge')
+    runs-on: ubuntu-24.04
+    permissions:
+      pull-requests: read
+    steps:
+      # ---------- Deterministic eligibility checks ----------
+      - name: Resolve Variables
+        id: resolve-vars
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_DRAFT: ${{ github.event.pull_request.draft }}
+        run: |
+          set -euo pipefail
+
+          files="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/files" --jq '.[].filename')"
+          file_count="$(printf '%s\n' "$files" | sed '/^$/d' | wc -l | tr -d ' ')"
+
+          eligible="true"
+          reason="ok"
+
+          if [ "$file_count" -eq 0 ]; then
+            eligible="false"
+            reason="PR has no changed files"
+          fi
+
+          if [ "$eligible" = "true" ]; then
+            while IFS= read -r file; do
+              [ -z "$file" ] && continue
+              if ! grep -Eq '^docs/integrations/(sources|destinations)/[^/]+\.md$' <<< "$file"; then
+                eligible="false"
+                reason="Disallowed file path: ${file}"
+                break
+              fi
+              if grep -Eq -- '-migrations\.md$' <<< "$file"; then
+                eligible="false"
+                reason="Migration guide requires human review: ${file}"
+                break
+              fi
+            done <<< "$files"
+          fi
+
+          if [ "$eligible" = "true" ]; then
+            pr_body="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.body // ""')"
+            if ! grep -Eq '^(\*\*)?Overall Confidence: [45]/5(\*\*)?[[:space:]]*$' <<< "$pr_body"; then
+              eligible="false"
+              reason="PR body missing uncapped Overall Confidence 4/5 or 5/5"
+            fi
+          fi
+
+          if [ "$eligible" != "true" ]; then
+            echo "::notice::Skipping auto-merge for PR #${PR_NUMBER}: ${reason}"
+          fi
+
+          {
+            printf "eligible=%s\n" "$eligible"
+            printf "is_draft=%s\n" "$PR_DRAFT"
+            printf "reason=%s\n" "$reason"
+          } | tee -a "$GITHUB_OUTPUT"
+
+      # ---------- Dry-run notice when org toggle is off ----------
+      - name: Log dry-run status
+        if: >-
+          steps.resolve-vars.outputs.eligible == 'true'
+          && vars.ENABLE_CONNECTOR_AUTO_MERGE != 'true'
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          echo "::notice::PR #${PR_NUMBER} is eligible for auto-merge (dry-run; set ENABLE_CONNECTOR_AUTO_MERGE=true to enable)."
+
+      # ---------- Scoped GitHub App authentication ----------
+      # Uses a repo-scoped GitHub App (Contents + Pull requests write) instead of
+      # the retired Octavia apps. A separate App actor is required because
+      # GITHUB_TOKEN cannot satisfy the 1-approval branch protection ruleset.
+      - name: Authenticate as GitHub App
+        id: get-app-token
+        if: >-
+          steps.resolve-vars.outputs.eligible == 'true'
+          && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
+        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
+        with:
+          owner: "airbytehq"
+          repositories: "airbyte"
+          app-id: ${{ vars.AUTODOC_AUTO_MERGE_APP_ID }}
+          private-key: ${{ secrets.AUTODOC_AUTO_MERGE_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      # ---------- Promote, approve, and enable native auto-merge ----------
+      - name: Mark draft PR ready for review
+        if: >-
+          steps.resolve-vars.outputs.eligible == 'true'
+          && steps.resolve-vars.outputs.is_draft == 'true'
+          && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
+
+      - name: Approve eligible autodoc PR
+        if: >-
+          steps.resolve-vars.outputs.eligible == 'true'
+          && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: >
+          gh pr review "$PR_NUMBER"
+          --repo "$GITHUB_REPOSITORY"
+          --approve
+          --body "Auto-approved by autodoc auto-merge workflow."
+
+      - name: Enable native auto-merge
+        if: >-
+          steps.resolve-vars.outputs.eligible == 'true'
+          && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
+        env:
+          GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: >
+          gh pr merge "$PR_NUMBER"
+          --repo "$GITHUB_REPOSITORY"
+          --auto
+          --squash
