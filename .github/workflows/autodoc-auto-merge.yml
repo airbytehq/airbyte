@@ -189,11 +189,13 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
 
-      # ---------- Revoke stale authorization on failed revalidation ----------
-      - name: Disable stale auto-merge
+      # ---------- Disable any pre-existing native auto-merge (eligible or not) ----------
+      # Always clear native auto-merge before approving so posting the App's
+      # APPROVED review can never trigger a merge outside --match-head-commit.
+      - name: Disable existing native auto-merge
         if: >-
-          steps.resolve-vars.outputs.eligible != 'true'
-          && steps.resolve-vars.outputs.has_auto_merge == 'true'
+          steps.resolve-vars.outputs.has_auto_merge == 'true'
+          && steps.resolve-vars.outputs.pr_number != ''
           && vars.ENABLE_CONNECTOR_AUTO_MERGE == 'true'
         env:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
@@ -203,6 +205,7 @@ jobs:
           --repo "$GITHUB_REPOSITORY"
           --disable-auto
 
+      # ---------- Revoke stale approval on failed revalidation ----------
       - name: Dismiss stale auto-approval
         if: >-
           steps.resolve-vars.outputs.eligible != 'true'
@@ -236,7 +239,7 @@ jobs:
           PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
         run: gh pr ready "$PR_NUMBER" --repo "$GITHUB_REPOSITORY"
 
-      - name: Wait for checks on verified head SHA
+      - name: Wait for required checks on verified head SHA
         id: wait-checks
         if: >-
           steps.resolve-vars.outputs.eligible == 'true'
@@ -246,6 +249,16 @@ jobs:
           GH_TOKEN: ${{ steps.get-app-token.outputs.token }}
           PR_NUMBER: ${{ steps.resolve-vars.outputs.pr_number }}
           HEAD_SHA: ${{ steps.resolve-vars.outputs.head_sha }}
+          REQUIRED_CHECKS: >-
+            [
+              "Aggregate Results",
+              "Docs / MarkDownLint",
+              "Docs / Vale",
+              "Enforce PR structure",
+              "Format Check",
+              "Validate PR Title",
+              "tk-todo-check"
+            ]
         run: |
           set -euo pipefail
 
@@ -267,19 +280,36 @@ jobs:
               break
             fi
 
-            checks_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" \
-              | jq '[ .[].check_runs[] | select(.name != "Autodoc Auto-Merge" and .name != "Signal Autodoc Auto-Merge") ]')"
-            pending_checks="$(jq '[ .[] | select(.status != "completed") ] | length' <<< "$checks_json")"
-            failed_checks="$(jq '[ .[] | select(.status == "completed" and (.conclusion | IN("success", "skipped", "neutral") | not)) ] | length' <<< "$checks_json")"
+            # Evaluate only the latest run (max_by(.id)) per explicit required check
+            # name so earlier cancelled runs do not false-fail and empty check-runs
+            # never pass.
+            eval_json="$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/check-runs" \
+              | jq --argjson required "$REQUIRED_CHECKS" '
+                ([ .[].check_runs[] ] | group_by(.name) | map({key: .[0].name, value: (max_by(.id))}) | from_entries) as $latest
+                | $required
+                | map(. as $name | $latest[$name] as $run | {
+                    name: $name,
+                    state: (
+                      if $run == null or $run.status != "completed" then "pending"
+                      elif ($run.conclusion | IN("success", "skipped", "neutral")) then "passed"
+                      else "failed"
+                      end
+                    )
+                  })
+                | {
+                    pending: ([ .[] | select(.state == "pending") ] | length),
+                    failed: ([ .[] | select(.state == "failed") ] | length)
+                  }
+              ')"
+            pending_checks="$(jq -r '.pending' <<< "$eval_json")"
+            failed_checks="$(jq -r '.failed' <<< "$eval_json")"
 
-            status_state="$(gh api "repos/${GITHUB_REPOSITORY}/commits/${HEAD_SHA}/status" --jq '.state')"
-
-            if [ "$failed_checks" -gt 0 ] || [ "$status_state" = "failure" ] || [ "$status_state" = "error" ]; then
-              echo "::notice::Checks failed on PR #${PR_NUMBER} (${HEAD_SHA}); skipping approval and merge."
+            if [ "$failed_checks" -gt 0 ]; then
+              echo "::notice::Required checks failed on PR #${PR_NUMBER} (${HEAD_SHA}); skipping approval and merge."
               break
             fi
 
-            if [ "$pending_checks" -eq 0 ] && [ "$status_state" != "pending" ]; then
+            if [ "$pending_checks" -eq 0 ]; then
               ready="true"
               break
             fi
@@ -300,6 +330,11 @@ jobs:
           HEAD_SHA: ${{ steps.resolve-vars.outputs.head_sha }}
         run: |
           set -euo pipefail
+          # Re-check right before approving in case native auto-merge was enabled while checks ran.
+          has_auto_merge="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}" --jq '.auto_merge != null')"
+          if [ "$has_auto_merge" = "true" ]; then
+            gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --disable-auto
+          fi
           review_id="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${PR_NUMBER}/reviews" \
             -f event="APPROVE" \
             -f commit_id="$HEAD_SHA" \
@@ -324,9 +359,9 @@ jobs:
             --match-head-commit "$HEAD_SHA"
           echo "merged=true" | tee -a "$GITHUB_OUTPUT"
 
-      # Immediately dismiss the approval if direct squash merge did not succeed
-      # (e.g., concurrent push rejected by --match-head-commit) so no persistent
-      # approval remains on the PR.
+      # Best-effort cleanup while master ruleset 7559456 has dismiss_stale_reviews_on_push: false:
+      # immediately dismiss the approval if direct squash merge did not succeed
+      # (e.g., concurrent push rejected by --match-head-commit).
       - name: Dismiss approval if merge did not complete
         if: >-
           always()
