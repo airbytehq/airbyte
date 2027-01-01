@@ -426,6 +426,26 @@ def test_stream_name_overrides_that_pass_validation(extra: Dict[str, Any]) -> No
     assert [stream.name for stream in streams] == ["Sheet1"]
 
 
+@pytest.mark.parametrize(
+    "headers,fields",
+    [
+        (["Price", "Price", "Price_A1", "Price_A1_2"], ["Price_A1_3", "Price_B1", "Price_A1", "Price_A1_2"]),
+        (["Price_C1", "Price", "Price"], ["Price_C1", "Price_B1", "Price_C1_2"]),
+        (["Price", "Price", "Price_A1", "Price_A1"], ["Price_A1", "Price_B1", "Price_A1_C1", "Price_A1_D1"]),
+    ],
+)
+def test_duplicate_headers_do_not_overwrite_another_column(headers: List[str], fields: List[str]) -> None:
+    rows = [["10", "20", "30", "40"][: len(headers)], ["50", "60"]]
+    with HttpMocker() as http_mocker:
+        _mock_sheets(http_mocker, [_PLAIN_TITLE], headers=headers)
+        _mock_rows(http_mocker, _PLAIN_TITLE, rows=rows)
+        streams = _discover(_config())
+        output = _read(_config(), streams)
+
+    assert sorted(streams[0].json_schema["properties"]) == sorted(fields)
+    assert _records_by_stream(output) == {_PLAIN_TITLE: [dict(zip(fields, row)) for row in rows]}
+
+
 def test_header_cells_resolve_as_text(resolve_streams: Callable[[Mapping[str, Any]], List[Dict[str, Any]]]) -> None:
     rows = [[f"value_{row}_{column}" for column in range(len(_PUNCTUATION))] for row in range(2)]
     with HttpMocker() as http_mocker:

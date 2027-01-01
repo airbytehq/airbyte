@@ -268,15 +268,19 @@ class RawSchemaParser:
 
             parsed_schema_values.append((property_index, raw_schema_property_value, raw_schema_property))
 
-        # Deduplicate by appending cell position if duplicates exist
+        # Reserve headers that keep their names before assigning names to duplicates.
         header_counts = Counter(p[1] for p in parsed_schema_values)
-        duplicates = {k for k, v in header_counts.items() if v > 1}
-        for i in range(len(parsed_schema_values)):
-            property_index, value, prop = parsed_schema_values[i]
-            if value in duplicates:
-                col_letter = sheet_column_label(property_index)
-                new_value = f"{value}_{col_letter}1"
-                parsed_schema_values[i] = (property_index, new_value, prop)
+        used = {name for name, count in header_counts.items() if count == 1}
+        for i, (property_index, value, prop) in enumerate(parsed_schema_values):
+            if header_counts[value] > 1:
+                base = f"{value}_{sheet_column_label(property_index)}1"
+                name = base
+                suffix = 2
+                while name in used:
+                    name = f"{base}_{suffix}"
+                    suffix += 1
+                used.add(name)
+                parsed_schema_values[i] = (property_index, name, prop)
 
         return parsed_schema_values
 
