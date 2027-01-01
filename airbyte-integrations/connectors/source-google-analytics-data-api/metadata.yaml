@@ -53,6 +53,23 @@ data:
       2.0.0:
         message: Version 2.0.0 introduces changes to stream names for those syncing more than one Google Analytics 4 property. It allows streams from all properties to sync successfully. Please upgrade the connector to enable this additional functionality.
         upgradeDeadline: "2023-10-16"
+
+      2.8.0:
+        message: >-
+          Version 2.8.0 changes report stream names for the second and later
+          property IDs in multi-property GA4 connections from
+          <report>_property<id> to <report>Property<id>. For example,
+          website_overview_property123456789 becomes
+          website_overviewProperty123456789. Single-property connections and
+          the first property are unaffected. The manifest-generated naming
+          is retained to avoid another stream rename for users already on
+          2.8.0 or later. Follow the 2.8.0 migration guide to update
+          destination tables and downstream references. A state-preserving
+          migration may be possible, but connection-state edits must follow
+          Airbyte-team guidance. Otherwise, renamed streams may begin a fresh
+          backfill from the configured `date_ranges_start_date`, or the
+          connector default (roughly two years before the sync) if unset.
+        upgradeDeadline: "2027-02-01"
   suggestedStreams:
     streams:
       - website_overview
