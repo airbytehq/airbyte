@@ -295,7 +295,13 @@ def test_connections_never_emit_a_credential(requests_mock):
                 "sftpPassword": "leak-2",
                 "sftpPrivateKey": "leak-3",
                 "sftpPassphrase": "leak-4",
-                "sftpServer": {"host": "sftp.filefeed.io", "port": 22, "password": "leak-5", "privateKey": "leak-6", "passphrase": "leak-7"},
+                "sftpServer": {
+                    "host": "sftp.filefeed.io",
+                    "port": 22,
+                    "password": "leak-5",
+                    "privateKey": "leak-6",
+                    "passphrase": "leak-7",
+                },
             }
         ],
     )
@@ -310,7 +316,15 @@ def test_connections_never_emit_a_credential(requests_mock):
 def test_webhooks_never_emit_the_secret_or_the_custom_headers(requests_mock):
     requests_mock.get(
         f"{BASE}/webhooks",
-        json=[{"id": "w1", "name": "Hook", "url": "https://example.com/hook", "secret": "leak-1", "headers": {"Authorization": "Bearer leak-2"}}],
+        json=[
+            {
+                "id": "w1",
+                "name": "Hook",
+                "url": "https://example.com/hook",
+                "secret": "leak-1",
+                "headers": {"Authorization": "Bearer leak-2"},
+            }
+        ],
     )
     (record,) = _records(_read("webhooks"))
 
@@ -580,7 +594,7 @@ def test_a_row_keeps_its_values_and_types(requests_mock):
         "flag": "true",
         "empty": "",
         "nothing": None,
-        "text": "O'Brien said \"hi\"\n{{ not a template }}",
+        "text": 'O\'Brien said "hi"\n{{ not a template }}',
         "unicode": "Žarko Ćirić 日本",
         "amount": 118,
         "ratio": 0.5,
@@ -712,7 +726,11 @@ def test_a_server_error_in_a_400_on_the_rows_fails_the_sync_and_the_next_sync_re
     error = {"message": TRANSIENT_ROWS_ERROR + reason, "error": "Bad Request", "statusCode": 400}
     run_1 = dict(_run(1), processedAt="2026-12-05T10:00:00.000Z")
     run_2 = dict(_run(2), processedAt="2026-12-05T11:00:00.000Z")
-    start = {"use_global_cursor": True, "state": {"pipelineRunProcessedAt": "2026-12-01T00:00:00.000Z"}, "parent_state": {"processed_pipeline_runs": {"processedAt": "2026-12-01T00:00:00.000Z"}}}
+    start = {
+        "use_global_cursor": True,
+        "state": {"pipelineRunProcessedAt": "2026-12-01T00:00:00.000Z"},
+        "parent_state": {"processed_pipeline_runs": {"processedAt": "2026-12-01T00:00:00.000Z"}},
+    }
     requests_mock.get(RUNS, json=_run_page([run_2, run_1]))
     requests_mock.get(broken, status_code=400, json=error)
     requests_mock.get(f"{BASE}/files/pipeline-runs/run-0002", json=_rows([{"n": 2}]))
@@ -919,7 +937,11 @@ def test_file_arrivals_follow_next_cursor_until_it_is_null(requests_mock):
     assert _param(requests_mock, EVENTS, "cursor") == [None, "cursor-a", "cursor-b"]
     assert _param(requests_mock, EVENTS, "limit") == ["200", "200", "200"]
     assert _param(requests_mock, EVENTS, "from") == ["2020-01-01t00:00:00.000z"] * 3
-    assert [sorted(r.qs) for r in _calls(requests_mock, EVENTS)] == [["from", "limit"], ["cursor", "from", "limit"], ["cursor", "from", "limit"]]
+    assert [sorted(r.qs) for r in _calls(requests_mock, EVENTS)] == [
+        ["from", "limit"],
+        ["cursor", "from", "limit"],
+        ["cursor", "from", "limit"],
+    ]
 
 
 def test_file_arrivals_incremental_asks_the_api_for_newer_events(requests_mock):
@@ -1018,7 +1040,9 @@ def test_webhook_deliveries_page_until_the_first_short_page(requests_mock):
 
 def test_webhook_deliveries_incremental_stops_at_the_first_page_with_a_known_delivery(requests_mock):
     new = [_delivery(i, "2026-12-20T10:00:00.000Z") for i in range(100)]
-    mixed = [_delivery(100 + i, "2026-12-19T10:00:00.000Z") for i in range(40)] + [_delivery(200 + i, "2026-12-01T10:00:00.000Z") for i in range(60)]
+    mixed = [_delivery(100 + i, "2026-12-19T10:00:00.000Z") for i in range(40)] + [
+        _delivery(200 + i, "2026-12-01T10:00:00.000Z") for i in range(60)
+    ]
     older = [_delivery(300 + i, "2026-11-01T10:00:00.000Z") for i in range(100)]
     requests_mock.get(
         DELIVERIES,
