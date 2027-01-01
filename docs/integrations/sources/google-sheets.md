@@ -319,7 +319,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
-| 0.15.0 | 2027-01-01 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Preserve all columns when a generated field name matches an existing header |
+| 0.15.0 | 2027-01-01 | [94673](https://github.com/airbytehq/airbyte/pull/94673) | Preserve all columns when a generated field name matches an existing header |
 | 0.14.0 | 2026-12-01 | [94122](https://github.com/airbytehq/airbyte/pull/94122) | Type sheet title mapping values as strings and validate custom stream names |
 | 0.13.3 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 0.13.2 | 2026-11-17 | [93208](https://github.com/airbytehq/airbyte/pull/93208) | Update dependencies |
