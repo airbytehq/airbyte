@@ -101,6 +101,6 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version          | Date              | Pull Request | Subject        |
 |------------------|-------------------|--------------|----------------|
-| 0.1.0 | 2027-01-01 | [PULL_REQUEST_NUMBER](https://github.com/airbytehq/airbyte/pull/PULL_REQUEST_NUMBER) | New Source: FileFeed |
+| 0.1.0 | 2027-01-01 | [94674](https://github.com/airbytehq/airbyte/pull/94674) | New Source: FileFeed |
 
 </details>
