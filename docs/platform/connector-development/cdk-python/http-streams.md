@@ -59,23 +59,43 @@ The caching mechanism works as follows: If the request is made for the first tim
 
 Caching can be enabled by overriding the `use_cache` property of the `HttpStream` class to return `True`.
 
-The caching mechanism is related to parent streams. For child streams, there is an `HttpSubStream` class inheriting from `HttpStream` and overriding the `stream_slices` method that returns a generator of all parent entries.
+### Parent and child streams
 
-To use caching in the parent/child relationship, perform the following steps:
+For child streams, the CDK provides `HttpSubStream`, a subclass of `HttpStream` that overrides `stream_slices()` to read the parent stream's records and yield one slice per parent record in the form `{"parent": parent_record}`. This is different from inheriting from `HttpStream` directly: a plain `HttpStream` has no parent awareness, so you would have to implement `stream_slices()` yourself to call the parent and track its records. `HttpSubStream` marks the stream as having multiple slices, while the child still implements the usual request methods such as `path()` and `request_params()` using `stream_slice["parent"]` to scope each request (for example, `/employees/{parent_id}/details`).
 
-1. Turn on parent stream caching by overriding the `use_cache` property.
-2. Inherit child stream class from `HttpSubStream` class.
-
-#### Example
+Pass the parent stream instance to the `HttpSubStream` constructor and turn on parent caching by overriding the parent's `use_cache` property:
 
 ```python
+from airbyte_cdk.sources.streams.http import HttpStream, HttpSubStream
+
+
 class Employees(HttpStream):
-    ...
+    name = "employees"
+    primary_key = "id"
 
     @property
     def use_cache(self) -> bool:
         return True
 
+    def path(self, **kwargs) -> str:
+        return "employees"
+
+
 class EmployeeDetails(HttpSubStream):
-    ...
+    name = "employee_details"
+    primary_key = "id"
+
+    def __init__(self, parent: Employees, **kwargs):
+        super().__init__(parent=parent, **kwargs)
+
+    def path(self, stream_slice, **kwargs) -> str:
+        return f"employees/{stream_slice['parent']['id']}/details"
 ```
+
+Caching the parent stream avoids making the same parent HTTP request again for every child slice when the child stream synchronizes.
+
+### Incremental child streams
+
+Incremental sync is configured on the child stream itself, not inherited from its parent. To make a child stream incremental, declare incremental in its `supported_sync_modes` and define its `cursor_field` (or cursor). `HttpSubStream` only turns parent records into slices; it does **not** add cursor filtering to the child endpoint.
+
+If the child API supports a filter (for example, an `updated_since` query parameter), read `stream_state` in `request_params()` or `path()` and pass that filter so the child fetches only records newer than the last cursor. If the child endpoint does not support incremental filtering, marking the stream incremental will not reduce the data fetched from that endpoint; the stream can still checkpoint the cursor from returned records, or it can stay a full-refresh stream. A parent stream being incremental also does not automatically make its child streams incremental.
