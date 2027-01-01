@@ -63,7 +63,7 @@ def test_start_date_is_optional(requests_mock):
     assert requests_mock.last_request.qs["updated_since"] == ["2020-01-01t00:00:00z"]
 
 
-def test_next_sync_reads_the_last_hour_again(requests_mock):
+def test_next_sync_reads_the_last_day_again(requests_mock):
     # One timestamp with a fraction and one without: Smarfle returns both.
     rows = [_row(1, "2026-11-20T10:00:00.123456+00:00"), _row(2, "2026-11-20T12:00:00+00:00")]
     requests_mock.get(f"{BASE}/invoices", json=_page(rows))
@@ -72,7 +72,30 @@ def test_next_sync_reads_the_last_hour_again(requests_mock):
 
     state = StateBuilder().with_stream_state("invoices", first.most_recent_state.stream_state.__dict__).build()
     _read("invoices", SyncMode.incremental, state)
-    assert requests_mock.last_request.qs["updated_since"] == ["2026-11-20t11:00:00z"]
+    assert requests_mock.last_request.qs["updated_since"] == ["2026-11-19t12:00:00z"]
+
+
+def test_change_during_a_sync_of_several_hours_is_read_next_time(requests_mock):
+    # The first page is read at 10:00. id-1 changes at 10:01, and the last page, read hours later, moves the cursor to 15:30.
+    requests_mock.get(
+        f"{BASE}/jobs",
+        [
+            {"json": _page([_row(1, "2026-11-20T09:00:00+00:00")], "next-page")},
+            {"json": _page([_row(2, "2026-11-20T15:30:00+00:00")])},
+        ],
+    )
+    first = _read("jobs", SyncMode.incremental)
+    state = StateBuilder().with_stream_state("jobs", first.most_recent_state.stream_state.__dict__).build()
+
+    changed = "2026-11-20T10:01:00+00:00"
+
+    def since(request, context):
+        asked = request.qs["updated_since"][0].upper()
+        return _page([_row(1, changed)] if asked <= "2026-11-20T10:01:00Z" else [])
+
+    requests_mock.get(f"{BASE}/jobs", json=since)
+    second = _read("jobs", SyncMode.incremental, state)
+    assert [r.record.data["updated_at"] for r in second.records] == [changed]
 
 
 @pytest.mark.parametrize("status, text", [(401, "rejected the API key"), (402, "cannot use the API"), (403, "cannot use the API")])

@@ -58,7 +58,7 @@ The fields of every stream are described in the [Smarfle API documentation](http
 
 ### Notes
 
-- Each incremental sync reads the last hour before the saved cursor again, so a record that changed while the previous sync was running is not missed. Use **Incremental - Append + Deduped** to keep one row per record.
+- Each incremental sync reads the last day before the saved cursor again, so a record that changed while the previous sync was running is not missed. Use **Incremental - Append + Deduped** to keep one row per record.
 - Records deleted in Smarfle are not reported. Use **Full Refresh - Overwrite** if you need deletions to show in the destination.
 - `invoices` has the totals of each invoice, not its line items.
 - Amounts are in US dollars. `scheduled_date` and `scheduled_time` are in the time zone of the business, all other times are in UTC.

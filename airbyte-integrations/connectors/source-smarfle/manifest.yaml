@@ -88,8 +88,9 @@ definitions:
       field_name: updated_since
       inject_into: request_parameter
     # Pages come newest created first, so a record changed while a sync is running can sit on a page that
-    # was already read. The next sync reads the last hour again to catch it.
-    lookback_window: PT1H
+    # was already read. The next sync reads the last day again to catch it. A stream would need more than
+    # 17 million records to keep a sync running for a day at 120 calls a minute.
+    lookback_window: P1D
 
 streams:
   - type: DeclarativeStream
