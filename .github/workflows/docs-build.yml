@@ -2,6 +2,9 @@
 # It is redundant with the Vercel Preview deployment, but is runs unprivileged and
 # can be used on forks to verify the documentation build without deploying it.
 name: Docs
+
+permissions: {}
+
 on:
   pull_request:
     types: [opened, synchronize, reopened]
@@ -10,6 +13,9 @@ jobs:
   detect-changes:
     name: Detect Changes
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       # Checkout not required from `pull_request` event.
       # The detection method uses the GitHub REST API.
@@ -56,6 +62,8 @@ jobs:
     runs-on: ubuntu-24.04
     needs: detect-changes
     if: needs.detect-changes.outputs.changed == 'true'
+    permissions:
+      contents: read
     steps:
       - name: Checkout Current Branch
         uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -76,10 +84,10 @@ jobs:
 
           if [ $exit_code -eq 0 ]; then
             echo "✅ Documentation already up-to-date. No build required."
-            echo skip-build=true | tee -a $GITHUB_OUTPUT
+            echo skip-build=true | tee -a "$GITHUB_OUTPUT"
           else
             echo "❌ Documentation needs to be built."
-            echo skip-build=false | tee -a $GITHUB_OUTPUT
+            echo skip-build=false | tee -a "$GITHUB_OUTPUT"
           fi
 
       - name: Set Up Node.js
@@ -113,11 +121,15 @@ jobs:
   vercel-preview:
     name: Vercel Preview
     needs: detect-changes
-    if: >
+    if: >-
       github.event.pull_request.head.repo.full_name == github.repository
       && needs.detect-changes.outputs.changed == 'true'
       && needs.detect-changes.outputs.changelog-only != 'true'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write
+      pull-requests: write
     # This workflow deploys preview builds to Vercel on pull requests.
     # Pull requests from forks are ignored.
     env:
@@ -140,15 +152,6 @@ jobs:
           vercel-project-id: ${{ env.VERCEL_PROJECT_ID }}
           vercel-args: --archive=tgz
 
-      - name: Authenticate as GitHub App
-        uses: actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859 # v3.0.0
-        id: get-app-token
-        with:
-          owner: "airbytehq"
-          repositories: "airbyte"
-          app-id: ${{ secrets.OCTAVIA_BOT_APP_ID }}
-          private-key: ${{ secrets.OCTAVIA_BOT_PRIVATE_KEY }}
-
       # If successful, post a check status with the Preview URL as its "details" link
       - name: Post Custom Check with Preview URL (${{ steps.deploy-vercel.outputs.preview-url }})
         uses: LouisBrunner/checks-action@dfcbcf801bff1ea7f1414824fc28f2cd697b35da # v3.0.0
@@ -157,4 +160,4 @@ jobs:
           status: completed
           conclusion: success
           details_url: ${{ steps.deploy-vercel.outputs.preview-url }}
-          token: ${{ steps.get-app-token.outputs.token }}
+          token: ${{ secrets.GITHUB_TOKEN }}

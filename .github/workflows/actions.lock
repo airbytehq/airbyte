@@ -215,7 +215,6 @@ workflows:
         - 'snok/container-retention-policy@4f22ef80902ad409ed55a99dc5133cc1250a0d03'
     '.github/workflows/docs-build.yml':
         - 'actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd'
-        - 'actions/create-github-app-token@f8d387b68d61c58ab83c6c016672934102569859'
         - 'actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020'
         - 'amondnet/vercel-action@4b810e26f7bb2a331c698af186f890cbf20d5f72'
         - 'astral-sh/setup-uv@cec208311dfd045dd5311c1add060b2062131d57'
