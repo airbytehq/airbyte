@@ -1,0 +1,892 @@
+# FileFeed source: Airbyte low-code (declarative) manifest.
+#
+# FileFeed (https://filefeed.io) is hosted SFTP plus file feeds. A connection
+# is one SFTP login or one email inbox. A pipeline maps the files of a
+# connection onto a schema. Each processed file is a pipeline run, and its
+# rows can be read page by page. This connector reads the REST API at
+# https://api.sftpsync.io (https://docs.filefeed.io/api-reference/introduction)
+# with the workspace API key in the `x-api-key` header. Every request is a GET.
+#
+# Error semantics:
+#   * 401/403 anywhere              -> FAIL the sync (config_error)
+#   * 429 / 5xx                     -> retry (Retry-After headers, else exponential)
+#   * any other 4xx on a list       -> FAIL (a failed list is never "no data")
+#   * pipeline_run_rows, 400/404    -> IGNORE that run, only when the body says that
+#                                      it has nothing to read (no processed file,
+#                                      no pipeline, no storage folder, run deleted)
+#   * pipeline_run_rows, other 400  -> "Failed to retrieve file" is a server error
+#                                      in a 400: retry, then FAIL. Anything else: FAIL
+#   * file_arrivals, 404            -> IGNORE on the first request only (the activity
+#                                      log is off for the workspace); FAIL on a later page
+#
+# Secrets: the routes this connector reads do not return passwords, private
+# keys or webhook signing secrets. The `strip_*` transformations drop those
+# field names anyway, and drop the custom `headers` of a webhook, which can
+# hold credentials. The URL of a webhook is emitted as it is.
+
+version: 7.53.0
+type: DeclarativeSource
+
+check:
+  type: CheckStream
+  stream_names:
+    - connections
+
+concurrency_level:
+  type: ConcurrencyLevel
+  default_concurrency: 2
+  max_concurrency: 4
+
+definitions:
+  authenticator:
+    type: ApiKeyAuthenticator
+    api_token: "{{ config['api_key'] }}"
+    inject_into:
+      type: RequestOption
+      inject_into: header
+      field_name: x-api-key
+
+  # The API names the Retry-After header after the rate limit window that was
+  # hit. The first strategy that finds its header wins.
+  retry_strategies:
+    - type: WaitTimeFromHeader
+      header: Retry-After-long
+    - type: WaitTimeFromHeader
+      header: Retry-After-medium
+    - type: WaitTimeFromHeader
+      header: Retry-After-short
+    - type: WaitTimeFromHeader
+      header: Retry-After
+    - type: ExponentialBackoffStrategy
+      factor: 5
+
+  # 401: the key is unknown. 403: the key is known, but its user may not read
+  # the route (a user that is not active, or a user limited to some connections).
+  auth_failure_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [401]
+    error_message: >-
+      FileFeed rejected the API key. Copy the key again from the FileFeed
+      dashboard (My Account > Security Settings > Reveal API Key).
+
+  forbidden_filter:
+    type: HttpResponseFilter
+    action: FAIL
+    failure_type: config_error
+    http_codes: [403]
+    error_message: >-
+      FileFeed refused this request for the API key. Use the key of an active
+      user who can see the whole workspace (My Account > Security Settings >
+      Reveal API Key).
+
+  # Lists: any error that is not retried fails the sync.
+  requester:
+    type: HttpRequester
+    http_method: GET
+    authenticator:
+      $ref: "#/definitions/authenticator"
+    request_headers:
+      FileFeed-Version: "2026-05-25"
+      Accept: application/json
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        $ref: "#/definitions/retry_strategies"
+      response_filters:
+        - $ref: "#/definitions/auth_failure_filter"
+        - $ref: "#/definitions/forbidden_filter"
+
+  # Rows of one run. The API answers 400 for every failure of this route, so
+  # the reason is read from the message.
+  #   * Nothing to read: the processed file is not in storage (a run that
+  #     failed, a file that was removed), the pipeline was deleted, the
+  #     connection has no storage folder. The run is skipped. A run deleted
+  #     between the list and the read answers 404 with "... not found" and is
+  #     skipped too. Any other 404 (a proxy, a route that is gone) fails the
+  #     sync, because it says nothing about the run. While a pipeline is being
+  #     renamed its files move, and a run read in that moment answers like a
+  #     run with no file. The docs page says so under "Limitations".
+  #   * Any other "Failed to retrieve file" is an error of the server or of
+  #     its storage (a timeout, a throttle). Skipping it would lose the run for
+  #     good, because the cursor of the parent moves past it. It is retried,
+  #     and when it stays the sync fails, so the next sync asks again.
+  #   * Any other 400 fails the sync.
+  run_data_requester:
+    type: HttpRequester
+    http_method: GET
+    authenticator:
+      $ref: "#/definitions/authenticator"
+    request_headers:
+      FileFeed-Version: "2026-05-25"
+      Accept: application/json
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        $ref: "#/definitions/retry_strategies"
+      response_filters:
+        - $ref: "#/definitions/auth_failure_filter"
+        - $ref: "#/definitions/forbidden_filter"
+        # No `http_codes` in the next two: a filter matches on its codes OR its
+        # predicate, and these must match on both the status and the reason.
+        - type: HttpResponseFilter
+          action: IGNORE
+          predicate: >-
+            {{ response is mapping and response.get('statusCode') == 400
+            and ('The specified key does not exist' in (response.get('message') | string)
+            or 'no associated pipeline' in (response.get('message') | string)
+            or 'Cannot resolve storage prefix' in (response.get('message') | string)) }}
+          error_message: This pipeline run has no processed file; skipped.
+        - type: HttpResponseFilter
+          action: RETRY
+          predicate: >-
+            {{ response is mapping and response.get('statusCode') == 400
+            and 'Failed to retrieve file' in (response.get('message') | string) }}
+          error_message: FileFeed could not read the processed file of this pipeline run.
+        - type: HttpResponseFilter
+          action: IGNORE
+          predicate: >-
+            {{ response is mapping and response.get('statusCode') == 404
+            and 'not found' in (response.get('message') | string) }}
+          error_message: This pipeline run no longer exists; skipped.
+
+  # File arrivals answer 404 while the activity log is off for the workspace.
+  # The body of that 404 holds the request line, as in
+  # "Cannot GET /storage-events?limit=200&from=...". Only the first request of
+  # a sync (no `cursor=`) may end the stream as empty. A 404 on a later page
+  # fails the sync: ending there as a success would move the cursor past
+  # every older arrival that was not read yet.
+  arrivals_requester:
+    type: HttpRequester
+    http_method: GET
+    authenticator:
+      $ref: "#/definitions/authenticator"
+    request_headers:
+      FileFeed-Version: "2026-05-25"
+      Accept: application/json
+    error_handler:
+      type: DefaultErrorHandler
+      max_retries: 5
+      backoff_strategies:
+        $ref: "#/definitions/retry_strategies"
+      response_filters:
+        - $ref: "#/definitions/auth_failure_filter"
+        - $ref: "#/definitions/forbidden_filter"
+        - type: HttpResponseFilter
+          action: IGNORE
+          predicate: >-
+            {{ response is mapping and response.get('statusCode') == 404
+            and (response.get('message') | string).startswith('Cannot GET')
+            and 'cursor=' not in (response.get('message') | string) }}
+          error_message: The activity log is not enabled for this workspace; no file arrivals to read.
+
+  # ?page=1&limit=N, 1-based. Stops on the first page shorter than N.
+  page_paginator:
+    type: DefaultPaginator
+    page_size_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: limit
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: page
+    pagination_strategy:
+      type: PageIncrement
+      start_from_page: 1
+      inject_on_first_request: true
+      page_size: "{{ parameters.page_size }}"
+
+  # ?offset=0&limit=N. Stops on the first page shorter than N.
+  offset_paginator:
+    type: DefaultPaginator
+    page_size_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: limit
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: offset
+    pagination_strategy:
+      type: OffsetIncrement
+      inject_on_first_request: true
+      page_size: "{{ parameters.page_size }}"
+
+  # ?cursor=<nextCursor of the previous page>. The last page has nextCursor null.
+  cursor_paginator:
+    type: DefaultPaginator
+    page_size_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: limit
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: cursor
+    pagination_strategy:
+      type: CursorPagination
+      page_size: "{{ parameters.page_size }}"
+      cursor_value: "{{ response.get('nextCursor') }}"
+      stop_condition: "{{ not response.get('nextCursor') }}"
+
+  start_datetime:
+    type: MinMaxDatetime
+    datetime: "{{ config.get('start_date') or '2020-01-01T00:00:00Z' }}"
+    datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+
+  strip_connection_credentials:
+    type: RemoveFields
+    field_pointers:
+      - [sftpPassword]
+      - [sftpPrivateKey]
+      - [sftpPassphrase]
+      - [awsPassword]
+      - [sftpServer, password]
+      - [sftpServer, privateKey]
+      - [sftpServer, passphrase]
+
+  strip_webhook_credentials:
+    type: RemoveFields
+    field_pointers:
+      - [secret]
+      - [headers]
+
+  # Parent of pipeline_run_rows, not a stream of its own. It lists the runs
+  # that have rows (a pipeline and a finished status) and keeps a cursor on
+  # `processedAt`, the moment the rows were written. The list has no time
+  # filter, so every sync reads the whole list and the record filter keeps
+  # the runs after the cursor (`stream_interval.start_time` is the cursor of
+  # the last sync, or the start date on the first one). The filter is strict
+  # (`>`): the rows have no key, so a run is read once and not again by the
+  # next sync. A run that finished less than a minute before the sync started,
+  # or later, is left for the next sync: `processedAt` is set before the run
+  # is saved, so a run can show up in the list a moment after a run with a
+  # later `processedAt`, and the cursor must not have passed it by then. The
+  # limit is `end_datetime`. It is read once per sync (`stream_interval.end_time`),
+  # so it does not move while the pages of a long list are read.
+  processed_runs:
+    type: DeclarativeStream
+    name: processed_pipeline_runs
+    primary_key: [id]
+    $parameters:
+      page_size: 100
+    retriever:
+      type: SimpleRetriever
+      requester:
+        $ref: "#/definitions/requester"
+        url: "https://api.sftpsync.io/pipeline-runs"
+      record_selector:
+        type: RecordSelector
+        extractor:
+          type: DpathExtractor
+          field_path: [data]
+        record_filter:
+          type: RecordFilter
+          condition: >-
+            {{ record.get('pipelineId') is not none
+            and record.get('processedAt') is not none
+            and record.get('status') in ['completed', 'delivered', 'acknowledged']
+            and record['processedAt'] > (stream_interval.get('start_time') or '')
+            and record['processedAt'] <= stream_interval['end_time'] }}
+      paginator:
+        $ref: "#/definitions/page_paginator"
+    incremental_sync:
+      type: DatetimeBasedCursor
+      cursor_field: processedAt
+      datetime_format: "%Y-%m-%dT%H:%M:%S.%_msZ"
+      cursor_datetime_formats:
+        - "%Y-%m-%dT%H:%M:%S.%_msZ"
+        - "%Y-%m-%dT%H:%M:%SZ"
+      start_datetime:
+        $ref: "#/definitions/start_datetime"
+      end_datetime:
+        type: MinMaxDatetime
+        datetime: "{{ (now_utc() - duration('PT1M')).strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+        datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+    schema_loader:
+      type: InlineSchemaLoader
+      schema:
+        $schema: http://json-schema.org/draft-07/schema#
+        type: object
+        additionalProperties: true
+        properties:
+          id: {type: string}
+          processedAt: {type: ["null", string], format: date-time}
+
+  streams:
+    connections:
+      type: DeclarativeStream
+      name: connections
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.sftpsync.io/connections"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      transformations:
+        - $ref: "#/definitions/strip_connection_credentials"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            type:
+              type: ["null", string]
+              description: SFTP or EMAIL.
+            name: {type: ["null", string]}
+            createdAt: {type: ["null", string], format: date-time}
+            updatedAt: {type: ["null", string], format: date-time}
+            useHostedSFTP:
+              type: ["null", boolean]
+              description: True when the login is on the SFTP server that FileFeed hosts.
+            awsUserName:
+              type: ["null", string]
+              description: User name of the hosted SFTP login.
+            awsPublicKey:
+              type: ["null", string]
+              description: SSH public keys of the hosted SFTP login, one per line. Public keys are not secrets.
+            sftpUsername: {type: ["null", string]}
+            sftpServerDataId: {type: ["null", string]}
+            ipWhitelist:
+              type: ["null", string, array]
+              description: Addresses allowed to log in. The API returns a JSON array as text.
+              items: {type: string}
+            inboundPollingEnabled: {type: ["null", boolean]}
+            lastModifiedById: {type: ["null", string]}
+            sftpServer:
+              type: ["null", object]
+              additionalProperties: true
+              properties:
+                id: {type: ["null", string]}
+                name: {type: ["null", string]}
+                description: {type: ["null", string]}
+                host: {type: ["null", string]}
+                port: {type: ["null", integer]}
+                rootDirectory: {type: ["null", string]}
+                isAwsHosted: {type: ["null", boolean]}
+                awsServerId: {type: ["null", string]}
+                awsEndpoint: {type: ["null", string]}
+                awsRegion: {type: ["null", string]}
+                awsStatus: {type: ["null", string]}
+                status: {type: ["null", string]}
+                createdAt: {type: ["null", string], format: date-time}
+                updatedAt: {type: ["null", string], format: date-time}
+            emailInbox:
+              type: ["null", object]
+              description: Present when type is EMAIL.
+              additionalProperties: true
+              properties:
+                inboundAddress: {type: ["null", string]}
+                allowedSenders:
+                  type: ["null", array]
+                  items: {type: string}
+                allowedFormats:
+                  type: ["null", array]
+                  items: {type: string}
+                subjectFilter: {type: ["null", string]}
+
+    pipelines:
+      type: DeclarativeStream
+      name: pipelines
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.sftpsync.io/pipelines"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            name: {type: ["null", string]}
+            direction:
+              type: ["null", string]
+              description: inbound or outbound.
+            isActive: {type: ["null", boolean]}
+            clientId:
+              type: ["null", string]
+              description: Id of the connection. The API keeps the older name `clientId`.
+            schemaId: {type: ["null", string]}
+            mappings:
+              type: ["null", object]
+              additionalProperties: true
+              properties:
+                fieldMappings:
+                  type: ["null", array]
+                  items:
+                    type: object
+                    additionalProperties: true
+                    properties:
+                      source: {type: ["null", string]}
+                      target: {type: ["null", string]}
+                      transform: {type: ["null", string]}
+                      value: {}
+                options:
+                  type: ["null", object]
+                  additionalProperties: true
+                validations:
+                  type: ["null", object, array]
+            webhooks:
+              type: ["null", array]
+              items:
+                type: object
+                additionalProperties: true
+                properties:
+                  id: {type: ["null", string]}
+                  name: {type: ["null", string]}
+                  url: {type: ["null", string]}
+            createdAt: {type: ["null", string], format: date-time}
+            updatedAt: {type: ["null", string], format: date-time}
+
+    schemas:
+      type: DeclarativeStream
+      name: schemas
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.sftpsync.io/schemas"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            name: {type: ["null", string]}
+            description: {type: ["null", string]}
+            definition:
+              type: ["null", object]
+              description: The JSON Schema that the rows of a pipeline are mapped onto.
+              additionalProperties: true
+            isActive: {type: ["null", boolean]}
+            createdAt: {type: ["null", string], format: date-time}
+            updatedAt: {type: ["null", string], format: date-time}
+
+    webhooks:
+      type: DeclarativeStream
+      name: webhooks
+      primary_key: [id]
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.sftpsync.io/webhooks"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: []
+      transformations:
+        - $ref: "#/definitions/strip_webhook_credentials"
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            name: {type: ["null", string]}
+            description: {type: ["null", string]}
+            url: {type: ["null", string]}
+            eventType: {type: ["null", string]}
+            isActive: {type: ["null", boolean]}
+            createdAt: {type: ["null", string], format: date-time}
+            updatedAt: {type: ["null", string], format: date-time}
+
+    # The list is sorted by createdAt, newest first, and has no time filter.
+    # A run changes after it is created (processing, completed, acknowledged),
+    # so the cursor is `updatedAt`: every sync reads the whole list and emits
+    # the runs that changed since the last sync. A run that changes after the
+    # sync started is left for the next sync. Without that limit the cursor
+    # could pass a change of a run on a page that was read already.
+    pipeline_runs:
+      type: DeclarativeStream
+      name: pipeline_runs
+      primary_key: [id]
+      $parameters:
+        page_size: 100
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.sftpsync.io/pipeline-runs"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: [data]
+          record_filter:
+            type: RecordFilter
+            condition: "{{ record['updatedAt'] <= stream_interval['end_time'] }}"
+        paginator:
+          $ref: "#/definitions/page_paginator"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: updatedAt
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%_msZ"
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S.%_msZ"
+          - "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          $ref: "#/definitions/start_datetime"
+        end_datetime:
+          type: MinMaxDatetime
+          datetime: "{{ now_utc().strftime('%Y-%m-%dT%H:%M:%SZ') }}"
+          datetime_format: "%Y-%m-%dT%H:%M:%SZ"
+        is_client_side_incremental: true
+        lookback_window: PT1M
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            filename: {type: ["null", string]}
+            path: {type: ["null", string]}
+            mimetype: {type: ["null", string]}
+            size:
+              type: ["null", integer]
+              description: Size of the file in bytes.
+            status:
+              type: ["null", string]
+              description: pending, processing, completed, delivered, failed or acknowledged.
+            errorMessage: {type: ["null", string]}
+            metadata:
+              type: ["null", object]
+              additionalProperties: true
+              properties:
+                recordCount: {type: ["null", integer]}
+                format: {type: ["null", string]}
+                processedFilePath: {type: ["null", string]}
+                jsonFilePath: {type: ["null", string]}
+                triggerSource: {type: ["null", string]}
+            clientId:
+              type: ["null", string]
+              description: Id of the connection. The API keeps the older name `clientId`.
+            client:
+              type: ["null", object]
+              additionalProperties: true
+              properties:
+                name: {type: ["null", string]}
+            schemaId: {type: ["null", string]}
+            pipelineId:
+              type: ["null", string]
+              description: Null when the pipeline was deleted.
+            pipeline:
+              type: ["null", object]
+              additionalProperties: true
+              properties:
+                name: {type: ["null", string]}
+                direction: {type: ["null", string]}
+            pipelineName: {type: ["null", string]}
+            pipelineDirection: {type: ["null", string]}
+            isPipelineDeleted: {type: ["null", boolean]}
+            processedAt: {type: ["null", string], format: date-time}
+            createdAt: {type: ["null", string], format: date-time}
+            updatedAt: {type: string, format: date-time}
+
+    # One record per processed row. The row is kept whole in `row`, because
+    # its columns are the fields of the pipeline's schema and differ from
+    # pipeline to pipeline. A row has no identifier, so the stream has no
+    # primary key. The API keeps the processed rows per pipeline and file name,
+    # not per run: a run returns the rows of the newest file with its file
+    # name in its pipeline. The docs page says so under "Limitations".
+    # Each request makes the API load the whole processed file, so the page is
+    # large: fewer requests, fewer loads.
+    pipeline_run_rows:
+      type: DeclarativeStream
+      name: pipeline_run_rows
+      primary_key: []
+      $parameters:
+        page_size: 10000
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/run_data_requester"
+          url: "https://api.sftpsync.io/files/pipeline-runs/{{ stream_partition.run_id }}"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: [data]
+        paginator:
+          $ref: "#/definitions/offset_paginator"
+        partition_router:
+          type: SubstreamPartitionRouter
+          parent_stream_configs:
+            - type: ParentStreamConfig
+              stream:
+                $ref: "#/definitions/processed_runs"
+              parent_key: id
+              partition_field: run_id
+              incremental_dependency: true
+              extra_fields:
+                - [pipelineId]
+                - [clientId]
+                - [filename]
+                - [processedAt]
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: pipelineRunProcessedAt
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%_msZ"
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S.%_msZ"
+          - "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          $ref: "#/definitions/start_datetime"
+        global_substream_cursor: true
+      transformations:
+        # Move the row as returned into `row`, then add the fields of its run.
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [_wrapped, row]
+              value: "{{ record }}"
+        - type: DpathFlattenFields
+          field_path: [_wrapped]
+          replace_record: true
+        - type: AddFields
+          fields:
+            - type: AddedFieldDefinition
+              path: [pipelineRunId]
+              value: "{{ stream_partition.run_id }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [pipelineId]
+              value: "{{ stream_slice.extra_fields['pipelineId'] }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [connectionId]
+              value: "{{ stream_slice.extra_fields['clientId'] }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [filename]
+              value: "{{ stream_slice.extra_fields['filename'] }}"
+              value_type: string
+            - type: AddedFieldDefinition
+              path: [pipelineRunProcessedAt]
+              value: "{{ stream_slice.extra_fields['processedAt'] }}"
+              value_type: string
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            pipelineRunId:
+              type: string
+              description: Id of the pipeline run that the row was read for.
+            pipelineId:
+              type: ["null", string]
+              description: Id of the pipeline that processed the file.
+            connectionId:
+              type: ["null", string]
+              description: Id of the connection the file came from.
+            filename:
+              type: ["null", string]
+              description: File name of the pipeline run.
+            pipelineRunProcessedAt:
+              type: string
+              format: date-time
+              description: When the pipeline run finished.
+            row:
+              type: object
+              description: The processed row. Its fields are the fields of the pipeline's schema.
+              additionalProperties: true
+
+    # Files that arrived in the storage of a connection, newest first. The
+    # API filters by detection time with `from`, so this stream is incremental
+    # on the server side.
+    file_arrivals:
+      type: DeclarativeStream
+      name: file_arrivals
+      primary_key: [id]
+      $parameters:
+        page_size: 200
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/arrivals_requester"
+          url: "https://api.sftpsync.io/storage-events"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: [data]
+        paginator:
+          $ref: "#/definitions/cursor_paginator"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: detectedAt
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%_msZ"
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S.%_msZ"
+          - "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          $ref: "#/definitions/start_datetime"
+        start_time_option:
+          type: RequestOption
+          inject_into: request_parameter
+          field_name: from
+        lookback_window: PT1M
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            connectionId: {type: ["null", string]}
+            connectionName: {type: ["null", string]}
+            path:
+              type: ["null", string]
+              description: Path of the file inside the storage of the connection.
+            filename: {type: ["null", string]}
+            size:
+              type: ["null", integer]
+              description: Size of the file in bytes.
+            etag: {type: ["null", string]}
+            lastModified:
+              type: ["null", string]
+              format: date-time
+              description: When the file was written to storage.
+            detectedAt:
+              type: string
+              format: date-time
+              description: When FileFeed recorded the arrival.
+            inPipelineFolder:
+              type: ["null", boolean]
+              description: True when the file is inside the folder of a pipeline.
+
+    # Delivery attempts of webhooks, newest first, with no time filter. A
+    # delivery does not change, so pagination stops at the first delivery that
+    # an earlier sync has read.
+    webhook_deliveries:
+      type: DeclarativeStream
+      name: webhook_deliveries
+      primary_key: [id]
+      $parameters:
+        page_size: 100
+      retriever:
+        type: SimpleRetriever
+        requester:
+          $ref: "#/definitions/requester"
+          url: "https://api.sftpsync.io/webhooks/deliveries"
+        record_selector:
+          type: RecordSelector
+          extractor:
+            type: DpathExtractor
+            field_path: [data]
+        paginator:
+          $ref: "#/definitions/page_paginator"
+      incremental_sync:
+        type: DatetimeBasedCursor
+        cursor_field: timestamp
+        datetime_format: "%Y-%m-%dT%H:%M:%S.%_msZ"
+        cursor_datetime_formats:
+          - "%Y-%m-%dT%H:%M:%S.%_msZ"
+          - "%Y-%m-%dT%H:%M:%SZ"
+        start_datetime:
+          $ref: "#/definitions/start_datetime"
+        is_data_feed: true
+        lookback_window: PT1M
+      schema_loader:
+        type: InlineSchemaLoader
+        schema:
+          $schema: http://json-schema.org/draft-07/schema#
+          type: object
+          additionalProperties: true
+          properties:
+            id: {type: string}
+            webhookId: {type: ["null", string]}
+            webhookName: {type: ["null", string]}
+            webhookUrl: {type: ["null", string]}
+            eventType: {type: ["null", string]}
+            success: {type: ["null", boolean]}
+            statusCode:
+              type: ["null", integer]
+              description: HTTP status that the receiver answered. 0 when the receiver gave no answer.
+            errorMessage: {type: ["null", string]}
+            timestamp:
+              type: string
+              format: date-time
+              description: When the delivery was attempted.
+
+streams:
+  - $ref: "#/definitions/streams/connections"
+  - $ref: "#/definitions/streams/pipelines"
+  - $ref: "#/definitions/streams/schemas"
+  - $ref: "#/definitions/streams/webhooks"
+  - $ref: "#/definitions/streams/pipeline_runs"
+  - $ref: "#/definitions/streams/pipeline_run_rows"
+  - $ref: "#/definitions/streams/file_arrivals"
+  - $ref: "#/definitions/streams/webhook_deliveries"
+
+spec:
+  type: Spec
+  connection_specification:
+    $schema: http://json-schema.org/draft-07/schema#
+    type: object
+    title: FileFeed
+    required:
+      - api_key
+    additionalProperties: true
+    properties:
+      api_key:
+        type: string
+        title: API key
+        description: >-
+          Your FileFeed API key. The connector sends it in the x-api-key header
+          of every request. Find it in the FileFeed dashboard under My Account >
+          Security Settings > Reveal API Key. See the
+          <a href="https://docs.airbyte.com/integrations/sources/filefeed#setup-guide">setup guide</a>.
+        airbyte_secret: true
+        order: 0
+      start_date:
+        type: string
+        title: Start date
+        description: >-
+          UTC date and time from which to read data. Pipeline runs, their rows,
+          file arrivals and webhook deliveries older than this are not read.
+          Connections, pipelines, schemas and webhooks are always read in full.
+          Leave empty to read everything.
+        format: date-time
+        pattern: ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$
+        pattern_descriptor: YYYY-MM-DDTHH:MM:SSZ
+        examples:
+          - "2026-01-01T00:00:00Z"
+        order: 1
