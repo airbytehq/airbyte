@@ -241,7 +241,7 @@ The Google Sheets connector automatically handles duplicate column headers by ap
 
 - When duplicate headers are detected, the connector appends `_<cell_position>` to each duplicated header name
 - The cell position follows the standard Google Sheet naming convention (e.g., A1, B1, C1, etc.)
-- This creates unique field names while preserving the original header text
+- If a generated name matches a unique header, the connector keeps the unique header and appends `_2`, `_3`, and so on to the generated name until it is unique.
 
 #### Example
 
@@ -249,7 +249,7 @@ If your spreadsheet has a header named `stats` in both columns C and Q (position
 - `stats_C1` (for the column at position C1)
 - `stats_Q1` (for the column at position Q1)
 
-This ensures that data from both columns is properly captured and synced to your destination, with clear identification of which column each field represents.
+If another column already has the header `stats_C1`, it keeps that name. The connector uses `stats_C1_2` for the column at C1 and `stats_Q1` for the column at Q1.
 
 ---
 
@@ -319,6 +319,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date | Pull Request | Subject |
 | :------ | :--- | :----------- | :------ |
+| 0.15.0 | 2027-01-01 | [TBD](https://github.com/airbytehq/airbyte/pull/TBD) | Preserve all columns when a generated field name matches an existing header |
 | 0.14.0 | 2026-12-01 | [94122](https://github.com/airbytehq/airbyte/pull/94122) | Type sheet title mapping values as strings and validate custom stream names |
 | 0.13.3 | 2026-11-25 | [94065](https://github.com/airbytehq/airbyte/pull/94065) | Docker image security bump |
 | 0.13.2 | 2026-11-17 | [93208](https://github.com/airbytehq/airbyte/pull/93208) | Update dependencies |
