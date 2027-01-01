@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#7C3AED"/>
+    </linearGradient>
+  </defs>
+  <!-- Rounded square background -->
+  <rect width="512" height="512" rx="108" fill="url(#bg)"/>
+  <!-- Speed lines (white) -->
+  <rect x="72" y="160" width="90" height="28" rx="14" fill="white"/>
+  <rect x="56" y="242" width="112" height="28" rx="14" fill="white"/>
+  <rect x="72" y="324" width="90" height="28" rx="14" fill="white"/>
+  <!-- Lightning bolt (white) -->
+  <path d="M328 64L224 256h88L264 448l160-240H332z" fill="white"/>
+</svg>
