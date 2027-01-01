@@ -22,6 +22,11 @@ import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.CsvSource
 
 class RedshiftConfigurationFactoryTest {
+    @Test
+    fun `AWS STS module is available for web identity credentials`() {
+        Class.forName("software.amazon.awssdk.services.sts.StsClient")
+    }
+
 
     private val factory = RedshiftConfigurationFactory(emptySet())
     private val cloudFactory =
