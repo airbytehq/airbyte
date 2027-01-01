@@ -81,6 +81,6 @@ Smarfle allows 120 calls a minute per API key. The connector reads 100 records p
 
 | Version | Date | Pull Request | Subject |
 | --- | --- | --- | --- |
-| 0.1.0 | 2027-01-01 | [PRNUMBER](https://github.com/airbytehq/airbyte/pull/PRNUMBER) | New Source: Smarfle |
+| 0.1.0 | 2027-01-01 | [94671](https://github.com/airbytehq/airbyte/pull/94671) | New Source: Smarfle |
 
 </details>
