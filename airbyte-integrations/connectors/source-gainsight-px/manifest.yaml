@@ -6,6 +6,37 @@ check:
     - admin_attributes
     - user_attributes
 definitions:
+  # `scrollId` can still be set on the last page, so stop at a page that is not full:
+  # https://px-apidocs.gainsight.com
+  scroll_paginator:
+    type: DefaultPaginator
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: scrollId
+    page_size_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: pageSize
+    pagination_strategy:
+      type: CursorPagination
+      page_size: 1000
+      cursor_value: "{{ response.get('scrollId') }}"
+      stop_condition: "{{ last_page_size < 1000 }}"
+  page_number_paginator:
+    type: DefaultPaginator
+    page_token_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: pageNumber
+    page_size_option:
+      type: RequestOption
+      inject_into: request_parameter
+      field_name: pageSize
+    pagination_strategy:
+      type: PageIncrement
+      page_size: 200
+      start_from_page: 0
   streams:
     accounts:
       type: DeclarativeStream
@@ -32,6 +63,8 @@ definitions:
             type: DpathExtractor
             field_path:
               - accounts
+        paginator:
+          $ref: "#/definitions/scroll_paginator"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -237,6 +270,8 @@ definitions:
             type: DpathExtractor
             field_path:
               - articleExternalViewList
+        paginator:
+          $ref: "#/definitions/page_number_paginator"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -340,6 +375,8 @@ definitions:
             type: DpathExtractor
             field_path:
               - features
+        paginator:
+          $ref: "#/definitions/page_number_paginator"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -423,6 +460,8 @@ definitions:
             type: DpathExtractor
             field_path:
               - segments
+        paginator:
+          $ref: "#/definitions/page_number_paginator"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -466,6 +505,8 @@ definitions:
             type: DpathExtractor
             field_path:
               - kcList
+        paginator:
+          $ref: "#/definitions/page_number_paginator"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -661,6 +702,8 @@ definitions:
             type: DpathExtractor
             field_path:
               - users
+        paginator:
+          $ref: "#/definitions/scroll_paginator"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -926,6 +969,8 @@ streams:
           type: DpathExtractor
           field_path:
             - accounts
+      paginator:
+        $ref: "#/definitions/scroll_paginator"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -1129,6 +1174,8 @@ streams:
           type: DpathExtractor
           field_path:
             - articleExternalViewList
+      paginator:
+        $ref: "#/definitions/page_number_paginator"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -1231,6 +1278,8 @@ streams:
           type: DpathExtractor
           field_path:
             - features
+      paginator:
+        $ref: "#/definitions/page_number_paginator"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -1313,6 +1362,8 @@ streams:
           type: DpathExtractor
           field_path:
             - segments
+      paginator:
+        $ref: "#/definitions/page_number_paginator"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -1355,6 +1406,8 @@ streams:
           type: DpathExtractor
           field_path:
             - kcList
+      paginator:
+        $ref: "#/definitions/page_number_paginator"
     schema_loader:
       type: InlineSchemaLoader
       schema:
@@ -1548,6 +1601,8 @@ streams:
           type: DpathExtractor
           field_path:
             - users
+      paginator:
+        $ref: "#/definitions/scroll_paginator"
     schema_loader:
       type: InlineSchemaLoader
       schema:
