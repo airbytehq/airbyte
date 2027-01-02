@@ -59,23 +59,45 @@ The caching mechanism works as follows: If the request is made for the first tim
 
 Caching can be enabled by overriding the `use_cache` property of the `HttpStream` class to return `True`.
 
-The caching mechanism is related to parent streams. For child streams, there is an `HttpSubStream` class inheriting from `HttpStream` and overriding the `stream_slices` method that returns a generator of all parent entries.
+### Parent and child streams
 
-To use caching in the parent/child relationship, perform the following steps:
+For child streams, the CDK provides `HttpSubStream`, a subclass of `HttpStream` that overrides `stream_slices()` to read the parent stream's records and yield one slice per parent record in the form `{"parent": parent_record}`. This is different from inheriting from `HttpStream` directly: a plain `HttpStream` has no parent awareness, so you would have to implement `stream_slices()` yourself to call the parent and track its records. `HttpSubStream` marks the stream as having multiple slices, while the child still implements the usual request methods such as `path()` and `request_params()` using `stream_slice["parent"]` to scope each request (for example, `/employees/{parent_id}/details`).
 
-1. Turn on parent stream caching by overriding the `use_cache` property.
-2. Inherit child stream class from `HttpSubStream` class.
-
-#### Example
+Pass the parent stream instance to the `HttpSubStream` constructor and turn on parent caching by overriding the parent's `use_cache` property:
 
 ```python
+from airbyte_cdk.sources.streams.http import HttpStream, HttpSubStream
+
+
 class Employees(HttpStream):
-    ...
+    name = "employees"
+    primary_key = "id"
 
     @property
     def use_cache(self) -> bool:
         return True
 
+    def path(self, **kwargs) -> str:
+        return "employees"
+
+
 class EmployeeDetails(HttpSubStream):
-    ...
+    name = "employee_details"
+    primary_key = "id"
+
+    def __init__(self, parent: Employees, **kwargs):
+        super().__init__(parent=parent, **kwargs)
+
+    def path(self, stream_slice, **kwargs) -> str:
+        return f"employees/{stream_slice['parent']['id']}/details"
 ```
+
+Caching the parent stream avoids repeating the same parent HTTP request when the parent is read separately or by multiple child streams that each read the parent. `HttpSubStream.stream_slices()` itself iterates the parent records once to produce the child slices for a sync, so a single child sync does not reread the parent once per slice.
+
+### Incremental child streams
+
+Incremental sync is configured on the child stream itself, not inherited from its parent. `HttpSubStream` only turns parent records into slices; it does **not** make the child incremental or add cursor filtering to the child endpoint. The CDK treats a stream as incremental when it has a cursor, such as `cursor_field`. To implement incremental sync, set `cursor_field` and implement state handling with `IncrementalMixin` (or the legacy `get_updated_state`), restoring state before reading and advancing it as records are emitted. See [Incremental Streams](incremental-stream.md). `supported_sync_modes` is catalog output derived by the CDK from the stream's cursor; declaring it alone does not implement checkpointing.
+
+If the child API supports a filter (for example, an `updated_since` query parameter), read `stream_state` in `request_params()` or `path()` and pass that filter so the child fetches only records newer than the last cursor. If the child endpoint does not support incremental filtering, marking the stream incremental will not reduce the data fetched from that endpoint; the stream can still checkpoint the cursor from returned records, or it can stay a full-refresh stream. A parent stream being incremental also does not automatically make its child streams incremental.
+
+Checkpointing with `HttpSubStream` needs care. `HttpSubStream` iterates parent records without guaranteeing that child records arrive in cursor order across parents. If a global child cursor advances while reading one parent and the sync fails before another parent's older records are read, resuming from that cursor can skip those records. Use per-parent state or defer advancing the global child checkpoint until all parent slices have completed.
