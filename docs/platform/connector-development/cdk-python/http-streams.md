@@ -92,10 +92,12 @@ class EmployeeDetails(HttpSubStream):
         return f"employees/{stream_slice['parent']['id']}/details"
 ```
 
-Caching the parent stream avoids making the same parent HTTP request again for every child slice when the child stream synchronizes.
+Caching the parent stream avoids repeating the same parent HTTP request when the parent is read separately or by multiple child streams that each read the parent. `HttpSubStream.stream_slices()` itself iterates the parent records once to produce the child slices for a sync, so a single child sync does not reread the parent once per slice.
 
 ### Incremental child streams
 
-Incremental sync is configured on the child stream itself, not inherited from its parent. To make a child stream incremental, declare incremental in its `supported_sync_modes` and define its `cursor_field` (or cursor). `HttpSubStream` only turns parent records into slices; it does **not** add cursor filtering to the child endpoint.
+Incremental sync is configured on the child stream itself, not inherited from its parent. `HttpSubStream` only turns parent records into slices; it does **not** make the child incremental or add cursor filtering to the child endpoint. The CDK treats a stream as incremental when it has a cursor, such as `cursor_field`. To implement incremental sync, set `cursor_field` and implement state handling with `IncrementalMixin` (or the legacy `get_updated_state`), restoring state before reading and advancing it as records are emitted. See [Incremental Streams](incremental-stream.md). `supported_sync_modes` is catalog output derived by the CDK from the stream's cursor; declaring it alone does not implement checkpointing.
 
 If the child API supports a filter (for example, an `updated_since` query parameter), read `stream_state` in `request_params()` or `path()` and pass that filter so the child fetches only records newer than the last cursor. If the child endpoint does not support incremental filtering, marking the stream incremental will not reduce the data fetched from that endpoint; the stream can still checkpoint the cursor from returned records, or it can stay a full-refresh stream. A parent stream being incremental also does not automatically make its child streams incremental.
+
+Checkpointing with `HttpSubStream` needs care. `HttpSubStream` iterates parent records without guaranteeing that child records arrive in cursor order across parents. If a global child cursor advances while reading one parent and the sync fails before another parent's older records are read, resuming from that cursor can skip those records. Use per-parent state or defer advancing the global child checkpoint until all parent slices have completed.
