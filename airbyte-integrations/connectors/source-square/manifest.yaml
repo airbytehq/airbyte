@@ -165,6 +165,21 @@ definitions:
             type: DpathExtractor
             field_path:
               - team_members
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: body_json
+            field_name: cursor
+          page_size_option:
+            type: RequestOption
+            field_name: limit
+            inject_into: body_json
+          pagination_strategy:
+            type: CursorPagination
+            page_size: 200
+            cursor_value: "{{ response['cursor'] }}"
+            stop_condition: "{{ 'cursor' not in response }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -194,6 +209,21 @@ definitions:
             type: DpathExtractor
             field_path:
               - team_member_wages
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: cursor
+          page_size_option:
+            type: RequestOption
+            field_name: limit
+            inject_into: request_parameter
+          pagination_strategy:
+            type: CursorPagination
+            page_size: 200
+            cursor_value: "{{ response['cursor'] }}"
+            stop_condition: "{{ 'cursor' not in response }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -615,8 +645,6 @@ definitions:
           request_headers:
             Content-Type: application/json
             Square-Version: "2022-10-19"
-          request_body_json:
-            limit: "{{ 500 }}"
           error_handler:
             $ref: "#/definitions/error_handler"
         record_selector:
@@ -625,6 +653,21 @@ definitions:
             type: DpathExtractor
             field_path:
               - counts
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: body_json
+            field_name: cursor
+          page_size_option:
+            type: RequestOption
+            field_name: limit
+            inject_into: body_json
+          pagination_strategy:
+            type: CursorPagination
+            page_size: 1000
+            cursor_value: "{{ response['cursor'] }}"
+            stop_condition: "{{ 'cursor' not in response }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
@@ -830,6 +873,21 @@ definitions:
             type: DpathExtractor
             field_path:
               - cash_drawer_shifts
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: request_parameter
+            field_name: cursor
+          page_size_option:
+            type: RequestOption
+            field_name: limit
+            inject_into: request_parameter
+          pagination_strategy:
+            type: CursorPagination
+            page_size: 1000
+            cursor_value: "{{ response['cursor'] }}"
+            stop_condition: "{{ 'cursor' not in response }}"
         partition_router:
           type: SubstreamPartitionRouter
           parent_stream_configs:
@@ -856,8 +914,6 @@ definitions:
           request_headers:
             Content-Type: application/json
             Square-Version: "2022-10-19"
-          request_body_json:
-            limit: "{{ 200 }}"
           error_handler:
             $ref: "#/definitions/error_handler"
         record_selector:
@@ -866,6 +922,21 @@ definitions:
             type: DpathExtractor
             field_path:
               - loyalty_accounts
+        paginator:
+          type: DefaultPaginator
+          page_token_option:
+            type: RequestOption
+            inject_into: body_json
+            field_name: cursor
+          page_size_option:
+            type: RequestOption
+            field_name: limit
+            inject_into: body_json
+          pagination_strategy:
+            type: CursorPagination
+            page_size: 200
+            cursor_value: "{{ response['cursor'] }}"
+            stop_condition: "{{ 'cursor' not in response }}"
       schema_loader:
         type: InlineSchemaLoader
         schema:
