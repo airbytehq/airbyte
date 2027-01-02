@@ -228,6 +228,7 @@ UNSUPPORTED_FILTERING_STREAMS = [
 ]
 
 UNSUPPORTED_STREAMS = ["ActivityMetric", "ActivityMetricRollup"]
+STREAMS_BLACK_LIST = frozenset(QUERY_RESTRICTED_SALESFORCE_OBJECTS + QUERY_INCOMPATIBLE_SALESFORCE_OBJECTS)
 
 #    When upgrading the API version, it must be changed in these locations as well:
 #    1. airbyte-integrations/connectors/source-salesforce/unit_tests/resource/http/response/job_response.json:
@@ -413,7 +414,7 @@ class Salesforce:
 
     def filter_streams(self, stream_name: str) -> bool:
         # REST and BULK API do not support all entities that end with `ChangeEvent`.
-        if stream_name.endswith("ChangeEvent") or stream_name in self.get_streams_black_list():
+        if stream_name.endswith("ChangeEvent") or stream_name in STREAMS_BLACK_LIST:
             return False
         return True
 
@@ -449,7 +450,7 @@ class Salesforce:
                 )
             stream_names = list(set(filtered_stream_list))
 
-        validated_streams = [stream_name for stream_name in stream_names if self.filter_streams(stream_name)]
+        validated_streams = {stream_name for stream_name in stream_names if self.filter_streams(stream_name)}
         return {stream_name: sobject_options for stream_name, sobject_options in stream_objects.items() if stream_name in validated_streams}
 
     def _make_request(self, http_method: str, url: str, headers: dict = None, body: dict = None) -> requests.models.Response:
