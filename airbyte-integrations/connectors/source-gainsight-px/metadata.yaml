@@ -16,7 +16,7 @@ data:
   connectorSubtype: api
   connectorType: source
   definitionId: 0da3b186-8879-4e94-8738-55b48762f1e8
-  dockerImageTag: 0.2.36
+  dockerImageTag: 0.2.37
   dockerRepository: airbyte/source-gainsight-px
   githubIssueLabel: source-gainsight-px
   icon: gainsight-px.svg
@@ -36,6 +36,7 @@ data:
       testConnections:
         - name: gainsight-px_config_dev_null
           id: b7c7c482-039e-49ef-8dc2-b5ad34d6ef65
+    - suite: unitTests
     - suite: acceptanceTests
       testSecrets:
         - name: SECRET_SOURCE-GAINSIGHT-PX__CREDS

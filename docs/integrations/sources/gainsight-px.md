@@ -78,6 +78,7 @@ If you use Airbyte Cloud and your organization restricts access to specific IPs,
 
 | Version | Date       | Pull Request                                             | Subject                                 |
 | :------ | :--------- | :------------------------------------------------------- |:----------------------------------------|
+| 0.2.37 | 2027-01-02 | [94678](https://github.com/airbytehq/airbyte/pull/94678) | Read every page of the `accounts`, `articles`, `feature`, `kcbot`, `segments` and `users` streams |
 | 0.2.36 | 2026-12-21 | [91374](https://github.com/airbytehq/airbyte/pull/91374) | Upgrade base image to `source-declarative-manifest:7.52.0` |
 | 0.2.35 | 2026-09-15 | [78701](https://github.com/airbytehq/airbyte/pull/78701) | Update dependencies |
 | 0.2.34 | 2025-08-23 | [65292](https://github.com/airbytehq/airbyte/pull/65292) | Update dependencies |
